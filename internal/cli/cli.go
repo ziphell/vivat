@@ -1,0 +1,127 @@
+// Package cli implements the vivat command line client.
+//
+// The CLI is a thin client over the daemon; commands that are purely local
+// (version, help, protocol inspection, doctor) run in-process for now.
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/vivat-ai/vivat/internal/version"
+)
+
+// Exit codes are a stable contract for agents and scripts.
+const (
+	ExitOK         = 0
+	ExitError      = 1
+	ExitUsage      = 2
+	ExitAuth       = 3
+	ExitApproval   = 4
+	ExitTimeout    = 5
+	ExitCapability = 6
+)
+
+type env struct {
+	out io.Writer
+	err io.Writer
+}
+
+// Run executes the CLI with the given arguments and returns the process exit code.
+func Run(args []string) int { return run(args, os.Stdout, os.Stderr) }
+
+func run(args []string, stdout, stderr io.Writer) int {
+	e := &env{out: stdout, err: stderr}
+	if len(args) == 0 {
+		printHelp(e.err)
+		return ExitUsage
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		printHelp(e.out)
+		return ExitOK
+	case "-v", "--version", "version":
+		return cmdVersion(e, args[1:])
+	case "doctor":
+		return cmdDoctor(e, args[1:])
+	case "protocol":
+		return cmdProtocol(e, args[1:])
+	default:
+		fmt.Fprintf(e.err, "vivat: unknown command %q\n\n", args[0])
+		printHelp(e.err)
+		return ExitUsage
+	}
+}
+
+func printHelp(w io.Writer) {
+	fmt.Fprint(w, `vivat — the AI video agent CLI
+
+Usage:
+  vivat <command> [flags]
+
+Core commands:
+  version [--json]        Print version information
+  doctor [--json]         Check the local environment and report problems
+  protocol list [--json]  List bundled generation protocols
+  protocol show <id>      Show one protocol's contract
+  help                    Show this help
+
+Environment:
+  VIVAT_HOME              Data directory (default ~/.vivat)
+
+Exit codes: 0 ok, 1 error, 2 usage, 3 auth, 4 approval, 5 timeout, 6 capability
+`)
+}
+
+// splitJSON pulls the boolean --json flag out of an argument list and returns
+// the remaining positional arguments.
+func splitJSON(args []string) (rest []string, asJSON bool) {
+	for _, a := range args {
+		if a == "--json" {
+			asJSON = true
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return rest, asJSON
+}
+
+// writeJSON emits a versioned machine-readable payload: every object carries
+// a top-level "format" field such as "vivat.cli-version@1".
+func writeJSON(w io.Writer, format string, fields map[string]any) error {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["format"] = format
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	return enc.Encode(fields)
+}
+
+func cmdVersion(e *env, args []string) int {
+	_, asJSON := splitJSON(args)
+	info := version.Current()
+	if asJSON {
+		if err := writeJSON(e.out, "vivat.cli-version@1", map[string]any{
+			"version":   info.Version,
+			"commit":    info.Commit,
+			"date":      info.Date,
+			"goVersion": info.GoVersion,
+			"platform":  info.Platform,
+		}); err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		return ExitOK
+	}
+	line := "vivat " + info.Version
+	if info.Commit != "" {
+		line += " (" + info.Commit + ")"
+	}
+	fmt.Fprintf(e.out, "%s\n", line)
+	fmt.Fprintf(e.out, "  platform %s · %s\n", info.Platform, info.GoVersion)
+	return ExitOK
+}

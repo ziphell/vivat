@@ -1,0 +1,22 @@
+# build outputs
+/bin/
+*.exe
+*.test
+*.out
+*.dll
+*.so
+*.dylib
+
+# local data
+/.vivat/
+/.local/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# node/web (later milestones)
+/web/node_modules/
+/web/dist/

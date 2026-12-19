@@ -1,0 +1,59 @@
+# vivat
+
+**vivat** is the AI video agent CLI — generate, understand and edit media from the terminal, or from an agent through MCP.
+
+Like Ollama hides model-runner differences, vivat hides the differences between image / video / speech generation APIs behind one CLI and one local engine, and turns every input and output into a reusable **asset**.
+
+> Status: **P0 scaffold**. The repository currently ships the embedded protocol engine, the provider catalog, the storage backends and a minimal CLI (`version`, `doctor`, `protocol list/show`). Generation, jobs, assets, timeline and MCP follow in later milestones — see [docs/decisions/0001-v1-scope.md](docs/decisions/0001-v1-scope.md).
+
+## Product shape
+
+```
+vivat            CLI client (--json, stable exit codes)
+vivat serve      local daemon + embedded WebUI (assets / tasks / workbench / timeline / config)
+vivat mcp        MCP server (7 fixed tools) + skill
+vivat pack       capability packs (tool subset + skills + model defaults)
+```
+
+v1 is **local-first and single-user (BYOK)**: providers are direct API keys, assets live in `~/.vivat`, object storage is optional.
+
+## Repository layout
+
+```
+cmd/vivat/               CLI entry point
+internal/cli/            command dispatch, JSON envelopes, doctor, protocol inspection
+internal/config/         ~/.vivat/config.json (+ VIVAT_HOME)
+internal/manifests/      embedded protocol manifests (119 plugins)
+internal/protocol/       manifest-driven protocol engine (expression eval, adapter, validation, response mapping)
+internal/storage/        object storage backends (aliyun / tencent / qiniu / volcengine TOS / S3)
+internal/providercatalog/  provider/model catalog seed + pricing helpers
+internal/agent/tool/     tool policy metadata (Kind, approval, schema)
+internal/kernel/         error codes and shared helpers
+internal/outbound/       outbound HTTP policy (timeouts, proxy, SSRF guards)
+plugin-packages/         generated test fixtures (.yingce-plugin zips + manifest copies)
+scripts/                 fixture generation, provider catalog data
+```
+
+## Development
+
+```bash
+make build          # bin/vivat
+make test           # go test ./...
+make fixtures       # regenerate plugin-packages/ from internal/manifests/
+make fmt-check
+```
+
+Requires Go 1.25+. Test fixtures under `plugin-packages/` are generated from
+`internal/manifests/` by `scripts/gen-plugin-fixtures.py` and committed so a
+plain `go test ./...` works on a fresh clone.
+
+## Provenance
+
+The protocol engine, storage backends, provider catalog and tool policy are vendored from
+[open-ai-canvas](https://github.com/…/open-ai-canvas) (MIT) and adapted; the timeline
+design follows Craft Agents (Apache-2.0) and the CLI/skill ergonomics follow hypit
+(Apache-2.0 with conditions). See `LICENSE`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

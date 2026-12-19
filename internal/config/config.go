@@ -1,0 +1,160 @@
+// Package config loads and saves vivat's local configuration.
+//
+// v1 is local-first and single-user: providers are BYOK credentials, there is
+// no account and no remote gateway. The config lives at $VIVAT_HOME/config.json
+// (default ~/.vivat/config.json).
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// EnvHome overrides the vivat home directory.
+const EnvHome = "VIVAT_HOME"
+
+// Config is the on-disk configuration.
+type Config struct {
+	Providers map[string]Provider `json:"providers,omitempty"`
+	Models    Models              `json:"models,omitempty"`
+	Storage   Storage             `json:"storage,omitempty"`
+	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
+}
+
+// Provider is a configured provider instance (影策 "channel"): a user-chosen id
+// bound to a protocol manifest, credentials and an optional model allowlist.
+type Provider struct {
+	Protocol  string            `json:"protocol,omitempty"`
+	APIKey    string            `json:"apiKey,omitempty"`
+	BaseURL   string            `json:"baseUrl,omitempty"`
+	Models    []string          `json:"models,omitempty"`
+	Headers   map[string]string `json:"headers,omitempty"`
+	Transport map[string]string `json:"transport,omitempty"`
+	Defaults  map[string]string `json:"defaults,omitempty"`
+}
+
+// Models holds cross-provider defaults and aliases.
+type Models struct {
+	Aliases  map[string]string `json:"aliases,omitempty"`
+	Defaults map[string]string `json:"defaults,omitempty"`
+}
+
+// Storage configures where assets live when not only local.
+type Storage struct {
+	Backend string `json:"backend,omitempty"` // local | oss
+	OSS     *OSS   `json:"oss,omitempty"`
+}
+
+// OSS is an object storage backend configuration.
+type OSS struct {
+	Provider        string `json:"provider,omitempty"`
+	Bucket          string `json:"bucket,omitempty"`
+	Region          string `json:"region,omitempty"`
+	Endpoint        string `json:"endpoint,omitempty"`
+	AccessKeyID     string `json:"accessKeyId,omitempty"`
+	AccessKeySecret string `json:"accessKeySecret,omitempty"`
+	PublicBaseURL   string `json:"publicBaseUrl,omitempty"`
+	PathPrefix      string `json:"pathPrefix,omitempty"`
+}
+
+// AuxRole configures an auxiliary model role (understand / transcribe / text).
+type AuxRole struct {
+	Endpoint     string         `json:"endpoint,omitempty"`
+	APIKey       string         `json:"apiKey,omitempty"`
+	Model        string         `json:"model,omitempty"`
+	Capabilities map[string]any `json:"capabilities,omitempty"`
+}
+
+// Home returns the vivat home directory.
+func Home() string {
+	if v := os.Getenv(EnvHome); v != "" {
+		return v
+	}
+	h, err := os.UserHomeDir()
+	if err != nil || h == "" {
+		return ".vivat"
+	}
+	return filepath.Join(h, ".vivat")
+}
+
+// Path returns the config file path.
+func Path() string { return filepath.Join(Home(), "config.json") }
+
+// Load reads the configuration. A missing file is not an error: the returned
+// config is empty.
+func Load() (*Config, error) {
+	data, err := os.ReadFile(Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return &Config{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", Path(), err)
+	}
+	return &cfg, nil
+}
+
+// Save writes the configuration with owner-only permissions.
+func Save(cfg *Config) error {
+	if cfg == nil {
+		cfg = &Config{}
+	}
+	if err := os.MkdirAll(Home(), 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", Home(), err)
+	}
+	data, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	if err := os.WriteFile(Path(), data, 0o600); err != nil {
+		return fmt.Errorf("write config: %w", err)
+	}
+	return nil
+}
+
+// Redacted returns a copy safe to print: every secret value is replaced by
+// "<redacted>" and omitted when empty.
+func (c *Config) Redacted() *Config {
+	if c == nil {
+		return &Config{}
+	}
+	out := &Config{}
+	if len(c.Providers) > 0 {
+		out.Providers = make(map[string]Provider, len(c.Providers))
+		for id, p := range c.Providers {
+			if p.APIKey != "" {
+				p.APIKey = "<redacted>"
+			}
+			out.Providers[id] = p
+		}
+	}
+	out.Models = c.Models
+	out.Storage = c.Storage
+	if out.Storage.OSS != nil {
+		oss := *out.Storage.OSS
+		if oss.AccessKeySecret != "" {
+			oss.AccessKeySecret = "<redacted>"
+		}
+		if oss.AccessKeyID != "" {
+			oss.AccessKeyID = "<redacted>"
+		}
+		out.Storage.OSS = &oss
+	}
+	if len(c.Auxiliary) > 0 {
+		out.Auxiliary = make(map[string]AuxRole, len(c.Auxiliary))
+		for role, r := range c.Auxiliary {
+			if r.APIKey != "" {
+				r.APIKey = "<redacted>"
+			}
+			out.Auxiliary[role] = r
+		}
+	}
+	return out
+}

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Config & status: `vivat config get|set|path` (dotted keys, unknown keys rejected),
+  `vivat status [--json]`, `vivat init [--non-interactive]` (interactive wizard when
+  stdin is a TTY).
+- Agent onboarding: `vivat skill print|install [--agent claude|codex|cursor|craft|all]`
+  (official SKILL.md), `vivat mcp --install claude|cursor|codex` (writes ~/.claude.json,
+  ~/.cursor/mcp.json, ~/.codex/config.toml; idempotent).
+- Local daemon: `vivat serve [--addr] [--port]` and `vivat ui` (opens browser) serving
+  the embedded WebUI (overview/generate/assets/tasks/config) and JSON API:
+  /api/health, /api/status, /api/config, /api/providers, /api/models, /api/tools,
+  /api/assets (+ /blob), /api/tasks, /api/generate, /api/doctor.
+
 - Tool surface & MCP (P2a): `internal/toolbox` catalog (6 tools, each in one core pack:
   generate/tasks/assets/models/config/doctor), composite packs (`core`, `image-studio`,
   `video-editor`, `all`), `platformPacks` in config (cli/webui=all, mcp=core),

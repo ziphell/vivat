@@ -286,3 +286,134 @@ func TestToolsAndMCPConfig(t *testing.T) {
 		t.Fatalf("mcp --print-config codex: %s", out)
 	}
 }
+
+func TestConfigGetSetPathAndStatus(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	if code, out, _ := runCli("config", "path"); code != ExitOK || !strings.Contains(out, "config.json") {
+		t.Fatalf("config path: %d %q", code, out)
+	}
+	if code, _, errOut := runCli("config", "set", "tools.allowConfig", "true"); code != ExitOK {
+		t.Fatalf("config set allowConfig: %d %s", code, errOut)
+	}
+	if code, out, _ := runCli("config", "get", "tools.allowConfig", "--json"); code != ExitOK || !strings.Contains(out, `"value": true`) {
+		t.Fatalf("config get allowConfig: %d %q", code, out)
+	}
+	if code, _, errOut := runCli("config", "set", "models.defaults.image", "fake/agnes-image"); code != ExitOK {
+		t.Fatalf("config set nested: %d %s", code, errOut)
+	}
+	if code, out, _ := runCli("config", "get", "models.defaults.image"); code != ExitOK || !strings.Contains(out, "fake/agnes-image") {
+		t.Fatalf("config get nested: %d %q", code, out)
+	}
+	if code, _, _ := runCli("config", "set", "tools.noSuchField", "1"); code != ExitUsage {
+		t.Fatalf("unknown config key should be rejected, got %d", code)
+	}
+	if code, _, errOut := runCli("config", "set", "providers.fake.protocol", "agnes-image"); code != ExitOK {
+		t.Fatalf("config set provider: %d %s", code, errOut)
+	}
+	if code, out, _ := runCli("config", "get", "providers.fake.protocol"); code != ExitOK || !strings.Contains(out, "agnes-image") {
+		t.Fatalf("config get provider: %d %q", code, out)
+	}
+	code, out, _ := runCli("status", "--json")
+	if code != ExitOK {
+		t.Fatalf("status: %d", code)
+	}
+	var payload struct {
+		Format    string `json:"format"`
+		Providers int    `json:"providers"`
+		Models    int    `json:"models"`
+		MTools    int    `json:"mcpTools"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("bad status json: %v %s", err, out)
+	}
+	if payload.Format != "vivat.cli-status@1" || payload.Providers != 1 || payload.MTools != 4 {
+		t.Fatalf("status payload = %+v", payload)
+	}
+}
+
+func TestInitNonInteractive(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, errOut := runCli("init", "--non-interactive", "--provider-id", "fake", "--protocol", "agnes-image", "--key", "k", "--model", "agnes-image", "--json")
+	if code != ExitOK {
+		t.Fatalf("init: exit %d: %s %s", code, out, errOut)
+	}
+	code, out, _ = runCli("models", "list", "--json")
+	if code != ExitOK || !strings.Contains(out, "fake/agnes-image") {
+		t.Fatalf("models after init: %d %s", code, out)
+	}
+	// bare init with no flags creates config and succeeds
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	if code, _, errOut := runCli("init", "--non-interactive", "--json"); code != ExitOK {
+		t.Fatalf("bare init: %d %s", code, errOut)
+	}
+}
+
+func TestSkillPrintAndInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, _ := runCli("skill", "print")
+	if code != ExitOK || !strings.Contains(out, "name: vivat") || !strings.Contains(out, "vivat gen image") {
+		t.Fatalf("skill print: %d %q", code, out)
+	}
+	if code, _, errOut := runCli("skill", "install", "--agent", "claude", "--json"); code != ExitOK {
+		t.Fatalf("skill install: %d %s", code, errOut)
+	}
+	path := filepath.Join(home, ".claude", "skills", "vivat", "SKILL.md")
+	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "name: vivat") {
+		t.Fatalf("skill file missing: %v", err)
+	}
+}
+
+func TestMCPInstall(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, errOut := runCli("mcp", "--install", "claude,cursor,codex", "--json")
+	if code != ExitOK || !strings.Contains(out, `"format": "vivat.cli-mcp-install@1"`) {
+		t.Fatalf("mcp install: %d %s %s", code, out, errOut)
+	}
+	claudeCfg := filepath.Join(home, ".claude.json")
+	data, err := os.ReadFile(claudeCfg)
+	if err != nil || !strings.Contains(string(data), `"vivat"`) || !strings.Contains(string(data), `"mcpServers"`) {
+		t.Fatalf("claude config: %v %s", err, string(data))
+	}
+	if _, err := os.Stat(filepath.Join(home, ".cursor", "mcp.json")); err != nil {
+		t.Fatalf("cursor config missing: %v", err)
+	}
+	codexPath := filepath.Join(home, ".codex", "config.toml")
+	toml, err := os.ReadFile(codexPath)
+	if err != nil || !strings.Contains(string(toml), "[mcp_servers.vivat]") {
+		t.Fatalf("codex config: %v %s", err, string(toml))
+	}
+	// idempotent: a second install keeps exactly one section
+	if code, _, _ := runCli("mcp", "--install", "codex"); code != ExitOK {
+		t.Fatalf("second codex install failed")
+	}
+	toml2, _ := os.ReadFile(codexPath)
+	if strings.Count(string(toml2), "[mcp_servers.vivat]") != 1 {
+		t.Fatalf("codex section duplicated: %s", string(toml2))
+	}
+}

@@ -42,10 +42,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "-h", "--help", "help":
 		printHelp(e.out)
 		return ExitOK
-	case "-v", "--version", "version":
+	case "version", "-v", "--version":
 		return cmdVersion(e, args[1:])
 	case "doctor":
 		return cmdDoctor(e, args[1:])
+	case "status":
+		return cmdStatus(e, args[1:])
+	case "init", "setup":
+		return cmdInit(e, args[1:])
+	case "skill":
+		return cmdSkill(e, args[1:])
 	case "protocol":
 		return cmdProtocol(e, args[1:])
 	case "provider":
@@ -56,6 +62,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdTools(e, args[1:])
 	case "mcp":
 		return cmdMCP(e, args[1:])
+	case "serve":
+		return cmdServe(e, args[1:])
+	case "ui":
+		return cmdUI(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
 	case "gen":
@@ -80,11 +90,17 @@ Usage:
 Core commands:
   version [--json]          Print version information
   doctor [--json]           Check the local environment and report problems
+  status [--json]           Summary of version, config, providers, assets, tasks
+  init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider
+  config show|get|set|path  Inspect or edit the redacted local config
+  skill print|install       Print/install the vivat SKILL.md for coding agents
   protocol list|show <id>   Inspect bundled generation protocols
   provider add|list|show|test|remove   Configure BYOK providers ("channels")
   config show [--json]      Show the redacted local config
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
   mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
+  serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
+  ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers
   gen image|video|audio|transcription [flags]  Generate media
   task list|show <id>       Inspect generation jobs

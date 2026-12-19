@@ -98,27 +98,3 @@ func providerTest(e *env, args []string) int {
 	}
 	return ExitOK
 }
-
-func cmdConfig(e *env, args []string) int {
-	if len(args) == 0 || args[0] != "show" && args[0] != "ls" && args[0] != "list" {
-		fmt.Fprintln(e.err, "usage: vivat config show [--json]")
-		return ExitUsage
-	}
-	_, asJSON := splitJSON(args[1:])
-	cfg, err := config.Load()
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	redacted := cfg.Redacted()
-	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-config@1", map[string]any{"path": config.Path(), "config": redacted})
-		return ExitOK
-	}
-	fmt.Fprintf(e.out, "path: %s\n", config.Path())
-	fmt.Fprintf(e.out, "providers: %d\n", len(redacted.Providers))
-	for id, p := range redacted.Providers {
-		fmt.Fprintf(e.out, "  %-16s protocol=%-22s models=%d apiKey=%s\n", id, p.Protocol, len(p.Models), p.APIKey)
-	}
-	return ExitOK
-}

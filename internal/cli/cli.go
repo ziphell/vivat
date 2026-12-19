@@ -101,7 +101,7 @@ Core commands:
   config show [--json]      Show the redacted local config
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
   mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
-  browser status|path|smoke|install   Resolve/probe the system Chromium (optional CfT download)
+  browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers

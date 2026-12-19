@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Render host (`internal/render`) on top of the browser package: exported
+  `browser.Open` / `Session.NewPage` / `Page` (Navigate, Eval, SetViewport,
+  WaitReady, WaitFor, WaitFrames, Screenshot) — no Node/Playwright, plain Go +
+  gorilla/websocket CDP. `render.Host.RenderHTML` renders a local HTML file or
+  inline HTML to PNG/JPEG with viewport control and an optional WaitJS condition;
+  CLI: `vivat browser shot <file.html> --out out.png [--width N --height N]
+  [--format png|jpeg] [--wait-js EXPR] [--json]`. Tests render a canvas page and
+  verify pixel colours + JPEG/WaitJS.
+
 - Light browser pipeline (`internal/browser` + `vivat browser status|path|smoke|install`):
   resolves the **system Chromium** first (Edge on Windows, Chrome on macOS,
   chrome/chromium on Linux) via VIVAT_BROWSER_BIN / config browser.path, then a

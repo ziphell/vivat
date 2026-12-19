@@ -3,9 +3,9 @@ package browser
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -53,36 +53,19 @@ const probeScript = `(async () => {
   return JSON.stringify(out);
 })()`
 
-type session struct {
+// Session is a launched headless Chromium process with a private profile.
+type Session struct {
 	cmd         *exec.Cmd
 	userDataDir string
 	browserWS   string
 	httpBase    string
 	stderrDone  chan struct{}
+	closeOnce   sync.Once
 }
 
-func (s *session) close() {
-	if s == nil {
-		return
-	}
-	if s.cmd != nil && s.cmd.Process != nil {
-		_ = s.cmd.Process.Kill()
-		_ = s.cmd.Wait()
-	}
-	if s.stderrDone != nil {
-		select {
-		case <-s.stderrDone:
-		case <-time.After(2 * time.Second):
-		}
-	}
-	if s.userDataDir != "" {
-		_ = os.RemoveAll(s.userDataDir)
-	}
-}
-
-// launch starts a headless Chromium with a private profile and waits for its
-// DevTools endpoint.
-func launch(ctx context.Context, browserPath string) (*session, error) {
+// Open launches headless Chromium at browserPath (typically Resolve().Path)
+// with a temporary user-data dir and a random DevTools port.
+func Open(ctx context.Context, browserPath string) (*Session, error) {
 	dir, err := os.MkdirTemp("", "vivat-browser-*")
 	if err != nil {
 		return nil, err
@@ -114,7 +97,7 @@ func launch(ctx context.Context, browserPath string) (*session, error) {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("launch %s: %w", browserPath, err)
 	}
-	s := &session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{})}
+	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{})}
 	found := make(chan string, 1)
 	go func() {
 		defer close(s.stderrDone)
@@ -135,19 +118,155 @@ func launch(ctx context.Context, browserPath string) (*session, error) {
 		s.browserWS = wsURL
 		parsed, perr := url.Parse(wsURL)
 		if perr != nil || parsed.Host == "" {
-			s.close()
+			s.Close()
 			return nil, fmt.Errorf("invalid DevTools endpoint %q", wsURL)
 		}
 		s.httpBase = "http://" + parsed.Host
 		return s, nil
 	case <-time.After(20 * time.Second):
-		s.close()
+		s.Close()
 		return nil, fmt.Errorf("browser did not expose a DevTools endpoint in time: %s", browserPath)
 	case <-ctx.Done():
-		s.close()
+		s.Close()
 		return nil, ctx.Err()
 	}
 }
+
+// HTTPBase returns the DevTools HTTP endpoint, e.g. http://127.0.0.1:54321.
+func (s *Session) HTTPBase() string { return s.httpBase }
+
+// UserDataDir returns the session's temporary profile directory.
+func (s *Session) UserDataDir() string { return s.userDataDir }
+
+// BrowserWS returns the browser-level DevTools websocket URL.
+func (s *Session) BrowserWS() string { return s.browserWS }
+
+// Close kills the browser process and removes its temporary profile.
+func (s *Session) Close() {
+	s.closeOnce.Do(func() {
+		if s.cmd != nil && s.cmd.Process != nil {
+			_ = s.cmd.Process.Kill()
+			_ = s.cmd.Wait()
+		}
+		if s.stderrDone != nil {
+			select {
+			case <-s.stderrDone:
+			case <-time.After(2 * time.Second):
+			}
+		}
+		if s.userDataDir != "" {
+			_ = os.RemoveAll(s.userDataDir)
+		}
+	})
+}
+
+// Page is one DevTools page target driven over its own websocket.
+type Page struct {
+	conn *cdpConn
+}
+
+// NewPage opens a fresh about:blank page target and attaches to it.
+func (s *Session) NewPage(ctx context.Context) (*Page, error) {
+	wsURL, err := newPageTarget(ctx, s.httpBase)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := dialCDP(wsURL)
+	if err != nil {
+		return nil, err
+	}
+	return &Page{conn: conn}, nil
+}
+
+// Close disconnects from the page target.
+func (p *Page) Close() { p.conn.close() }
+
+// Navigate sends Page.navigate to rawURL.
+func (p *Page) Navigate(ctx context.Context, rawURL string) error {
+	_, err := p.conn.call(ctx, "Page.navigate", map[string]any{"url": rawURL})
+	return err
+}
+
+// Eval evaluates a JS expression (promises are awaited) and returns the string result.
+func (p *Page) Eval(ctx context.Context, expr string) (string, error) {
+	return p.conn.evalString(ctx, expr)
+}
+
+// SetViewport overrides the page's device metrics (width x height, scale 1).
+func (p *Page) SetViewport(ctx context.Context, width, height int) error {
+	if width <= 0 || height <= 0 {
+		return nil
+	}
+	_, err := p.conn.call(ctx, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width": width, "height": height, "deviceScaleFactor": 1, "mobile": false,
+	})
+	return err
+}
+
+// WaitReady polls document.readyState until "complete".
+func (p *Page) WaitReady(ctx context.Context) error {
+	for i := 0; i < 200; i++ {
+		if state, err := p.Eval(ctx, "document.readyState"); err == nil && state == "complete" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("page did not reach readyState=complete")
+}
+
+// WaitFor polls a JS boolean expression until it evaluates to true.
+func (p *Page) WaitFor(ctx context.Context, expr string) error {
+	for i := 0; i < 400; i++ {
+		if v, err := p.Eval(ctx, "Boolean("+expr+")"); err == nil && v == "true" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("condition never became true: %s", expr)
+}
+
+// WaitFrames waits for two animation frames so canvas drawing can settle.
+func (p *Page) WaitFrames(ctx context.Context) error {
+	_, err := p.Eval(ctx, "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r('ok'))))")
+	return err
+}
+
+// Screenshot captures the viewport as png (default) or jpeg bytes.
+func (p *Page) Screenshot(ctx context.Context, format string) ([]byte, error) {
+	format = strings.ToLower(strings.TrimSpace(format))
+	if format == "" {
+		format = "png"
+	}
+	if format == "jpg" {
+		format = "jpeg"
+	}
+	raw, err := p.conn.call(ctx, "Page.captureScreenshot", map[string]any{"format": format})
+	if err != nil {
+		return nil, err
+	}
+	var out struct {
+		Data string `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	if out.Data == "" {
+		return nil, fmt.Errorf("screenshot returned no data")
+	}
+	return base64.StdEncoding.DecodeString(out.Data)
+}
+
+// ScreenshotCapturesFullViewport is true: screenshots reflect the viewport set
+// via SetViewport.
+const ScreenshotCapturesFullViewport = true
 
 // newPageTarget asks the DevTools HTTP endpoint for a fresh page target and
 // returns its WebSocket debugger URL.
@@ -289,36 +408,29 @@ func Smoke(ctx context.Context, browserPath string, timeout time.Duration) (*Cap
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	s, err := launch(ctx, browserPath)
+	sess, err := Open(ctx, browserPath)
 	if err != nil {
 		return nil, err
 	}
-	defer s.close()
-	wsURL, err := newPageTarget(ctx, s.httpBase)
+	defer sess.Close()
+	page, err := sess.NewPage(ctx)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := dialCDP(wsURL)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.close()
+	defer page.Close()
 	// WebCodecs requires a secure context; about:blank is not one. Load a local
 	// file:// probe page (file URLs are potentially trustworthy in Chromium).
-	probePath := filepath.Join(s.userDataDir, "probe.html")
+	probePath := filepath.Join(sess.UserDataDir(), "probe.html")
 	if err := os.WriteFile(probePath, []byte("<!doctype html><meta charset=\"utf-8\"><title>vivat probe</title>"), 0o600); err != nil {
 		return nil, err
 	}
-	if _, err := conn.call(ctx, "Page.navigate", map[string]any{"url": fileURL(probePath)}); err != nil {
+	if err := page.Navigate(ctx, FileURL(probePath)); err != nil {
 		return nil, err
 	}
-	for i := 0; i < 100; i++ {
-		if state, err := conn.evalString(ctx, "document.readyState"); err == nil && state == "complete" {
-			break
-		}
-		time.Sleep(30 * time.Millisecond)
+	if err := page.WaitReady(ctx); err != nil {
+		return nil, err
 	}
-	raw, err := conn.evalString(ctx, probeScript)
+	raw, err := page.Eval(ctx, probeScript)
 	if err != nil {
 		return nil, err
 	}
@@ -329,13 +441,11 @@ func Smoke(ctx context.Context, browserPath string, timeout time.Duration) (*Cap
 	return &caps, nil
 }
 
-// fileURL converts an absolute path to a file:// URL (Windows drive paths too).
-func fileURL(abs string) string {
+// FileURL converts an absolute path to a file:// URL (Windows drive paths too).
+func FileURL(abs string) string {
 	p := filepath.ToSlash(abs)
 	if strings.HasPrefix(p, "/") {
 		return "file://" + p
 	}
 	return "file:///" + p
 }
-
-var _ = net.JoinHostPort

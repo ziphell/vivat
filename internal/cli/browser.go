@@ -3,14 +3,17 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/browser"
+	"github.com/vivat-ai/vivat/internal/render"
 )
 
 func cmdBrowser(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat browser status|path|smoke|install [--json]")
+		fmt.Fprintln(e.err, "usage: vivat browser status|path|smoke|shot|install [--json]")
 		return ExitUsage
 	}
 	switch args[0] {
@@ -64,6 +67,59 @@ func cmdBrowser(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "browser: %s\nua: %s\nWebCodecs: VideoEncoder=%v AudioEncoder=%v H.264=%v AAC=%v OffscreenCanvas=%v\n",
 			info.Path, caps.UA, caps.VideoEncoder, caps.AudioEncoder, caps.H264, caps.AAC, caps.OffscreenCanvas)
+		return ExitOK
+	case "shot":
+		fs := newFlagSet("browser shot")
+		out := fs.String("out", "", "output image path (default shot.png)")
+		width := fs.Int("width", 1280, "viewport width")
+		height := fs.Int("height", 720, "viewport height")
+		format := fs.String("format", "png", "output format: png|jpeg")
+		waitJS := fs.String("wait-js", "", "JS boolean expression to wait for before capture")
+		timeoutFlag := fs.Duration("timeout", 45*time.Second, "render timeout")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitUsage
+		}
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat browser shot <file.html> [--out out.png] [--width N --height N] [--format png|jpeg] [--wait-js EXPR]")
+			return ExitUsage
+		}
+		host, err := render.New()
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		defer host.Close()
+		data, err := host.RenderHTML(context.Background(), render.ShotOptions{
+			HTMLPath: rest[0], Width: *width, Height: *height, Format: *format, WaitJS: *waitJS, Timeout: *timeoutFlag,
+		})
+		if err != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-browser-shot@1", map[string]any{"ok": false, "error": err.Error()})
+			} else {
+				fmt.Fprintln(e.err, "shot failed:", err)
+			}
+			return ExitError
+		}
+		target := strings.TrimSpace(*out)
+		if target == "" {
+			ext := ".png"
+			if strings.EqualFold(*format, "jpeg") || strings.EqualFold(*format, "jpg") {
+				ext = ".jpg"
+			}
+			target = "shot" + ext
+		}
+		if err := os.WriteFile(target, data, 0o644); err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-browser-shot@1", map[string]any{"ok": true, "out": target, "bytes": len(data), "width": *width, "height": *height})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "wrote %s (%d bytes, %dx%d)\n", target, len(data), *width, *height)
 		return ExitOK
 	case "install":
 		fs := newFlagSet("browser install")

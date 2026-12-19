@@ -52,6 +52,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdProvider(e, args[1:])
 	case "config":
 		return cmdConfig(e, args[1:])
+	case "tools":
+		return cmdTools(e, args[1:])
+	case "mcp":
+		return cmdMCP(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
 	case "gen":
@@ -79,6 +83,8 @@ Core commands:
   protocol list|show <id>   Inspect bundled generation protocols
   provider add|list|show|test|remove   Configure BYOK providers ("channels")
   config show [--json]      Show the redacted local config
+  tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
+  mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
   models list [--json]      List models available on configured providers
   gen image|video|audio|transcription [flags]  Generate media
   task list|show <id>       Inspect generation jobs

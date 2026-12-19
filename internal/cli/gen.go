@@ -2,14 +2,10 @@ package cli
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"mime"
-	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -87,17 +83,17 @@ func cmdGen(e *env, args []string) int {
 		}
 		text = strings.TrimSpace(string(data))
 	}
-	imageRefs, err := resolveMediaRefs(refs, "image")
+	imageRefs, err := gen.ResolveMediaRefs(refs, "image")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	videoRefList, err := resolveMediaRefs(videoRefs, "video")
+	videoRefList, err := gen.ResolveMediaRefs(videoRefs, "video")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	audioRefList, err := resolveMediaRefs(audioRefs, "audio")
+	audioRefList, err := gen.ResolveMediaRefs(audioRefs, "audio")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
@@ -194,75 +190,6 @@ func resultJob(r *gen.Result) *jobs.Job {
 		return nil
 	}
 	return r.Job
-}
-
-func resolveMediaRefs(values []string, kind string) ([]protocol.MediaReference, error) {
-	out := make([]protocol.MediaReference, 0, len(values))
-	for i, raw := range values {
-		ref, err := resolveMediaRef(raw, kind)
-		if err != nil {
-			return nil, err
-		}
-		ref.Order = i
-		out = append(out, ref)
-	}
-	return out, nil
-}
-
-func resolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return protocol.MediaReference{}, fmt.Errorf("empty %s reference", kind)
-	}
-	if strings.HasPrefix(value, "asset:") {
-		id := strings.TrimPrefix(value, "asset:")
-		store := assets.NewStore(config.Home())
-		data, err := store.Read(id)
-		if err != nil {
-			return protocol.MediaReference{}, err
-		}
-		asset, err := store.Get(id)
-		if err != nil {
-			return protocol.MediaReference{}, err
-		}
-		mimeType := asset.Mime
-		if mimeType == "" {
-			mimeType = http.DetectContentType(data)
-		}
-		return protocol.MediaReference{
-			Kind:     kind,
-			MIMEType: mimeType,
-			Name:     id,
-			DataURL:  encodeDataURL(mimeType, data),
-		}, nil
-	}
-	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
-		return protocol.MediaReference{Kind: kind, URL: value}, nil
-	}
-	data, err := os.ReadFile(value)
-	if err != nil {
-		return protocol.MediaReference{}, err
-	}
-	mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(value)))
-	if idx := strings.Index(mimeType, ";"); idx >= 0 {
-		mimeType = mimeType[:idx]
-	}
-	if mimeType == "" {
-		mimeType = http.DetectContentType(data)
-	}
-	return protocol.MediaReference{
-		Kind:     kind,
-		MIMEType: mimeType,
-		Name:     filepath.Base(value),
-		DataURL:  encodeDataURL(mimeType, data),
-	}, nil
-}
-
-func encodeDataURL(mimeType string, data []byte) string {
-	if mimeType == "" {
-		mimeType = http.DetectContentType(data)
-	}
-	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
 }
 
 func parseJSONOrString(value string) any {

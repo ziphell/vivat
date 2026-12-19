@@ -1,0 +1,258 @@
+// Package toolbox defines vivat's MCP tool catalog and the pack (toolset)
+// model: every tool belongs to exactly one core pack; composite packs bundle
+// core packs; platforms (cli / mcp / webui) pick a default pack list.
+package toolbox
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Tool is one MCP tool definition.
+type Tool struct {
+	Name         string         `json:"name"`
+	Pack         string         `json:"pack"`
+	Title        string         `json:"title,omitempty"`
+	Description  string         `json:"description"`
+	InputSchema  map[string]any `json:"inputSchema"`
+	WritesConfig bool           `json:"writesConfig,omitempty"`
+}
+
+type object = map[string]any
+
+func schema(props object, required ...string) map[string]any {
+	out := map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	if len(required) > 0 {
+		out["required"] = required
+	}
+	return out
+}
+
+func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+func boolProp(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+func intProp(desc string) map[string]any {
+	return map[string]any{"type": "integer", "description": desc}
+}
+func arrOf(item string, desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": item}, "description": desc}
+}
+
+// Catalog returns the canonical tool list in fixed order.
+func Catalog() []Tool {
+	return []Tool{
+		{
+			Name:  "vivat_generate",
+			Pack:  "generate",
+			Title: "Generate media",
+			Description: "Run a media generation job (image / video / audio / transcription) through a configured provider " +
+				"and return the stored asset ids. Use dry_run=true to inspect the outgoing request without sending it.",
+			InputSchema: schema(object{
+				"capability":       map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription"}, "description": "what to generate"},
+				"provider":         str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
+				"model":            str("model id, or <provider>/<model>"),
+				"prompt":           str("prompt text (or transcript for transcription)"),
+				"image_refs":       arrOf("string", "image references: local path | URL | asset:<id>"),
+				"video_refs":       arrOf("string", "video references: local path | URL | asset:<id>"),
+				"audio_refs":       arrOf("string", "audio references: local path | URL | asset:<id>"),
+				"aspect_ratio":     str("aspect ratio, e.g. 16:9"),
+				"resolution":       str("resolution tier, e.g. 1080p / 2K"),
+				"quality":          str("quality tier"),
+				"duration":         intProp("duration in seconds (video/audio)"),
+				"count":            intProp("number of images"),
+				"generate_audio":   boolProp("generate audio track (video)"),
+				"watermark":        boolProp("request watermark where supported"),
+				"provider_options": map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
+				"extra":            map[string]any{"type": "object", "description": "extra request fields (request.extra.*)"},
+				"dry_run":          boolProp("return the request plan without sending it"),
+			}, "capability"),
+		},
+		{
+			Name:        "vivat_task",
+			Pack:        "tasks",
+			Title:       "Inspect jobs",
+			Description: "List generation jobs or show one job record (status, provider/model, resulting asset ids, error).",
+			InputSchema: schema(object{
+				"action": map[string]any{"type": "string", "enum": []string{"list", "show"}, "description": "list or show"},
+				"id":     str("job id (for show)"),
+			}, "action"),
+		},
+		{
+			Name:        "vivat_asset",
+			Pack:        "assets",
+			Title:       "Inspect assets",
+			Description: "List assets in the local content-addressed library or show one asset's metadata (id, mediaType, mime, size, sha256, provenance).",
+			InputSchema: schema(object{
+				"action": map[string]any{"type": "string", "enum": []string{"list", "show"}, "description": "list or show"},
+				"id":     str("asset id (for show), e.g. asset_ab12cd34ef56"),
+			}, "action"),
+		},
+		{
+			Name:        "vivat_models",
+			Pack:        "models",
+			Title:       "List models",
+			Description: "List models available on configured providers (ids are <provider>/<model>), optionally filtered by capability or model name.",
+			InputSchema: schema(object{
+				"capability": str("filter by capability (image|video|audio|transcription|text)"),
+				"model":      str("filter by model name"),
+			}),
+		},
+		{
+			Name:         "vivat_config",
+			Pack:         "config",
+			Title:        "Configure providers",
+			Description:  "Inspect or edit vivat configuration: provider list/show/test/add/remove and config show. Writes require tools.allowConfig=true; secrets should be passed as key_env (environment variable name), not as literal keys.",
+			WritesConfig: true,
+			InputSchema: schema(object{
+				"action": map[string]any{"type": "string",
+					"enum":        []string{"config_show", "provider_list", "provider_show", "provider_test", "provider_add", "provider_remove"},
+					"description": "what to do"},
+				"id":            str("provider instance id"),
+				"protocol":      str("protocol manifest id (for provider_add, defaults to id)"),
+				"key_env":       str("name of an environment variable holding the API key (preferred over key)"),
+				"key":           str("literal API key (avoid; visible in tool arguments)"),
+				"base_url":      str("override provider base URL"),
+				"models":        arrOf("string", "replace the provider's model allowlist"),
+				"add_models":    arrOf("string", "add models to the allowlist"),
+				"remove_models": arrOf("string", "remove models from the allowlist"),
+				"headers":       map[string]any{"type": "object", "description": "extra headers"},
+				"defaults":      map[string]any{"type": "object", "description": "capability -> default model"},
+			}, "action"),
+		},
+		{
+			Name:        "vivat_doctor",
+			Pack:        "doctor",
+			Title:       "Diagnose environment",
+			Description: "Check the local environment (config, bundled manifests, catalog, browser) and report problems.",
+			InputSchema: schema(object{}),
+		},
+	}
+}
+
+// CorePacks maps each core pack to the tools it owns. Every tool belongs to
+// exactly one core pack.
+var corePacks = map[string][]string{
+	"generate": {"vivat_generate"},
+	"tasks":    {"vivat_task"},
+	"assets":   {"vivat_asset"},
+	"models":   {"vivat_models"},
+	"config":   {"vivat_config"},
+	"doctor":   {"vivat_doctor"},
+}
+
+// CompositePacks bundle core packs. "all" and "*" expand to every core pack.
+var compositePacks = map[string][]string{
+	"core":         {"generate", "tasks", "assets", "models"},
+	"image-studio": {"generate", "tasks", "assets", "models"},
+	"video-editor": {"generate", "tasks", "assets", "models", "doctor"},
+	"all":          {"generate", "tasks", "assets", "models", "config", "doctor"},
+}
+
+// DefaultPlatformPacks is the default pack list per entry point.
+var DefaultPlatformPacks = map[string][]string{
+	"cli":   {"all"},
+	"mcp":   {"core"},
+	"webui": {"all"},
+}
+
+// PackNames lists every pack name (core + composite) sorted.
+func PackNames() []string {
+	seen := map[string]bool{}
+	for name := range corePacks {
+		seen[name] = true
+	}
+	for name := range compositePacks {
+		seen[name] = true
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Resolve expands a pack list (pack names and/or tool names, "all" / "*")
+// into a deduplicated, ordered tool list, then filters out disabled tools.
+// Config-write gating is not applied here: vivat_config stays listed and
+// enforces allowConfig on write actions.
+func Resolve(packs []string, disabled []string) ([]Tool, error) {
+	byName := map[string]Tool{}
+	for _, t := range Catalog() {
+		byName[t.Name] = t
+	}
+	disabledSet := map[string]bool{}
+	for _, d := range disabled {
+		disabledSet[strings.TrimSpace(d)] = true
+	}
+	selected := map[string]bool{}
+	var expand func(name string, stack map[string]bool) error
+	expand = func(name string, stack map[string]bool) error {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return nil
+		}
+		if name == "all" || name == "*" {
+			for core := range corePacks {
+				if err := expand(core, stack); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		if stack[name] {
+			return fmt.Errorf("pack cycle at %q", name)
+		}
+		if members, ok := compositePacks[name]; ok {
+			stack[name] = true
+			for _, m := range members {
+				if err := expand(m, stack); err != nil {
+					return err
+				}
+			}
+			delete(stack, name)
+			return nil
+		}
+		if members, ok := corePacks[name]; ok {
+			for _, t := range members {
+				if !disabledSet[t] {
+					selected[t] = true
+				}
+			}
+			return nil
+		}
+		if _, ok := byName[name]; ok {
+			if !disabledSet[name] {
+				selected[name] = true
+			}
+			return nil
+		}
+		return fmt.Errorf("unknown pack or tool %q (see `vivat tools ls`)", name)
+	}
+	for _, p := range packs {
+		if err := expand(p, map[string]bool{}); err != nil {
+			return nil, err
+		}
+	}
+	// Return in canonical catalog order.
+	out := make([]Tool, 0, len(selected))
+	for _, t := range Catalog() {
+		if selected[t.Name] {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// SchemaBytes returns the serialized size of a tool's name, description and
+// input schema — the fixed prompt-cache prefix cost of advertising it.
+func SchemaBytes(t Tool) int {
+	total := len(t.Name) + len(t.Description)
+	if raw, err := json.Marshal(t.InputSchema); err == nil {
+		total += len(raw)
+	}
+	return total
+}

@@ -1,0 +1,97 @@
+// Package doctor runs vivat's local environment checks.
+package doctor
+
+import (
+	"context"
+	"fmt"
+	"os"
+
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/providercatalog"
+	"github.com/vivat-ai/vivat/internal/version"
+)
+
+// Check is one diagnostic result.
+type Check struct {
+	Name   string `json:"name"`
+	Status string `json:"status"` // ok | warn | fail
+	Detail string `json:"detail"`
+}
+
+// RunChecks runs all environment checks.
+func RunChecks() []Check {
+	checks := []Check{{Name: "version", Status: "ok", Detail: version.Version}}
+
+	home := config.Home()
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		checks = append(checks, Check{Name: "home", Status: "fail", Detail: fmt.Sprintf("%s: %v", home, err)})
+	} else if err := probeWritable(home); err != nil {
+		checks = append(checks, Check{Name: "home", Status: "fail", Detail: fmt.Sprintf("%s: %v", home, err)})
+	} else {
+		checks = append(checks, Check{Name: "home", Status: "ok", Detail: home})
+	}
+
+	cfg, err := config.Load()
+	switch {
+	case err != nil:
+		checks = append(checks, Check{Name: "config", Status: "fail", Detail: err.Error()})
+	case len(cfg.Providers) == 0:
+		checks = append(checks, Check{Name: "config", Status: "warn", Detail: config.Path() + " — no provider configured yet"})
+	default:
+		checks = append(checks, Check{Name: "config", Status: "ok", Detail: fmt.Sprintf("%s — %d provider(s)", config.Path(), len(cfg.Providers))})
+	}
+
+	plugins, providers, failures := loadManifests()
+	if failures > 0 {
+		checks = append(checks, Check{Name: "manifests", Status: "fail",
+			Detail: fmt.Sprintf("%d plugins, %d failed to load", plugins, failures)})
+	} else {
+		checks = append(checks, Check{Name: "manifests", Status: "ok",
+			Detail: fmt.Sprintf("%d bundled plugins, %d providers", plugins, providers)})
+	}
+
+	snap := providercatalog.NewSource(home, nil).Get(context.Background())
+	if snap.Catalog == nil {
+		checks = append(checks, Check{Name: "catalog", Status: "fail", Detail: "provider catalog unavailable: " + snap.LastError})
+	} else {
+		checks = append(checks, Check{Name: "catalog", Status: "ok",
+			Detail: fmt.Sprintf("%d providers (%s)", len(snap.Catalog.Providers), snap.State)})
+	}
+
+	if cfg != nil && len(cfg.Providers) > 0 {
+		checks = append(checks, Check{Name: "providers", Status: "ok", Detail: fmt.Sprintf("%d configured", len(cfg.Providers))})
+	}
+
+	checks = append(checks, Check{Name: "browser", Status: "warn", Detail: "browser management is not available in this build yet"})
+	return checks
+}
+
+func loadManifests() (plugins, providers, failures int) {
+	list, err := manifests.List()
+	if err != nil {
+		return 0, 0, 1
+	}
+	for _, m := range list {
+		plugins++
+		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
+		if err != nil {
+			failures++
+			continue
+		}
+		providers += len(adapters)
+	}
+	return plugins, providers, failures
+}
+
+func probeWritable(dir string) error {
+	f, err := os.CreateTemp(dir, ".doctor-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return nil
+}

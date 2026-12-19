@@ -1,0 +1,601 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/doctor"
+	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/protocol"
+)
+
+// BuildHandlers returns the tool handlers for the fixed tool catalog.
+func BuildHandlers() map[string]Handler {
+	return map[string]Handler{
+		"vivat_generate": handleGenerate,
+		"vivat_task":     handleTask,
+		"vivat_asset":    handleAsset,
+		"vivat_models":   handleModels,
+		"vivat_config":   handleConfig,
+		"vivat_doctor":   handleDoctor,
+	}
+}
+
+func jsonPayload(format string, fields map[string]any) string {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	fields["format"] = format
+	data, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Sprintf(`{"error":%q}`, err.Error())
+	}
+	return string(data)
+}
+
+func argString(args map[string]any, key string) string {
+	v, _ := args[key].(string)
+	return strings.TrimSpace(v)
+}
+
+func argBool(args map[string]any, key string) bool {
+	v, _ := args[key].(bool)
+	return v
+}
+
+func argInt(args map[string]any, key string) int {
+	switch v := args[key].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	case json.Number:
+		n, _ := v.Int64()
+		return int(n)
+	default:
+		return 0
+	}
+}
+
+func argStringSlice(args map[string]any, key string) []string {
+	raw, ok := args[key].([]any)
+	if !ok {
+		if list, ok := args[key].([]string); ok {
+			return list
+		}
+		return nil
+	}
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func argObject(args map[string]any, key string) map[string]any {
+	obj, _ := args[key].(map[string]any)
+	return obj
+}
+
+func argStringMap(args map[string]any, key string) map[string]string {
+	obj := argObject(args, key)
+	if obj == nil {
+		return nil
+	}
+	out := make(map[string]string, len(obj))
+	for k, v := range obj {
+		if s, ok := v.(string); ok {
+			out[k] = s
+		}
+	}
+	return out
+}
+
+func argProviderOptions(args map[string]any) map[string]map[string]any {
+	obj := argObject(args, "provider_options")
+	if len(obj) == 0 {
+		return nil
+	}
+	out := make(map[string]map[string]any, len(obj))
+	for ns, raw := range obj {
+		if inner, ok := raw.(map[string]any); ok {
+			out[ns] = inner
+		}
+	}
+	return out
+}
+
+func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
+	capStr := strings.ToLower(argString(args, "capability"))
+	var capability protocol.Capability
+	switch capStr {
+	case "image":
+		capability = protocol.CapabilityImage
+	case "video":
+		capability = protocol.CapabilityVideo
+	case "audio", "tts":
+		capability = protocol.CapabilityAudio
+	case "transcription", "asr":
+		capability = protocol.CapabilityTranscription
+	default:
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": fmt.Sprintf("unknown capability %q (image|video|audio|transcription)", capStr)}), true
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
+	imageRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "image_refs"), "image")
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
+	videoRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "video_refs"), "video")
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
+	audioRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "audio_refs"), "audio")
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
+	providerID, modelID, err := gen.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
+	req := gen.Request{
+		Capability:      capability,
+		ProviderID:      providerID,
+		Model:           modelID,
+		Prompt:          argString(args, "prompt"),
+		Images:          imageRefs,
+		Videos:          videoRefs,
+		Audios:          audioRefs,
+		AspectRatio:     argString(args, "aspect_ratio"),
+		Resolution:      argString(args, "resolution"),
+		Quality:         argString(args, "quality"),
+		Duration:        argInt(args, "duration"),
+		ImageCount:      argInt(args, "count"),
+		GenerateAudio:   argBool(args, "generate_audio"),
+		Watermark:       argBool(args, "watermark"),
+		ProviderOptions: argProviderOptions(args),
+		Extra:           argObject(args, "extra"),
+		DryRun:          argBool(args, "dry_run"),
+	}
+	result, err := gen.Run(ctx, cfg, req)
+	fields := map[string]any{}
+	if result != nil {
+		if result.DryRun && result.Plan != nil {
+			fields["dryRun"] = true
+			fields["plan"] = result.Plan
+		}
+		if result.Job != nil {
+			fields["job"] = result.Job
+		}
+		if len(result.Assets) > 0 {
+			fields["assets"] = result.Assets
+		}
+		if result.Status != "" {
+			fields["status"] = string(result.Status)
+		}
+		if len(result.Usage) > 0 {
+			fields["usage"] = result.Usage
+		}
+	}
+	if err != nil {
+		fields["error"] = err.Error()
+		return jsonPayload("vivat.mcp-generate@1", fields), true
+	}
+	return jsonPayload("vivat.mcp-generate@1", fields), false
+}
+
+func handleTask(_ context.Context, args map[string]any) (string, bool) {
+	store := jobs.NewStore(config.Home())
+	switch argString(args, "action") {
+	case "list":
+		list, err := store.List()
+		if err != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
+		}
+		if list == nil {
+			list = []jobs.Job{}
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"count": len(list), "tasks": list}), false
+	case "show":
+		id := argString(args, "id")
+		if id == "" {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action show"}), true
+		}
+		job, err := store.Load(id)
+		if err != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"task": job}), false
+	default:
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show)", argString(args, "action"))}), true
+	}
+}
+
+func handleAsset(_ context.Context, args map[string]any) (string, bool) {
+	store := assets.NewStore(config.Home())
+	switch argString(args, "action") {
+	case "list":
+		list, err := store.List()
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
+		}
+		if list == nil {
+			list = []assets.Asset{}
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"count": len(list), "assets": list}), false
+	case "show":
+		id := argString(args, "id")
+		if id == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id is required for action show"}), true
+		}
+		asset, err := store.Get(id)
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"asset": asset}), false
+	default:
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show)", argString(args, "action"))}), true
+	}
+}
+
+type mcpModelView struct {
+	ID                string   `json:"id"`
+	Provider          string   `json:"provider"`
+	Model             string   `json:"model"`
+	Protocol          string   `json:"protocol"`
+	Capabilities      []string `json:"capabilities,omitempty"`
+	RequiresPublicURL bool     `json:"requiresPublicUrl"`
+}
+
+func handleModels(_ context.Context, args map[string]any) (string, bool) {
+	cfg, err := config.Load()
+	if err != nil {
+		return jsonPayload("vivat.mcp-models@1", map[string]any{"error": err.Error()}), true
+	}
+	wantCap := strings.TrimSpace(argString(args, "capability"))
+	wantModel := strings.TrimSpace(argString(args, "model"))
+	type protoInfo struct {
+		caps      []protocol.Capability
+		publicURL bool
+	}
+	cache := map[string]protoInfo{}
+	info := func(proto string) protoInfo {
+		if cached, ok := cache[proto]; ok {
+			return cached
+		}
+		var out protoInfo
+		if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
+			out.caps = adapter.Metadata().Categories
+			out.publicURL = adapter.Metadata().RequiresPublicMediaURLs
+		}
+		cache[proto] = out
+		return out
+	}
+	ids := make([]string, 0, len(cfg.Providers))
+	for id := range cfg.Providers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	entries := make([]mcpModelView, 0)
+	for _, id := range ids {
+		p := cfg.Providers[id]
+		proto := p.Protocol
+		if proto == "" {
+			proto = id
+		}
+		pi := info(proto)
+		caps := make([]string, 0, len(pi.caps))
+		for _, c := range pi.caps {
+			caps = append(caps, string(c))
+		}
+		for _, m := range p.Models {
+			if wantModel != "" && m != wantModel {
+				continue
+			}
+			if wantCap != "" {
+				matched := false
+				for _, c := range caps {
+					if c == wantCap {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+			}
+			entries = append(entries, mcpModelView{
+				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto,
+				Capabilities: caps, RequiresPublicURL: pi.publicURL,
+			})
+		}
+	}
+	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries}), false
+}
+
+func handleDoctor(_ context.Context, _ map[string]any) (string, bool) {
+	checks := doctor.RunChecks()
+	ok := true
+	for _, c := range checks {
+		if c.Status == "fail" {
+			ok = false
+			break
+		}
+	}
+	return jsonPayload("vivat.mcp-doctor@1", map[string]any{"ok": ok, "checks": checks}), false
+}
+
+func mcpProtocolExists(id string) bool {
+	list, err := manifests.List()
+	if err != nil {
+		return false
+	}
+	type providerShape struct {
+		ID string `json:"id"`
+	}
+	for _, m := range list {
+		if m.ID == id {
+			return true
+		}
+		var shape struct {
+			Contributes struct {
+				Providers []providerShape `json:"providers"`
+			} `json:"contributes"`
+		}
+		if json.Unmarshal(m.Data, &shape) == nil {
+			for _, p := range shape.Contributes.Providers {
+				if p.ID == id {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+type mcpProviderView struct {
+	ID       string            `json:"id"`
+	Protocol string            `json:"protocol"`
+	BaseURL  string            `json:"baseUrl,omitempty"`
+	Models   []string          `json:"models,omitempty"`
+	Defaults map[string]string `json:"defaults,omitempty"`
+	APIKey   string            `json:"apiKey,omitempty"`
+}
+
+func redactedProviderView(cfg *config.Config, id string) mcpProviderView {
+	p := cfg.Providers[id]
+	key := ""
+	if strings.TrimSpace(p.APIKey) != "" {
+		key = "<redacted>"
+	}
+	return mcpProviderView{ID: id, Protocol: p.Protocol, BaseURL: p.BaseURL, Models: p.Models, Defaults: p.Defaults, APIKey: key}
+}
+
+func providerTestChecks(cfg *config.Config, id string) ([]doctor.Check, bool) {
+	p, ok := cfg.Providers[id]
+	if !ok {
+		return []doctor.Check{{Name: "provider", Status: "fail", Detail: fmt.Sprintf("provider %q is not configured", id)}}, false
+	}
+	proto := strings.TrimSpace(p.Protocol)
+	if proto == "" {
+		proto = id
+	}
+	checks := make([]doctor.Check, 0, 3)
+	adapter, err := gen.LoadAdapter(proto, "")
+	if err != nil {
+		checks = append(checks, doctor.Check{Name: "protocol", Status: "fail", Detail: err.Error()})
+	} else {
+		md := adapter.Metadata()
+		checks = append(checks, doctor.Check{Name: "protocol", Status: "ok", Detail: md.ID})
+		authType := strings.ToLower(strings.TrimSpace(md.Auth.Type))
+		if authType == "" || authType == "none" {
+			checks = append(checks, doctor.Check{Name: "credential", Status: "ok", Detail: "no credential required"})
+		} else if strings.TrimSpace(p.APIKey) == "" {
+			checks = append(checks, doctor.Check{Name: "credential", Status: "fail", Detail: "apiKey is missing (auth: " + md.Auth.Type + ")"})
+		} else {
+			checks = append(checks, doctor.Check{Name: "credential", Status: "ok", Detail: "apiKey present"})
+		}
+	}
+	baseURL := strings.TrimSpace(p.BaseURL)
+	if baseURL == "" && adapter != nil {
+		baseURL = manifests.DefaultBaseURL(proto)
+	}
+	if baseURL == "" {
+		checks = append(checks, doctor.Check{Name: "baseUrl", Status: "fail", Detail: "no base URL configured"})
+	} else {
+		checks = append(checks, doctor.Check{Name: "baseUrl", Status: "ok", Detail: baseURL})
+	}
+	okAll := true
+	for _, c := range checks {
+		if c.Status == "fail" {
+			okAll = false
+		}
+	}
+	return checks, okAll
+}
+
+func handleConfig(_ context.Context, args map[string]any) (string, bool) {
+	cfg, err := config.Load()
+	if err != nil {
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"error": err.Error()}), true
+	}
+	action := argString(args, "action")
+	fail := func(msg string) (string, bool) {
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"error": msg}), true
+	}
+	switch action {
+	case "config_show":
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"path": config.Path(), "config": cfg.Redacted()}), false
+	case "provider_list":
+		ids := make([]string, 0, len(cfg.Providers))
+		for id := range cfg.Providers {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		views := make([]mcpProviderView, 0, len(ids))
+		for _, id := range ids {
+			views = append(views, redactedProviderView(cfg, id))
+		}
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"count": len(views), "providers": views}), false
+	case "provider_show":
+		id := argString(args, "id")
+		if id == "" {
+			return fail("id is required")
+		}
+		if _, ok := cfg.Providers[id]; !ok {
+			return fail(fmt.Sprintf("provider %q is not configured", id))
+		}
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"provider": redactedProviderView(cfg, id)}), false
+	case "provider_test":
+		id := argString(args, "id")
+		if id == "" {
+			return fail("id is required")
+		}
+		checks, okAll := providerTestChecks(cfg, id)
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"id": id, "ok": okAll, "checks": checks}), !okAll
+	case "provider_add":
+		if !cfg.Tools.AllowConfig {
+			return fail("config writes are disabled: set tools.allowConfig=true in ~/.vivat/config.json to let agents add/remove providers")
+		}
+		id, created, err := addProviderFromArgs(cfg, args)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"id": id, "created": created, "provider": redactedProviderView(cfg, id)}), false
+	case "provider_remove":
+		if !cfg.Tools.AllowConfig {
+			return fail("config writes are disabled: set tools.allowConfig=true in ~/.vivat/config.json to let agents add/remove providers")
+		}
+		id := argString(args, "id")
+		if id == "" {
+			return fail("id is required")
+		}
+		if _, ok := cfg.Providers[id]; !ok {
+			return fail(fmt.Sprintf("provider %q is not configured", id))
+		}
+		delete(cfg.Providers, id)
+		if err := config.Save(cfg); err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-config@1", map[string]any{"removed": id}), false
+	default:
+		return fail(fmt.Sprintf("unknown action %q", action))
+	}
+}
+
+func addProviderFromArgs(cfg *config.Config, args map[string]any) (string, bool, error) {
+	id := argString(args, "id")
+	if id == "" {
+		return "", false, errors.New("id is required")
+	}
+	if cfg.Providers == nil {
+		cfg.Providers = map[string]config.Provider{}
+	}
+	existing, exists := cfg.Providers[id]
+	proto := strings.TrimSpace(argString(args, "protocol"))
+	if proto == "" {
+		if exists && strings.TrimSpace(existing.Protocol) != "" {
+			proto = existing.Protocol
+		} else {
+			proto = id
+		}
+	}
+	if !mcpProtocolExists(proto) {
+		return "", false, fmt.Errorf("protocol %q not found (see vivat protocol list)", proto)
+	}
+	key := argString(args, "key")
+	if key == "" {
+		if envName := argString(args, "key_env"); envName != "" {
+			key = strings.TrimSpace(os.Getenv(envName))
+			if key == "" {
+				return "", false, fmt.Errorf("environment variable %s is not set", envName)
+			}
+		}
+	}
+	if !exists && key == "" {
+		return "", false, errors.New("key_env (or key) is required for a new provider")
+	}
+	p := existing
+	p.Protocol = proto
+	if key != "" {
+		p.APIKey = key
+	}
+	if base := argString(args, "base_url"); base != "" {
+		p.BaseURL = base
+	}
+	if models := argStringSlice(args, "models"); len(models) > 0 {
+		p.Models = dedupeList(models)
+	}
+	for _, m := range argStringSlice(args, "add_models") {
+		m = strings.TrimSpace(m)
+		if m != "" && !containsList(p.Models, m) {
+			p.Models = append(p.Models, m)
+		}
+	}
+	if removes := argStringSlice(args, "remove_models"); len(removes) > 0 {
+		kept := make([]string, 0, len(p.Models))
+		for _, m := range p.Models {
+			if !containsList(removes, m) {
+				kept = append(kept, m)
+			}
+		}
+		p.Models = kept
+	}
+	if headers := argStringMap(args, "headers"); len(headers) > 0 {
+		if p.Headers == nil {
+			p.Headers = map[string]string{}
+		}
+		for k, v := range headers {
+			p.Headers[k] = v
+		}
+	}
+	if defaults := argStringMap(args, "defaults"); len(defaults) > 0 {
+		if p.Defaults == nil {
+			p.Defaults = map[string]string{}
+		}
+		for k, v := range defaults {
+			p.Defaults[k] = v
+		}
+	}
+	cfg.Providers[id] = p
+	if err := config.Save(cfg); err != nil {
+		return "", false, err
+	}
+	return id, !exists, nil
+}
+
+func containsList(list []string, target string) bool {
+	for _, v := range list {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupeList(values []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
+}

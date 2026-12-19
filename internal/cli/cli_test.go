@@ -236,3 +236,53 @@ func TestProviderConfigFlow(t *testing.T) {
 		t.Fatalf("config show: exit %d out=%s", code, out)
 	}
 }
+
+func TestToolsAndMCPConfig(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, errOut := runCli("tools", "ls", "--json")
+	if code != ExitOK {
+		t.Fatalf("tools ls: exit %d: %s", code, errOut)
+	}
+	var payload struct {
+		Format  string   `json:"format"`
+		Packs   []string `json:"packs"`
+		Enabled int      `json:"enabled"`
+		Tools   []struct {
+			Name    string `json:"name"`
+			Enabled bool   `json:"enabled"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("bad tools json: %v\n%s", err, out)
+	}
+	if payload.Format != "vivat.cli-tools@1" || payload.Enabled != 4 {
+		t.Fatalf("mcp default should expose core (4): %+v", payload)
+	}
+	if code, out, _ := runCli("tools", "ls", "--platform", "cli", "--json"); code != ExitOK || !strings.Contains(out, `"enabled": 6`) {
+		t.Fatalf("cli platform should expose all 6: %s", out)
+	}
+	if code, out, _ := runCli("tools", "packs", "--json"); code != ExitOK || !strings.Contains(out, "image-studio") || !strings.Contains(out, "vivat_generate") {
+		t.Fatalf("tools packs: %s", out)
+	}
+	if code, out, _ := runCli("tools", "size", "--json"); code != ExitOK || !strings.Contains(out, `"allBytes"`) {
+		t.Fatalf("tools size: %s", out)
+	}
+	if code, out, _ := runCli("mcp", "--list-tools"); code != ExitOK || !strings.Contains(out, "vivat_generate") || strings.Contains(out, "vivat_doctor") {
+		t.Fatalf("mcp --list-tools (core): %q", out)
+	}
+	if code, out, _ := runCli("mcp", "--pack", "all", "--list-tools"); code != ExitOK || !strings.Contains(out, "vivat_doctor") {
+		t.Fatalf("mcp --pack all --list-tools: %q", out)
+	}
+	code, out, errOut = runCli("mcp", "--print-config", "claude")
+	if code != ExitOK || !strings.Contains(out, "mcpServers") || !strings.Contains(out, "vivat") {
+		t.Fatalf("mcp --print-config claude: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, _ := runCli("mcp", "--print-config", "codex"); code != ExitOK || !strings.Contains(out, "[mcp_servers.vivat]") {
+		t.Fatalf("mcp --print-config codex: %s", out)
+	}
+}

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Tool surface & MCP (P2a): `internal/toolbox` catalog (6 tools, each in one core pack:
+  generate/tasks/assets/models/config/doctor), composite packs (`core`, `image-studio`,
+  `video-editor`, `all`), `platformPacks` in config (cli/webui=all, mcp=core),
+  `vivat tools ls|size|packs [--platform] [--json]` (schema byte budget),
+  `vivat mcp [--pack|--toolsets|--tools]` stdio JSON-RPC server (initialize /
+  tools/list / tools/call), `vivat mcp --print-config claude|codex|cursor|json`.
+  MCP config writes (`vivat_config provider_add/remove`) are gated on
+  `tools.allowConfig=true`; `internal/doctor` now shared by CLI and MCP.
+
 - Provider config for agents: `provider add --key-env <VAR>` (key read from an env
   var, never echoed), `--add-model/--remove-model` without re-supplying the key,
   `vivat provider test <id> [--network] [--json]`, `vivat config show [--json]` (redacted).

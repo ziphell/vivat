@@ -22,6 +22,18 @@ type Config struct {
 	Models    Models              `json:"models,omitempty"`
 	Storage   Storage             `json:"storage,omitempty"`
 	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
+	Tools     ToolsConfig         `json:"tools,omitempty"`
+}
+
+// ToolsConfig controls the tool surface: which packs each entry point exposes,
+// individual tools disabled by the user, and whether MCP callers may edit config.
+type ToolsConfig struct {
+	// PlatformPacks maps a platform (cli | mcp | webui) to pack names or tool names.
+	PlatformPacks map[string][]string `json:"platformPacks,omitempty"`
+	// Disabled lists tool names filtered out everywhere.
+	Disabled []string `json:"disabled,omitempty"`
+	// AllowConfig lets MCP callers add/remove providers through vivat_config.
+	AllowConfig bool `json:"allowConfig,omitempty"`
 }
 
 // Provider is a configured provider instance (影策 "channel"): a user-chosen id

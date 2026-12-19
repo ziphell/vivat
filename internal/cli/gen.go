@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -296,7 +299,7 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls|show|get <id> [--out <path>]")
+		fmt.Fprintln(e.err, "usage: vivat asset ls|show|get <id> [--out <path>] | add <file> [--mime <type>] [--json]")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
@@ -337,6 +340,45 @@ func cmdAsset(e *env, args []string) int {
 		}
 		data, _ := json.MarshalIndent(asset, "", "  ")
 		fmt.Fprintln(e.out, string(data))
+		return ExitOK
+	case "add", "import":
+		fs := newFlagSet("asset add")
+		mimeFlag := fs.String("mime", "", "MIME type override (default: sniffed or from the file extension)")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitUsage
+		}
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat asset add <file> [--mime <type>] [--json]")
+			return ExitUsage
+		}
+		path := rest[0]
+		f, err := os.Open(path)
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		defer f.Close()
+		if info, serr := f.Stat(); serr == nil && info.IsDir() {
+			fmt.Fprintf(e.err, "%s is a directory, not a file\n", path)
+			return ExitError
+		}
+		head := make([]byte, 512)
+		n, _ := io.ReadFull(f, head)
+		head = head[:n]
+		mimeType := assets.GuessMime(*mimeFlag, head, path)
+		asset, err := store.PutReader(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(path)})
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-add@1", map[string]any{"ok": true, "asset": asset})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "%s  %s %s %d bytes  (source: %s)\n", asset.ID, asset.MediaType, asset.Mime, asset.Size, path)
 		return ExitOK
 	case "get":
 		fs := newFlagSet("asset get")

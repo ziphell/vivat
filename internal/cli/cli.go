@@ -110,7 +110,7 @@ Core commands:
   models list [--json]      List models available on configured providers
   gen image|video|audio|transcription [flags]  Generate media
   task list|show <id>       Inspect generation jobs
-  asset list|show|get <id>  Inspect the local asset library
+  asset list|show|get|add   Inspect the local asset library or import a local file (asset add <file>)
   help                      Show this help
 
 Environment:

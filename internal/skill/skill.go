@@ -26,6 +26,7 @@ Version: %s
 ## Core rules
 
 - **Assets are the currency.** Every generated result is stored locally and returned as «asset_<sha…>». Pass assets to later calls as «asset:<id>» — never paste URLs, base64 blobs, or file bytes into prompts or tool arguments.
+- **Import local files with «vivat asset add <file>»** (content-addressed, same bytes → same id; the WebUI Assets page and «POST /api/assets» do the same).
 - **Model identity is «<provider>/<model>»** (e.g. «ark-main/seedream-5-lite»). A bare model name only works when unambiguous.
 - **Secrets stay out of arguments.** Prefer «--key-env <VAR>» (or MCP «key_env») over a literal key; vivat never echoes keys.
 - **Dry-run first when guessing.** «vivat gen … --dry-run» prints the planned request (URL, summarized body) without sending anything.
@@ -44,6 +45,7 @@ vivat gen video --model ark-main/seedance-2.5 --prompt "..." --image-ref asset:<
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
+vivat asset add ./ref.png --json               # import a local file into the library
 
 # timeline: a directory holding index.tlml.html (TLML timeline-source@1)
 vivat timeline create cut --width 1080 --height 1920 --fps 30
@@ -64,6 +66,14 @@ It prints a WebUI URL carrying «?token=…»; «/api/*» (except «/api/health�
 (token file: «$VIVAT_HOME/serve-token»; override with «--token» / «VIVAT_SERVE_TOKEN»;
 «--no-auth» disables it). Cross-origin browser requests and non-loopback «Host» headers
 are refused.
+
+**Public-URL protocols.** Some protocols require fetchable media URLs («requiresPublicUrl»).
+vivat uploads inline references (local files / «asset:<id>») to the configured object
+storage **only for those requests, on demand** — content-addressed, uploaded once per
+sha256, and the URL never leaves the server-side outbound request. Configure it with
+«vivat config set storage.backend oss», then «storage.oss.provider», «.bucket»,
+«.endpoint», «.accessKeyId», «.accessKeySecret» (optionally «.publicBaseUrl», «.pathPrefix»);
+without it, pass an http(s) URL yourself or the request is refused with a clear error.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.

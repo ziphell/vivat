@@ -18,6 +18,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -57,6 +58,7 @@ type Plan struct {
 	ContentType string            `json:"contentType,omitempty"`
 	Body        any               `json:"body,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
+	Notes       []string          `json:"notes,omitempty"`
 }
 
 // Result is the outcome of Run.
@@ -299,6 +301,30 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	gr := buildGenerationRequest(req, adapter, baseURL)
 	h := host.New()
 
+	// Protocols that require public media URLs cannot take inline data URLs:
+	// upload each inline reference to the configured object storage on demand
+	// (sha256-deduplicated, URLs only stay in server-side outbound requests).
+	needsPublic := adapter.Metadata().RequiresPublicMediaURLs
+	inlineRefs := 0
+	if needsPublic {
+		inlineRefs = countInlineRefs(req.Images, req.Videos, req.Audios)
+	}
+	materializeNote := ""
+	if needsPublic && inlineRefs > 0 {
+		if req.DryRun {
+			materializeNote = fmt.Sprintf("protocol %s requires public media URLs: %d inline reference(s) would be uploaded to object storage on demand before sending", adapter.Metadata().ID, inlineRefs)
+		} else {
+			up, merr := materialize.New(cfg)
+			if merr != nil {
+				return nil, fmt.Errorf("protocol %s requires public media URLs but %w", adapter.Metadata().ID, merr)
+			}
+			if err := materializeRefs(ctx, up, &req); err != nil {
+				return nil, fmt.Errorf("protocol %s requires public media URLs: %w", adapter.Metadata().ID, err)
+			}
+			gr = buildGenerationRequest(req, adapter, baseURL)
+		}
+	}
+
 	if req.DryRun {
 		spec, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: baseURL, Request: gr})
 		if err != nil {
@@ -318,6 +344,9 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			ContentType: spec.ContentType,
 			Body:        summarizeValue(spec.Body),
 			Headers:     spec.Headers,
+		}
+		if materializeNote != "" {
+			plan.Notes = append(plan.Notes, materializeNote)
 		}
 		return &Result{DryRun: true, Plan: plan}, nil
 	}

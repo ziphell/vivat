@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Asset import (`asset add`): `POST /api/assets` accepts `multipart/form-data` (one or
+  more file parts — the WebUI uploads browser-picked files this way, since a browser
+  never reveals a local path) or JSON `{"path": "/local/file", "mime": "optional"}` for a
+  file already on this machine; both stream through `assets.Store.PutReader` (content
+  addressed: same bytes → same asset id), sniff MIME via `assets.GuessMime`
+  (declared → sniffed → extension), record `source.kind=upload|file` + `source.name`,
+  cap at 1 GiB. WebUI Assets page gained a file picker + Upload; CLI gained
+  `vivat asset add <file> [--mime T] [--json]`. No direct browser → object storage
+  upload: the local daemon is the only upload path.
+
+- On-demand object-storage materialization (`internal/materialize`, wired into
+  `gen.Run`): protocols declaring `requiresPublicMediaURLs` (e.g. `agnes-video`) cannot
+  take inline data URLs. References that are inline data (local path / `asset:<id>`)
+  are uploaded to the configured object storage **only for such requests**, keyed by
+  sha256 (`<prefix>/viv/<sha[2]>/<sha><ext>`, immutable), remembered in
+  `$VIVAT_HOME/storage/materialized.json` per storage profile (provider|bucket|endpoint)
+  so the same bytes are uploaded once; the URL is `publicBaseUrl/<key>` when set,
+  otherwise a freshly signed OSS URL. `http(s)` references pass through untouched, and a
+  prompt-only request needs no storage. Without `storage.oss` the request fails before
+  anything is sent ("protocol … requires public media URLs but object storage is not
+  configured"); dry-run works and adds a plan note. Config lives in `config.storage`
+  (`vivat config set storage.backend oss` + `storage.oss.{provider,bucket,endpoint,accessKeyId,accessKeySecret,publicBaseUrl,pathPrefix}`).
+
 - MCP results hand the agent references, not bytes: `vivat_timeline` snapshot /
   storyboard / export text blocks now include `path` (absolute blob path), and every
   render result carries a `resource_link` whose `uri` is a `file://` URI to that blob

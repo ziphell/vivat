@@ -84,6 +84,12 @@
 
   <section id="tab-assets">
     <h2>Assets <button id="assetsRefresh" class="primary">Refresh</button></h2>
+    <div class="row" style="margin-bottom:12px">
+      <input type="file" id="assetFile" multiple />
+      <button id="assetUpload">Upload</button>
+      <span id="assetUploadState" class="muted"></span>
+    </div>
+    <p class="muted">Files are uploaded to the local daemon and stored content-addressed (same bytes → same asset id). CLI: <code>vivat asset add &lt;file&gt;</code> · API: <code>POST /api/assets</code> (multipart <code>file</code>, or JSON <code>{"path": "…"}</code> for a file already on this machine).</p>
     <div id="assetsGrid" class="grid"></div>
   </section>
 
@@ -234,6 +240,25 @@ async function loadConfig() {
   try { $('#toolsBox').textContent = JSON.stringify(await api('/api/tools'), null, 2); } catch (e) { $('#toolsBox').textContent = 'error: ' + e.message; }
 }
 $('#assetsRefresh').addEventListener('click', loadAssets);
+$('#assetUpload').addEventListener('click', async () => {
+  const input = $('#assetFile');
+  const files = Array.from(input.files || []);
+  const state = $('#assetUploadState');
+  if (!files.length) { state.textContent = 'choose one or more files first'; return; }
+  const ids = [];
+  for (const f of files) {
+    state.textContent = 'uploading ' + f.name + ' (' + f.size + ' B)…';
+    try {
+      const fd = new FormData();
+      fd.append('file', f, f.name);
+      const r = await api('/api/assets', { method: 'POST', body: fd });
+      ids.push(r.asset.id);
+    } catch (e) { state.textContent = 'error: ' + e.message; return; }
+  }
+  state.textContent = 'stored: ' + ids.join(', ');
+  input.value = '';
+  loadAssets(); loadStatus();
+});
 $('#tasksRefresh').addEventListener('click', loadTasks);
 $('#genForm').addEventListener('submit', async (ev) => {
   ev.preventDefault();

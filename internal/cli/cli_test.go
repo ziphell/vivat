@@ -532,3 +532,58 @@ func TestTimelineCreateApplyAndState(t *testing.T) {
 		t.Fatalf("state = %+v", state)
 	}
 }
+
+func TestAssetAddImportsLocalFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	dir := t.TempDir()
+	file := filepath.Join(dir, "note.txt")
+	if err := os.WriteFile(file, []byte("hello vivat asset"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"asset", "add", file, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("asset add exit = %d, stderr = %s", code, errb.String())
+	}
+	var payload struct {
+		OK    bool `json:"ok"`
+		Asset struct {
+			ID        string `json:"id"`
+			MediaType string `json:"mediaType"`
+			Mime      string `json:"mime"`
+			Size      int64  `json:"size"`
+			Source    struct {
+				Kind string `json:"kind"`
+				Name string `json:"name"`
+			} `json:"source"`
+		} `json:"asset"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatalf("json: %v\n%s", err, out.String())
+	}
+	if !payload.OK || payload.Asset.MediaType != "text" || payload.Asset.Mime != "text/plain" || payload.Asset.Size != 17 {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if payload.Asset.Source.Kind != "file" || payload.Asset.Source.Name != "note.txt" {
+		t.Fatalf("source = %+v", payload.Asset.Source)
+	}
+	// importing again dedupes to the same asset id
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"asset", "add", file, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("second add exit = %d", code)
+	}
+	if !strings.Contains(out.String(), payload.Asset.ID) {
+		t.Fatalf("second add id mismatch: %s", out.String())
+	}
+	// the file is listed
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"asset", "list", "--json"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), payload.Asset.ID) {
+		t.Fatalf("list: %d %s", code, out.String())
+	}
+	// a missing file is an error
+	if code := run([]string{"asset", "add", filepath.Join(dir, "nope.txt")}, &out, &errb); code != ExitError {
+		t.Fatalf("missing file exit = %d", code)
+	}
+}

@@ -278,7 +278,11 @@ func handleTools(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"platform": platform, "packs": packs, "enabled": len(enabled), "tools": rows})
 }
 
-func handleAssets(w http.ResponseWriter, _ *http.Request) {
+func handleAssets(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		handleAssetUpload(w, r)
+		return
+	}
 	list, err := assets.NewStore(config.Home()).List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())

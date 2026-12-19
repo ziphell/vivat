@@ -22,7 +22,8 @@ import (
 
 // Source records where an asset came from (provenance).
 type Source struct {
-	Kind     string `json:"kind"` // generate | file | url
+	Kind     string `json:"kind"`           // generate | upload | file | url | render
+	Name     string `json:"name,omitempty"` // original file name for uploads / imports
 	Provider string `json:"provider,omitempty"`
 	Protocol string `json:"protocol,omitempty"`
 	Model    string `json:"model,omitempty"`

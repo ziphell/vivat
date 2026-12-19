@@ -49,6 +49,13 @@ capability on the protocol, pin the gateway to `url` or `inline`.
   `POST /v1/files/upload` (`purpose=video_generation_input`) and references the result as
   `mm_file://{file_id}` in `content[].*_url.url` (files live 7 days, declared as
   `"ttl": "7d"` and reused through the upload cache).
+- Understanding protocols: `gemini-generate-content` (Gemini Developer API) declares
+  `flow: gemini-files` (resumable Files API → `file.uri`, ttl 48h) — text media parts carry
+  `part.uploadId`, which the template maps to `fileData.fileUri`; and the new
+  `volcengine-ark-responses` (Ark Responses API, Doubao multimodal understanding) declares
+  `POST /api/v3/files` (`purpose=user_data` → `file_id`, ttl 7d) with parts mapped to
+  `input_image`/`input_video` `file_id` or url. Vertex Gemini keeps `gs://`/http URIs (no
+  Files API there). The call entry (`vivat gen text` / `vivat understand`) is still pending.
 - Third: DashScope (Alibaba Model Studio) temporary OSS storage declared as
   `upload.flow: "dashscope-temp"` (`dashscope-wan-video`, `dashscope-wan3-video`,
   `dashscope-wanx-image`, `dashscope-minimax-video`): a host-implemented two-step flow

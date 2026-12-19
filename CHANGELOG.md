@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+- Understanding protocols at the protocol level (official vendors):
+  - `gemini-generate-content` now declares `upload` → `flow: gemini-files`, kinds
+    image/video/audio, `ttl: 48h`: the Gemini Files API resumable upload
+    (POST /upload/v1beta/files `X-Goog-Upload-Protocol: resumable` start →
+    PUT `upload, finalize` → `file.uri`, implemented in `host.geminiFilesUpload`,
+    auth `x-goog-api-key`). Text templates now map media parts via
+    `part.uploadId` → `fileData.fileUri` (falling back to `part.value`), and the
+    Gemini validation that only accepts http/https/gs URIs lets uploaded parts through.
+  - New `volcengine-ark-responses` (火山方舟 Responses API, capability `text`,
+    base https://ark.cn-beijing.volces.com): Doubao multimodal understanding —
+    POST /api/v3/responses mapping message parts to `input_text` / `input_image`
+    (`image_url` or `file_id`) / `input_video` (`video_url` or `file_id`) /
+    `input_audio` (`audio_url`); text parsed from `output[].content[].output_text`.
+    Native upload declared: POST /api/v3/files multipart `purpose=user_data` + file
+    → `response.id` (`file_id`), kinds image/video, ttl 7d (region docs: 512 MB
+    hosted / 2 GB via TOS, 7-day default retention).
+  - `manifest_text.go`: text-protocol media parts carry `mimeType` and `uploadId`
+    (uploaded parts become non-inline, valid, and read `part.uploadId` in templates).
+  - Verified e2e (fake servers, no object storage): Gemini text request with an
+    image → resumable upload → `fileData.fileUri` in generateContent (no inlineData,
+    no data URL), cached on the second run; Ark Responses request → `input_image.file_id`,
+    text answer stored as a text asset, cached.
+  - Note: `vivat gen` / MCP still expose only image|video|audio|transcription;
+    the text call path (`vivat gen text` / `vivat understand` / `auxiliary.understand`)
+    is the next step.
+
 - DashScope (Alibaba Model Studio) temporary storage as a host upload flow: `ManifestUpload`
   gains `flow` ("dashscope-temp": `GET /api/v1/uploads?action=getPolicy&model=<model>` →
   multipart form POST to `upload_host` → `oss://<key>`, implemented in

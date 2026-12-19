@@ -37,6 +37,15 @@
         ],
         "baseUrl": "https://generativelanguage.googleapis.com",
         "requiresPublicMediaUrls": false,
+        "upload": {
+          "kinds": [
+            "image",
+            "video",
+            "audio"
+          ],
+          "flow": "gemini-files",
+          "ttl": "48h"
+        },
         "auth": {
           "type": "google-api-key",
           "field": "apiKey"
@@ -194,7 +203,14 @@
                                     "$ref": "part.mimeType"
                                   },
                                   "fileUri": {
-                                    "$ref": "part.value"
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "part.uploadId"
+                                      },
+                                      {
+                                        "$ref": "part.value"
+                                      }
+                                    ]
                                   }
                                 }
                               }
@@ -573,6 +589,14 @@
                                 ]
                               ]
                             }
+                          },
+                          {
+                            "$eq": [
+                              {
+                                "$ref": "part.uploadId"
+                              },
+                              ""
+                            ]
                           }
                         ]
                       }

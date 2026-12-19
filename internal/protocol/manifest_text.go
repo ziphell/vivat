@@ -26,7 +26,16 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 			for _, media := range group.media {
 				value := defaultValue(media.URL, media.DataURL)
 				hasLegacyCurrent = hasLegacyCurrent || value != ""
-				content = append(content, map[string]any{"type": group.kind + "_url", group.kind + "_url": map[string]any{"url": value}})
+				part := map[string]any{"type": group.kind + "_url", group.kind + "_url": map[string]any{"url": value}}
+				if media.MIMEType != "" {
+					part["mimeType"] = media.MIMEType
+				}
+				if media.Metadata != nil {
+					if uploadID := manifestString(media.Metadata[MediaUploadIDKey]); uploadID != "" {
+						part["uploadId"] = uploadID
+					}
+				}
+				content = append(content, part)
 			}
 		}
 		if len(request.Images)+len(request.Videos)+len(request.Audios) == 0 {
@@ -158,7 +167,26 @@ func manifestTextPart(value any) map[string]any {
 		}
 		return map[string]any{"type": kind, "valid": false}
 	}
-	part := map[string]any{"type": kind, "value": reference, "mimeType": mimeType, "data": "", "format": "", "isInline": false, "valid": false}
+	part := map[string]any{"type": kind, "value": reference, "mimeType": mimeType, "data": "", "format": "", "isInline": false, "valid": false, "uploadId": ""}
+	if uploadID := manifestString(block["uploadId"]); uploadID != "" {
+		// The host uploaded this media through the protocol's native upload
+		// (Files API): the provider references the returned id/URI, not the
+		// inline bytes. Templates read part.uploadId; value stays the fallback.
+		part["uploadId"] = uploadID
+		part["valid"] = true
+		mediaType, _ := block["mimeType"].(string)
+		if mediaType == "" && strings.HasPrefix(reference, "data:") {
+			if mt, _, ok := manifestSplitDataURL(reference); ok {
+				mediaType = mt
+			}
+		}
+		if mediaType != "" {
+			if parsed, _, err := mime.ParseMediaType(mediaType); err == nil && strings.HasPrefix(parsed, kind+"/") {
+				part["mimeType"], part["format"] = parsed, manifestTextMediaFormat(parsed)
+			}
+		}
+		return part
+	}
 	if strings.HasPrefix(reference, "data:") {
 		part["isInline"] = true
 		mediaType, data, valid := manifestSplitDataURL(reference)

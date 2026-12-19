@@ -1,0 +1,389 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "volcengine-ark-responses",
+  "name": "火山方舟 Responses（豆包多模态理解）",
+  "version": "1.0.0",
+  "author": "vivat",
+  "description": "火山方舟 Responses API 多模态理解协议（豆包 Seed 视觉 / 视频 / 文档），支持 Files API（purpose=user_data）以 file_id 引用大文件。",
+  "documentation": "# 火山方舟 Responses（豆包多模态理解）\n\n火山方舟 Responses API 的文本 + 多模态理解协议（capability: text）。\n\n- 创建：`POST /api/v3/responses`（同步，`stream: false`）。\n- 鉴权：`Authorization: Bearer <ARK_API_KEY>`。\n- 输入：`input[].content[]` 支持 `input_text`、`input_image`（`image_url` 或 `file_id`）、`input_video`（`video_url` 或 `file_id`）、`input_audio`（`audio_url`）。\n- 文件：`upload` 声明 `POST /api/v3/files`（multipart，`purpose=user_data` + `file`）→ 返回 `id`（`file-…`），请求用 `file_id` 引用；默认保留 7 天（`expire_at` 可设 1–30 天）；平台托管单文件 512 MB、账号 20 GB 免费额度（上传不计费）；指定 TOS 时视频最大 2 GB。\n- 预处理：`user_data` 文件上传后异步处理，`status: processing → active` 后才能引用（服务端按 `preprocess_configs.video.fps` 抽帧，默认 1 fps）。\n- 注意：豆包视频理解暂不支持音频轨；需要听声音请用 Gemini 或 MiniMax。\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "volcengine-ark-responses",
+        "label": "火山方舟 Responses（豆包多模态理解）",
+        "capabilities": [
+          "text"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://ark.cn-beijing.volces.com",
+        "requiresPublicMediaUrls": false,
+        "upload": {
+          "kinds": [
+            "image",
+            "video"
+          ],
+          "method": "POST",
+          "path": "/api/v3/files",
+          "contentType": "multipart/form-data",
+          "ttl": "7d",
+          "body": {
+            "purpose": "user_data"
+          },
+          "files": [
+            {
+              "name": "file",
+              "source": {
+                "$ref": "media"
+              },
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "media.name"
+                  },
+                  "reference"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$ref": "response.id"
+          }
+        },
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游模型 ID。"
+          },
+          {
+            "name": "messages",
+            "type": "message[]",
+            "required": true,
+            "mapping": "provider message container",
+            "description": "包含历史消息和当前用户输入。"
+          },
+          {
+            "name": "instructions",
+            "type": "string",
+            "required": false,
+            "mapping": "system/instructions",
+            "description": "系统指令。"
+          },
+          {
+            "name": "temperature",
+            "type": "number",
+            "required": false,
+            "mapping": "temperature",
+            "description": "采样温度。"
+          },
+          {
+            "name": "top_p",
+            "type": "number",
+            "required": false,
+            "mapping": "top_p",
+            "description": "核采样参数。"
+          },
+          {
+            "name": "max_tokens",
+            "type": "integer",
+            "required": false,
+            "mapping": "max_tokens/max_output_tokens",
+            "description": "最大输出 token。"
+          },
+          {
+            "name": "tools",
+            "type": "array",
+            "required": false,
+            "mapping": "tools/toolConfig",
+            "description": "工具定义。"
+          },
+          {
+            "name": "tool_choice",
+            "type": "object|string",
+            "required": false,
+            "mapping": "tool_choice",
+            "description": "工具选择策略。"
+          },
+          {
+            "name": "response_format",
+            "type": "object",
+            "required": false,
+            "mapping": "response_format/text",
+            "description": "结构化输出配置。"
+          },
+          {
+            "name": "stream",
+            "type": "boolean",
+            "required": false,
+            "mapping": "stream",
+            "description": "流式开关；后台任务当前以最终响应归一。"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v3/responses",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "$map": {
+                "from": {
+                  "$ref": "request.textMessages"
+                },
+                "as": "m",
+                "in": {
+                  "role": {
+                    "$ref": "m.role"
+                  },
+                  "content": {
+                    "$map": {
+                      "from": {
+                        "$ref": "m.parts"
+                      },
+                      "as": "p",
+                      "in": {
+                        "$if": {
+                          "condition": {
+                            "$eq": [
+                              {
+                                "$ref": "p.type"
+                              },
+                              "text"
+                            ]
+                          },
+                          "then": {
+                            "type": "input_text",
+                            "text": {
+                              "$ref": "p.text"
+                            }
+                          },
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$eq": [
+                                  {
+                                    "$ref": "p.type"
+                                  },
+                                  "image"
+                                ]
+                              },
+                              "then": {
+                                "$if": {
+                                  "condition": {
+                                    "$not": {
+                                      "$eq": [
+                                        {
+                                          "$ref": "p.uploadId"
+                                        },
+                                        ""
+                                      ]
+                                    }
+                                  },
+                                  "then": {
+                                    "type": "input_image",
+                                    "file_id": {
+                                      "$ref": "p.uploadId"
+                                    }
+                                  },
+                                  "else": {
+                                    "type": "input_image",
+                                    "image_url": {
+                                      "$ref": "p.value"
+                                    }
+                                  }
+                                }
+                              },
+                              "else": {
+                                "$if": {
+                                  "condition": {
+                                    "$eq": [
+                                      {
+                                        "$ref": "p.type"
+                                      },
+                                      "video"
+                                    ]
+                                  },
+                                  "then": {
+                                    "$if": {
+                                      "condition": {
+                                        "$not": {
+                                          "$eq": [
+                                            {
+                                              "$ref": "p.uploadId"
+                                            },
+                                            ""
+                                          ]
+                                        }
+                                      },
+                                      "then": {
+                                        "type": "input_video",
+                                        "file_id": {
+                                          "$ref": "p.uploadId"
+                                        }
+                                      },
+                                      "else": {
+                                        "type": "input_video",
+                                        "video_url": {
+                                          "$ref": "p.value"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  "else": {
+                                    "$if": {
+                                      "condition": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "p.type"
+                                          },
+                                          "audio"
+                                        ]
+                                      },
+                                      "then": {
+                                        "type": "input_audio",
+                                        "audio_url": {
+                                          "$ref": "p.value"
+                                        }
+                                      },
+                                      "else": null
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "stream": false,
+            "temperature": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.volcengine-ark-responses.temperature"
+              }
+            },
+            "top_p": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.volcengine-ark-responses.top_p"
+              }
+            },
+            "max_output_tokens": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.volcengine-ark-responses.max_tokens"
+                  },
+                  {
+                    "$ref": "request.extra.max_tokens"
+                  }
+                ]
+              }
+            },
+            "tools": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.volcengine-ark-responses.tools"
+              }
+            },
+            "tool_choice": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.volcengine-ark-responses.tool_choice"
+              }
+            }
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "text": {
+            "$map": {
+              "from": {
+                "$filter": {
+                  "from": {
+                    "$ref": "response.output"
+                  },
+                  "as": "item",
+                  "where": {
+                    "$eq": [
+                      {
+                        "$ref": "item.type"
+                      },
+                      "message"
+                    ]
+                  }
+                }
+              },
+              "as": "item",
+              "in": {
+                "$first": {
+                  "$map": {
+                    "from": {
+                      "$filter": {
+                        "from": {
+                          "$ref": "item.content"
+                        },
+                        "as": "part",
+                        "where": {
+                          "$eq": [
+                            {
+                              "$ref": "part.type"
+                            },
+                            "output_text"
+                          ]
+                        }
+                      }
+                    },
+                    "as": "part",
+                    "in": {
+                      "$ref": "part.text"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code",
+            "code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        }
+      }
+    ]
+  }
+}

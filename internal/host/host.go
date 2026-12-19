@@ -429,8 +429,14 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 				}
 			}
 			if id == "" {
-				if flow == "dashscope-temp" {
-					uploadedID, err := h.dashscopeTempUpload(ctx, p, *request, *item)
+				if flow == "dashscope-temp" || flow == "gemini-files" {
+					var uploadedID string
+					var err error
+					if flow == "dashscope-temp" {
+						uploadedID, err = h.dashscopeTempUpload(ctx, p, *request, *item)
+					} else {
+						uploadedID, err = h.geminiFilesUpload(ctx, p, *request, *item)
+					}
 					if err != nil {
 						return fmt.Errorf("upload reference media: %w", err)
 					}

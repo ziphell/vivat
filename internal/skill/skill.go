@@ -41,6 +41,8 @@ vivat models list --json                       # configured models: <provider>/<
 
 vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --json
 vivat gen video --model ark-main/seedance-2.5 --prompt "..." --image-ref asset:<id> --dry-run
+vivat gen text --provider ds --model deepseek-chat --prompt "summarize this" --system "be brief"   # text models
+vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref asset:<id>  # multimodal understanding (native upload)
 
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
@@ -131,6 +133,7 @@ MCP «resources/read» on «vivat://assets/<id>» returns only metadata + the lo
 1. **Generate an image**: pick a «<provider>/<model>» from «vivat models list» →
    «vivat gen image --model <provider>/<model> --prompt "…" --json» → read «assets[0].id».
 2. **Image-to-video**: «vivat gen video --image-ref asset:<id> --prompt "…"».
+   **Text / understanding**: «vivat gen text --provider <p> --model <m> --prompt "…" [--ref asset:<id>] [--system "…"] --json» — the model output comes back in «text» (and «reasoning» where the protocol returns it) and is also stored as a text asset; multimodal-looking protocols (Gemini generateContent, Ark Responses, Qwen native, Kimi/DeepSeek/MiniMax chat) take image/video refs as «--ref»/«--video-ref».
 3. **Reuse / inspect**: «vivat asset show asset_<id> --json», «vivat task show <job>».
 4. **Edit a timeline**: «vivat timeline state <dir> --json» → «vivat timeline apply <dir> --ops '[…]' --expected-revision N --dry-run» → apply for real → «vivat timeline snapshot <dir> --at <s>» (or «storyboard») to check the frame. Always pass «--expected-revision» and re-read «state» on a revision conflict. Timeline ops: add_track / remove_track / move_track, add_clip / move_clip / trim_clip / split_clip / remove_clip / duplicate_clip, set_transform / set_opacity / set_speed / set_transition / clear_transition, add_overlay / update_overlay / remove_overlay, set_settings.
 

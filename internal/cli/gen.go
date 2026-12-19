@@ -28,6 +28,8 @@ func capabilityForGenKind(kind string) (protocol.Capability, bool) {
 		return protocol.CapabilityAudio, true
 	case "transcription", "asr":
 		return protocol.CapabilityTranscription, true
+	case "text", "chat", "llm":
+		return protocol.CapabilityText, true
 	default:
 		return "", false
 	}
@@ -35,12 +37,12 @@ func capabilityForGenKind(kind string) (protocol.Capability, bool) {
 
 func cmdGen(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat gen image|video|audio|transcription [flags]")
+		fmt.Fprintln(e.err, "usage: vivat gen image|video|audio|transcription|text [flags]")
 		return ExitUsage
 	}
 	capability, ok := capabilityForGenKind(args[0])
 	if !ok {
-		fmt.Fprintf(e.err, "unknown generation capability %q (image|video|audio|transcription)\n", args[0])
+		fmt.Fprintf(e.err, "unknown generation capability %q (image|video|audio|transcription|text)\n", args[0])
 		return ExitUsage
 	}
 	fs := newFlagSet("gen " + args[0])
@@ -48,6 +50,7 @@ func cmdGen(e *env, args []string) int {
 	model := fs.String("model", "", "model id, or <provider>/<model>")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
+	system := fs.String("system", "", "system instructions (text capability, where the protocol supports it)")
 	aspectRatio := fs.String("aspect-ratio", "", "aspect ratio, e.g. 16:9")
 	resolution := fs.String("resolution", "", "resolution tier, e.g. 1080p / 2K")
 	quality := fs.String("quality", "", "quality tier")
@@ -127,6 +130,7 @@ func cmdGen(e *env, args []string) int {
 		ProviderID:      providerID,
 		Model:           modelID,
 		Prompt:          text,
+		Instructions:    strings.TrimSpace(*system),
 		Images:          imageRefs,
 		Videos:          videoRefList,
 		Audios:          audioRefList,
@@ -182,11 +186,20 @@ func cmdGen(e *env, args []string) int {
 			"job":    result.Job,
 			"assets": result.Assets,
 		}
+		if result.Text != "" {
+			payload["text"] = result.Text
+		}
+		if result.Reasoning != "" {
+			payload["reasoning"] = result.Reasoning
+		}
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
 		}
 		_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
 		return ExitOK
+	}
+	if result.Text != "" {
+		fmt.Fprintln(e.out, result.Text)
 	}
 	if result.Job != nil {
 		fmt.Fprintf(e.out, "job %s: %s\n", result.Job.ID, result.Status)

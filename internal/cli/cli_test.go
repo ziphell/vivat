@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -671,5 +672,107 @@ func TestStorageStatusAndGCDryRun(t *testing.T) {
 	after, _ := os.ReadFile(idxPath)
 	if !strings.Contains(string(after), oldSha) {
 		t.Fatal("dry-run gc must not modify the index")
+	}
+}
+
+func TestGenTextCLI(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []map[string]any
+	var auth string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		bodies = append(bodies, body)
+		auth = r.Header.Get("Authorization")
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hello text","reasoning_content":"because"}}],"usage":{"total_tokens":7}}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"ds": {Protocol: "deepseek-chat", APIKey: "dk", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	// --json: text + reasoning + stored text asset
+	var out, errb bytes.Buffer
+	if code := run([]string{"gen", "text", "--provider", "ds", "--model", "deepseek-chat", "--prompt", "hi", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("gen text exit = %d, stderr = %s", code, errb.String())
+	}
+	var payload struct {
+		Format    string `json:"format"`
+		Status    string `json:"status"`
+		Text      string `json:"text"`
+		Reasoning string `json:"reasoning"`
+		Assets    []struct {
+			ID        string `json:"id"`
+			MediaType string `json:"mediaType"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatalf("json: %v\n%s", err, out.String())
+	}
+	if payload.Format != "vivat.cli-gen@1" || payload.Status != "succeeded" || payload.Text != "hello text" || payload.Reasoning != "because" {
+		t.Fatalf("payload = %+v", payload)
+	}
+	if len(payload.Assets) != 1 || payload.Assets[0].MediaType != "text" {
+		t.Fatalf("assets = %+v", payload.Assets)
+	}
+	mu.Lock()
+	first := bodies[0]
+	firstAuth := auth
+	mu.Unlock()
+	if firstAuth != "Bearer dk" {
+		t.Fatalf("auth = %q", firstAuth)
+	}
+	if first["model"] != "deepseek-chat" {
+		t.Fatalf("model = %v", first["model"])
+	}
+	msgs, _ := first["messages"].([]any)
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %v", first["messages"])
+	}
+	m0, _ := msgs[0].(map[string]any)
+	if m0["role"] != "user" || m0["content"] != "hi" {
+		t.Fatalf("message[0] = %v", m0)
+	}
+
+	// text mode prints the answer; --system becomes a system message
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"gen", "text", "--provider", "ds", "--model", "deepseek-chat", "--prompt", "hi", "--system", "be brief"}, &out, &errb); code != ExitOK {
+		t.Fatalf("gen text text-mode exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "hello text") || !strings.Contains(out.String(), payload.Assets[0].ID) {
+		t.Fatalf("text-mode output = %q", out.String())
+	}
+	mu.Lock()
+	second := bodies[len(bodies)-1]
+	mu.Unlock()
+	msgs, _ = second["messages"].([]any)
+	if len(msgs) != 2 {
+		t.Fatalf("messages with system = %v", second["messages"])
+	}
+	sys, _ := msgs[0].(map[string]any)
+	if sys["role"] != "system" || sys["content"] != "be brief" {
+		t.Fatalf("system message = %v", sys)
+	}
+
+	// dry-run plan works for text capability
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"gen", "text", "--provider", "ds", "--model", "deepseek-chat", "--prompt", "hi", "--dry-run", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("dry-run exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), `vivat.cli-gen-plan@1`) || !strings.Contains(out.String(), `"capability": "text"`) {
+		t.Fatalf("dry-run output = %s", out.String())
 	}
 }

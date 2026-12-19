@@ -111,7 +111,7 @@ Core commands:
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers
-  gen image|video|audio|transcription [flags]  Generate media
+  gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding)
   task list|show <id>       Inspect generation jobs
   asset list|show|get|add   Inspect the local asset library or import a local file (asset add <file>)
   help                      Show this help

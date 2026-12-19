@@ -107,9 +107,9 @@ func (h *Host) geminiFilesUpload(ctx context.Context, p Provider, request protoc
 	}
 	var file struct {
 		File struct {
-			Name string `json:"name"`
-			URI  string `json:"uri"`
-			Mime string `json:"mimeType"`
+			Name  string `json:"name"`
+			URI   string `json:"uri"`
+			Mime  string `json:"mimeType"`
 			State string `json:"state"`
 		} `json:"file"`
 	}

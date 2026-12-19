@@ -51,13 +51,15 @@ func Catalog() []Tool {
 			Name:  "vivat_generate",
 			Pack:  "generate",
 			Title: "Generate media",
-			Description: "Run a media generation job (image / video / audio / transcription) through a configured provider " +
-				"and return the stored asset ids. Use dry_run=true to inspect the outgoing request without sending it.",
+			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider " +
+				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`. " +
+				"Use dry_run=true to inspect the outgoing request without sending it.",
 			InputSchema: schema(object{
-				"capability":       map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription"}, "description": "what to generate"},
+				"capability":       map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":         str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
 				"model":            str("model id, or <provider>/<model>"),
 				"prompt":           str("prompt text (or transcript for transcription)"),
+				"instructions":     str("system instructions (text capability, where the protocol supports it)"),
 				"image_refs":       arrOf("string", "image references: local path | URL | asset:<id>"),
 				"video_refs":       arrOf("string", "video references: local path | URL | asset:<id>"),
 				"audio_refs":       arrOf("string", "audio references: local path | URL | asset:<id>"),

@@ -128,8 +128,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		capability = protocol.CapabilityAudio
 	case "transcription", "asr":
 		capability = protocol.CapabilityTranscription
+	case "text", "chat", "llm":
+		capability = protocol.CapabilityText
 	default:
-		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": fmt.Sprintf("unknown capability %q (image|video|audio|transcription)", capStr)}), true
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": fmt.Sprintf("unknown capability %q (image|video|audio|transcription|text)", capStr)}), true
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -156,6 +158,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		ProviderID:      providerID,
 		Model:           modelID,
 		Prompt:          argString(args, "prompt"),
+		Instructions:    argString(args, "instructions"),
 		Images:          imageRefs,
 		Videos:          videoRefs,
 		Audios:          audioRefs,
@@ -188,6 +191,12 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		if len(result.Usage) > 0 {
 			fields["usage"] = result.Usage
+		}
+		if result.Text != "" {
+			fields["text"] = result.Text
+		}
+		if result.Reasoning != "" {
+			fields["reasoning"] = result.Reasoning
 		}
 	}
 	if err != nil {

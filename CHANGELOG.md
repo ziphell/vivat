@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `vivat gen text` (atomic text/chat/understanding generation) + MCP/WebUI/API parity:
+  `gen.Request.Instructions`, `gen.Result.Text`/`Reasoning` (populated from the protocol
+  result), CLI `vivat gen text [--provider --model --prompt --prompt-file --system --ref
+  --video-ref --audio-ref --dry-run --json]` — text mode prints the answer plus the stored
+  text asset id; `--json` carries `text` and `reasoning`. MCP `vivat_generate` capability
+  `text` (+ `instructions`) and `/api/generate` `text` return the same fields; WebUI
+  Generate has a `text` option. Uses the existing transport machinery, so text protocols
+  with native upload (Gemini Files, Ark Responses) work end-to-end.
+
 - Understanding protocols at the protocol level (official vendors):
   - `gemini-generate-content` now declares `upload` → `flow: gemini-files`, kinds
     image/video/audio, `ttl: 48h`: the Gemini Files API resumable upload

@@ -29,6 +29,7 @@ type Request struct {
 	ProviderID      string
 	Model           string
 	Prompt          string
+	Instructions    string
 	Images          []protocol.MediaReference
 	Videos          []protocol.MediaReference
 	Audios          []protocol.MediaReference
@@ -70,6 +71,9 @@ type Result struct {
 	Plan   *Plan           `json:"plan,omitempty"`
 	Usage  map[string]any  `json:"usage,omitempty"`
 	DryRun bool            `json:"dryRun,omitempty"`
+	// Text is the model output for text capability requests.
+	Text      string `json:"text,omitempty"`
+	Reasoning string `json:"reasoning,omitempty"`
 }
 
 // LoadAdapter loads the bundled protocol manifest for protocolID and returns
@@ -226,6 +230,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		Capability:      req.Capability,
 		Model:           req.Model,
 		Prompt:          req.Prompt,
+		Instructions:    req.Instructions,
 		Images:          withKind(req.Images, "image"),
 		Videos:          withKind(req.Videos, "video"),
 		Audios:          withKind(req.Audios, "audio"),
@@ -486,7 +491,12 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 	}
 	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
-	return &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage}, nil
+	out := &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage}
+	if outcome.Result != nil {
+		out.Text = outcome.Result.Text
+		out.Reasoning = outcome.Result.Reasoning
+	}
+	return out, nil
 }
 
 // summarizeValue produces a compact, secret-free preview of a request body:

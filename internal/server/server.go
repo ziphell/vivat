@@ -408,6 +408,8 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		capability = protocol.CapabilityAudio
 	case "transcription", "asr":
 		capability = protocol.CapabilityTranscription
+	case "text", "chat", "llm":
+		capability = protocol.CapabilityText
 	default:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown capability %q", capStr))
 		return
@@ -451,6 +453,7 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		ProviderID:      providerID,
 		Model:           modelID,
 		Prompt:          argString(args, "prompt"),
+		Instructions:    argString(args, "instructions"),
 		Images:          imageRefs,
 		Videos:          videoRefs,
 		Audios:          audioRefs,
@@ -482,6 +485,12 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
+		}
+		if result.Text != "" {
+			payload["text"] = result.Text
+		}
+		if result.Reasoning != "" {
+			payload["reasoning"] = result.Reasoning
 		}
 	}
 	if err != nil {

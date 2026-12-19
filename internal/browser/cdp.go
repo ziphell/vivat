@@ -87,7 +87,10 @@ func Open(ctx context.Context, browserPath string) (*Session, error) {
 	}
 	args = append(args, "about:blank")
 
-	cmd := exec.CommandContext(ctx, browserPath, args...)
+	// The browser process outlives the call that launched it (callers create a
+	// per-render timeout context), so it must not be bound to ctx. ctx only
+	// bounds the startup wait below; Session.Close stops the process.
+	cmd := exec.Command(browserPath, args...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = os.RemoveAll(dir)

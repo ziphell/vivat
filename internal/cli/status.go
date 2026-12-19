@@ -49,7 +49,7 @@ func cmdStatus(e *env, args []string) int {
 		disabled = cfg.Tools.Disabled
 	}
 	mcpTools := 0
-	if tools, err := toolbox.Resolve(platformPacks(cfg, "mcp"), disabled); err == nil {
+	if tools, err := toolbox.ResolveAvailable(platformPacks(cfg, "mcp"), disabled); err == nil {
 		mcpTools = len(tools)
 	}
 	out["mcpTools"] = mcpTools

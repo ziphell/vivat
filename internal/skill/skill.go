@@ -44,14 +44,25 @@ vivat gen video --model ark-main/seedance-2.5 --prompt "..." --image-ref asset:<
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
+
+# timeline: a directory holding index.tlml.html (TLML timeline-source@1)
+vivat timeline create cut --width 1080 --height 1920 --fps 30
+vivat timeline state cut --json                # tracks, clip/overlay ids, revision, duration
+vivat timeline apply cut --ops '[{"op":"add_clip","id":"c1","src":"asset:asset_<id>","at":0,"for":4},{"op":"add_overlay","text":"Hello","at":0,"for":2,"preset":"subtitle"}]' --expected-revision 1
+vivat timeline apply cut --ops @ops.json --dry-run --json   # diff without writing
+vivat timeline snapshot cut --at 1.5 --out frame.jpg       # one frame → asset
+vivat timeline storyboard cut --every 1 --out sheet.png    # contact sheet
 «««
+
+The timeline is rendered by the system Chromium (WebCodecs). If no browser resolves,
+timeline tools are hidden from MCP and «vivat browser status» explains why.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.
 
 ## MCP usage
 
-Attach vivat to an agent over stdio MCP (default pack «core»: generate / task / asset / models):
+Attach vivat to an agent over stdio MCP (default pack «core»: generate / task / asset / models / timeline):
 
 «««bash
 vivat mcp --print-config claude     # JSON snippet (also codex / cursor / json)
@@ -60,7 +71,9 @@ vivat mcp --pack all                # expose every tool (adds config, doctor)
 vivat mcp --list-tools              # what would be exposed
 «««
 
-MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models» (core);
+MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models», «vivat_timeline» (core;
+«vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state»,
+«apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
 
@@ -77,6 +90,7 @@ MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models»
    «vivat gen image --model <provider>/<model> --prompt "…" --json» → read «assets[0].id».
 2. **Image-to-video**: «vivat gen video --image-ref asset:<id> --prompt "…"».
 3. **Reuse / inspect**: «vivat asset show asset_<id> --json», «vivat task show <job>».
+4. **Edit a timeline**: «vivat timeline state <dir> --json» → «vivat timeline apply <dir> --ops '[…]' --expected-revision N --dry-run» → apply for real → «vivat timeline snapshot <dir> --at <s>» (or «storyboard») to check the frame. Always pass «--expected-revision» and re-read «state» on a revision conflict. Timeline ops: add_track / remove_track / move_track, add_clip / move_clip / trim_clip / split_clip / remove_clip / duplicate_clip, set_transform / set_opacity / set_speed / set_transition / clear_transition, add_overlay / update_overlay / remove_overlay, set_settings.
 
 ## Pitfalls
 

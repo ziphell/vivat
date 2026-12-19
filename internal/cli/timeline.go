@@ -19,7 +19,8 @@ import (
 const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
-       vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]`
+       vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]
+       vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -33,6 +34,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineState(e, args[1:])
 	case "apply":
 		return timelineApply(e, args[1:])
+	case "storyboard", "sheet":
+		return timelineStoryboard(e, args[1:])
 	case "snapshot", "shot":
 		return timelineSnapshot(e, args[1:])
 	default:
@@ -171,7 +174,7 @@ func timelineState(e *env, args []string) int {
 
 func timelineCapabilities() []string {
 	return []string{
-		"create", "state", "apply", "snapshot",
+		"create", "state", "apply", "snapshot", "storyboard",
 		"ops:add_track,remove_track,move_track,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,set_transform,set_opacity,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,set_settings",
 	}
 }
@@ -316,6 +319,90 @@ func timelineApply(e *env, args []string) int {
 	}
 	if !written {
 		fmt.Fprintln(e.out, "(dry-run: file not written)")
+	}
+	return ExitOK
+}
+
+func timelineStoryboard(e *env, args []string) int {
+	fs := newFlagSet("timeline storyboard")
+	every := fs.Float64("every", 1, "seconds between frames")
+	start := fs.Float64("start", 0, "first frame time in seconds")
+	end := fs.Float64("end", 0, "last frame time in seconds (0 = document duration)")
+	columns := fs.Int("columns", 4, "grid columns")
+	tileWidth := fs.Int("tile-width", 320, "longest edge of each tile in pixels")
+	out := fs.String("out", "", "write the PNG sheet to this path")
+	timeout := fs.Duration("timeout", 60*time.Second, "per-frame render timeout")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]")
+		return ExitUsage
+	}
+	host, err := render.New()
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	defer host.Close()
+	res, err := timeline.Storyboard(context.Background(), host, timeline.StoryboardOptions{
+		DocumentPath: rest[0], Every: *every, Start: *start, End: *end,
+		Columns: *columns, TileWidth: *tileWidth, Timeout: *timeout,
+	})
+	if err != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-storyboard@1", map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			fmt.Fprintln(e.err, "storyboard failed:", err)
+		}
+		return ExitError
+	}
+	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render", JobID: ""})
+	if aerr != nil {
+		fmt.Fprintln(e.err, aerr)
+		return ExitError
+	}
+	if *out != "" {
+		if werr := os.WriteFile(*out, res.Image, 0o644); werr != nil {
+			fmt.Fprintln(e.err, werr)
+			return ExitError
+		}
+	}
+	if *asJSON {
+		payload := map[string]any{
+			"ok":      true,
+			"frames":  len(res.Times),
+			"times":   res.Times,
+			"columns": res.Columns,
+			"width":   res.Width,
+			"height":  res.Height,
+			"mime":    res.Mime,
+			"bytes":   len(res.Image),
+			"asset":   asset,
+			"out":     *out,
+		}
+		if len(res.Warnings) > 0 {
+			payload["warnings"] = res.Warnings
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-storyboard@1", payload)
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "storyboard: %d frames %dx%d %s (%d bytes) → asset %s\n", len(res.Times), res.Width, res.Height, res.Mime, len(res.Image), asset.ID)
+	for i, t := range res.Times {
+		if i%res.Columns == 0 {
+			fmt.Fprintf(e.out, "  t=%.2fs", t)
+		} else {
+			fmt.Fprintf(e.out, " %.2fs", t)
+		}
+		if i%res.Columns == res.Columns-1 || i == len(res.Times)-1 {
+			fmt.Fprintln(e.out)
+		}
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(e.err, "warning:", w)
 	}
 	return ExitOK
 }

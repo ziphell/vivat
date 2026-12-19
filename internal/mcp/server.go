@@ -22,26 +22,34 @@ const DefaultProtocolVersion = "2025-06-18"
 // result is an error (reported via isError, never as a transport failure).
 type Handler func(ctx context.Context, args map[string]any) (text string, isError bool)
 
+// ContentHandler executes a tool call that may return several MCP content
+// blocks (text and image), e.g. vivat_timeline snapshot.
+type ContentHandler func(ctx context.Context, args map[string]any) (blocks []map[string]any, isError bool)
+
 // Server is a stdio MCP server exposing a fixed tool subset.
 type Server struct {
-	Name     string
-	Version  string
-	Tools    []toolbox.Tool
-	Handlers map[string]Handler
-	In       io.Reader
-	Out      io.Writer
+	Name            string
+	Version         string
+	Tools           []toolbox.Tool
+	Handlers        map[string]Handler
+	ContentHandlers map[string]ContentHandler
+	In              io.Reader
+	Out             io.Writer
 }
 
 // NewServer returns a server that advertises tools and dispatches them to the
-// built-in handlers.
+// built-in handlers. Tools whose runtime capability is missing (timeline
+// without a Chromium) are dropped here, so they are neither advertised nor
+// callable.
 func NewServer(tools []toolbox.Tool) *Server {
 	return &Server{
-		Name:     "vivat",
-		Version:  version.Version,
-		Tools:    tools,
-		Handlers: BuildHandlers(),
-		In:       os.Stdin,
-		Out:      os.Stdout,
+		Name:            "vivat",
+		Version:         version.Version,
+		Tools:           toolbox.Gate(tools, toolbox.DetectCapabilities()),
+		Handlers:        BuildHandlers(),
+		ContentHandlers: BuildContentHandlers(),
+		In:              os.Stdin,
+		Out:             os.Stdout,
 	}
 }
 
@@ -158,6 +166,13 @@ func (s *Server) handle(ctx context.Context, msg *rpcMessage) map[string]any {
 		}
 		if !allowed {
 			return fail(-32602, fmt.Sprintf("tool %q is not enabled in this pack (see vivat tools ls)", params.Name))
+		}
+		if rich, ok := s.ContentHandlers[params.Name]; ok {
+			blocks, isError := rich(ctx, params.Arguments)
+			if blocks == nil {
+				blocks = []map[string]any{}
+			}
+			return respond(map[string]any{"content": blocks, "isError": isError})
 		}
 		handler, ok := s.Handlers[params.Name]
 		if !ok {

@@ -41,7 +41,7 @@ func TestResolveCoreAndAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(core) != 4 {
+	if len(core) != 5 {
 		t.Fatalf("core tools = %d (%v)", len(core), names(core))
 	}
 	for _, tool := range core {
@@ -96,4 +96,36 @@ func names(tools []Tool) []string {
 		out = append(out, t.Name)
 	}
 	return out
+}
+
+func TestGateDropsTimelineWithoutBrowser(t *testing.T) {
+	all, err := Resolve([]string{"all"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noBrowser := Gate(all, Capabilities{Browser: false})
+	for _, tool := range noBrowser {
+		if tool.Name == "vivat_timeline" {
+			t.Fatal("timeline tool must be gated when no browser is available")
+		}
+	}
+	if len(noBrowser) != len(all)-1 {
+		t.Fatalf("gated = %d tools, want %d", len(noBrowser), len(all)-1)
+	}
+	withBrowser := Gate(all, Capabilities{Browser: true})
+	if len(withBrowser) != len(all) {
+		t.Fatalf("browser gate dropped tools: %d vs %d", len(withBrowser), len(all))
+	}
+	found := false
+	for _, tool := range all {
+		if tool.Name == "vivat_timeline" {
+			found = tool.Requires == "browser"
+		}
+	}
+	if !found {
+		t.Fatal("vivat_timeline must require the browser capability")
+	}
+	if GateReason(Tool{Name: "x", Requires: "browser"}, Capabilities{Browser: false}) == "" {
+		t.Fatal("expected a gate reason without browser")
+	}
 }

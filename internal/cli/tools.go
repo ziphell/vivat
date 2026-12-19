@@ -63,7 +63,7 @@ func cmdTools(e *env, args []string) int {
 			return ExitError
 		}
 		packs := platformPacks(cfg, *platform)
-		enabled, err := toolbox.Resolve(packs, cfg.Tools.Disabled)
+		enabled, err := toolbox.ResolveAvailable(packs, cfg.Tools.Disabled)
 		if err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
@@ -117,7 +117,7 @@ func cmdTools(e *env, args []string) int {
 		sizes := make([]packSize, 0, len(names))
 		total := 0
 		for _, name := range names {
-			tools, err := toolbox.Resolve([]string{name}, nil)
+			tools, err := toolbox.ResolveAvailable([]string{name}, nil)
 			if err != nil {
 				fmt.Fprintln(e.err, err)
 				return ExitError
@@ -151,7 +151,7 @@ func cmdTools(e *env, args []string) int {
 		}
 		rows := make([]packRow, 0, len(names))
 		for _, name := range names {
-			tools, _ := toolbox.Resolve([]string{name}, nil)
+			tools, _ := toolbox.ResolveAvailable([]string{name}, nil)
 			toolNames := make([]string, 0, len(tools))
 			for _, t := range tools {
 				toolNames = append(toolNames, t.Name)

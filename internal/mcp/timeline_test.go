@@ -1,0 +1,165 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vivat-ai/vivat/internal/timeline"
+	"github.com/vivat-ai/vivat/internal/toolbox"
+)
+
+func writeTestPNG(t *testing.T, path string) {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 32, 32))
+	for y := 0; y < 32; y++ {
+		for x := 0; x < 32; x++ {
+			img.Set(x, y, color.RGBA{R: 0, G: 255, B: 0, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func callTimelineTool(t *testing.T, server *Server, name string, args map[string]any) (map[string]any, []map[string]any, bool) {
+	t.Helper()
+	var out bytes.Buffer
+	server.In = strings.NewReader(rpcLine(map[string]any{
+		"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args},
+	}))
+	server.Out = &out
+	if err := server.Serve(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	msgs := decodeLines(t, out.String())
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %d", len(msgs))
+	}
+	if rpcErr, ok := msgs[0]["error"]; ok {
+		return nil, nil, false
+	} else {
+		_ = rpcErr
+	}
+	result := msgs[0]["result"].(map[string]any)
+	raw := result["content"].([]any)
+	blocks := make([]map[string]any, 0, len(raw))
+	for _, b := range raw {
+		blocks = append(blocks, b.(map[string]any))
+	}
+	isError, _ := result["isError"].(bool)
+	return result, blocks, !isError
+}
+
+func TestTimelineMCPStateApplySnapshot(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	writeTestPNG(t, filepath.Join(dir, "green.png"))
+	doc := &timeline.Document{Width: 32, Height: 32, FPS: 30, Revision: 1, Tracks: []timeline.Track{
+		{Kind: "video", Name: "main"},
+		{Kind: "caption"},
+	}}
+	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := toolbox.Resolve([]string{"core"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(tools)
+	timelineAdvertised := false
+	for _, tool := range server.Tools {
+		if tool.Name == "vivat_timeline" {
+			timelineAdvertised = true
+		}
+	}
+	if !toolbox.DetectCapabilities().Browser && timelineAdvertised {
+		t.Fatal("vivat_timeline advertised without a browser")
+	}
+	if !timelineAdvertised {
+		t.Skip("no Chromium on this machine — vivat_timeline is gated out")
+	}
+
+	// state
+	_, blocks, ok := callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "state", "path": dir})
+	if !ok || len(blocks) != 1 {
+		t.Fatalf("state failed: %v", blocks)
+	}
+	if !strings.Contains(blocks[0]["text"].(string), `"revision":1`) {
+		t.Fatalf("state text = %s", blocks[0]["text"])
+	}
+
+	// apply add_clip + add_overlay
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{
+		"action": "apply", "path": dir, "expected_revision": 1,
+		"ops": []any{
+			map[string]any{"op": "add_clip", "id": "c1", "src": "green.png", "at": 0, "for": 2},
+			map[string]any{"op": "add_overlay", "text": "Hello vivat", "at": 0, "for": 2, "preset": "subtitle"},
+		},
+	})
+	if !ok {
+		t.Fatalf("apply failed: %v", blocks)
+	}
+	text := blocks[0]["text"].(string)
+	if !strings.Contains(text, `"revision":2`) || !strings.Contains(text, `"applied":2`) {
+		t.Fatalf("apply text = %s", text)
+	}
+
+	// revision conflict
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{
+		"action": "apply", "path": dir, "expected_revision": 1,
+		"ops": []any{map[string]any{"op": "remove_clip", "id": "c1"}},
+	})
+	if ok || !strings.Contains(blocks[0]["text"].(string), "revision conflict") {
+		t.Fatalf("conflict should fail: %v", blocks)
+	}
+
+	// dry-run does not write
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{
+		"action": "apply", "path": dir, "dry_run": true,
+		"ops": []any{map[string]any{"op": "remove_clip", "id": "c1"}},
+	})
+	if !ok || !strings.Contains(blocks[0]["text"].(string), `"dryRun":true`) {
+		t.Fatalf("dry-run failed: %v", blocks)
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, timeline.DefaultSourceFile))
+	if !strings.Contains(string(after), `id="c1"`) {
+		t.Fatalf("dry-run mutated the file:\n%s", after)
+	}
+
+	// snapshot returns text + image block
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "snapshot", "path": dir, "at": 0.5})
+	if !ok || len(blocks) != 2 {
+		t.Fatalf("snapshot blocks = %v", blocks)
+	}
+	if blocks[1]["type"] != "image" || blocks[1]["mimeType"] != "image/jpeg" || blocks[1]["data"] == "" {
+		t.Fatalf("snapshot image block = %v", blocks[1])
+	}
+	if !strings.Contains(blocks[0]["text"].(string), `"asset"`) {
+		t.Fatalf("snapshot text = %s", blocks[0]["text"])
+	}
+
+	// storyboard returns text + png image block
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "storyboard", "path": dir, "every": 1, "tile_width": 16, "columns": 2})
+	if !ok || len(blocks) != 2 || blocks[1]["mimeType"] != "image/png" {
+		t.Fatalf("storyboard blocks = %v", blocks)
+	}
+
+	// gated server refuses the call
+	gated := NewServer(tools)
+	gated.Tools = toolbox.Gate(gated.Tools, toolbox.Capabilities{Browser: false})
+	if _, _, ok := callTimelineTool(t, gated, "vivat_timeline", map[string]any{"action": "state", "path": dir}); ok {
+		t.Fatal("gated server must not run vivat_timeline")
+	}
+}

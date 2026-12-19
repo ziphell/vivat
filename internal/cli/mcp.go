@@ -39,7 +39,7 @@ func cmdMCP(e *env, args []string) int {
 	if len(selected) == 0 {
 		selected = platformPacks(cfg, "mcp")
 	}
-	resolved, err := toolbox.Resolve(selected, cfg.Tools.Disabled)
+	resolved, err := toolbox.ResolveAvailable(selected, cfg.Tools.Disabled)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError

@@ -91,7 +91,7 @@ func handleStatus(w http.ResponseWriter, _ *http.Request) {
 		taskCount = len(list)
 	}
 	mcpTools := 0
-	if tools, err := toolbox.Resolve(WebuiPacks(cfg, "mcp"), disabled); err == nil {
+	if tools, err := toolbox.ResolveAvailable(WebuiPacks(cfg, "mcp"), disabled); err == nil {
 		mcpTools = len(tools)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -245,7 +245,7 @@ func handleTools(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	packs := WebuiPacks(cfg, platform)
-	enabled, err := toolbox.Resolve(packs, cfg.Tools.Disabled)
+	enabled, err := toolbox.ResolveAvailable(packs, cfg.Tools.Disabled)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

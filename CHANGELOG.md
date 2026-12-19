@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- Timeline storyboard (`vivat timeline storyboard <dir> [--every 1] [--start 0] [--end D]
+  [--columns 4] [--tile-width 320] [--out sheet.png] [--json]`): renders one frame per
+  interval through the snapshot compositor and tiles them into a grid PNG (≤36 frames)
+  in Go (`image/draw`), stored as an asset.
+
+- MCP tool `vivat_timeline` (core pack, `requires: browser`): actions `state`, `apply`
+  (atomic ops batch, `expected_revision` guard, `dry_run` diff), `snapshot` and
+  `storyboard`, answering with a JSON text block plus an `image` content block
+  (base64). Tool results can now carry rich content (`mcp.ContentHandler`).
+  Capability gating (`toolbox.Gate` / `ResolveAvailable`): tools with
+  `requires: browser` are dropped from advertising and refused on call when no
+  Chromium resolves (CLI `tools ls`, MCP `tools/list`, status, WebUI). New pack
+  `timeline`; `core` = generate, tasks, assets, models, timeline; `video-editor` and
+  `all` include it too. 
+
+- Fix: `browser.Open` bound the Chromium process to the first caller's context
+  (`exec.CommandContext`), so the browser was killed when that render call timed out
+  — breaking any multi-frame job (storyboard, repeated snapshots). The process now
+  lives until `Session.Close`; the context only bounds the startup wait.
+
+- SKILL.md: timeline commands, the `vivat_timeline` MCP tool and an edit workflow.
+
 - Timeline source is Go-owned TLML (`internal/timeline/tlml.go`): the single source of
   truth is Craft's `index.tlml.html` (`<script type="text/tlml" id="timeline-source">`,
   `timeline-source@1`) — `timeline.json` is gone. Parses `<timeline width height fps

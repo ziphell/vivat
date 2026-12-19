@@ -7,8 +7,10 @@
   render result carries a `resource_link` whose `uri` is a `file://` URI to that blob
   (name with extension, mimeType, size, description naming `asset:<id>`). The
   `vivat://assets/<id>` resource is still readable, but `resources/read` now returns
-  metadata + path + usage hint as JSON text — the base64 `blob` answer is gone. Image
-  content blocks remain on snapshot/storyboard for vision models.
+  metadata + path + usage hint as JSON text — the base64 `blob` answer is gone.
+  Snapshot/storyboard no longer return `image` blocks either: every tool result is
+  text + `resource_link` only, enforced by a single choke point in the MCP server
+  (`filterContentBlocks` drops any image/audio/base64 block).
 
 - `vivat serve` auth (`internal/server/auth.go`): every `/api/*` route except
   `/api/health` now needs a bearer token (`Authorization: Bearer`, `X-Vivat-Token`,

@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -162,10 +161,6 @@ func newRenderHost() (*render.Host, error) {
 	return render.New()
 }
 
-func imageBlock(mime string, data []byte) map[string]any {
-	return map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString(data), "mimeType": mime}
-}
-
 // assetFilePath returns the absolute blob path of a stored asset ("" if unknown).
 func assetFilePath(id string) string {
 	p, err := assets.NewStore(config.Home()).BlobPath(id)
@@ -242,7 +237,6 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 	text := jsonPayload("vivat.mcp-timeline@1", fields)
 	return []map[string]any{
 		{"type": "text", "text": text},
-		imageBlock(mime, res.Image),
 		assetLinkBlock(asset, ".jpg", fmt.Sprintf("vivat snapshot at %.2fs", res.At), len(res.Image)),
 	}, false
 }
@@ -313,7 +307,6 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	text := jsonPayload("vivat.mcp-timeline@1", fields)
 	return []map[string]any{
 		{"type": "text", "text": text},
-		imageBlock(res.Mime, res.Image),
 		assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image)),
 	}, false
 }

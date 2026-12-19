@@ -37,6 +37,22 @@ type Handler func(ctx context.Context, args map[string]any) (text string, isErro
 // blocks (text and image), e.g. vivat_timeline snapshot.
 type ContentHandler func(ctx context.Context, args map[string]any) (blocks []map[string]any, isError bool)
 
+// filterContentBlocks is the single choke point for what a tool result may
+// carry: text and resource_link (references) only. Binary content blocks
+// (image / audio / resource with a base64 blob) are dropped — vivat never
+// hands an agent raw bytes; it hands paths and asset ids.
+func filterContentBlocks(blocks []map[string]any) []map[string]any {
+	out := make([]map[string]any, 0, len(blocks))
+	for _, b := range blocks {
+		t, _ := b["type"].(string)
+		switch t {
+		case "text", "resource_link":
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 // Server is a stdio MCP server exposing a fixed tool subset.
 type Server struct {
 	Name            string
@@ -216,10 +232,7 @@ func (s *Server) handle(ctx context.Context, msg *rpcMessage) map[string]any {
 		}
 		if rich, ok := s.ContentHandlers[params.Name]; ok {
 			blocks, isError := rich(ctx, params.Arguments)
-			if blocks == nil {
-				blocks = []map[string]any{}
-			}
-			return respond(map[string]any{"content": blocks, "isError": isError})
+			return respond(map[string]any{"content": filterContentBlocks(blocks), "isError": isError})
 		}
 		handler, ok := s.Handlers[params.Name]
 		if !ok {

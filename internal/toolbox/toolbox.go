@@ -134,8 +134,8 @@ func Catalog() []Tool {
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (add_track, remove_track, move_track, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, set_transform, set_opacity, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, set_settings), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
-				"action=snapshot renders one frame at `at` and returns it as an image (stored as an asset); " +
-				"action=storyboard renders a contact sheet every `every` seconds; " +
+				"action=snapshot renders one frame at `at` (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
+				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
 				"action=export renders the whole cut to mp4 / webm / mp3 (WebCodecs, stored as a video/audio asset). " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{

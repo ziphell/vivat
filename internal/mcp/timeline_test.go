@@ -139,26 +139,24 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 		t.Fatalf("dry-run mutated the file:\n%s", after)
 	}
 
-	// snapshot returns text + image block (for vision models) + a file:// resource_link
+	// snapshot returns text + a file:// resource_link — never image/base64 data
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "snapshot", "path": dir, "at": 0.5})
-	if !ok || len(blocks) != 3 {
-		t.Fatalf("snapshot blocks = %v", blocks)
-	}
-	if blocks[1]["type"] != "image" || blocks[1]["mimeType"] != "image/jpeg" || blocks[1]["data"] == "" {
-		t.Fatalf("snapshot image block = %v", blocks[1])
-	}
+	assertTextAndLink(t, blocks, "image/jpeg")
 	if !strings.Contains(blocks[0]["text"].(string), `"asset"`) || !strings.Contains(blocks[0]["text"].(string), `"path"`) {
 		t.Fatalf("snapshot text = %s", blocks[0]["text"])
 	}
-	if link := blocks[2]; link["type"] != "resource_link" || !strings.HasPrefix(link["uri"].(string), "file:///") || link["mimeType"] != "image/jpeg" {
-		t.Fatalf("snapshot resource_link = %v", link)
+	// the linked file is the rendered JPEG on disk
+	var snap struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal([]byte(blocks[0]["text"].(string)), &snap)
+	if data, rerr := os.ReadFile(snap.Path); rerr != nil || len(data) < 200 || data[0] != 0xFF || data[1] != 0xD8 {
+		t.Fatalf("snapshot path %q is not a JPEG (%v)", snap.Path, rerr)
 	}
 
-	// storyboard returns text + png image block + resource_link
+	// storyboard returns text + resource_link (png)
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "storyboard", "path": dir, "every": 1, "tile_width": 16, "columns": 2})
-	if !ok || len(blocks) != 3 || blocks[1]["mimeType"] != "image/png" || blocks[2]["type"] != "resource_link" {
-		t.Fatalf("storyboard blocks = %v", blocks)
-	}
+	assertTextAndLink(t, blocks, "image/png")
 
 	// export returns a video asset as a text block + resource_link
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "export", "path": dir, "container": "mp4", "quality": "low"})
@@ -231,6 +229,30 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	gated.Tools = toolbox.Gate(gated.Tools, toolbox.Capabilities{Browser: false})
 	if _, _, ok := callTimelineTool(t, gated, "vivat_timeline", map[string]any{"action": "state", "path": dir}); ok {
 		t.Fatal("gated server must not run vivat_timeline")
+	}
+}
+
+// assertTextAndLink checks the strict result shape: one text block followed by
+// one resource_link with a file:// URI — no image/audio/base64 block at all.
+func assertTextAndLink(t *testing.T, blocks []map[string]any, mime string) {
+	t.Helper()
+	if len(blocks) != 2 {
+		t.Fatalf("blocks = %d, want text + resource_link: %v", len(blocks), blocks)
+	}
+	for _, b := range blocks {
+		if b["type"] != "text" && b["type"] != "resource_link" {
+			t.Fatalf("unexpected content block type %v (vivat sends references, never bytes)", b["type"])
+		}
+		if _, has := b["data"]; has {
+			t.Fatalf("content block carries base64 data: %v", b)
+		}
+	}
+	if blocks[0]["type"] != "text" || blocks[1]["type"] != "resource_link" {
+		t.Fatalf("block order = %v, %v", blocks[0]["type"], blocks[1]["type"])
+	}
+	link := blocks[1]
+	if !strings.HasPrefix(link["uri"].(string), "file:///") || link["mimeType"] != mime {
+		t.Fatalf("resource_link = %v", link)
 	}
 }
 

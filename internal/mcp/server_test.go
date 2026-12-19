@@ -234,3 +234,19 @@ func TestDoctorTool(t *testing.T) {
 		t.Fatalf("doctor = %s", text)
 	}
 }
+
+func TestFilterContentBlocksDropsBinary(t *testing.T) {
+	in := []map[string]any{
+		{"type": "text", "text": "ok"},
+		{"type": "image", "data": "aGVsbG8=", "mimeType": "image/jpeg"},
+		{"type": "audio", "data": "aGVsbG8=", "mimeType": "audio/wav"},
+		{"type": "resource_link", "uri": "file:///C:/x.mp4", "name": "x.mp4"},
+	}
+	out := filterContentBlocks(in)
+	if len(out) != 2 || out[0]["type"] != "text" || out[1]["type"] != "resource_link" {
+		t.Fatalf("filtered = %v", out)
+	}
+	if len(filterContentBlocks(nil)) != 0 {
+		t.Fatal("nil input should yield an empty slice")
+	}
+}

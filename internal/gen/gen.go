@@ -401,7 +401,9 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 				continue
 			}
 			note := fmt.Sprintf("%s references (%d) use the protocol's native upload", group.kind, len(group.refs))
-			if uploader, ok := adapter.(protocol.MediaUploadAdapter); ok {
+			if flow := md.UploadFlow(); flow != "" {
+				note += " (flow " + flow + ")"
+			} else if uploader, ok := adapter.(protocol.MediaUploadAdapter); ok {
 				if uspec, uerr := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: baseURL, Request: gr}, group.refs[0]); uerr == nil {
 					note += " → " + uspec.Method + " " + uspec.Path
 				}

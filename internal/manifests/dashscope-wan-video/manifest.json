@@ -37,6 +37,16 @@
         ],
         "baseUrl": "https://dashscope.aliyuncs.com",
         "requiresPublicMediaUrls": true,
+        "upload": {
+          "kinds": [
+            "image",
+            "video",
+            "audio"
+          ],
+          "flow": "dashscope-temp",
+          "ttl": "48h",
+          "perModel": true
+        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"
@@ -329,7 +339,14 @@
                               },
                               "as": "media",
                               "in": {
-                                "$ref": "media.value"
+                                "$coalesce": [
+                                  {
+                                    "$ref": "media.uploadId"
+                                  },
+                                  {
+                                    "$ref": "media.value"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -361,7 +378,14 @@
                               },
                               "as": "media",
                               "in": {
-                                "$ref": "media.value"
+                                "$coalesce": [
+                                  {
+                                    "$ref": "media.uploadId"
+                                  },
+                                  {
+                                    "$ref": "media.value"
+                                  }
+                                ]
                               }
                             }
                           }
@@ -427,7 +451,14 @@
                           },
                           "as": "media",
                           "in": {
-                            "$ref": "media.value"
+                            "$coalesce": [
+                              {
+                                "$ref": "media.uploadId"
+                              },
+                              {
+                                "$ref": "media.value"
+                              }
+                            ]
                           }
                         }
                       }
@@ -462,7 +493,14 @@
                       },
                       "as": "media",
                       "in": {
-                        "$ref": "media.value"
+                        "$coalesce": [
+                          {
+                            "$ref": "media.uploadId"
+                          },
+                          {
+                            "$ref": "media.value"
+                          }
+                        ]
                       }
                     }
                   }
@@ -505,7 +543,14 @@
                         },
                         "as": "media",
                         "in": {
-                          "$ref": "media.value"
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
                         }
                       }
                     },
@@ -540,7 +585,14 @@
                       },
                       "as": "media",
                       "in": {
-                        "$ref": "media.value"
+                        "$coalesce": [
+                          {
+                            "$ref": "media.uploadId"
+                          },
+                          {
+                            "$ref": "media.value"
+                          }
+                        ]
                       }
                     }
                   }
@@ -574,7 +626,14 @@
                       },
                       "as": "media",
                       "in": {
-                        "$ref": "media.value"
+                        "$coalesce": [
+                          {
+                            "$ref": "media.uploadId"
+                          },
+                          {
+                            "$ref": "media.value"
+                          }
+                        ]
                       }
                     }
                   }
@@ -621,7 +680,8 @@
             }
           },
           "headers": {
-            "X-DashScope-Async": "enable"
+            "X-DashScope-Async": "enable",
+            "X-DashScope-OssResourceResolve": "enable"
           }
         },
         "poll": {

@@ -177,3 +177,18 @@ func ParseUploadTTL(raw string) (time.Duration, error) {
 	}
 	return d, nil
 }
+
+// UploadFlow names a host-implemented upload flow (e.g. "dashscope-temp"), or
+// "" for the plain single-request upload declared by the manifest.
+func (m Metadata) UploadFlow() string {
+	if m.Upload == nil {
+		return ""
+	}
+	return strings.TrimSpace(m.Upload.Flow)
+}
+
+// UploadPerModel reports whether uploaded ids are bound to the request's model
+// (the upload cache then keys entries by content + model).
+func (m Metadata) UploadPerModel() bool {
+	return m.Upload != nil && m.Upload.PerModel
+}

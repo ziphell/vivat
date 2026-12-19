@@ -49,6 +49,14 @@ capability on the protocol, pin the gateway to `url` or `inline`.
   `POST /v1/files/upload` (`purpose=video_generation_input`) and references the result as
   `mm_file://{file_id}` in `content[].*_url.url` (files live 7 days, declared as
   `"ttl": "7d"` and reused through the upload cache).
+- Third: DashScope (Alibaba Model Studio) temporary OSS storage declared as
+  `upload.flow: "dashscope-temp"` (`dashscope-wan-video`, `dashscope-wan3-video`,
+  `dashscope-wanx-image`, `dashscope-minimax-video`): a host-implemented two-step flow
+  (getPolicy → OSS form POST → `oss://<key>`), `perModel: true` (files are bound to the
+  model, so it is part of the cache key), `ttl: 48h`; the manifests add the
+  `X-DashScope-OssResourceResolve: enable` header to their create requests.
+- Fourth: MiniMax H3-Image (`minimax-image`) uploads `purpose=image_generation_input`
+  (`mm_file://<file_id>` in `images[].image_url`).
 - Second: WaveSpeedAI (`wavespeed-image-edit`, `image-tools-remove-background`,
   `image-tools-layer-decomposition`) uploads images through the one-step legacy endpoint
   `POST /api/v3/media/upload/binary` → `data.download_url`, which is directly the model

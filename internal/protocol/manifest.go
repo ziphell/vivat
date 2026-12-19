@@ -34,6 +34,14 @@ type ManifestUpload struct {
 	// TTL is how long an uploaded media id stays valid at the provider
 	// ("7d", "24h"; empty or "0" = not declared — ids are assumed reusable).
 	TTL string `json:"ttl,omitempty"`
+	// Flow names a host-implemented upload flow for APIs that cannot be a
+	// single request: "dashscope-temp" is Alibaba Model Studio temporary OSS
+	// storage (GET uploads?action=getPolicy → form POST to the OSS host →
+	// oss://<key>). A flow replaces Method/Path/ID.
+	Flow string `json:"flow,omitempty"`
+	// PerModel marks the uploaded id as bound to the request's model (e.g.
+	// DashScope temporary files) — the upload cache key then includes the model.
+	PerModel bool `json:"perModel,omitempty"`
 }
 
 type ManifestFilePart struct {
@@ -376,11 +384,15 @@ func ValidateManifest(manifest Manifest) error {
 			return fmt.Errorf("provider %q detachedPolling requires a poll operation", provider.ID)
 		}
 		if provider.Upload != nil {
-			if err := validateManifestOperation(provider.Upload.ManifestOperation); err != nil {
-				return fmt.Errorf("provider %q upload operation: %w", provider.ID, err)
-			}
-			if provider.Upload.ID == nil || len(provider.Upload.Kinds) == 0 {
-				return fmt.Errorf("provider %q upload operation requires kinds and id mapping", provider.ID)
+			if strings.TrimSpace(provider.Upload.Flow) == "" {
+				if err := validateManifestOperation(provider.Upload.ManifestOperation); err != nil {
+					return fmt.Errorf("provider %q upload operation: %w", provider.ID, err)
+				}
+				if provider.Upload.ID == nil || len(provider.Upload.Kinds) == 0 {
+					return fmt.Errorf("provider %q upload operation requires kinds and id mapping", provider.ID)
+				}
+			} else if len(provider.Upload.Kinds) == 0 {
+				return fmt.Errorf("provider %q upload operation requires kinds", provider.ID)
 			}
 			for _, kind := range provider.Upload.Kinds {
 				if kind != "image" && kind != "video" && kind != "audio" {

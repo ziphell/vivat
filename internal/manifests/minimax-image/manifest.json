@@ -36,6 +36,42 @@
           "agent"
         ],
         "baseUrl": "https://api.minimax.cn",
+        "upload": {
+          "kinds": [
+            "image"
+          ],
+          "method": "POST",
+          "path": "/v1/files/upload",
+          "contentType": "multipart/form-data",
+          "ttl": "7d",
+          "body": {
+            "purpose": "image_generation_input"
+          },
+          "files": [
+            {
+              "name": "file",
+              "source": {
+                "$ref": "media"
+              },
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "media.name"
+                  },
+                  "reference.png"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$concat": [
+              "mm_file://",
+              {
+                "$ref": "response.file.file_id"
+              }
+            ]
+          }
+        },
         "requiresPublicMediaUrls": false,
         "auth": {
           "type": "bearer",
@@ -2077,7 +2113,14 @@
                     "as": "media",
                     "in": {
                       "image_url": {
-                        "$ref": "media.value"
+                        "$coalesce": [
+                          {
+                            "$ref": "media.uploadId"
+                          },
+                          {
+                            "$ref": "media.value"
+                          }
+                        ]
                       }
                     }
                   }

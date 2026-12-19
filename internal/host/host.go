@@ -387,8 +387,12 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 	for _, kind := range uploader.UploadKinds() {
 		allowed[kind] = true
 	}
-	ttl := adapter.Metadata().UploadTTL()
-	cache, cacheErr := uploadcache.Open(config.Home(), adapter.Metadata().ID, p.BaseURL, p.APIKey, p.SecretKey)
+	meta := adapter.Metadata()
+	ttl := meta.UploadTTL()
+	flow := meta.UploadFlow()
+	perModel := meta.UploadPerModel()
+	model := strings.TrimSpace(request.Model)
+	cache, cacheErr := uploadcache.Open(config.Home(), meta.ID, p.BaseURL, p.APIKey, p.SecretKey)
 	if cacheErr != nil {
 		cache = nil
 	}
@@ -409,31 +413,44 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 			}
 			key := item.Kind + "\x00" + value
 			sha := contentSHA(item)
+			cacheKey := sha
+			if cacheKey != "" && perModel {
+				// The uploaded id is bound to the model (DashScope temporary storage).
+				cacheKey = sha + "|model=" + model
+			}
 			now := time.Now()
 			id := ""
 			if cached, done := uploaded[key]; done {
 				id = cached
-			} else if cache != nil && sha != "" {
-				if entry, hit := cache.Get(sha, now); hit {
+			} else if cache != nil && cacheKey != "" {
+				if entry, hit := cache.Get(cacheKey, now); hit {
 					id = entry.RemoteID
 					uploaded[key] = id
 				}
 			}
 			if id == "" {
-				spec, err := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: *request}, *item)
-				if err != nil {
-					return err
-				}
-				body, _, _, err := h.do(ctx, p, spec)
-				if err != nil {
-					return fmt.Errorf("upload reference media: %w", err)
-				}
-				if id, err = uploader.ParseUpload(ctx, body); err != nil {
-					return err
+				if flow == "dashscope-temp" {
+					uploadedID, err := h.dashscopeTempUpload(ctx, p, *request, *item)
+					if err != nil {
+						return fmt.Errorf("upload reference media: %w", err)
+					}
+					id = uploadedID
+				} else {
+					spec, err := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: *request}, *item)
+					if err != nil {
+						return err
+					}
+					body, _, _, err := h.do(ctx, p, spec)
+					if err != nil {
+						return fmt.Errorf("upload reference media: %w", err)
+					}
+					if id, err = uploader.ParseUpload(ctx, body); err != nil {
+						return err
+					}
 				}
 				uploaded[key] = id
-				if cache != nil && sha != "" {
-					_ = cache.Put(sha, id, ttl, now)
+				if cache != nil && cacheKey != "" {
+					_ = cache.Put(cacheKey, id, ttl, now)
 				}
 			}
 			metadata := make(map[string]any, len(item.Metadata)+1)

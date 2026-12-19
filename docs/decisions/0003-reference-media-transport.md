@@ -47,5 +47,10 @@ capability on the protocol, pin the gateway to `url` or `inline`.
   library with IAM AK/SK), a builtin adapter or a protocol auth extension.
 - First real declaration: `minimax-video` (MiniMax H3) uploads image/video/audio via
   `POST /v1/files/upload` (`purpose=video_generation_input`) and references the result as
-  `mm_file://{file_id}` in `content[].*_url.url` (files live 7 days; each generation
-  uploads fresh).
+  `mm_file://{file_id}` in `content[].*_url.url` (files live 7 days, declared as
+  `"ttl": "7d"` and reused through the upload cache).
+- Second: WaveSpeedAI (`wavespeed-image-edit`, `image-tools-remove-background`,
+  `image-tools-layer-decomposition`) uploads images through the one-step legacy endpoint
+  `POST /api/v3/media/upload/binary` → `data.download_url`, which is directly the model
+  input (`ttl: 7d`). Note the upload path resolves through the same base-URL rules as
+  create (a `/api/v3` base keeps the `/api/v3` prefix).

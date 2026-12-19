@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- WaveSpeedAI native upload declared on `wavespeed-image-edit`, `image-tools-remove-background`
+  and `image-tools-layer-decomposition`: `upload` for image → legacy one-step
+  `POST /api/v3/media/upload/binary` (multipart `file`) → `data.download_url` (the same URL
+  model inputs take; retained 7 days → `ttl: 7d`); create templates prefer `media.uploadId`
+  over `media.value`. Newer two-step ticket API (`POST /api/v3/media/uploads` + PUT) exists
+  for >100 MB uploads but is not needed for the one-step path. Verified e2e with a fake
+  WaveSpeed server, no object storage configured.
+
 - Remote upload cache (`internal/uploadcache`, wired into `host.uploadMedia`): a provider-side
   media id (MiniMax `mm_file://<file_id>`, uploaded file ids, `asset://` ids) is remembered
   per tenant scope so the same local asset is uploaded once per account instead of once per

@@ -37,6 +37,34 @@
         ],
         "baseUrl": "https://api.wavespeed.ai/api/v3",
         "requiresPublicMediaUrls": true,
+        "upload": {
+          "kinds": [
+            "image"
+          ],
+          "method": "POST",
+          "path": "/media/upload/binary",
+          "contentType": "multipart/form-data",
+          "ttl": "7d",
+          "files": [
+            {
+              "name": "file",
+              "source": {
+                "$ref": "media"
+              },
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "media.name"
+                  },
+                  "reference.png"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$ref": "response.data.download_url"
+          }
+        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"
@@ -84,7 +112,14 @@
                   },
                   "as": "media",
                   "in": {
-                    "$ref": "media.value"
+                    "$coalesce": [
+                      {
+                        "$ref": "media.uploadId"
+                      },
+                      {
+                        "$ref": "media.value"
+                      }
+                    ]
                   }
                 }
               }
@@ -167,6 +202,34 @@
         ],
         "baseUrl": "https://api.wavespeed.ai/api/v3",
         "requiresPublicMediaUrls": true,
+        "upload": {
+          "kinds": [
+            "image"
+          ],
+          "method": "POST",
+          "path": "/media/upload/binary",
+          "contentType": "multipart/form-data",
+          "ttl": "7d",
+          "files": [
+            {
+              "name": "file",
+              "source": {
+                "$ref": "media"
+              },
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "media.name"
+                  },
+                  "reference.png"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$ref": "response.data.download_url"
+          }
+        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"
@@ -214,7 +277,14 @@
                   },
                   "as": "media",
                   "in": {
-                    "$ref": "media.value"
+                    "$coalesce": [
+                      {
+                        "$ref": "media.uploadId"
+                      },
+                      {
+                        "$ref": "media.value"
+                      }
+                    ]
                   }
                 }
               }

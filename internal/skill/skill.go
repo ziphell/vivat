@@ -84,9 +84,13 @@ MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models»
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
-«vivat_timeline» export returns a second content block of type «resource_link» with
-«uri: vivat://assets/<id>» — read the bytes through MCP «resources/read» with that URI
-(or use «vivat asset get <id> --out file»).
+Results never hand you file bytes. «vivat_timeline» «snapshot» / «storyboard» / «export» answer with
+a text JSON block (carries «asset» and «path») plus a «resource_link» content block whose
+«uri» is a «file://» path to the stored blob (and whose description names «asset:<id>») — pass
+that path to tools that read files, or pass «asset:<id>» back to vivat commands. Snapshot
+and storyboard also include an «image» block so a vision model can look at the frame.
+MCP «resources/read» on «vivat://assets/<id>» returns only metadata + the local path
+(never base64) — a reference you can act on, not a byte dump.
 
 ## Progressive disclosure
 

@@ -3,7 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -139,21 +139,24 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 		t.Fatalf("dry-run mutated the file:\n%s", after)
 	}
 
-	// snapshot returns text + image block
+	// snapshot returns text + image block (for vision models) + a file:// resource_link
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "snapshot", "path": dir, "at": 0.5})
-	if !ok || len(blocks) != 2 {
+	if !ok || len(blocks) != 3 {
 		t.Fatalf("snapshot blocks = %v", blocks)
 	}
 	if blocks[1]["type"] != "image" || blocks[1]["mimeType"] != "image/jpeg" || blocks[1]["data"] == "" {
 		t.Fatalf("snapshot image block = %v", blocks[1])
 	}
-	if !strings.Contains(blocks[0]["text"].(string), `"asset"`) {
+	if !strings.Contains(blocks[0]["text"].(string), `"asset"`) || !strings.Contains(blocks[0]["text"].(string), `"path"`) {
 		t.Fatalf("snapshot text = %s", blocks[0]["text"])
 	}
+	if link := blocks[2]; link["type"] != "resource_link" || !strings.HasPrefix(link["uri"].(string), "file:///") || link["mimeType"] != "image/jpeg" {
+		t.Fatalf("snapshot resource_link = %v", link)
+	}
 
-	// storyboard returns text + png image block
+	// storyboard returns text + png image block + resource_link
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "storyboard", "path": dir, "every": 1, "tile_width": 16, "columns": 2})
-	if !ok || len(blocks) != 2 || blocks[1]["mimeType"] != "image/png" {
+	if !ok || len(blocks) != 3 || blocks[1]["mimeType"] != "image/png" || blocks[2]["type"] != "resource_link" {
 		t.Fatalf("storyboard blocks = %v", blocks)
 	}
 
@@ -166,14 +169,30 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	if link["type"] != "resource_link" || link["mimeType"] != "video/mp4" {
 		t.Fatalf("export link = %v", link)
 	}
+	// The link is a file:// path the agent can hand to other tools — no bytes.
 	uri, _ := link["uri"].(string)
-	if !strings.HasPrefix(uri, AssetResourcePrefix) || !strings.HasSuffix(link["name"].(string), ".mp4") {
+	if !strings.HasPrefix(uri, "file:///") || !strings.HasSuffix(link["name"].(string), ".mp4") {
 		t.Fatalf("export link uri/name = %v", link)
 	}
+	if !strings.Contains(link["description"].(string), "asset:") {
+		t.Fatalf("export link description should name the asset id: %v", link["description"])
+	}
+	assetText := blocks[0]["text"].(string)
+	var payload struct {
+		Asset assetsView `json:"asset"`
+		Path  string     `json:"path"`
+	}
+	if err := json.Unmarshal([]byte(assetText), &payload); err != nil {
+		t.Fatalf("export text: %v", err)
+	}
+	disk, rerr := os.ReadFile(payload.Path)
+	if rerr != nil || len(disk) < 100 || !bytes.Contains(disk[:16], []byte("ftyp")) {
+		t.Fatalf("export path %q is not the exported MP4 (%v, %d bytes)", payload.Path, rerr, len(disk))
+	}
 
-	// resources/read resolves vivat://assets/<id> to the blob
+	// resources/read on vivat://assets/<id> returns metadata + path, not base64 bytes
 	var rres bytes.Buffer
-	server.In = strings.NewReader(rpcLine(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": map[string]any{"uri": uri}}))
+	server.In = strings.NewReader(rpcLine(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": map[string]any{"uri": AssetResourcePrefix + payload.Asset.ID}}))
 	server.Out = &rres
 	if err := server.Serve(context.Background()); err != nil {
 		t.Fatal(err)
@@ -183,9 +202,20 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	if len(contents) != 1 {
 		t.Fatalf("resources/read = %v", rmsgs[0])
 	}
-	blob, _ := base64.StdEncoding.DecodeString(contents[0].(map[string]any)["blob"].(string))
-	if len(blob) < 100 || !bytes.Contains(blob[:16], []byte("ftyp")) {
-		t.Fatalf("resources/read blob is not the exported MP4 (%d bytes)", len(blob))
+	item := contents[0].(map[string]any)
+	if _, hasBlob := item["blob"]; hasBlob {
+		t.Fatal("resources/read must not hand the agent base64 file bytes")
+	}
+	var meta struct {
+		Asset assetsView `json:"asset"`
+		Path  string     `json:"path"`
+		Usage string     `json:"usage"`
+	}
+	if err := json.Unmarshal([]byte(item["text"].(string)), &meta); err != nil {
+		t.Fatalf("resources/read text is not JSON: %v", err)
+	}
+	if meta.Path != payload.Path || meta.Asset.ID != payload.Asset.ID || !strings.Contains(meta.Usage, "asset:"+payload.Asset.ID) {
+		t.Fatalf("resources/read metadata = %+v (want path %q)", meta, payload.Path)
 	}
 	// an unknown resource URI is an error
 	rres.Reset()
@@ -202,4 +232,11 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	if _, _, ok := callTimelineTool(t, gated, "vivat_timeline", map[string]any{"action": "state", "path": dir}); ok {
 		t.Fatal("gated server must not run vivat_timeline")
 	}
+}
+
+type assetsView struct {
+	ID        string `json:"id"`
+	MediaType string `json:"mediaType"`
+	Mime      string `json:"mime"`
+	Size      int    `json:"size"`
 }

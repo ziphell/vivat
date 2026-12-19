@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- MCP results hand the agent references, not bytes: `vivat_timeline` snapshot /
+  storyboard / export text blocks now include `path` (absolute blob path), and every
+  render result carries a `resource_link` whose `uri` is a `file://` URI to that blob
+  (name with extension, mimeType, size, description naming `asset:<id>`). The
+  `vivat://assets/<id>` resource is still readable, but `resources/read` now returns
+  metadata + path + usage hint as JSON text — the base64 `blob` answer is gone. Image
+  content blocks remain on snapshot/storyboard for vision models.
+
 - `vivat serve` auth (`internal/server/auth.go`): every `/api/*` route except
   `/api/health` now needs a bearer token (`Authorization: Bearer`, `X-Vivat-Token`,
   `?token=` or the `vivat_token` cookie the WebUI sets). `vivat serve` reads

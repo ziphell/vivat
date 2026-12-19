@@ -5,7 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -164,6 +166,51 @@ func imageBlock(mime string, data []byte) map[string]any {
 	return map[string]any{"type": "image", "data": base64.StdEncoding.EncodeToString(data), "mimeType": mime}
 }
 
+// assetFilePath returns the absolute blob path of a stored asset ("" if unknown).
+func assetFilePath(id string) string {
+	p, err := assets.NewStore(config.Home()).BlobPath(id)
+	if err != nil {
+		return ""
+	}
+	if abs, aerr := filepath.Abs(p); aerr == nil {
+		p = abs
+	}
+	return p
+}
+
+// fileURI renders an absolute path as a file:// URI (spaces and non-ASCII escaped).
+func fileURI(abs string) string {
+	slash := filepath.ToSlash(abs)
+	if !strings.HasPrefix(slash, "/") {
+		slash = "/" + slash
+	}
+	return (&url.URL{Scheme: "file", Path: slash}).String()
+}
+
+// assetLinkBlock is the pointer an agent can actually use: a file:// URI to the
+// stored blob (plus its asset id in the description). Tools never hand the
+// agent raw file bytes — an agent works with references (path or asset:<id>).
+func assetLinkBlock(asset assets.Asset, ext, title string, size int) map[string]any {
+	local := assetFilePath(asset.ID)
+	uri := ""
+	if local != "" {
+		uri = fileURI(local)
+	}
+	description := fmt.Sprintf("%s — %s, %d bytes, asset id %s (use asset:%s in vivat commands or `vivat asset get %s --out file`).", title, asset.Mime, size, asset.ID, asset.ID, asset.ID)
+	if local != "" {
+		description += " File: " + local
+	}
+	return map[string]any{
+		"type":        "resource_link",
+		"uri":         uri,
+		"name":        asset.ID + ext,
+		"title":       title,
+		"description": description,
+		"mimeType":    asset.Mime,
+		"size":        size,
+	}
+}
+
 func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
 	host, err := newRenderHost()
 	if err != nil {
@@ -187,7 +234,7 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 	}
 	fields := map[string]any{
 		"ok": true, "at": res.At, "width": res.Width, "height": res.Height, "mime": mime,
-		"bytes": len(res.Image), "asset": asset,
+		"bytes": len(res.Image), "asset": asset, "path": assetFilePath(asset.ID),
 	}
 	if len(res.Warnings) > 0 {
 		fields["warnings"] = res.Warnings
@@ -196,6 +243,7 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 	return []map[string]any{
 		{"type": "text", "text": text},
 		imageBlock(mime, res.Image),
+		assetLinkBlock(asset, ".jpg", fmt.Sprintf("vivat snapshot at %.2fs", res.At), len(res.Image)),
 	}, false
 }
 
@@ -222,21 +270,13 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 	}
 	text := jsonPayload("vivat.mcp-timeline@1", map[string]any{
 		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
-		"chunks": res.Chunks, "duration": res.Duration, "asset": asset,
+		"chunks": res.Chunks, "duration": res.Duration, "asset": asset, "path": assetFilePath(asset.ID),
 	})
 	ext := map[string]string{"mp4": ".mp4", "webm": ".webm", "mp3": ".mp3"}[res.Container]
-	link := map[string]any{
-		"type":        "resource_link",
-		"uri":         AssetResourcePrefix + asset.ID,
-		"name":        asset.ID + ext,
-		"title":       fmt.Sprintf("vivat export (%s, %.2fs)", res.Container, res.Duration),
-		"description": fmt.Sprintf("Exported timeline: %s, %d bytes. Read it with resources/read on %s%s.", res.Mime, res.Bytes, AssetResourcePrefix, asset.ID),
-		"mimeType":    res.Mime,
-		"size":        res.Bytes,
-	}
+	title := fmt.Sprintf("vivat export (%s, %.2fs)", res.Container, res.Duration)
 	return []map[string]any{
 		{"type": "text", "text": text},
-		link,
+		assetLinkBlock(asset, ext, title, res.Bytes),
 	}, false
 }
 
@@ -265,6 +305,7 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	fields := map[string]any{
 		"ok": true, "frames": len(res.Times), "times": res.Times, "columns": res.Columns,
 		"width": res.Width, "height": res.Height, "mime": res.Mime, "bytes": len(res.Image), "asset": asset,
+		"path": assetFilePath(asset.ID),
 	}
 	if len(res.Warnings) > 0 {
 		fields["warnings"] = res.Warnings
@@ -273,5 +314,6 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	return []map[string]any{
 		{"type": "text", "text": text},
 		imageBlock(res.Mime, res.Image),
+		assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image)),
 	}, false
 }

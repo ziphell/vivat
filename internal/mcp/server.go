@@ -6,11 +6,11 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -19,8 +19,11 @@ import (
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
-// AssetResourcePrefix is the URI prefix for asset resources linked from tool
-// results (vivat://assets/<id>); resources/read resolves it.
+// AssetResourcePrefix is the URI prefix for asset metadata resources
+// (vivat://assets/<id>); resources/read resolves it to metadata + the local
+// blob path. File bytes are never shipped to an agent through MCP: an agent
+// works with references (asset id or local path), so a read answer is JSON
+// text, not a base64 blob.
 const AssetResourcePrefix = "vivat://assets/"
 
 // DefaultProtocolVersion is answered in initialize when the client names none.
@@ -163,14 +166,22 @@ func (s *Server) handle(ctx context.Context, msg *rpcMessage) map[string]any {
 		if err != nil {
 			return fail(-32602, fmt.Sprintf("asset %q not found", id))
 		}
-		data, err := store.Read(id)
-		if err != nil {
-			return fail(-32602, err.Error())
+		local := ""
+		if p, perr := store.BlobPath(id); perr == nil {
+			if abs, aerr := filepath.Abs(p); aerr == nil {
+				local = abs
+			}
 		}
+		text := jsonPayload("vivat.mcp-asset-resource@1", map[string]any{
+			"uri":   uri,
+			"asset": asset,
+			"path":  local,
+			"usage": fmt.Sprintf("Reference this asset as asset:%s in vivat commands, or read the file at path (%d bytes, %s).", asset.ID, asset.Size, asset.Mime),
+		})
 		return respond(map[string]any{"contents": []map[string]any{{
 			"uri":      uri,
-			"mimeType": asset.Mime,
-			"blob":     base64.StdEncoding.EncodeToString(data),
+			"mimeType": "application/json",
+			"text":     text,
 		}}})
 	case "tools/list":
 		tools := make([]map[string]any, 0, len(s.Tools))

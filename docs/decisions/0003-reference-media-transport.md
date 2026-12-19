@@ -45,3 +45,7 @@ capability on the protocol, pin the gateway to `url` or `inline`.
 - Adding a provider's native Files API/asset library is a manifest change (`upload`
   block) plus, when the API needs special signing/credentials (e.g. Volcengine Ark asset
   library with IAM AK/SK), a builtin adapter or a protocol auth extension.
+- First real declaration: `minimax-video` (MiniMax H3) uploads image/video/audio via
+  `POST /v1/files/upload` (`purpose=video_generation_input`) and references the result as
+  `mm_file://{file_id}` in `content[].*_url.url` (files live 7 days; each generation
+  uploads fresh).

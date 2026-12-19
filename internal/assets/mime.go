@@ -67,3 +67,38 @@ func GuessMime(declared string, head []byte, name string) string {
 	}
 	return "application/octet-stream"
 }
+
+// ExtForMime returns a file extension (with the dot) for a MIME type, or "".
+// Upload steps that validate the filename extension use it to name assets.
+func ExtForMime(mimeType string) string {
+	switch strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0])) {
+	case "image/png":
+		return ".png"
+	case "image/jpeg":
+		return ".jpg"
+	case "image/webp":
+		return ".webp"
+	case "image/gif":
+		return ".gif"
+	case "image/heic", "image/heif":
+		return ".heic"
+	case "video/mp4":
+		return ".mp4"
+	case "video/quicktime":
+		return ".mov"
+	case "video/webm":
+		return ".webm"
+	case "audio/mpeg":
+		return ".mp3"
+	case "audio/wav", "audio/x-wav":
+		return ".wav"
+	case "audio/mp4":
+		return ".m4a"
+	case "audio/ogg":
+		return ".ogg"
+	case "text/plain":
+		return ".txt"
+	default:
+		return ""
+	}
+}

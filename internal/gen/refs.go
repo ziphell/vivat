@@ -53,10 +53,14 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 		if mimeType == "" {
 			mimeType = http.DetectContentType(data)
 		}
+		name := id
+		if ext := assets.ExtForMime(mimeType); ext != "" {
+			name += ext
+		}
 		return protocol.MediaReference{
 			Kind:     kind,
 			MIMEType: mimeType,
-			Name:     id,
+			Name:     name,
 			DataURL:  EncodeDataURL(mimeType, data),
 		}, nil
 	}

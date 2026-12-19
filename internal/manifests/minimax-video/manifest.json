@@ -37,6 +37,43 @@
         ],
         "baseUrl": "https://api.minimax.cn",
         "requiresPublicMediaUrls": true,
+        "upload": {
+          "kinds": [
+            "image",
+            "video",
+            "audio"
+          ],
+          "method": "POST",
+          "path": "/v1/files/upload",
+          "contentType": "multipart/form-data",
+          "body": {
+            "purpose": "video_generation_input"
+          },
+          "files": [
+            {
+              "name": "file",
+              "source": {
+                "$ref": "media"
+              },
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "media.name"
+                  },
+                  "reference"
+                ]
+              }
+            }
+          ],
+          "id": {
+            "$concat": [
+              "mm_file://",
+              {
+                "$ref": "response.file.file_id"
+              }
+            ]
+          }
+        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"
@@ -697,7 +734,14 @@
                       "type": "image_url",
                       "image_url": {
                         "url": {
-                          "$ref": "media.value"
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
                         }
                       },
                       "role": {
@@ -723,7 +767,14 @@
                       "type": "video_url",
                       "video_url": {
                         "url": {
-                          "$ref": "media.value"
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
                         }
                       },
                       "role": {
@@ -749,7 +800,14 @@
                       "type": "audio_url",
                       "audio_url": {
                         "url": {
-                          "$ref": "media.value"
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
                         }
                       },
                       "role": {

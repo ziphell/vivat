@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- MiniMax H3 (`minimax-video`) now declares its native Files API: `upload` for
+  image/video/audio → `POST /v1/files/upload` (multipart, `purpose=video_generation_input`,
+  `file`), id = `mm_file://<file.file_id>`; the create template's `content[].image_url.url`
+  / `video_url.url` / `audio_url.url` prefer `media.uploadId` and fall back to
+  `media.value`, so H3 references upload through MiniMax instead of needing a bucket.
+  Uploaded files live 7 days (each generation uploads fresh); limits per MiniMax docs
+  (image 30 MB, video 50 MB, audio 15 MB). `assets.ExtForMime` names `asset:<id>`
+  references with an extension (`asset_x.png`) so extension-validating upload endpoints
+  receive a proper filename. Verified e2e with a fake MiniMax server (purpose + multipart
+  file + `mm_file://987654321` in the create body, no storage configured).
+
 - Reference media transport, declared per protocol and overridable per provider
   (`internal/protocol/transport.go`, `gen.Run`, `host.uploadMedia`): each media kind
   travels `upload` (protocol declares a native upload — the manifest `upload` block, e.g.

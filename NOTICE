@@ -1,0 +1,16 @@
+vivat
+Copyright 2026 vivat contributors
+
+This product includes software and design derived from other projects:
+
+1. Craft Agents OSS (https://github.com/craft-agents-oss), Copyright 2026 Craft
+   Docs Ltd., licensed under the Apache License 2.0.
+   - internal/timeline/pages/timeline-snapshot-page.js: the canvas-compositor
+     snapshot page bundle (unmodified build artifact).
+   - The timeline tool surface design (snapshot/storyboard/check UI contract).
+
+2. open-ai-canvas (影策), Copyright (c) 2026 ddcat and Open AI Canvas
+   contributors, licensed under the MIT License.
+   - internal/protocol, internal/storage, internal/providercatalog,
+     internal/agent/tool, internal/kernel, internal/outbound, and the bundled
+     protocol manifests under internal/manifests/.

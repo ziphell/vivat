@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Timeline documents + snapshot (`internal/timeline` + `vivat timeline state|snapshot`):
+  `timeline.json` (width/height/fps/tracks of clips and caption/text overlays; clip
+  sources relative, absolute or `asset:<id>`), projected to Craft Agents' render-clip /
+  overlay format and drawn by Craft's canvas-compositor snapshot page bundle
+  (embedded, Apache-2.0 — see NOTICE) running in the headless system Chromium via a
+  loopback page server (`/page.html`, `/snapshot-page.js`, `/file`).
+  `vivat timeline snapshot <file.json> --at <s> [--out frame.jpg] [--max-edge N] [--json]`
+  returns/stores the JPEG asset (and warnings for undecodable sources).
+
 - Render host (`internal/render`) on top of the browser package: exported
   `browser.Open` / `Session.NewPage` / `Page` (Navigate, Eval, SetViewport,
   WaitReady, WaitFor, WaitFrames, Screenshot) — no Node/Playwright, plain Go +

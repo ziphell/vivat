@@ -50,6 +50,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdProtocol(e, args[1:])
 	case "provider":
 		return cmdProvider(e, args[1:])
+	case "config":
+		return cmdConfig(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
 	case "gen":
@@ -75,7 +77,8 @@ Core commands:
   version [--json]          Print version information
   doctor [--json]           Check the local environment and report problems
   protocol list|show <id>   Inspect bundled generation protocols
-  provider add|list|show|remove   Configure BYOK providers ("channels")
+  provider add|list|show|test|remove   Configure BYOK providers ("channels")
+  config show [--json]      Show the redacted local config
   models list [--json]      List models available on configured providers
   gen image|video|audio|transcription [flags]  Generate media
   task list|show <id>       Inspect generation jobs

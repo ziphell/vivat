@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strings"
 
@@ -52,6 +53,8 @@ func cmdProvider(e *env, args []string) int {
 		return providerShow(e, args[1:])
 	case "remove", "rm":
 		return providerRemove(e, args[1:])
+	case "test":
+		return providerTest(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown provider subcommand %q\n", args[0])
 		return ExitUsage
@@ -75,12 +78,15 @@ func protocolExists(id string) bool {
 
 func providerAdd(e *env, args []string) int {
 	fs := newFlagSet("provider add")
-	protocolID := fs.String("protocol", "", "protocol (manifest) id")
-	key := fs.String("key", "", "API key")
+	protocolID := fs.String("protocol", "", "protocol (manifest) id (defaults to <id>)")
+	key := fs.String("key", "", "API key (omit to keep an existing provider's key)")
+	keyEnv := fs.String("key-env", "", "read the API key from this environment variable")
 	secretKey := fs.String("secret-key", "", "second credential (for signed auth)")
 	baseURL := fs.String("base-url", "", "override base URL")
-	var models, headers, transports, defaults stringList
-	fs.Var(&models, "model", "model id (repeatable)")
+	var models, addModels, removeModels, headers, transports, defaults stringList
+	fs.Var(&models, "model", "replace the model allowlist (repeatable)")
+	fs.Var(&addModels, "add-model", "add a model to the allowlist (repeatable)")
+	fs.Var(&removeModels, "remove-model", "remove a model from the allowlist (repeatable)")
 	fs.Var(&headers, "header", "extra header k=v (repeatable)")
 	fs.Var(&transports, "transport", "reference transport kind=url|base64|upload (repeatable)")
 	fs.Var(&defaults, "default", "capability=model default (repeatable)")
@@ -99,18 +105,6 @@ func providerAdd(e *env, args []string) int {
 		fmt.Fprintln(e.err, "provider id is required")
 		return ExitUsage
 	}
-	proto := strings.TrimSpace(*protocolID)
-	if proto == "" {
-		proto = id
-	}
-	if !protocolExists(proto) {
-		fmt.Fprintf(e.err, "protocol %q not found (see `vivat protocol list`)\n", proto)
-		return ExitError
-	}
-	if strings.TrimSpace(*key) == "" {
-		fmt.Fprintln(e.err, "--key is required (BYOK credential)")
-		return ExitUsage
-	}
 	cfg, err := config.Load()
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -119,9 +113,37 @@ func providerAdd(e *env, args []string) int {
 	if cfg.Providers == nil {
 		cfg.Providers = map[string]config.Provider{}
 	}
-	p := cfg.Providers[id]
+	existing, exists := cfg.Providers[id]
+	proto := strings.TrimSpace(*protocolID)
+	if proto == "" {
+		if exists && strings.TrimSpace(existing.Protocol) != "" {
+			proto = existing.Protocol
+		} else {
+			proto = id
+		}
+	}
+	if !protocolExists(proto) {
+		fmt.Fprintf(e.err, "protocol %q not found (see `vivat protocol list`)\n", proto)
+		return ExitError
+	}
+	resolvedKey := strings.TrimSpace(*key)
+	if resolvedKey == "" && strings.TrimSpace(*keyEnv) != "" {
+		envName := strings.TrimSpace(*keyEnv)
+		resolvedKey = strings.TrimSpace(os.Getenv(envName))
+		if resolvedKey == "" {
+			fmt.Fprintf(e.err, "environment variable %s is not set\n", envName)
+			return ExitError
+		}
+	}
+	if !exists && resolvedKey == "" {
+		fmt.Fprintln(e.err, "--key <key> or --key-env <VAR> is required for a new provider")
+		return ExitUsage
+	}
+	p := existing
 	p.Protocol = proto
-	p.APIKey = strings.TrimSpace(*key)
+	if resolvedKey != "" {
+		p.APIKey = resolvedKey
+	}
 	if *secretKey != "" {
 		p.SecretKey = strings.TrimSpace(*secretKey)
 	}
@@ -129,7 +151,22 @@ func providerAdd(e *env, args []string) int {
 		p.BaseURL = strings.TrimSpace(*baseURL)
 	}
 	if len(models) > 0 {
-		p.Models = append([]string(nil), models...)
+		p.Models = dedupeModels(models)
+	}
+	for _, m := range addModels {
+		m = strings.TrimSpace(m)
+		if m != "" && !containsString(p.Models, m) {
+			p.Models = append(p.Models, m)
+		}
+	}
+	if len(removeModels) > 0 {
+		kept := p.Models[:0]
+		for _, m := range p.Models {
+			if !containsString(removeModels, m) {
+				kept = append(kept, m)
+			}
+		}
+		p.Models = kept
 	}
 	for _, h := range headers {
 		k, v, ok := strings.Cut(h, "=")
@@ -171,11 +208,34 @@ func providerAdd(e *env, args []string) int {
 	}
 	redacted := cfg.Redacted().Providers[id]
 	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-provider@1", map[string]any{"id": id, "provider": redacted})
+		_ = writeJSON(e.out, "vivat.cli-provider@1", map[string]any{"id": id, "created": !exists, "provider": redacted})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "provider %s configured (protocol %s)\n", id, proto)
+	fmt.Fprintf(e.out, "provider %s configured (protocol %s, models %d)\n", id, proto, len(redacted.Models))
 	return ExitOK
+}
+
+func containsString(list []string, target string) bool {
+	for _, v := range list {
+		if v == target {
+			return true
+		}
+	}
+	return false
+}
+
+func dedupeModels(values []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
 }
 
 type providerView struct {

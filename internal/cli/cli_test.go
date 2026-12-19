@@ -193,3 +193,46 @@ func TestCLIGenerationFlow(t *testing.T) {
 		t.Fatalf("asset list: exit %d out=%s", code, out)
 	}
 }
+
+func TestProviderConfigFlow(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	t.Setenv("FAKE_KEY_ENV", "secret-from-env")
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	code, out, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key-env", "FAKE_KEY_ENV", "--model", "agnes-image", "--json")
+	if code != ExitOK {
+		t.Fatalf("provider add --key-env: exit %d: %s", code, errOut)
+	}
+	if strings.Contains(out, "secret-from-env") {
+		t.Fatalf("api key leaked in output: %s", out)
+	}
+	// add a model without re-supplying the key
+	code, out, errOut = runCli("provider", "add", "fake", "--add-model", "agnes-image-2", "--json")
+	if code != ExitOK {
+		t.Fatalf("provider add --add-model: exit %d: %s", code, errOut)
+	}
+	var payload struct {
+		Provider struct {
+			Models []string `json:"models"`
+			APIKey string   `json:"apiKey"`
+		} `json:"provider"`
+	}
+	if err := json.Unmarshal([]byte(out), &payload); err != nil {
+		t.Fatalf("bad add json: %v\n%s", err, out)
+	}
+	if len(payload.Provider.Models) != 2 || payload.Provider.Models[1] != "agnes-image-2" {
+		t.Fatalf("models = %v", payload.Provider.Models)
+	}
+	if payload.Provider.APIKey != "<redacted>" || strings.Contains(out, "secret-from-env") {
+		t.Fatalf("apiKey not redacted: %s", out)
+	}
+	if code, out, errOut = runCli("provider", "test", "fake", "--json"); code != ExitOK || !strings.Contains(out, `"ok": true`) {
+		t.Fatalf("provider test: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, _ = runCli("config", "show", "--json"); code != ExitOK || strings.Contains(out, "secret-from-env") || !strings.Contains(out, "<redacted>") {
+		t.Fatalf("config show: exit %d out=%s", code, out)
+	}
+}

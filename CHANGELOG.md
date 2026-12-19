@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Provider config for agents: `provider add --key-env <VAR>` (key read from an env
+  var, never echoed), `--add-model/--remove-model` without re-supplying the key,
+  `vivat provider test <id> [--network] [--json]`, `vivat config show [--json]` (redacted).
+
 ### P1 — generation closed loop (local)
 
 - Provider config: `vivat provider add|list|show|remove` (BYOK channel: protocol,

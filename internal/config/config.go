@@ -29,6 +29,7 @@ type Config struct {
 type Provider struct {
 	Protocol  string            `json:"protocol,omitempty"`
 	APIKey    string            `json:"apiKey,omitempty"`
+	SecretKey string            `json:"secretKey,omitempty"`
 	BaseURL   string            `json:"baseUrl,omitempty"`
 	Models    []string          `json:"models,omitempty"`
 	Headers   map[string]string `json:"headers,omitempty"`
@@ -131,6 +132,9 @@ func (c *Config) Redacted() *Config {
 		for id, p := range c.Providers {
 			if p.APIKey != "" {
 				p.APIKey = "<redacted>"
+			}
+			if p.SecretKey != "" {
+				p.SecretKey = "<redacted>"
 			}
 			out.Providers[id] = p
 		}

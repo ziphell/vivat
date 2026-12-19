@@ -4,7 +4,15 @@
 
 Like Ollama hides model-runner differences, vivat hides the differences between image / video / speech generation APIs behind one CLI and one local engine, and turns every input and output into a reusable **asset**.
 
-> Status: **P0 scaffold**. The repository currently ships the embedded protocol engine, the provider catalog, the storage backends and a minimal CLI (`version`, `doctor`, `protocol list/show`). Generation, jobs, assets, timeline and MCP follow in later milestones — see [docs/decisions/0001-v1-scope.md](docs/decisions/0001-v1-scope.md).
+> Status: **P1 — local generation closed loop**. The CLI can configure BYOK providers, inspect protocols, generate media through the manifest protocol host, store results in the local content-addressed asset library and record jobs. Timeline/MCP/WebUI/Chromium rendering follow in later milestones — see [docs/decisions/0001-v1-scope.md](docs/decisions/0001-v1-scope.md).
+
+```bash
+vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite
+vivat models list
+vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --json
+vivat task list
+vivat asset get asset_… --out out.png
+```
 
 ## Product shape
 

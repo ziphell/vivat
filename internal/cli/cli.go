@@ -48,6 +48,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdDoctor(e, args[1:])
 	case "protocol":
 		return cmdProtocol(e, args[1:])
+	case "provider":
+		return cmdProvider(e, args[1:])
+	case "models":
+		return cmdModels(e, args[1:])
+	case "gen":
+		return cmdGen(e, args[1:])
+	case "task":
+		return cmdTask(e, args[1:])
+	case "asset":
+		return cmdAsset(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "vivat: unknown command %q\n\n", args[0])
 		printHelp(e.err)
@@ -62,11 +72,15 @@ Usage:
   vivat <command> [flags]
 
 Core commands:
-  version [--json]        Print version information
-  doctor [--json]         Check the local environment and report problems
-  protocol list [--json]  List bundled generation protocols
-  protocol show <id>      Show one protocol's contract
-  help                    Show this help
+  version [--json]          Print version information
+  doctor [--json]           Check the local environment and report problems
+  protocol list|show <id>   Inspect bundled generation protocols
+  provider add|list|show|remove   Configure BYOK providers ("channels")
+  models list [--json]      List models available on configured providers
+  gen image|video|audio|transcription [flags]  Generate media
+  task list|show <id>       Inspect generation jobs
+  asset list|show|get <id>  Inspect the local asset library
+  help                      Show this help
 
 Environment:
   VIVAT_HOME              Data directory (default ~/.vivat)

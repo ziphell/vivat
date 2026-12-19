@@ -1,0 +1,442 @@
+// Package gen orchestrates a generation request: resolve the provider and
+// protocol adapter, run the protocol host, store the results as assets, and
+// record the job.
+package gen
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/host"
+	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/protocol"
+)
+
+// Request is one normalized generation request (already resolved to a
+// provider instance and model id).
+type Request struct {
+	Capability      protocol.Capability
+	ProviderID      string
+	Model           string
+	Prompt          string
+	Images          []protocol.MediaReference
+	Videos          []protocol.MediaReference
+	Audios          []protocol.MediaReference
+	AspectRatio     string
+	Resolution      string
+	Quality         string
+	Duration        int
+	ImageCount      int
+	GenerateAudio   bool
+	Watermark       bool
+	ProviderOptions map[string]map[string]any
+	Extra           map[string]any
+	DryRun          bool
+	PollInterval    time.Duration
+	Timeout         time.Duration
+	Progress        func(string)
+}
+
+// Plan is the dry-run description of the request that would be sent.
+type Plan struct {
+	Provider    string            `json:"provider"`
+	Protocol    string            `json:"protocol"`
+	Model       string            `json:"model"`
+	Capability  string            `json:"capability"`
+	Method      string            `json:"method"`
+	URL         string            `json:"url"`
+	ContentType string            `json:"contentType,omitempty"`
+	Body        any               `json:"body,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+}
+
+// Result is the outcome of Run.
+type Result struct {
+	Status protocol.Status `json:"status,omitempty"`
+	Job    *jobs.Job       `json:"job,omitempty"`
+	Assets []assets.Asset  `json:"assets,omitempty"`
+	Plan   *Plan           `json:"plan,omitempty"`
+	Usage  map[string]any  `json:"usage,omitempty"`
+	DryRun bool            `json:"dryRun,omitempty"`
+}
+
+// LoadAdapter loads the bundled protocol manifest for protocolID and returns
+// an adapter that supports capability.
+func LoadAdapter(protocolID string, capability protocol.Capability) (protocol.Adapter, error) {
+	list, err := manifests.List()
+	if err != nil {
+		return nil, err
+	}
+	var lastErr error
+	for _, m := range list {
+		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
+		if err != nil {
+			if m.ID == protocolID {
+				return nil, err
+			}
+			continue
+		}
+		for _, a := range adapters {
+			md := a.Metadata()
+			if md.ID != protocolID && m.ID != protocolID {
+				continue
+			}
+			if capability != "" && !hasCapability(md.Categories, capability) {
+				lastErr = fmt.Errorf("protocol %s does not support capability %s (has %s)", md.ID, capability, joinCaps(md.Categories))
+				continue
+			}
+			return a, nil
+		}
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("protocol %q not found (see `vivat protocol list`)", protocolID)
+}
+
+func hasCapability(caps []protocol.Capability, want protocol.Capability) bool {
+	for _, c := range caps {
+		if c == want {
+			return true
+		}
+	}
+	return false
+}
+
+func joinCaps(caps []protocol.Capability) string {
+	out := make([]string, 0, len(caps))
+	for _, c := range caps {
+		out = append(out, string(c))
+	}
+	return strings.Join(out, ",")
+}
+
+// ResolveTarget resolves provider + model from flags and config.
+//
+// Model identity is "<provider>/<model>". A bare model name only works when it
+// resolves unambiguously: an alias, a capability default, or exactly one
+// configured provider that offers it. Ambiguity is an error listing candidates.
+func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerFlag, modelFlag string) (providerID, modelID string, err error) {
+	providerFlag = strings.TrimSpace(providerFlag)
+	modelFlag = strings.TrimSpace(modelFlag)
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	// alias expansion
+	if modelFlag != "" && !strings.Contains(modelFlag, "/") {
+		if alias, ok := cfg.Models.Aliases[modelFlag]; ok {
+			modelFlag = strings.TrimSpace(alias)
+		}
+	}
+	if strings.Contains(modelFlag, "/") {
+		parts := strings.SplitN(modelFlag, "/", 2)
+		if providerFlag == "" {
+			providerFlag = parts[0]
+		} else if providerFlag != parts[0] {
+			return "", "", fmt.Errorf("model %q names provider %q but --provider is %q", modelFlag, parts[0], providerFlag)
+		}
+		modelFlag = parts[1]
+	}
+	if providerFlag == "" {
+		if def := strings.TrimSpace(cfg.Models.Defaults[string(capability)]); def != "" {
+			defProvider, defModel := splitTarget(def)
+			if defProvider != "" {
+				providerFlag = defProvider
+				if modelFlag == "" {
+					modelFlag = defModel
+				}
+			} else if modelFlag == "" {
+				modelFlag = defModel
+			}
+		}
+	}
+	if providerFlag != "" {
+		p, ok := cfg.Providers[providerFlag]
+		if !ok {
+			return "", "", fmt.Errorf("provider %q is not configured (add it with `vivat provider add %s --protocol <protocol> --key <key>`)", providerFlag, providerFlag)
+		}
+		if modelFlag == "" {
+			modelFlag = strings.TrimSpace(p.Defaults[string(capability)])
+		}
+		if modelFlag == "" && len(p.Models) == 1 {
+			modelFlag = p.Models[0]
+		}
+		if modelFlag == "" {
+			return "", "", fmt.Errorf("model is required: pass --model <id> (or <provider>/<model>, or set models.defaults.%s)", capability)
+		}
+		return providerFlag, modelFlag, nil
+	}
+	// No provider given: find providers that offer the model.
+	if modelFlag == "" {
+		return "", "", errors.New("provider and model are required (use <provider>/<model> or --provider/--model)")
+	}
+	var candidates []string
+	for id, p := range cfg.Providers {
+		if len(p.Models) == 0 {
+			continue
+		}
+		for _, m := range p.Models {
+			if m == modelFlag {
+				candidates = append(candidates, id)
+				break
+			}
+		}
+	}
+	sort.Strings(candidates)
+	switch len(candidates) {
+	case 0:
+		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>/<model> or add it to a provider's model list", modelFlag, capability)
+	case 1:
+		return candidates[0], modelFlag, nil
+	default:
+		return "", "", fmt.Errorf("ambiguous model %q: offered by %s — use <provider>/<model>", modelFlag, strings.Join(candidates, ", "))
+	}
+}
+
+func splitTarget(value string) (providerID, modelID string) {
+	if parts := strings.SplitN(strings.TrimSpace(value), "/", 2); len(parts) == 2 {
+		return parts[0], parts[1]
+	}
+	return "", strings.TrimSpace(value)
+}
+
+func providerFromConfig(cfg *config.Config, providerID string) (config.Provider, error) {
+	p, ok := cfg.Providers[providerID]
+	if !ok {
+		return config.Provider{}, fmt.Errorf("provider %q is not configured", providerID)
+	}
+	return p, nil
+}
+
+// buildGenerationRequest maps the normalized request onto the protocol contract.
+func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL string) protocol.GenerationRequest {
+	gr := protocol.GenerationRequest{
+		Capability:      req.Capability,
+		Model:           req.Model,
+		Prompt:          req.Prompt,
+		Images:          withKind(req.Images, "image"),
+		Videos:          withKind(req.Videos, "video"),
+		Audios:          withKind(req.Audios, "audio"),
+		AspectRatio:     req.AspectRatio,
+		Resolution:      req.Resolution,
+		Quality:         req.Quality,
+		Duration:        req.Duration,
+		ImageCount:      req.ImageCount,
+		GenerateAudio:   req.GenerateAudio,
+		Watermark:       req.Watermark,
+		ProviderOptions: req.ProviderOptions,
+		Extra:           req.Extra,
+		BaseURL:         baseURL,
+		InterfaceType:   adapter.Metadata().ID,
+		Output: protocol.OutputOptions{
+			Count:         req.ImageCount,
+			Duration:      req.Duration,
+			AspectRatio:   req.AspectRatio,
+			Resolution:    req.Resolution,
+			Quality:       req.Quality,
+			GenerateAudio: req.GenerateAudio,
+			Watermark:     req.Watermark,
+		},
+	}
+	gr.Inputs = append(gr.Inputs, gr.Images...)
+	gr.Inputs = append(gr.Inputs, gr.Videos...)
+	gr.Inputs = append(gr.Inputs, gr.Audios...)
+	return gr
+}
+
+func withKind(items []protocol.MediaReference, kind string) []protocol.MediaReference {
+	out := make([]protocol.MediaReference, len(items))
+	for i, item := range items {
+		if item.Kind == "" {
+			item.Kind = kind
+		}
+		if item.Order == 0 {
+			item.Order = i
+		}
+		out[i] = item
+	}
+	return out
+}
+
+// Run executes the request (or just plans it when DryRun is set).
+func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
+	p, err := providerFromConfig(cfg, req.ProviderID)
+	if err != nil {
+		return nil, err
+	}
+	protocolID := strings.TrimSpace(p.Protocol)
+	if protocolID == "" {
+		protocolID = req.ProviderID
+	}
+	adapter, err := LoadAdapter(protocolID, req.Capability)
+	if err != nil {
+		return nil, err
+	}
+	baseURL := strings.TrimSpace(p.BaseURL)
+	if baseURL == "" {
+		baseURL = manifests.DefaultBaseURL(adapter.Metadata().ID)
+	}
+	if baseURL == "" {
+		return nil, fmt.Errorf("provider %q has no base URL (set --base-url)", req.ProviderID)
+	}
+	provider := host.Provider{
+		ID:         req.ProviderID,
+		ProtocolID: adapter.Metadata().ID,
+		BaseURL:    baseURL,
+		APIKey:     p.APIKey,
+		SecretKey:  p.SecretKey,
+		Headers:    p.Headers,
+	}
+	gr := buildGenerationRequest(req, adapter, baseURL)
+	h := host.New()
+
+	if req.DryRun {
+		spec, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: baseURL, Request: gr})
+		if err != nil {
+			return nil, err
+		}
+		url, err := host.ResolveRequestURL(baseURL, spec)
+		if err != nil {
+			return nil, err
+		}
+		plan := &Plan{
+			Provider:    req.ProviderID,
+			Protocol:    adapter.Metadata().ID,
+			Model:       req.Model,
+			Capability:  string(req.Capability),
+			Method:      spec.Method,
+			URL:         host.MaskURL(url),
+			ContentType: spec.ContentType,
+			Body:        summarizeValue(spec.Body),
+			Headers:     spec.Headers,
+		}
+		return &Result{DryRun: true, Plan: plan}, nil
+	}
+
+	home := config.Home()
+	jobStore := jobs.NewStore(home)
+	assetStore := assets.NewStore(home)
+	job := jobs.Job{
+		ID:          jobs.NewID(),
+		Kind:        "generate",
+		Capability:  string(req.Capability),
+		Status:      jobs.StatusRunning,
+		Provider:    req.ProviderID,
+		Protocol:    adapter.Metadata().ID,
+		Model:       req.Model,
+		PromptChars: len([]rune(req.Prompt)),
+		CreatedAt:   time.Now().UTC(),
+	}
+	_ = jobStore.Save(job)
+	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
+		job.Status = status
+		job.Error = errMsg
+		job.Usage = usage
+		for _, a := range assetList {
+			job.Assets = append(job.Assets, a.ID)
+		}
+		now := time.Now().UTC()
+		job.FinishedAt = &now
+		_ = jobStore.Save(job)
+	}
+
+	outcome, err := h.Execute(ctx, provider, adapter, gr, host.Options{
+		PollInterval: req.PollInterval,
+		Timeout:      req.Timeout,
+		Progress:     req.Progress,
+	})
+	if err != nil {
+		finish(jobs.StatusFailed, err.Error(), nil, nil)
+		return &Result{Job: &job, Status: protocol.StatusFailed}, err
+	}
+
+	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID}
+	stored := make([]assets.Asset, 0, 4)
+	store := func(refs []protocol.MediaReference) error {
+		for _, ref := range refs {
+			data, mimeType, err := h.ReferenceBytes(ctx, ref)
+			if err != nil {
+				return err
+			}
+			if mimeType == "" {
+				mimeType = ref.MIMEType
+			}
+			asset, err := assetStore.PutBytes(data, mimeType, src)
+			if err != nil {
+				return err
+			}
+			stored = append(stored, asset)
+		}
+		return nil
+	}
+	if outcome.Result != nil {
+		for _, group := range [][]protocol.MediaReference{outcome.Result.Images, outcome.Result.Videos, outcome.Result.Audios} {
+			if err := store(group); err != nil {
+				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+				return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+			}
+		}
+		if outcome.Result.Text != "" {
+			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)
+			if err != nil {
+				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+				return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+			}
+			stored = append(stored, asset)
+		}
+	}
+	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
+	return &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage}, nil
+}
+
+// summarizeValue produces a compact, secret-free preview of a request body:
+// data URLs and long strings are truncated.
+func summarizeValue(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			out[k] = summarizeValue(v)
+		}
+		return out
+	case []any:
+		out := make([]any, len(typed))
+		for i, v := range typed {
+			out[i] = summarizeValue(v)
+		}
+		return out
+	case string:
+		if strings.HasPrefix(typed, "data:") {
+			if header, body, ok := strings.Cut(typed, ","); ok {
+				return fmt.Sprintf("%s,…(%d base64 chars)", header, len(body))
+			}
+		}
+		if len([]rune(typed)) > 200 {
+			runes := []rune(typed)
+			return string(runes[:200]) + "…"
+		}
+		return typed
+	default:
+		return typed
+	}
+}
+
+// decodeDataURLBytes is kept here for tests that need to inspect a data URL.
+func decodeDataURLBytes(value string) ([]byte, error) {
+	_, body, ok := strings.Cut(value, ",")
+	if !ok {
+		return nil, errors.New("not a data URL")
+	}
+	return base64.StdEncoding.DecodeString(body)
+}
+
+var _ = json.Marshal

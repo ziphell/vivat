@@ -1,0 +1,435 @@
+// Package host executes protocol adapters over HTTP: create → poll → result.
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/version"
+)
+
+// Provider is the runtime credential set for one configured provider instance.
+type Provider struct {
+	ID         string
+	ProtocolID string
+	BaseURL    string
+	APIKey     string
+	SecretKey  string
+	Headers    map[string]string
+}
+
+// Host performs protocol HTTP exchanges.
+type Host struct {
+	Client *http.Client
+}
+
+// New returns a Host with a plain HTTP client. vivat is local-first: the user
+// configures the provider endpoints, so localhost and private networks are
+// allowed (unlike a multi-tenant server, where SSRF guards would apply).
+func New() *Host {
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          20,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ExpectContinueTimeout: time.Second,
+	}
+	return &Host{Client: &http.Client{Transport: transport}}
+}
+
+// Options controls the polling loop.
+type Options struct {
+	PollInterval time.Duration
+	PollMax      time.Duration
+	Timeout      time.Duration
+	Progress     func(stage string)
+}
+
+// Outcome is the final normalized result of a generation request.
+type Outcome struct {
+	TaskID string
+	Status protocol.Status
+	Result *protocol.Result
+	Usage  map[string]any
+}
+
+// HTTPError reports a non-2xx upstream response.
+type HTTPError struct {
+	StatusCode int
+	Message    string
+}
+
+func (e *HTTPError) Error() string {
+	if e.Message == "" {
+		return fmt.Sprintf("upstream HTTP %d", e.StatusCode)
+	}
+	return fmt.Sprintf("upstream HTTP %d: %s", e.StatusCode, e.Message)
+}
+
+const maxResponseBytes = 512 << 20
+
+func (h *Host) do(ctx context.Context, p Provider, spec protocol.RequestSpec) ([]byte, http.Header, string, error) {
+	if err := spec.Validate(); err != nil {
+		return nil, nil, "", err
+	}
+	method := strings.ToUpper(strings.TrimSpace(spec.Method))
+	body, contentType, err := buildBody(ctx, h, p, spec)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	requestURLValue, err := requestURL(p.BaseURL, spec)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, requestURLValue, body)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	for name, value := range spec.Headers {
+		req.Header.Set(name, value)
+	}
+	for name, value := range p.Headers {
+		req.Header.Set(name, value)
+	}
+	if err := applyAuth(req, p, spec.Auth); err != nil {
+		return nil, nil, "", err
+	}
+	if req.Header.Get("User-Agent") == "" {
+		req.Header.Set("User-Agent", "vivat/"+version.Version)
+	}
+	resp, err := h.Client.Do(req)
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("upstream request failed: %w", err)
+	}
+	defer resp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	if err != nil {
+		return nil, nil, "", fmt.Errorf("read upstream response: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, resp.Header, resp.Header.Get("Content-Type"), &HTTPError{StatusCode: resp.StatusCode, Message: extractErrorMessage(data)}
+	}
+	return data, resp.Header, resp.Header.Get("Content-Type"), nil
+}
+
+func extractErrorMessage(body []byte) string {
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err == nil {
+		for _, path := range [][]string{
+			{"error", "message"}, {"message"}, {"msg"}, {"detail"},
+			{"base_resp", "status_msg"}, {"error"},
+		} {
+			if value := lookupPath(payload, path); value != "" {
+				return truncate(value, 400)
+			}
+		}
+	}
+	text := strings.TrimSpace(string(body))
+	return truncate(text, 400)
+}
+
+func lookupPath(payload map[string]any, path []string) string {
+	var cur any = payload
+	for _, key := range path {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return ""
+		}
+		cur = obj[key]
+	}
+	switch v := cur.(type) {
+	case string:
+		return strings.TrimSpace(v)
+	case float64:
+		return fmt.Sprintf("%v", v)
+	default:
+		return ""
+	}
+}
+
+func truncate(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	return s[:limit] + "…"
+}
+
+// Execute runs one generation request against the adapter: upload reference
+// media when the manifest declares an upload step, create, then poll until a
+// terminal state (or fetch the result via the result endpoint when needed).
+func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, opts Options) (*Outcome, error) {
+	if opts.PollInterval <= 0 {
+		opts.PollInterval = time.Second
+	}
+	if opts.PollMax <= 0 {
+		opts.PollMax = 5 * time.Second
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+
+	request.BaseURL = p.BaseURL
+	if request.InterfaceType == "" {
+		request.InterfaceType = p.ProtocolID
+	}
+	if len(request.Inputs) == 0 {
+		request.Inputs = append(request.Inputs, request.Images...)
+		request.Inputs = append(request.Inputs, request.Videos...)
+		request.Inputs = append(request.Inputs, request.Audios...)
+	}
+	if err := h.uploadMedia(ctx, p, adapter, &request); err != nil {
+		return nil, err
+	}
+
+	spec, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: request})
+	if err != nil {
+		return nil, err
+	}
+	body, _, _, err := h.do(ctx, p, spec)
+	if err != nil {
+		return nil, err
+	}
+	var created protocol.CreateResult
+	if parser, ok := adapter.(protocol.RequestAwareCreateParser); ok {
+		created, err = parser.ParseCreateWithRequest(ctx, request, body)
+	} else {
+		created, err = adapter.ParseCreate(ctx, body)
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch created.Status {
+	case protocol.StatusFailed, protocol.StatusCancelled:
+		return nil, fmt.Errorf("%s", firstNonEmpty(created.Message, "upstream reported failure"))
+	case protocol.StatusSucceeded:
+		_, hasResultEndpoint := resultEndpoint(adapter)
+		if resultReady(request.Capability, created.Result) || hasResultEndpoint {
+			result := created.Result
+			if !resultReady(request.Capability, result) {
+				if result, err = h.fetchResult(ctx, p, adapter, protocol.PollContext{BaseURL: p.BaseURL, Model: request.Model, Request: request, TaskID: created.TaskID, ResultID: created.ResultID}, request, created.Result); err != nil {
+					return nil, err
+				}
+			}
+			outcome := &Outcome{TaskID: created.TaskID, Status: created.Status, Result: result}
+			if result != nil {
+				outcome.Usage = result.Usage
+			}
+			return outcome, nil
+		}
+	}
+	taskID := created.TaskID
+	if taskID == "" {
+		return nil, errors.New("protocol did not return a task id")
+	}
+	if opts.Progress != nil {
+		opts.Progress("submitted")
+	}
+
+	delay := opts.PollInterval
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("timed out waiting for task %s: %w", taskID, ctx.Err())
+		case <-time.After(delay):
+		}
+		pollCtx := protocol.PollContext{BaseURL: p.BaseURL, Model: request.Model, Request: request, TaskID: taskID, ResultID: created.ResultID}
+		pollSpec, err := adapter.BuildPoll(ctx, pollCtx)
+		if err != nil {
+			return nil, err
+		}
+		payload, _, _, err := h.do(ctx, p, pollSpec)
+		if err != nil {
+			return nil, err
+		}
+		state, err := adapter.ParsePoll(ctx, pollCtx, payload)
+		if err != nil {
+			return nil, err
+		}
+		switch state.Status {
+		case protocol.StatusFailed, protocol.StatusCancelled:
+			return nil, fmt.Errorf("%s", firstNonEmpty(state.Message, "upstream reported failure"))
+		case protocol.StatusSucceeded:
+			pollCtx.ResultID = firstNonEmpty(state.ResultID, pollCtx.ResultID)
+			result := state.Result
+			if !resultReady(request.Capability, result) {
+				result, err = h.fetchResult(ctx, p, adapter, pollCtx, request, state.Result)
+				if err != nil {
+					return nil, err
+				}
+			}
+			outcome := &Outcome{TaskID: taskID, Status: state.Status, Result: result}
+			if result != nil {
+				outcome.Usage = result.Usage
+			}
+			return outcome, nil
+		}
+		if opts.Progress != nil {
+			opts.Progress(firstNonEmpty(state.Stage, "processing"))
+		}
+		next := time.Duration(float64(delay) * 1.5)
+		if next > opts.PollMax {
+			next = opts.PollMax
+		}
+		delay = next
+	}
+}
+
+func resultEndpoint(adapter protocol.Adapter) (protocol.ResultAdapter, bool) {
+	resultAdapter, ok := adapter.(protocol.ResultAdapter)
+	capability, hasCapability := adapter.(protocol.ResultCapability)
+	return resultAdapter, ok && hasCapability && capability.ResultAvailable()
+}
+
+func resultReady(capability protocol.Capability, result *protocol.Result) bool {
+	if result == nil {
+		return false
+	}
+	switch capability {
+	case protocol.CapabilityImage:
+		return len(result.Images) > 0
+	case protocol.CapabilityVideo:
+		return len(result.Videos) > 0
+	case protocol.CapabilityAudio:
+		return len(result.Audios) > 0
+	case protocol.CapabilityText:
+		return strings.TrimSpace(result.Text) != ""
+	default:
+		return true
+	}
+}
+
+func (h *Host) fetchResult(ctx context.Context, p Provider, adapter protocol.Adapter, pollCtx protocol.PollContext, request protocol.GenerationRequest, base *protocol.Result) (*protocol.Result, error) {
+	resultAdapter, ok := resultEndpoint(adapter)
+	if !ok {
+		return nil, fmt.Errorf("protocol %s finished without output", adapter.Metadata().ID)
+	}
+	pollCtx.ResultID = firstNonEmpty(pollCtx.ResultID, "")
+	spec, err := resultAdapter.BuildResult(ctx, pollCtx)
+	if err != nil {
+		return nil, err
+	}
+	data, _, contentType, err := h.do(ctx, p, spec)
+	if err != nil {
+		return nil, err
+	}
+	mimeType := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	if mimeType == "application/json" || strings.HasSuffix(mimeType, "+json") {
+		state, err := adapter.ParsePoll(ctx, pollCtx, data)
+		if err != nil {
+			return nil, fmt.Errorf("parse result manifest: %w", err)
+		}
+		if state.Status == protocol.StatusFailed || state.Status == protocol.StatusCancelled {
+			return nil, fmt.Errorf("%s", firstNonEmpty(state.Message, "result endpoint reported failure"))
+		}
+		if state.Result == nil {
+			return nil, errors.New("result endpoint returned no media")
+		}
+		return state.Result, nil
+	}
+	if len(data) == 0 {
+		return nil, errors.New("result endpoint returned an empty body")
+	}
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		mimeType = http.DetectContentType(data)
+	}
+	ref := protocol.MediaReference{DataURL: dataURL(mimeType, data), MIMEType: mimeType}
+	out := &protocol.Result{}
+	if base != nil {
+		out.Usage = base.Usage
+	}
+	switch request.Capability {
+	case protocol.CapabilityImage:
+		out.Images = []protocol.MediaReference{ref}
+	case protocol.CapabilityVideo:
+		out.Videos = []protocol.MediaReference{ref}
+	case protocol.CapabilityAudio:
+		out.Audios = []protocol.MediaReference{ref}
+	default:
+		return nil, fmt.Errorf("binary result is not supported for capability %s", request.Capability)
+	}
+	return out, nil
+}
+
+// uploadMedia runs the manifest-declared upload step and records the returned
+// upstream media ids as MediaReference.Metadata["uploadId"].
+func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Adapter, request *protocol.GenerationRequest) error {
+	uploader, ok := adapter.(protocol.MediaUploadAdapter)
+	if !ok || len(uploader.UploadKinds()) == 0 {
+		return nil
+	}
+	allowed := map[string]bool{}
+	for _, kind := range uploader.UploadKinds() {
+		allowed[kind] = true
+	}
+	uploaded := map[string]string{}
+	assign := func(items []protocol.MediaReference) error {
+		for i := range items {
+			item := &items[i]
+			value := firstNonEmpty(item.URL, item.DataURL)
+			if !allowed[item.Kind] || value == "" {
+				continue
+			}
+			key := item.Kind + "\x00" + value
+			id, done := uploaded[key]
+			if !done {
+				spec, err := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: *request}, *item)
+				if err != nil {
+					return err
+				}
+				body, _, _, err := h.do(ctx, p, spec)
+				if err != nil {
+					return fmt.Errorf("upload reference media: %w", err)
+				}
+				if id, err = uploader.ParseUpload(ctx, body); err != nil {
+					return err
+				}
+				uploaded[key] = id
+			}
+			metadata := make(map[string]any, len(item.Metadata)+1)
+			for k, v := range item.Metadata {
+				metadata[k] = v
+			}
+			metadata[protocol.MediaUploadIDKey] = id
+			item.Metadata = metadata
+		}
+		return nil
+	}
+	for _, items := range [][]protocol.MediaReference{request.Images, request.Videos, request.Audios, request.Inputs} {
+		if err := assign(items); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// ReferenceBytes resolves a media reference to raw bytes (data URL, URL or path).
+func (h *Host) ReferenceBytes(ctx context.Context, ref protocol.MediaReference) ([]byte, string, error) {
+	return mediaBytes(ctx, h, ref)
+}
+
+// MaskURL removes the query string (which carries signatures) from a URL.
+func MaskURL(raw string) string { return maskURL(raw) }

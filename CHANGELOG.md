@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### P1 — generation closed loop (local)
+
+- Provider config: `vivat provider add|list|show|remove` (BYOK channel: protocol,
+  apiKey, baseUrl, models, headers, transport, defaults) stored in `~/.vivat/config.json`.
+- Protocol host (`internal/host`): create → poll (backoff) → result; upload step
+  support (`MediaUploadAdapter`, `media.uploadId`), independent result endpoints,
+  bearer/header/query/basic/anthropic/google-api-key auth; local/private endpoints allowed.
+- Generation (`internal/gen`): `vivat gen image|video|audio|transcription` with
+  `--ref/--video-ref/--audio-ref` (path | URL | asset:<id>), `--opt ns.key=v`,
+  `--extra k=v`, `--dry-run` (plan, masked URL, summarized body), `--json`.
+- Model identity: `<provider>/<model>`; bare model names resolve only with a
+  capability default, alias, or a single provider; ambiguity is an error listing candidates.
+- Local asset store (`internal/assets`): content-addressed blobs + metadata
+  (`~/.vivat/assets`), dedupe, provenance (provider/protocol/model/jobId).
+- Jobs (`internal/jobs`): JSON records under `~/.vivat/jobs`; `vivat task list|show`.
+- Assets CLI: `vivat asset list|show|get <id> [--out]`.
+- Tests: httptest end-to-end (`host`, `gen`, `cli`) plus batching for resolve-target.
+
 ## 0.1.0-dev (P0 scaffold)
 
 - Repository scaffold: `cmd/vivat`, `internal/cli`, `internal/config`, `internal/version`.

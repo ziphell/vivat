@@ -4,6 +4,7 @@ package manifests
 
 import (
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"sort"
 )
@@ -53,4 +54,34 @@ func Count() int {
 		}
 	}
 	return n
+}
+
+// DefaultBaseURL returns the baseUrl declared by the given provider inside a
+// bundled manifest, or "" when none declares it.
+func DefaultBaseURL(providerID string) string {
+	list, err := List()
+	if err != nil {
+		return ""
+	}
+	type manifestProvider struct {
+		ID      string `json:"id"`
+		BaseURL string `json:"baseUrl"`
+	}
+	type manifestShape struct {
+		Contributes struct {
+			Providers []manifestProvider `json:"providers"`
+		} `json:"contributes"`
+	}
+	for _, m := range list {
+		var parsed manifestShape
+		if json.Unmarshal(m.Data, &parsed) != nil {
+			continue
+		}
+		for _, p := range parsed.Contributes.Providers {
+			if p.ID == providerID {
+				return p.BaseURL
+			}
+		}
+	}
+	return ""
 }

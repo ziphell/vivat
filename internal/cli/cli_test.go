@@ -3,6 +3,10 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -111,5 +115,81 @@ func TestUnknownCommand(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"nope"}, &out, &errb); code != ExitUsage {
 		t.Fatalf("exit = %d, want %d", code, ExitUsage)
+	}
+}
+
+func TestCLIGenerationFlow(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	png := []byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}
+	png = append(png, []byte("fake-cli-image")...)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/images/generations":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"url":"http://` + r.Host + `/files/out.png"}]}`))
+		case "/files/out.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(png)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+
+	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key", "k", "--base-url", srv.URL, "--model", "agnes-image", "--json"); code != ExitOK {
+		t.Fatalf("provider add: exit %d: %s", code, errOut)
+	}
+	if code, out, errOut := runCli("provider", "list", "--json"); code != ExitOK || !strings.Contains(out, "fake") {
+		t.Fatalf("provider list: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, _ := runCli("models", "list", "--json"); code != ExitOK || !strings.Contains(out, `"fake/agnes-image"`) {
+		t.Fatalf("models list: exit %d out=%s", code, out)
+	}
+	code, out, errOut := runCli("gen", "image", "--provider", "fake", "--model", "agnes-image", "--prompt", "hi", "--json")
+	if code != ExitOK {
+		t.Fatalf("gen: exit %d: %s\n%s", code, errOut, out)
+	}
+	var genPayload struct {
+		Format string `json:"format"`
+		Status string `json:"status"`
+		Assets []struct {
+			ID        string `json:"id"`
+			MediaType string `json:"mediaType"`
+			Mime      string `json:"mime"`
+		} `json:"assets"`
+		Job struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"job"`
+	}
+	if err := json.Unmarshal([]byte(out), &genPayload); err != nil {
+		t.Fatalf("bad gen json: %v\n%s", err, out)
+	}
+	if genPayload.Format != "vivat.cli-gen@1" || genPayload.Status != "succeeded" || len(genPayload.Assets) != 1 {
+		t.Fatalf("gen payload = %+v", genPayload)
+	}
+	assetID := genPayload.Assets[0].ID
+	if genPayload.Assets[0].Mime != "image/png" || genPayload.Job.Status != "succeeded" {
+		t.Fatalf("asset/job = %+v %+v", genPayload.Assets[0], genPayload.Job)
+	}
+	outFile := filepath.Join(t.TempDir(), "out.png")
+	if code, _, errOut := runCli("asset", "get", assetID, "--out", outFile, "--json"); code != ExitOK {
+		t.Fatalf("asset get: exit %d: %s", code, errOut)
+	}
+	data, err := os.ReadFile(outFile)
+	if err != nil || string(data) != string(png) {
+		t.Fatalf("downloaded asset mismatch: %v", err)
+	}
+	if code, out, _ := runCli("task", "list", "--json"); code != ExitOK || !strings.Contains(out, genPayload.Job.ID) {
+		t.Fatalf("task list: exit %d out=%s", code, out)
+	}
+	if code, out, _ := runCli("asset", "list", "--json"); code != ExitOK || !strings.Contains(out, assetID) {
+		t.Fatalf("asset list: exit %d out=%s", code, out)
 	}
 }

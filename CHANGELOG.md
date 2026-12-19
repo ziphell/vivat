@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Light browser pipeline (`internal/browser` + `vivat browser status|path|smoke|install`):
+  resolves the **system Chromium** first (Edge on Windows, Chrome on macOS,
+  chrome/chromium on Linux) via VIVAT_BROWSER_BIN / config browser.path, then a
+  previously installed Chrome for Testing. `browser install` is an opt-in fallback
+  (CfT index → download → extract to $VIVAT_HOME/browsers/chrome-<ver>,
+  VIVAT_CFT_INDEX_URL / --index-url for mirrors). Headless launch
+  (`--headless=new --remote-debugging-port=0`) + minimal Go CDP client
+  (gorilla/websocket; no Node/Playwright); `browser smoke` probes WebCodecs on a
+  file:// page (secure context) — videoEncoder / audioEncoder / H.264 / AAC /
+  OffscreenCanvas. doctor now reports the resolved browser.
+
 - Config & status: `vivat config get|set|path` (dotted keys, unknown keys rejected),
   `vivat status [--json]`, `vivat init [--non-interactive]` (interactive wizard when
   stdin is a TTY).

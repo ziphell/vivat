@@ -23,6 +23,13 @@ type Config struct {
 	Storage   Storage             `json:"storage,omitempty"`
 	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
 	Tools     ToolsConfig         `json:"tools,omitempty"`
+	Browser   BrowserConfig       `json:"browser,omitempty"`
+}
+
+// BrowserConfig points at the Chromium binary used for media rendering.
+type BrowserConfig struct {
+	Path    string `json:"path,omitempty"`
+	Channel string `json:"channel,omitempty"`
 }
 
 // ToolsConfig controls the tool surface: which packs each entry point exposes,

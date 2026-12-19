@@ -417,3 +417,32 @@ func TestMCPInstall(t *testing.T) {
 		t.Fatalf("codex section duplicated: %s", string(toml2))
 	}
 }
+
+func TestBrowserStatusWithEnvOverride(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	fake := filepath.Join(t.TempDir(), "fake-browser")
+	if err := os.WriteFile(fake, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VIVAT_BROWSER_BIN", fake)
+	var out, errb bytes.Buffer
+	if code := run([]string{"browser", "status", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("browser status: %d %s", code, errb.String())
+	}
+	var payload struct {
+		Format string `json:"format"`
+		Found  bool   `json:"found"`
+		Source string `json:"source"`
+		Path   string `json:"path"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+		t.Fatalf("bad json: %v", err)
+	}
+	if payload.Format != "vivat.cli-browser@1" || !payload.Found || payload.Source != "env" || payload.Path != fake {
+		t.Fatalf("payload = %+v", payload)
+	}
+	out.Reset()
+	if code := run([]string{"browser", "path"}, &out, &errb); code != ExitOK || strings.TrimSpace(out.String()) != fake {
+		t.Fatalf("browser path: %d %q", code, out.String())
+	}
+}

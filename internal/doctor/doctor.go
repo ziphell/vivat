@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
@@ -64,8 +65,21 @@ func RunChecks() []Check {
 		checks = append(checks, Check{Name: "providers", Status: "ok", Detail: fmt.Sprintf("%d configured", len(cfg.Providers))})
 	}
 
-	checks = append(checks, Check{Name: "browser", Status: "warn", Detail: "browser management is not available in this build yet"})
+	checks = append(checks, browserCheck())
 	return checks
+}
+
+func browserCheck() Check {
+	info := browser.Resolve()
+	if info.Found {
+		detail := fmt.Sprintf("%s (%s", info.Path, info.Source)
+		if info.Version != "" {
+			detail += ", " + info.Version
+		}
+		detail += ")"
+		return Check{Name: "browser", Status: "ok", Detail: detail}
+	}
+	return Check{Name: "browser", Status: "warn", Detail: "no Chromium found — timeline/snapshot need one: set VIVAT_BROWSER_BIN or run `vivat browser install`"}
 }
 
 func loadManifests() (plugins, providers, failures int) {

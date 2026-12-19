@@ -159,6 +159,18 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintf(e.out, "plan: %s %s\n", result.Plan.Method, result.Plan.URL)
 		fmt.Fprintf(e.out, "provider=%s protocol=%s model=%s capability=%s\n",
 			result.Plan.Provider, result.Plan.Protocol, result.Plan.Model, result.Plan.Capability)
+		if len(result.Plan.MediaTransports) > 0 {
+			parts := make([]string, 0, len(result.Plan.MediaTransports))
+			for _, kind := range protocol.MediaKinds {
+				if t, ok := result.Plan.MediaTransports[kind]; ok {
+					parts = append(parts, kind+"="+t)
+				}
+			}
+			fmt.Fprintf(e.out, "mediaTransports: %s\n", strings.Join(parts, " "))
+		}
+		for _, note := range result.Plan.Notes {
+			fmt.Fprintf(e.out, "note: %s\n", note)
+		}
 		if body, err := json.MarshalIndent(result.Plan.Body, "  ", "  "); err == nil {
 			fmt.Fprintf(e.out, "  body: %s\n", string(body))
 		}

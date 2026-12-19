@@ -227,6 +227,9 @@ type Metadata struct {
 	Installable             bool             `json:"installable"`
 	Execution               string           `json:"-"`
 	RequiresPublicMediaURLs bool             `json:"-"`
+	// Upload declares the protocol's native upload step (Files API / asset
+	// library): kinds it applies to and how to call it. See transport.go.
+	Upload *ManifestUpload `json:"-"`
 	// DetachedPolling 表示上游可能排队数小时：提交后释放 worker，由任务调度按间隔回查原任务。
 	DetachedPolling bool `json:"-"`
 	// IdempotentCreate 表示 create 以宿主幂等键作为上游任务 ID，同一键重复提交不会重复扣费，可安全重试。

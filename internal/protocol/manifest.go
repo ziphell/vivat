@@ -516,6 +516,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	}
 	manifest.Metadata.Auth = provider.Auth
 	manifest.Metadata.RequiresPublicMediaURLs = provider.RequiresPublicMediaURLs
+	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
 	manifest.Metadata.IdempotentCreate = provider.IdempotentCreate
 	manifest.Metadata.Kind = provider.Kind

@@ -44,7 +44,7 @@ func TestRequiresPublicRefsNeedObjectStorage(t *testing.T) {
 	cfg := agnesVideoConfig()
 
 	_, err := Run(context.Background(), cfg, agnesVideoRequest(false))
-	if err == nil || !strings.Contains(err.Error(), "requires public media URLs") || !strings.Contains(err.Error(), "object storage is not configured") {
+	if err == nil || !strings.Contains(err.Error(), "needs object storage") || !strings.Contains(err.Error(), "object storage is not configured") {
 		t.Fatalf("unconfigured run err = %v", err)
 	}
 

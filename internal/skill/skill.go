@@ -67,18 +67,25 @@ It prints a WebUI URL carrying «?token=…»; «/api/*» (except «/api/health�
 «--no-auth» disables it). Cross-origin browser requests and non-loopback «Host» headers
 are refused.
 
-**Public-URL protocols.** Some protocols require fetchable media URLs («requiresPublicUrl»).
-vivat uploads inline references (local files / «asset:<id>») to the configured object
-storage **only for those requests, on demand** — content-addressed, uploaded once per
-sha256, and the URL never leaves the server-side outbound request. Configure it with
-«vivat config set storage.backend oss», then «storage.oss.provider», «.bucket»,
-«.endpoint», «.accessKeyId», «.accessKeySecret» (optionally «.publicBaseUrl», «.pathPrefix»,
-«.objectTtl» — default 7d, «0» = never). The local asset library is the authority;
-bucket objects are a disposable cache: they expire after objectTtl, an expired entry is
-re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects
-(best effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»).
-«vivat storage status» lists the materialized objects and their expiry.
-Without storage, pass an http(s) URL yourself or the request is refused with a clear error.
+**Reference media transport.** Each media kind (image / video / audio) reaches a provider one of three ways:
+«upload» — the protocol declares a native Files API / asset library (its manifest has an
+«upload» block): vivat posts the media there first and the request references the returned id
+(no object storage involved); «url» — the protocol requires public media URLs
+(«requiresPublicUrl»): inline references are uploaded to the configured object storage **only
+for those requests, on demand** (content-addressed, uploaded once per sha256, TTL-managed);
+«inline» — the data URL stays in the request. «vivat protocol show <id>» lists «uploadKinds»
+and the per-kind «mediaTransports» defaults; «vivat gen … --dry-run» prints the resolved
+«mediaTransports» and notes. A provider instance can override per kind (or for all kinds via
+«transport.media»): «vivat config set providers.<id>.transport.image url|inline|upload» —
+this is how a third-party gateway that does not implement the upstream Files API is pinned to
+«url» (object storage) or «inline». Object storage config: «vivat config set storage.backend oss»,
+«storage.oss.provider/.bucket/.endpoint/.accessKeyId/.accessKeySecret» (optionally
+«.publicBaseUrl», «.pathPrefix», «.objectTtl» — default 7d, «0» = never). The local asset
+library is the authority; bucket objects are a disposable cache: an expired entry is
+re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects (best
+effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»). «vivat storage status»
+lists the materialized objects and their expiry. Without native upload or storage, pass an
+http(s) URL yourself or the request is refused with a clear error.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.

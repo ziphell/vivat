@@ -380,6 +380,13 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 	assign := func(items []protocol.MediaReference) error {
 		for i := range items {
 			item := &items[i]
+			// gen.Run annotates every reference with the transport resolved for
+			// its kind. Only references whose transport is "upload" go through
+			// the native upload step; "inline" and "url" references skip it
+			// (e.g. a gateway lacking the upstream Files API is pinned to url).
+			if t, _ := item.Metadata[protocol.MediaTransportKey].(string); t != "" && t != protocol.MediaTransportUpload {
+				continue
+			}
 			value := firstNonEmpty(item.URL, item.DataURL)
 			if !allowed[item.Kind] || value == "" {
 				continue

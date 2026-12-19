@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Reference media transport, declared per protocol and overridable per provider
+  (`internal/protocol/transport.go`, `gen.Run`, `host.uploadMedia`): each media kind
+  travels `upload` (protocol declares a native upload — the manifest `upload` block, e.g.
+  Files API / asset library — vivat posts the media and the create template references
+  `media.uploadId`; no object storage), `url` (protocol `requiresPublicUrl`: inline refs are
+  materialized to object storage on demand) or `inline` (data URL in the request).
+  `Metadata.UploadKinds()/DefaultMediaTransport(kind)/DefaultMediaTransports()` and
+  `ResolveMediaTransport(override, md, kind)`: a provider instance may pin a kind (or all
+  via `transport.media`) to `protocol | inline | url | upload` in
+  `providers.<id>.transport` — for third-party gateways that lack the upstream Files API;
+  forcing `upload` without a declaration errors clearly. `gen.Run` annotates each reference
+  with its resolved transport (`Metadata["mediaTransport"]`), materializes only `url`
+  references, and `host.uploadMedia` only uploads `upload` references; `Plan` gains
+  `mediaTransports` + native-upload notes; `vivat protocol show` lists `uploadKinds` and
+  default transports; `vivat gen --dry-run` prints them. Verified end-to-end with
+  `seedance-mini1` (image → POST /v1/uploads/images → create `reference_images` gets the
+  upload id) without any object storage configured. ADR 0003.
+
 - Object-storage TTL (`internal/materialize` + `vivat storage status|gc`): the local asset
   library is the authority; bucket objects are a disposable cache. New
   `storage.oss.objectTtl` ("24h", "7d", "0" = never; default 7d). The materialized index

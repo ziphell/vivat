@@ -49,16 +49,17 @@ type Request struct {
 
 // Plan is the dry-run description of the request that would be sent.
 type Plan struct {
-	Provider    string            `json:"provider"`
-	Protocol    string            `json:"protocol"`
-	Model       string            `json:"model"`
-	Capability  string            `json:"capability"`
-	Method      string            `json:"method"`
-	URL         string            `json:"url"`
-	ContentType string            `json:"contentType,omitempty"`
-	Body        any               `json:"body,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
-	Notes       []string          `json:"notes,omitempty"`
+	Provider        string            `json:"provider"`
+	Protocol        string            `json:"protocol"`
+	Model           string            `json:"model"`
+	Capability      string            `json:"capability"`
+	Method          string            `json:"method"`
+	URL             string            `json:"url"`
+	ContentType     string            `json:"contentType,omitempty"`
+	Body            any               `json:"body,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	Notes           []string          `json:"notes,omitempty"`
+	MediaTransports map[string]string `json:"mediaTransports,omitempty"`
 }
 
 // Result is the outcome of Run.
@@ -301,25 +302,66 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	gr := buildGenerationRequest(req, adapter, baseURL)
 	h := host.New()
 
-	// Protocols that require public media URLs cannot take inline data URLs:
-	// upload each inline reference to the configured object storage on demand
-	// (sha256-deduplicated, URLs only stay in server-side outbound requests).
-	needsPublic := adapter.Metadata().RequiresPublicMediaURLs
-	inlineRefs := 0
-	if needsPublic {
-		inlineRefs = countInlineRefs(req.Images, req.Videos, req.Audios)
+	// Decide how reference media reaches the provider, per media kind.
+	//
+	// Protocol default (protocol.DefaultMediaTransport):
+	//   1. native upload when the protocol declares an upload for that kind
+	//      (Files API / asset library — no object storage involved);
+	//   2. object-storage URL when the protocol requires public media URLs;
+	//   3. inline data URL otherwise.
+	// A provider instance may override it in providers.<id>.transport (keys
+	// <kind> or "media"; values protocol | inline | url | upload) — e.g. a
+	// third-party gateway that lacks the upstream's Files API is pinned to url
+	// or inline. Every reference is annotated with its resolved transport so
+	// host.uploadMedia only runs the native upload for "upload" references.
+	md := adapter.Metadata()
+	transports := make(map[string]string, len(protocol.MediaKinds))
+	for _, kind := range protocol.MediaKinds {
+		decision, derr := protocol.ResolveMediaTransport(p.Transport, md, kind)
+		if derr != nil {
+			return nil, fmt.Errorf("provider %s: %w", req.ProviderID, derr)
+		}
+		transports[kind] = decision
+	}
+	for _, group := range []struct {
+		kind string
+		refs []protocol.MediaReference
+	}{
+		{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios},
+	} {
+		for i := range group.refs {
+			ref := &group.refs[i]
+			if ref.Kind == "" {
+				ref.Kind = group.kind
+			}
+			if ref.Metadata == nil {
+				ref.Metadata = map[string]any{}
+			}
+			ref.Metadata[protocol.MediaTransportKey] = transports[group.kind]
+		}
+	}
+	inlineByKind := map[string]int{
+		"image": countInlineRefs(req.Images),
+		"video": countInlineRefs(req.Videos),
+		"audio": countInlineRefs(req.Audios),
+	}
+	urlInline := 0
+	for _, kind := range protocol.MediaKinds {
+		if transports[kind] == protocol.MediaTransportURL {
+			urlInline += inlineByKind[kind]
+		}
 	}
 	materializeNote := ""
-	if needsPublic && inlineRefs > 0 {
+	if urlInline > 0 {
 		if req.DryRun {
-			materializeNote = fmt.Sprintf("protocol %s requires public media URLs: %d inline reference(s) would be uploaded to object storage on demand before sending", adapter.Metadata().ID, inlineRefs)
+			materializeNote = fmt.Sprintf("media transport url (%s): %d inline reference(s) would be uploaded to object storage on demand before sending", md.ID, urlInline)
 		} else {
 			up, merr := materialize.New(cfg)
 			if merr != nil {
-				return nil, fmt.Errorf("protocol %s requires public media URLs but %w", adapter.Metadata().ID, merr)
+				return nil, fmt.Errorf("media transport url (%s) needs object storage for %d inline reference(s) but %w — alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID)
 			}
 			if err := materializeRefs(ctx, up, &req); err != nil {
-				return nil, fmt.Errorf("protocol %s requires public media URLs: %w", adapter.Metadata().ID, err)
+				return nil, fmt.Errorf("media transport url (%s): %w", md.ID, err)
 			}
 			gr = buildGenerationRequest(req, adapter, baseURL)
 		}
@@ -335,18 +377,36 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			return nil, err
 		}
 		plan := &Plan{
-			Provider:    req.ProviderID,
-			Protocol:    adapter.Metadata().ID,
-			Model:       req.Model,
-			Capability:  string(req.Capability),
-			Method:      spec.Method,
-			URL:         host.MaskURL(url),
-			ContentType: spec.ContentType,
-			Body:        summarizeValue(spec.Body),
-			Headers:     spec.Headers,
+			Provider:        req.ProviderID,
+			Protocol:        md.ID,
+			Model:           req.Model,
+			Capability:      string(req.Capability),
+			Method:          spec.Method,
+			URL:             host.MaskURL(url),
+			ContentType:     spec.ContentType,
+			Body:            summarizeValue(spec.Body),
+			Headers:         spec.Headers,
+			MediaTransports: transports,
 		}
 		if materializeNote != "" {
 			plan.Notes = append(plan.Notes, materializeNote)
+		}
+		for _, group := range []struct {
+			kind string
+			refs []protocol.MediaReference
+		}{
+			{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios},
+		} {
+			if transports[group.kind] != protocol.MediaTransportUpload || len(group.refs) == 0 {
+				continue
+			}
+			note := fmt.Sprintf("%s references (%d) use the protocol's native upload", group.kind, len(group.refs))
+			if uploader, ok := adapter.(protocol.MediaUploadAdapter); ok {
+				if uspec, uerr := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: baseURL, Request: gr}, group.refs[0]); uerr == nil {
+					note += " → " + uspec.Method + " " + uspec.Path
+				}
+			}
+			plan.Notes = append(plan.Notes, note)
 		}
 		return &Result{DryRun: true, Plan: plan}, nil
 	}

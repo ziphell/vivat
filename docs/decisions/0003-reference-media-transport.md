@@ -1,0 +1,47 @@
+# 0003 — Reference media transport: declared by the protocol, overridable per provider
+
+Status: accepted (2026-12-19)
+
+## Problem
+
+Some protocols cannot take inline data URLs and demand fetchable media URLs
+(`requiresPublicMediaUrls`). Requiring object storage for all of them shuts out
+users without a bucket. Meanwhile many providers offer a **native** way to hand
+over reference media — a Files API (upload → file id / URI) or an asset library
+(upload → `asset://id`) — and a manifest can already express that with its
+`upload` block (kinds, operation, id expression), which the host runs before
+create and exposes to templates as `media.uploadId`.
+
+But a third-party gateway (new-api / one-api style relay) may not implement the
+upstream's Files API even when the protocol declaration says it exists. So the
+decision cannot be baked into the protocol alone.
+
+## Decision
+
+Three transports per media kind (`image` / `video` / `audio`):
+
+| transport | what vivat does | when |
+|---|---|---|
+| `upload` | POST the media to the protocol's declared upload endpoint (Files API / asset library), put the returned id in `media.uploadId`; the create template references it | protocol declares an `upload` for that kind |
+| `url` | upload inline media to the configured object storage on demand (content-addressed, TTL-managed) and send the URL | protocol `requiresPublicMediaUrls` and no upload declared |
+| `inline` | leave the data URL in the request body | everything else |
+
+Resolution: **protocol default** (`upload` > `url` > `inline`) unless the provider
+instance overrides it via `providers.<id>.transport.<kind>` (or `transport.media`),
+values `protocol | inline | url | upload`. Forcing `upload` on a protocol without a
+declaration is an error. That override is the escape hatch for gateways: declare the
+capability on the protocol, pin the gateway to `url` or `inline`.
+
+## Consequences
+
+- The protocol layer declares capability (manifest `upload` + `requiresPublicMediaUrls`);
+  `vivat protocol show <id>` exposes `uploadKinds` and the default transports.
+- `gen.Run` resolves transports once, annotates every reference
+  (`Metadata["mediaTransport"]`), materializes only `url` references, and
+  `host.uploadMedia` uploads only `upload` references — no double work, no surprise
+  uploads on a gateway.
+- `vivat gen --dry-run` shows the resolved transports and native-upload endpoints.
+- Local assets remain the authority; object storage stays a disposable cache (ADR 0002).
+- Adding a provider's native Files API/asset library is a manifest change (`upload`
+  block) plus, when the API needs special signing/credentials (e.g. Volcengine Ark asset
+  library with IAM AK/SK), a builtin adapter or a protocol auth extension.

@@ -165,6 +165,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		Version            string                    `json:"version,omitempty"`
 		Categories         []protocol.Capability     `json:"categories,omitempty"`
 		RequiresPublicURL  bool                      `json:"requiresPublicUrl"`
+		UploadKinds        []string                  `json:"uploadKinds,omitempty"`
+		MediaTransports    map[string]string         `json:"mediaTransports,omitempty"`
 		Kind               string                    `json:"kind,omitempty"`
 		Parameters         []protocol.Parameter      `json:"parameters,omitempty"`
 		ImageParameters    []protocol.ImageParameter `json:"imageParameters,omitempty"`
@@ -180,6 +182,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 			Version:            md.Version,
 			Categories:         md.Categories,
 			RequiresPublicURL:  md.RequiresPublicMediaURLs,
+			UploadKinds:        md.UploadKinds(),
+			MediaTransports:    md.DefaultMediaTransports(),
 			Kind:               string(md.Kind),
 			Parameters:         md.Parameters,
 			ImageParameters:    md.ImageParameters,
@@ -200,6 +204,18 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		fmt.Fprintf(e.out, "%s — %s (%s %s)\n", v.ID, v.Name, v.Vendor, v.Version)
 		fmt.Fprintf(e.out, "  capabilities: %s\n", strings.Join(capSlice(v.Categories), ","))
 		fmt.Fprintf(e.out, "  requiresPublicUrl: %v\n", v.RequiresPublicURL)
+		if len(v.UploadKinds) > 0 {
+			fmt.Fprintf(e.out, "  uploadKinds (native Files API / asset library): %s\n", strings.Join(v.UploadKinds, ","))
+		}
+		if len(v.MediaTransports) > 0 {
+			parts := make([]string, 0, len(v.MediaTransports))
+			for _, kind := range protocol.MediaKinds {
+				if t, ok := v.MediaTransports[kind]; ok {
+					parts = append(parts, kind+"="+t)
+				}
+			}
+			fmt.Fprintf(e.out, "  mediaTransports (provider default): %s\n", strings.Join(parts, " "))
+		}
 		if len(v.Parameters) > 0 {
 			names := make([]string, 0, len(v.Parameters))
 			for _, p := range v.Parameters {

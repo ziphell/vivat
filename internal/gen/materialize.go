@@ -32,6 +32,10 @@ func materializeRefs(ctx context.Context, up *materialize.Uploader, req *Request
 	for _, group := range []*[]protocol.MediaReference{&req.Images, &req.Videos, &req.Audios} {
 		for i := range *group {
 			ref := &(*group)[i]
+			if t, _ := ref.Metadata[protocol.MediaTransportKey].(string); t != "" && t != protocol.MediaTransportURL {
+				// native upload or inline: object storage is not involved
+				continue
+			}
 			if strings.TrimSpace(ref.URL) != "" || strings.TrimSpace(ref.DataURL) == "" {
 				continue
 			}

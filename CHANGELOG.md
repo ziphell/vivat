@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Remote upload cache (`internal/uploadcache`, wired into `host.uploadMedia`): a provider-side
+  media id (MiniMax `mm_file://<file_id>`, uploaded file ids, `asset://` ids) is remembered
+  per tenant scope so the same local asset is uploaded once per account instead of once per
+  generation. Scope = `protocol + endpoint (base URL) + credential fingerprint`, where the
+  fingerprint is HMAC-SHA256 of the provider credentials with a random per-home salt
+  (`$VIVAT_HOME/remote-salt`, 0600) — raw keys are never written and provider names are not
+  part of the identity (renaming/re-pointing a provider does not orphan ids; two provider
+  entries sharing an account share the cache; rotating a key changes the fingerprint and
+  uploads again, never reusing an id from a previous account). Entries live in
+  `$VIVAT_HOME/remote/<scope>.json` as `sha256 → {remoteId, uploadedAt, expiresAt}`;
+  `ManifestUpload.ttl` ("7d", "24h", empty = no declared expiry; `Metadata.UploadTTL()` /
+  `ParseUploadTTL`) sets the expiry (`minimax-video` declares `7d`). `gen.ResolveMediaRef`
+  annotates assets/local files with `Metadata["contentSha256"]` so the cache key is the
+  content hash, not a path or data URL. Any cache failure degrades to a plain upload.
+  Verified e2e: MiniMax H3 generation twice with one key uploads once and reuses
+  `mm_file://…`; after rotating the key it uploads again; switching back hits the first
+  scope. ADR 0004.
+
 - MiniMax H3 (`minimax-video`) now declares its native Files API: `upload` for
   image/video/audio → `POST /v1/files/upload` (multipart, `purpose=video_generation_input`,
   `file`), id = `mm_file://<file.file_id>`; the create template's `content[].image_url.url`

@@ -3,6 +3,8 @@ package host
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/uploadcache"
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
@@ -367,6 +371,13 @@ func (h *Host) fetchResult(ctx context.Context, p Provider, adapter protocol.Ada
 
 // uploadMedia runs the manifest-declared upload step and records the returned
 // upstream media ids as MediaReference.Metadata["uploadId"].
+//
+// Provider-side media ids are cached per tenant scope (protocol + endpoint +
+// credential fingerprint, see internal/uploadcache): the same local asset is
+// uploaded once per account and reused for later generations until its
+// declared TTL (ManifestUpload.TTL) runs out. Rotating the credential changes
+// the scope, so a stale id from another account is never reused; the cache is
+// only an optimization — any failure to open or write it just uploads.
 func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Adapter, request *protocol.GenerationRequest) error {
 	uploader, ok := adapter.(protocol.MediaUploadAdapter)
 	if !ok || len(uploader.UploadKinds()) == 0 {
@@ -375,6 +386,11 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 	allowed := map[string]bool{}
 	for _, kind := range uploader.UploadKinds() {
 		allowed[kind] = true
+	}
+	ttl := adapter.Metadata().UploadTTL()
+	cache, cacheErr := uploadcache.Open(config.Home(), adapter.Metadata().ID, p.BaseURL, p.APIKey, p.SecretKey)
+	if cacheErr != nil {
+		cache = nil
 	}
 	uploaded := map[string]string{}
 	assign := func(items []protocol.MediaReference) error {
@@ -392,8 +408,18 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 				continue
 			}
 			key := item.Kind + "\x00" + value
-			id, done := uploaded[key]
-			if !done {
+			sha := contentSHA(item)
+			now := time.Now()
+			id := ""
+			if cached, done := uploaded[key]; done {
+				id = cached
+			} else if cache != nil && sha != "" {
+				if entry, hit := cache.Get(sha, now); hit {
+					id = entry.RemoteID
+					uploaded[key] = id
+				}
+			}
+			if id == "" {
 				spec, err := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: *request}, *item)
 				if err != nil {
 					return err
@@ -406,6 +432,9 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 					return err
 				}
 				uploaded[key] = id
+				if cache != nil && sha != "" {
+					_ = cache.Put(sha, id, ttl, now)
+				}
 			}
 			metadata := make(map[string]any, len(item.Metadata)+1)
 			for k, v := range item.Metadata {
@@ -422,6 +451,23 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 		}
 	}
 	return nil
+}
+
+// contentSHA returns the sha256 of a reference's bytes when known: carried in
+// Metadata by gen.Run for assets and local files, else decoded from a data URL.
+func contentSHA(item *protocol.MediaReference) string {
+	if item.Metadata != nil {
+		if sha, _ := item.Metadata[protocol.MediaContentSHA256Key].(string); strings.TrimSpace(sha) != "" {
+			return strings.ToLower(strings.TrimSpace(sha))
+		}
+	}
+	if d := strings.TrimSpace(item.DataURL); d != "" {
+		if _, data, err := decodeDataURL(d); err == nil {
+			sum := sha256.Sum256(data)
+			return hex.EncodeToString(sum[:])
+		}
+	}
+	return ""
 }
 
 func firstNonEmpty(values ...string) string {

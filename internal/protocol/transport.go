@@ -2,7 +2,9 @@ package protocol
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // How reference media reaches an upstream provider.
@@ -18,6 +20,11 @@ const (
 	MediaTransportURL    = "url"
 	MediaTransportUpload = "upload"
 )
+
+// MediaContentSHA256Key is the MediaReference.Metadata key carrying the
+// sha256 (hex) of the referenced bytes when known — the key the remote upload
+// cache uses to reuse a provider-side media id for the same content.
+const MediaContentSHA256Key = "contentSha256"
 
 // MediaTransportKey is the MediaReference.Metadata key carrying the resolved
 // transport for the current request ("inline" | "url" | "upload"). Hosts use
@@ -130,4 +137,43 @@ func ResolveMediaTransport(override map[string]string, md Metadata, kind string)
 		return "", fmt.Errorf("transport.%s=upload but protocol %s declares no native upload for %s (upload kinds: %s)", kind, md.ID, kind, has)
 	}
 	return value, nil
+}
+
+// UploadTTL returns the declared lifetime of an uploaded media id, or 0 when
+// the protocol does not declare one (ids are then treated as reusable).
+func (m Metadata) UploadTTL() time.Duration {
+	if m.Upload == nil {
+		return 0
+	}
+	d, err := ParseUploadTTL(m.Upload.TTL)
+	if err != nil {
+		return 0
+	}
+	return d
+}
+
+// ParseUploadTTL parses an upload TTL: "" / "0" / "never" → 0 (not declared),
+// otherwise a Go duration ("24h") or a day/week shorthand ("7d", "2w").
+func ParseUploadTTL(raw string) (time.Duration, error) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	switch s {
+	case "", "0", "never", "none", "off":
+		return 0, nil
+	}
+	if strings.HasSuffix(s, "d") || strings.HasSuffix(s, "w") {
+		unit := 24 * time.Hour
+		if strings.HasSuffix(s, "w") {
+			unit = 7 * 24 * time.Hour
+		}
+		n, err := strconv.ParseFloat(s[:len(s)-1], 64)
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid upload ttl %q (use e.g. 12h, 7d, 0)", raw)
+		}
+		return time.Duration(n * float64(unit)), nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid upload ttl %q (use e.g. 12h, 7d, 0)", raw)
+	}
+	return d, nil
 }

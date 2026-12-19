@@ -31,6 +31,9 @@ type ManifestUpload struct {
 	ManifestOperation
 	Kinds []string `json:"kinds"`
 	ID    any      `json:"id"`
+	// TTL is how long an uploaded media id stays valid at the provider
+	// ("7d", "24h"; empty or "0" = not declared — ids are assumed reusable).
+	TTL string `json:"ttl,omitempty"`
 }
 
 type ManifestFilePart struct {

@@ -46,6 +46,7 @@
           "method": "POST",
           "path": "/v1/files/upload",
           "contentType": "multipart/form-data",
+          "ttl": "7d",
           "body": {
             "purpose": "video_generation_input"
           },

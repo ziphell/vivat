@@ -1,7 +1,9 @@
 package gen
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"mime"
 	"net/http"
@@ -57,11 +59,19 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 		if ext := assets.ExtForMime(mimeType); ext != "" {
 			name += ext
 		}
+		meta := map[string]any{}
+		if asset.Sha256 != "" {
+			meta[protocol.MediaContentSHA256Key] = asset.Sha256
+		} else {
+			sum := sha256.Sum256(data)
+			meta[protocol.MediaContentSHA256Key] = hex.EncodeToString(sum[:])
+		}
 		return protocol.MediaReference{
 			Kind:     kind,
 			MIMEType: mimeType,
 			Name:     name,
 			DataURL:  EncodeDataURL(mimeType, data),
+			Metadata: meta,
 		}, nil
 	}
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
@@ -78,11 +88,13 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 	if mimeType == "" {
 		mimeType = http.DetectContentType(data)
 	}
+	sum := sha256.Sum256(data)
 	return protocol.MediaReference{
 		Kind:     kind,
 		MIMEType: mimeType,
 		Name:     filepath.Base(value),
 		DataURL:  EncodeDataURL(mimeType, data),
+		Metadata: map[string]any{protocol.MediaContentSHA256Key: hex.EncodeToString(sum[:])},
 	}, nil
 }
 

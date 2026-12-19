@@ -85,7 +85,11 @@ library is the authority; bucket objects are a disposable cache: an expired entr
 re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects (best
 effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»). «vivat storage status»
 lists the materialized objects and their expiry. Without native upload or storage, pass an
-http(s) URL yourself or the request is refused with a clear error.
+http(s) URL yourself or the request is refused with a clear error. Provider-side upload ids
+are cached per tenant — protocol + endpoint + a credential fingerprint (HMAC of the keys with a
+local salt, never the key itself; provider names are not part of it) — so the same asset is
+uploaded once per account and reused until the protocol's declared upload TTL runs out; rotating
+a key starts a fresh scope and re-uploads automatically.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.

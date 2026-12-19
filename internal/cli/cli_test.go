@@ -10,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -585,5 +587,89 @@ func TestAssetAddImportsLocalFile(t *testing.T) {
 	// a missing file is an error
 	if code := run([]string{"asset", "add", filepath.Join(dir, "nope.txt")}, &out, &errb); code != ExitError {
 		t.Fatalf("missing file exit = %d", code)
+	}
+}
+
+func TestStorageStatusAndGCDryRun(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var out, errb bytes.Buffer
+	if code := run([]string{"storage", "status", "--json"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), `"configured": false`) {
+		t.Fatalf("unconfigured status: %d %s %s", code, out.String(), errb.String())
+	}
+	for _, kv := range [][2]string{
+		{"storage.backend", "oss"},
+		{"storage.oss.provider", "aliyun"},
+		{"storage.oss.bucket", "b"},
+		{"storage.oss.endpoint", "https://oss-cn-hangzhou.aliyuncs.com"},
+		{"storage.oss.accessKeyId", "ak"},
+		{"storage.oss.accessKeySecret", "sk"},
+		{"storage.oss.objectTtl", "1h"},
+	} {
+		out.Reset()
+		errb.Reset()
+		if code := run([]string{"config", "set", kv[0], kv[1]}, &out, &errb); code != ExitOK {
+			t.Fatalf("config set %s: %d %s %s", kv[0], code, out.String(), errb.String())
+		}
+	}
+	// seed the materialized-object index: one expired, one fresh
+	oldSha := strings.Repeat("a", 64)
+	newSha := strings.Repeat("b", 64)
+	profile := "aliyun|b|https://oss-cn-hangzhou.aliyuncs.com"
+	index := map[string]any{"version": 2, "entries": map[string]any{
+		profile + "|" + oldSha: map[string]any{"key": "vivat/viv/aa/" + oldSha + ".png", "uploadedAt": time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)},
+		profile + "|" + newSha: map[string]any{"key": "vivat/viv/bb/" + newSha + ".png", "uploadedAt": time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)},
+	}}
+	raw, _ := json.Marshal(index)
+	idxPath := filepath.Join(config.Home(), "storage", "materialized.json")
+	if err := os.MkdirAll(filepath.Dir(idxPath), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(idxPath, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"storage", "status", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("status exit = %d, stderr = %s", code, errb.String())
+	}
+	var status struct {
+		Configured bool   `json:"configured"`
+		ObjectTTL  string `json:"objectTtl"`
+		Objects    int    `json:"objects"`
+		Expired    int    `json:"expired"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &status); err != nil {
+		t.Fatalf("status json: %v\n%s", err, out.String())
+	}
+	if !status.Configured || status.ObjectTTL != "1h0m0s" || status.Objects != 2 || status.Expired != 1 {
+		t.Fatalf("status = %+v", status)
+	}
+	if strings.Contains(out.String(), `"sk"`) || strings.Contains(out.String(), "accessKeySecret") {
+		t.Fatal("status leaked storage credentials")
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"storage", "gc", "--dry-run", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("gc dry-run exit = %d, stderr = %s", code, errb.String())
+	}
+	var gc struct {
+		OK      bool     `json:"ok"`
+		DryRun  bool     `json:"dryRun"`
+		Expired int      `json:"expired"`
+		Deleted int      `json:"deleted"`
+		Removed int      `json:"removed"`
+		Keys    []string `json:"keys"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &gc); err != nil {
+		t.Fatalf("gc json: %v\n%s", err, out.String())
+	}
+	if !gc.OK || !gc.DryRun || gc.Expired != 1 || gc.Deleted != 0 || gc.Removed != 0 || len(gc.Keys) != 1 || !strings.HasSuffix(gc.Keys[0], oldSha+".png") {
+		t.Fatalf("gc dry-run = %+v", gc)
+	}
+	after, _ := os.ReadFile(idxPath)
+	if !strings.Contains(string(after), oldSha) {
+		t.Fatal("dry-run gc must not modify the index")
 	}
 }

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Object-storage TTL (`internal/materialize` + `vivat storage status|gc`): the local asset
+  library is the authority; bucket objects are a disposable cache. New
+  `storage.oss.objectTtl` ("24h", "7d", "0" = never; default 7d). The materialized index
+  is now version 2 (`{key, uploadedAt}`; legacy timeless entries load and count as
+  expired). A fresh entry is reused; an expired one is re-uploaded under the same
+  content-addressed key on next use (PUT is idempotent and renews the object) before a
+  URL is signed. `vivat storage status [--json]` shows provider/bucket, objectTtl,
+  materialized objects with uploadedAt/expiresAt and expired count;
+  `vivat storage gc [--dry-run] [--json]` deletes expired objects best-effort (delete
+  seam per provider; failures reported and the index entry still dropped — next use
+  re-uploads, bucket lifecycle rule on `<pathPrefix>/viv/` is the backstop) and removes
+  their index entries. Signed URL TTL (4h, re-signed each call) is unchanged.
+
 - Asset import (`asset add`): `POST /api/assets` accepts `multipart/form-data` (one or
   more file parts — the WebUI uploads browser-picked files this way, since a browser
   never reveals a local path) or JSON `{"path": "/local/file", "mime": "optional"}` for a

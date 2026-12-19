@@ -70,6 +70,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdBrowser(e, args[1:])
 	case "timeline":
 		return cmdTimeline(e, args[1:])
+	case "storage":
+		return cmdStorage(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
 	case "gen":
@@ -105,6 +107,7 @@ Core commands:
   mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   timeline create|state|apply|snapshot|storyboard|export <dir>   Edit a TLML timeline (index.tlml.html) and render frames / export video
+  storage status|gc [--dry-run]   Inspect the object-storage cache (materialized reference media) and expire objects past objectTtl
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers

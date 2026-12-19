@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/materialize"
@@ -79,7 +80,7 @@ func TestMaterializeRefsUsesConfiguredStorage(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(idxPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	index := `{"aliyun|b|` + endpoint + `|` + sha + `":"` + key + `"}`
+	index := `{"version":2,"entries":{"aliyun|b|` + endpoint + `|` + sha + `":{"key":"` + key + `","uploadedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}}}`
 	if err := os.WriteFile(idxPath, []byte(index), 0o600); err != nil {
 		t.Fatal(err)
 	}

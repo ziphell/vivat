@@ -72,8 +72,13 @@ vivat uploads inline references (local files / «asset:<id>») to the configured
 storage **only for those requests, on demand** — content-addressed, uploaded once per
 sha256, and the URL never leaves the server-side outbound request. Configure it with
 «vivat config set storage.backend oss», then «storage.oss.provider», «.bucket»,
-«.endpoint», «.accessKeyId», «.accessKeySecret» (optionally «.publicBaseUrl», «.pathPrefix»);
-without it, pass an http(s) URL yourself or the request is refused with a clear error.
+«.endpoint», «.accessKeyId», «.accessKeySecret» (optionally «.publicBaseUrl», «.pathPrefix»,
+«.objectTtl» — default 7d, «0» = never). The local asset library is the authority;
+bucket objects are a disposable cache: they expire after objectTtl, an expired entry is
+re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects
+(best effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»).
+«vivat storage status» lists the materialized objects and their expiry.
+Without storage, pass an http(s) URL yourself or the request is refused with a clear error.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.

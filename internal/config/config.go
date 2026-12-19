@@ -78,6 +78,11 @@ type OSS struct {
 	AccessKeySecret string `json:"accessKeySecret,omitempty"`
 	PublicBaseURL   string `json:"publicBaseUrl,omitempty"`
 	PathPrefix      string `json:"pathPrefix,omitempty"`
+	// ObjectTTL is how long a materialized object stays valid in the bucket
+	// before it is re-uploaded on next use / removed by `vivat storage gc`
+	// ("24h", "7d", "0" = never expire; default 7d). Local assets are the
+	// authority; bucket objects are only a disposable cache.
+	ObjectTTL string `json:"objectTtl,omitempty"`
 }
 
 // AuxRole configures an auxiliary model role (understand / transcribe / text).

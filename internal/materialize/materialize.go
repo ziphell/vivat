@@ -2,14 +2,20 @@
 // uploads bytes to the configured object storage on demand and returns a
 // public (or signed) URL.
 //
-// Materialization is never eager. The generation pipeline only calls it for
-// references of a request whose protocol declares requiresPublicMediaURLs,
-// and only for references that are inline data (a local path or asset:<id>
-// resolved to a data URL). References that are already http(s) URLs pass
-// through untouched, and nothing is uploaded when the protocol accepts inline
-// media. Uploads are content-addressed (object key derived from sha256) and
-// remembered in a small local index, so the same bytes are uploaded once per
-// storage profile.
+// The local asset library is the authority. Bucket objects are a disposable,
+// content-addressed cache of outbound reference media:
+//
+//   - Materialization is never eager. The generation pipeline only calls it
+//     for references of a request whose protocol declares
+//     requiresPublicMediaURLs, and only for inline data (a local path or
+//     asset:<id> resolved to a data URL); http(s) references pass through.
+//   - Uploads are content-addressed: object key derived from sha256, uploaded
+//     once per storage profile and remembered in a small local index.
+//   - Objects expire after storage.oss.objectTtl (default 7d). An expired (or
+//     legacy, timeless) index entry is re-uploaded on next use — PUT of the
+//     same key is idempotent and renews the object — and `vivat storage gc`
+//     deletes expired objects best-effort and drops their index entries. A
+//     bucket lifecycle rule on <pathPrefix>/viv/ is recommended as a backstop.
 package materialize
 
 import (
@@ -22,6 +28,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +38,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/storage"
 )
 
+// DefaultObjectTTL is how long a materialized object stays valid when
+// storage.oss.objectTtl is unset.
+const DefaultObjectTTL = 7 * 24 * time.Hour
+
 // ErrNotConfigured is returned when a request needs public URLs but
 // storage.oss is not configured.
 var ErrNotConfigured = errors.New("object storage is not configured: set storage.backend=oss and storage.oss.{provider,bucket,endpoint,accessKeyId,accessKeySecret} (optionally publicBaseUrl), or pass http(s) URLs as references")
@@ -37,16 +49,79 @@ var ErrNotConfigured = errors.New("object storage is not configured: set storage
 // putObject is the upload seam (tests replace it; production uses the real OSS client).
 var putObject = storage.PutOSSObjectContext
 
+// deleteObject is the delete seam used by GC (tests replace it).
+var deleteObject = func(setting storage.Settings, key string) error {
+	switch setting.Provider {
+	case "tencent":
+		return storage.DeleteTencentCOSObject(setting, key)
+	case "qiniu":
+		return storage.DeleteQiniuObject(setting, key)
+	case "s3", "volcengine":
+		return storage.DeleteS3Object(setting, key)
+	default:
+		return storage.DeleteAliyunOSSObject(setting, key)
+	}
+}
+
+// ParseObjectTTL parses storage.oss.objectTtl: "" → DefaultObjectTTL, "0" /
+// "off" / "never" → 0 (never expire), otherwise a Go duration ("24h") or a
+// day/week shorthand ("7d", "2w").
+func ParseObjectTTL(value string) (time.Duration, error) {
+	s := strings.ToLower(strings.TrimSpace(value))
+	if s == "" {
+		return DefaultObjectTTL, nil
+	}
+	switch s {
+	case "0", "off", "never", "none", "false":
+		return 0, nil
+	}
+	if strings.HasSuffix(s, "d") || strings.HasSuffix(s, "w") {
+		unit := time.Duration(24 * time.Hour)
+		if strings.HasSuffix(s, "w") {
+			unit = 7 * 24 * time.Hour
+		}
+		n, err := strconv.ParseFloat(strings.TrimSuffix(s, "d"), 64)
+		if strings.HasSuffix(s, "w") {
+			n, err = strconv.ParseFloat(strings.TrimSuffix(s, "w"), 64)
+		}
+		if err != nil || n < 0 {
+			return 0, fmt.Errorf("invalid objectTtl %q (use e.g. 12h, 7d, 0)", value)
+		}
+		return time.Duration(n * float64(unit)), nil
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid objectTtl %q (use e.g. 12h, 7d, 0)", value)
+	}
+	return d, nil
+}
+
+// IndexEntry is one materialized object remembered for this storage profile.
+type IndexEntry struct {
+	CacheKey   string    `json:"-"` // "<profile>|<sha256>"
+	Key        string    `json:"key"`
+	UploadedAt time.Time `json:"uploadedAt"`
+}
+
+// indexFile is the on-disk shape of materialized.json (version 2). Version 1
+// was a bare map[string]string without timestamps; it still loads, and its
+// entries count as expired.
+type indexFile struct {
+	Version int                   `json:"version"`
+	Entries map[string]IndexEntry `json:"entries"`
+}
+
 // Uploader materializes bytes into one object storage profile.
 type Uploader struct {
 	Setting storage.Settings
 
 	profile   string // provider|bucket|endpoint — the cache namespace
 	indexPath string
-	ttl       time.Duration
+	ttl       time.Duration // signed URL lifetime
+	objectTTL time.Duration // object lifetime in the bucket (0 = never expires)
 
 	mu    sync.Mutex
-	index map[string]string // "<profile>|<sha256>" -> object key
+	index map[string]IndexEntry
 }
 
 // New builds an Uploader from config. It fails with ErrNotConfigured when no
@@ -76,6 +151,10 @@ func New(cfg *config.Config) (*Uploader, error) {
 	if len(missing) > 0 {
 		return nil, fmt.Errorf("object storage is incomplete: storage.oss.%s missing", strings.Join(missing, ", storage.oss."))
 	}
+	objectTTL, err := ParseObjectTTL(oss.ObjectTTL)
+	if err != nil {
+		return nil, fmt.Errorf("storage.oss.objectTtl: %w", err)
+	}
 	if strings.TrimSpace(oss.PathPrefix) == "" {
 		oss.PathPrefix = "vivat"
 	}
@@ -96,16 +175,43 @@ func New(cfg *config.Config) (*Uploader, error) {
 		profile:   setting.Provider + "|" + setting.Bucket + "|" + setting.Endpoint,
 		indexPath: filepath.Join(config.Home(), "storage", "materialized.json"),
 		ttl:       setting.Runtime.ProviderAccessURLTTL,
-		index:     map[string]string{},
+		objectTTL: objectTTL,
+		index:     map[string]IndexEntry{},
 	}
 	u.loadIndex()
 	return u, nil
 }
 
+// IndexPath is where the materialized-object index lives.
+func (u *Uploader) IndexPath() string { return u.indexPath }
+
+// ObjectTTL is the configured object lifetime (0 = never expires).
+func (u *Uploader) ObjectTTL() time.Duration { return u.objectTTL }
+
+// ExpiresAt is when an entry expires (zero time = never).
+func (u *Uploader) ExpiresAt(e IndexEntry) time.Time {
+	if u.objectTTL <= 0 || e.UploadedAt.IsZero() {
+		return time.Time{}
+	}
+	return e.UploadedAt.Add(u.objectTTL)
+}
+
+func (u *Uploader) fresh(e IndexEntry, now time.Time) bool {
+	if e.Key == "" || e.UploadedAt.IsZero() {
+		return false
+	}
+	if u.objectTTL <= 0 {
+		return true
+	}
+	return now.Sub(e.UploadedAt) < u.objectTTL
+}
+
 // PublicURL returns a URL a remote provider can fetch for data, uploading it
-// on demand. uploaded reports whether this call performed the upload (false
-// when the content was already materialized for this storage profile).
-// Signed URLs are re-signed on every call, so their expiry never goes stale.
+// on demand. uploaded reports whether this call performed an upload (false
+// when the content was already materialized and fresh for this storage
+// profile). An expired entry is re-uploaded under the same content-addressed
+// key, which renews the object. Signed URLs are re-signed on every call, so
+// their expiry never goes stale.
 func (u *Uploader) PublicURL(ctx context.Context, data []byte, mimeType string) (url string, uploaded bool, err error) {
 	if len(data) == 0 {
 		return "", false, errors.New("materialize: empty media")
@@ -115,8 +221,11 @@ func (u *Uploader) PublicURL(ctx context.Context, data []byte, mimeType string) 
 	}
 	sum := sha256.Sum256(data)
 	sha := hex.EncodeToString(sum[:])
-	key, ok := u.lookup(sha)
-	if !ok {
+	key := ""
+	if entry, ok := u.lookup(sha); ok && u.fresh(entry, time.Now()) {
+		key = entry.Key
+	}
+	if key == "" {
 		key = ObjectKey(u.Setting.PathPrefix, sha, extForMime(mimeType))
 		if _, perr := putObject(ctx, u.Setting, key, mimeType, int64(len(data)), bytes.NewReader(data)); perr != nil {
 			return "", false, fmt.Errorf("upload media to object storage: %w", perr)
@@ -152,18 +261,103 @@ func ObjectKey(prefix, sha, ext string) string {
 
 func (u *Uploader) cacheKey(sha string) string { return u.profile + "|" + sha }
 
-func (u *Uploader) lookup(sha string) (string, bool) {
+func (u *Uploader) lookup(sha string) (IndexEntry, bool) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	key, ok := u.index[u.cacheKey(sha)]
-	return key, ok
+	entry, ok := u.index[u.cacheKey(sha)]
+	return entry, ok
 }
 
 func (u *Uploader) remember(sha, key string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.index[u.cacheKey(sha)] = key
+	u.index[u.cacheKey(sha)] = IndexEntry{CacheKey: u.cacheKey(sha), Key: key, UploadedAt: time.Now().UTC()}
 	u.saveIndexLocked()
+}
+
+// Entries lists this profile's remembered objects, oldest upload first.
+func (u *Uploader) Entries() []IndexEntry {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	prefix := u.profile + "|"
+	out := make([]IndexEntry, 0, len(u.index))
+	for ck, entry := range u.index {
+		if !strings.HasPrefix(ck, prefix) {
+			continue
+		}
+		entry.CacheKey = ck
+		out = append(out, entry)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].UploadedAt.Before(out[j].UploadedAt) })
+	return out
+}
+
+// Expired lists this profile's objects whose objectTtl has passed (or whose
+// timestamp is missing, e.g. legacy index entries). Never returns anything
+// when objectTtl is 0.
+func (u *Uploader) Expired(now time.Time) []IndexEntry {
+	if u.objectTTL <= 0 {
+		return nil
+	}
+	var out []IndexEntry
+	for _, entry := range u.Entries() {
+		if !u.fresh(entry, now) {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// GCResult reports what a GC pass found and did.
+type GCResult struct {
+	ObjectTTL time.Duration `json:"objectTtl"`
+	Entries   int           `json:"entries"`
+	Expired   int           `json:"expired"`
+	Deleted   int           `json:"deleted"`
+	Removed   int           `json:"removed"`
+	Failed    []string      `json:"failed,omitempty"`
+	Keys      []string      `json:"keys,omitempty"`
+	DryRun    bool          `json:"dryRun,omitempty"`
+}
+
+// GC deletes expired objects from the bucket (best effort) and drops their
+// index entries. The local asset library is never touched — bucket objects
+// are only a disposable cache. A delete that fails is reported in Failed, and
+// the index entry is still dropped: the next use re-uploads, and a bucket
+// lifecycle rule on <pathPrefix>/viv/ is the backstop for the orphan.
+func (u *Uploader) GC(now time.Time, dryRun bool) GCResult {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	res := GCResult{ObjectTTL: u.objectTTL, DryRun: dryRun}
+	prefix := u.profile + "|"
+	for ck := range u.index {
+		if !strings.HasPrefix(ck, prefix) {
+			continue
+		}
+		res.Entries++
+	}
+	for ck, entry := range u.index {
+		if !strings.HasPrefix(ck, prefix) || u.fresh(entry, now) {
+			continue
+		}
+		res.Expired++
+		res.Keys = append(res.Keys, entry.Key)
+		if dryRun {
+			continue
+		}
+		if err := deleteObject(u.Setting, entry.Key); err != nil {
+			res.Failed = append(res.Failed, entry.Key+": "+err.Error())
+		} else {
+			res.Deleted++
+		}
+		delete(u.index, ck)
+		res.Removed++
+	}
+	sort.Strings(res.Keys)
+	if !dryRun && res.Removed > 0 {
+		u.saveIndexLocked()
+	}
+	return res
 }
 
 func (u *Uploader) loadIndex() {
@@ -171,11 +365,19 @@ func (u *Uploader) loadIndex() {
 	if err != nil {
 		return
 	}
-	var idx map[string]string
-	if err := json.Unmarshal(data, &idx); err != nil || idx == nil {
+	var v2 indexFile
+	if err := json.Unmarshal(data, &v2); err == nil && v2.Entries != nil {
+		u.index = v2.Entries
 		return
 	}
-	u.index = idx
+	// Legacy v1: bare map of cache key -> object key (no timestamp → expired).
+	var v1 map[string]string
+	if err := json.Unmarshal(data, &v1); err != nil {
+		return
+	}
+	for ck, key := range v1 {
+		u.index[ck] = IndexEntry{CacheKey: ck, Key: key}
+	}
 }
 
 func (u *Uploader) saveIndexLocked() {
@@ -185,7 +387,7 @@ func (u *Uploader) saveIndexLocked() {
 	if err := os.MkdirAll(filepath.Dir(u.indexPath), 0o700); err != nil {
 		return
 	}
-	data, err := json.MarshalIndent(u.index, "", "  ")
+	data, err := json.MarshalIndent(indexFile{Version: 2, Entries: u.index}, "", "  ")
 	if err != nil {
 		return
 	}

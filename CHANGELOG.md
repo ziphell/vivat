@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Timeline export (`vivat timeline export <dir> [--container mp4|webm|mp3] [--quality
+  low|medium|high|very-high] [--video-bitrate N] [--audio-only] [--out film.mp4]
+  [--timeout 10m] [--json]`): renders the whole cut with Craft's export page bundle
+  (WebCodecs + muxer, embedded, Apache-2.0 — see NOTICE) in the system Chromium. The page
+  talks to a loopback bridge (`/bridge/{job,file,size,range,chunk,progress,finish}`):
+  it reads source byte ranges and POSTs muxed chunks at their offsets, which Go writes
+  into a temp file with WriteAt; the finished file is stored as a video/audio asset.
+  MCP `vivat_timeline` gained `action=export` (container / quality / video_bitrate /
+  audio_only).
+
 - Timeline storyboard (`vivat timeline storyboard <dir> [--every 1] [--start 0] [--end D]
   [--columns 4] [--tile-width 320] [--out sheet.png] [--json]`): renders one frame per
   interval through the snapshot compositor and tiles them into a grid PNG (≤36 frames)

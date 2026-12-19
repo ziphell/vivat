@@ -135,10 +135,11 @@ func Catalog() []Tool {
 				"action=apply runs an atomic batch of ops (add_track, remove_track, move_track, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, set_transform, set_opacity, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, set_settings), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` and returns it as an image (stored as an asset); " +
-				"action=storyboard renders a contact sheet every `every` seconds. " +
+				"action=storyboard renders a contact sheet every `every` seconds; " +
+				"action=export renders the whole cut to mp4 / webm / mp3 (WebCodecs, stored as a video/audio asset). " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard"}, "description": "what to do"},
+				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export"}, "description": "what to do"},
 				"path":              str("timeline directory (containing index.tlml.html) or path to the source file"),
 				"ops":               map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision": intProp("for apply: abort unless the file is at this revision"),
@@ -150,6 +151,10 @@ func Catalog() []Tool {
 				"columns":           intProp("for storyboard: grid columns (default 4)"),
 				"tile_width":        intProp("for storyboard: longest edge of each tile in pixels (default 320)"),
 				"max_edge":          intProp("for snapshot: cap the longest edge of the returned picture"),
+				"container":         map[string]any{"type": "string", "enum": []string{"mp4", "webm", "mp3"}, "description": "for export: output container (default mp4)"},
+				"quality":           map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
+				"video_bitrate":     intProp("for export: video bitrate in bits per second (overrides quality)"),
+				"audio_only":        boolProp("for export: render audio only"),
 			}, "action", "path"),
 		},
 		{

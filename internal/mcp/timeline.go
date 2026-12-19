@@ -56,8 +56,10 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineSnapshotMCP(ctx, path, args)
 	case "storyboard":
 		return timelineStoryboardMCP(ctx, path, args)
+	case "export":
+		return timelineExportMCP(ctx, path, args)
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export)", action)}, true)
 	}
 }
 
@@ -234,6 +236,33 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 		{"type": "text", "text": text},
 		imageBlock(mime, res.Image),
 	}, false
+}
+
+func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
+	host, err := newRenderHost()
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	defer host.Close()
+	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
+		DocumentPath: path,
+		Container:    argString(args, "container"),
+		Quality:      argString(args, "quality"),
+		VideoBitrate: argInt(args, "video_bitrate"),
+		AudioOnly:    argBool(args, "audio_only"),
+		Timeout:      10 * time.Minute,
+	})
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render"})
+	if aerr != nil {
+		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
+	}
+	return timelineText(map[string]any{
+		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
+		"chunks": res.Chunks, "duration": res.Duration, "asset": asset,
+	}, false)
 }
 
 func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {

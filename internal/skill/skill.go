@@ -52,6 +52,7 @@ vivat timeline apply cut --ops '[{"op":"add_clip","id":"c1","src":"asset:asset_<
 vivat timeline apply cut --ops @ops.json --dry-run --json   # diff without writing
 vivat timeline snapshot cut --at 1.5 --out frame.jpg       # one frame → asset
 vivat timeline storyboard cut --every 1 --out sheet.png    # contact sheet
+vivat timeline export cut --out film.mp4                   # mp4 / webm / mp3 → video asset
 «««
 
 The timeline is rendered by the system Chromium (WebCodecs). If no browser resolves,
@@ -73,7 +74,7 @@ vivat mcp --list-tools              # what would be exposed
 
 MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models», «vivat_timeline» (core;
 «vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state»,
-«apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks);
+«apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
 

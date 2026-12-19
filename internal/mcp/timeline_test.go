@@ -156,6 +156,12 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 		t.Fatalf("storyboard blocks = %v", blocks)
 	}
 
+	// export returns a video asset
+	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "export", "path": dir, "container": "mp4", "quality": "low"})
+	if !ok || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"mime":"video/mp4"`) {
+		t.Fatalf("export blocks = %v", blocks)
+	}
+
 	// gated server refuses the call
 	gated := NewServer(tools)
 	gated.Tools = toolbox.Gate(gated.Tools, toolbox.Capabilities{Browser: false})

@@ -20,7 +20,8 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]
-       vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]`
+       vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -36,6 +37,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineApply(e, args[1:])
 	case "storyboard", "sheet":
 		return timelineStoryboard(e, args[1:])
+	case "export", "render":
+		return timelineExport(e, args[1:])
 	case "snapshot", "shot":
 		return timelineSnapshot(e, args[1:])
 	default:
@@ -174,7 +177,7 @@ func timelineState(e *env, args []string) int {
 
 func timelineCapabilities() []string {
 	return []string{
-		"create", "state", "apply", "snapshot", "storyboard",
+		"create", "state", "apply", "snapshot", "storyboard", "export",
 		"ops:add_track,remove_track,move_track,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,set_transform,set_opacity,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,set_settings",
 	}
 }
@@ -404,6 +407,71 @@ func timelineStoryboard(e *env, args []string) int {
 	for _, w := range res.Warnings {
 		fmt.Fprintln(e.err, "warning:", w)
 	}
+	return ExitOK
+}
+
+func timelineExport(e *env, args []string) int {
+	fs := newFlagSet("timeline export")
+	container := fs.String("container", "mp4", "output container: mp4 | webm | mp3")
+	quality := fs.String("quality", "", "encoding quality: low | medium | high | very-high")
+	videoBitrate := fs.Int("video-bitrate", 0, "video bitrate in bits per second (overrides quality)")
+	audioOnly := fs.Bool("audio-only", false, "render audio only")
+	out := fs.String("out", "", "write the exported file to this path")
+	timeout := fs.Duration("timeout", 10*time.Minute, "whole export timeout")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]")
+		return ExitUsage
+	}
+	host, err := render.New()
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	defer host.Close()
+	res, err := timeline.Export(context.Background(), host, timeline.ExportOptions{
+		DocumentPath: rest[0], Container: *container, Quality: *quality,
+		VideoBitrate: *videoBitrate, AudioOnly: *audioOnly, Timeout: *timeout,
+	})
+	if err != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			fmt.Fprintln(e.err, "export failed:", err)
+		}
+		return ExitError
+	}
+	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render", JobID: ""})
+	if aerr != nil {
+		fmt.Fprintln(e.err, aerr)
+		return ExitError
+	}
+	if *out != "" {
+		if werr := os.WriteFile(*out, res.Data, 0o644); werr != nil {
+			fmt.Fprintln(e.err, werr)
+			return ExitError
+		}
+	}
+	if *asJSON {
+		payload := map[string]any{
+			"ok":        true,
+			"container": res.Container,
+			"mime":      res.Mime,
+			"bytes":     res.Bytes,
+			"chunks":    res.Chunks,
+			"duration":  res.Duration,
+			"asset":     asset,
+			"out":       *out,
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", payload)
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "export: %s %s (%d bytes, %d chunks) → asset %s\n", res.Container, res.Mime, res.Bytes, res.Chunks, asset.ID)
 	return ExitOK
 }
 

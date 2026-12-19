@@ -1,0 +1,397 @@
+package timeline
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/render"
+)
+
+//go:embed pages/timeline-export-page.js
+var exportPageBundle []byte
+
+// MaxExportBytes bounds the muxed output a page may write.
+const MaxExportBytes = 8 << 30
+
+// ExportOptions selects what to render.
+type ExportOptions struct {
+	DocumentPath string
+	Doc          *Document
+	Container    string // mp4 (default) | webm | mp3
+	Quality      string // low | medium | high | very-high
+	VideoBitrate int    // bits per second (overrides quality when set)
+	AudioOnly    bool
+	Timeout      time.Duration // whole render, default 10m
+}
+
+// ExportResult is the finished media file.
+type ExportResult struct {
+	Data      []byte
+	Mime      string
+	Container string
+	Bytes     int
+	Chunks    int
+	Duration  float64
+	Warnings  []string
+}
+
+var exportMimes = map[string]string{
+	"mp4":  "video/mp4",
+	"webm": "video/webm",
+	"mp3":  "audio/mpeg",
+}
+
+type exportState struct {
+	mu       sync.Mutex
+	file     *os.File
+	chunks   int
+	end      int64
+	writeErr error
+	finished chan struct{}
+	once     sync.Once
+	finalMsg string
+	progress float64
+}
+
+func (s *exportState) finish(msg string) {
+	s.once.Do(func() {
+		s.mu.Lock()
+		s.finalMsg = msg
+		s.mu.Unlock()
+		close(s.finished)
+	})
+}
+
+func (s *exportState) message() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.finalMsg
+}
+
+const exportPageHTML = `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}</style></head>
+<body>
+<script>
+window.editExport = (() => {
+  const pending = [];
+  return {
+    job: async () => (await fetch('/bridge/job')).json(),
+    readFile: async (path) => {
+      const res = await fetch('/bridge/file?path=' + encodeURIComponent(path));
+      if (!res.ok) throw new Error('readFile ' + res.status + ' ' + (await res.text()));
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    fileSize: async (path) => {
+      const res = await fetch('/bridge/size?path=' + encodeURIComponent(path));
+      if (!res.ok) throw new Error('fileSize ' + res.status + ' ' + (await res.text()));
+      return (await res.json()).size;
+    },
+    readFileRange: async (path, start, end) => {
+      const res = await fetch('/bridge/range?path=' + encodeURIComponent(path) + '&start=' + encodeURIComponent(start) + '&end=' + encodeURIComponent(end));
+      if (!res.ok) throw new Error('readFileRange ' + res.status + ' ' + (await res.text()));
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    sendChunk: (data, position) => {
+      const p = fetch('/bridge/chunk?pos=' + encodeURIComponent(position), { method: 'POST', body: data });
+      pending.push(p.catch(() => undefined));
+    },
+    progress: (ratio) => { void fetch('/bridge/progress?ratio=' + encodeURIComponent(ratio), { method: 'POST' }); },
+    finish: (message) => {
+      Promise.all(pending).then(() => fetch('/bridge/finish', { method: 'POST', body: message == null ? '' : String(message) }));
+    },
+  };
+})();
+</script>
+<script src="/export-page.js"></script>
+</body></html>`
+
+// Export renders the whole timeline to MP4 / WebM / MP3 through Craft's export
+// page bundle (WebCodecs + muxer) running in the system Chromium. The page
+// never touches files directly: it asks the loopback bridge for the job,
+// reads source ranges, and posts muxed chunks at their offsets, which are
+// written into a temp file with WriteAt.
+func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*ExportResult, error) {
+	if host == nil {
+		return nil, errors.New("render host is required")
+	}
+	container := strings.ToLower(strings.TrimSpace(opts.Container))
+	if container == "" {
+		container = "mp4"
+	}
+	mime, ok := exportMimes[container]
+	if !ok {
+		return nil, fmt.Errorf("unknown container %q (mp4|webm|mp3)", container)
+	}
+	doc := opts.Doc
+	baseDir := ""
+	if doc == nil {
+		if strings.TrimSpace(opts.DocumentPath) == "" {
+			return nil, errors.New("DocumentPath or Doc is required")
+		}
+		loaded, _, err := Load(opts.DocumentPath)
+		if err != nil {
+			return nil, err
+		}
+		doc = loaded
+		baseDir = SourceDir(opts.DocumentPath)
+	} else if opts.DocumentPath != "" {
+		baseDir = SourceDir(opts.DocumentPath)
+	}
+	if baseDir != "" {
+		if abs, aerr := filepath.Abs(baseDir); aerr == nil {
+			baseDir = abs
+		}
+	}
+	if err := doc.Validate(); err != nil {
+		return nil, err
+	}
+	if doc.Duration() <= 0 {
+		return nil, errors.New("timeline has no duration to export")
+	}
+	fps := doc.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	job := map[string]any{
+		"clips":     doc.RenderClips(baseDir),
+		"overlays":  doc.RenderOverlays(baseDir),
+		"width":     doc.Width,
+		"height":    doc.Height,
+		"fps":       fps,
+		"container": container,
+	}
+	if q := strings.ToLower(strings.TrimSpace(opts.Quality)); q != "" {
+		switch q {
+		case "low", "medium", "high", "very-high":
+			job["quality"] = q
+		default:
+			return nil, fmt.Errorf("unknown quality %q (low|medium|high|very-high)", q)
+		}
+	}
+	if opts.VideoBitrate > 0 {
+		job["videoBitrate"] = opts.VideoBitrate
+	}
+	if opts.AudioOnly || container == "mp3" {
+		job["audioOnly"] = true
+	}
+	jobJSON, err := json.Marshal(job)
+	if err != nil {
+		return nil, err
+	}
+
+	tmp, err := os.CreateTemp("", "vivat-export-*.bin")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	defer func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}()
+	state := &exportState{file: tmp, finished: make(chan struct{})}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("start export bridge: %w", err)
+	}
+	srv := &http.Server{Handler: exportHandler(jobJSON, state)}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+	base := "http://" + ln.Addr().String()
+
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	sess, err := host.Session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	page, err := sess.NewPage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer page.Close()
+	if err := page.Navigate(ctx, base+"/page.html"); err != nil {
+		return nil, err
+	}
+	if err := page.WaitReady(ctx); err != nil {
+		return nil, err
+	}
+	if err := page.WaitFor(ctx, `typeof window.__render === "function"`); err != nil {
+		return nil, err
+	}
+	renderErr := make(chan error, 1)
+	go func() {
+		_, err := page.Eval(ctx, "window.__render()")
+		renderErr <- err
+	}()
+	select {
+	case <-state.finished:
+	case rerr := <-renderErr:
+		// The page may have called finish right before returning; give the
+		// finish POST a short grace period before treating it as a failure.
+		select {
+		case <-state.finished:
+		case <-time.After(5 * time.Second):
+			if rerr != nil {
+				return nil, fmt.Errorf("export page: %w", rerr)
+			}
+			return nil, errors.New("export page returned without finishing")
+		case <-ctx.Done():
+			return nil, fmt.Errorf("export timed out: %w", ctx.Err())
+		}
+	case <-ctx.Done():
+		return nil, fmt.Errorf("export timed out after %s: %w", timeout, ctx.Err())
+	}
+	if msg := state.message(); msg != "" {
+		return nil, fmt.Errorf("export failed: %s", msg)
+	}
+	state.mu.Lock()
+	werr := state.writeErr
+	end := state.end
+	chunks := state.chunks
+	state.mu.Unlock()
+	if werr != nil {
+		return nil, werr
+	}
+	if end <= 0 {
+		return nil, errors.New("export produced no output")
+	}
+	out := make([]byte, end)
+	if _, err := tmp.ReadAt(out, 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	return &ExportResult{
+		Data:      out,
+		Mime:      mime,
+		Container: container,
+		Bytes:     len(out),
+		Chunks:    chunks,
+		Duration:  doc.Duration(),
+	}, nil
+}
+
+func exportHandler(jobJSON []byte, state *exportState) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/page.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(exportPageHTML))
+	})
+	mux.HandleFunc("/export-page.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		_, _ = w.Write(exportPageBundle)
+	})
+	mux.HandleFunc("/bridge/job", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(jobJSON)
+	})
+	mux.HandleFunc("/bridge/file", func(w http.ResponseWriter, r *http.Request) {
+		data, err := os.ReadFile(r.URL.Query().Get("path"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(data)
+	})
+	mux.HandleFunc("/bridge/size", func(w http.ResponseWriter, r *http.Request) {
+		info, err := os.Stat(r.URL.Query().Get("path"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"size": info.Size()})
+	})
+	mux.HandleFunc("/bridge/range", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		path := q.Get("path")
+		start, err1 := strconv.ParseInt(q.Get("start"), 10, 64)
+		end, err2 := strconv.ParseInt(q.Get("end"), 10, 64)
+		if err1 != nil || err2 != nil || start < 0 || end <= start {
+			http.Error(w, "invalid range", http.StatusBadRequest)
+			return
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		defer f.Close()
+		buf := make([]byte, end-start)
+		n, rerr := f.ReadAt(buf, start)
+		if rerr != nil && !errors.Is(rerr, io.EOF) {
+			http.Error(w, rerr.Error(), http.StatusInternalServerError)
+			return
+		}
+		if int64(n) != end-start {
+			http.Error(w, "range beyond end of file", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(buf)
+	})
+	mux.HandleFunc("/bridge/chunk", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		pos, err := strconv.ParseInt(r.URL.Query().Get("pos"), 10, 64)
+		if err != nil || pos < 0 {
+			http.Error(w, "invalid pos", http.StatusBadRequest)
+			return
+		}
+		data, err := io.ReadAll(io.LimitReader(r.Body, MaxExportBytes))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if pos+int64(len(data)) > MaxExportBytes {
+			http.Error(w, "export is too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		state.mu.Lock()
+		if state.writeErr == nil && len(data) > 0 {
+			if _, werr := state.file.WriteAt(data, pos); werr != nil {
+				state.writeErr = fmt.Errorf("write export chunk: %w", werr)
+			} else {
+				if end := pos + int64(len(data)); end > state.end {
+					state.end = end
+				}
+			}
+		}
+		state.chunks++
+		state.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/bridge/progress", func(w http.ResponseWriter, r *http.Request) {
+		if ratio, err := strconv.ParseFloat(r.URL.Query().Get("ratio"), 64); err == nil {
+			state.mu.Lock()
+			state.progress = ratio
+			state.mu.Unlock()
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/bridge/finish", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		state.finish(strings.TrimSpace(string(body)))
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return mux
+}

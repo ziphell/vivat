@@ -58,6 +58,13 @@ vivat timeline export cut --out film.mp4                   # mp4 / webm / mp3 �
 The timeline is rendered by the system Chromium (WebCodecs). If no browser resolves,
 timeline tools are hidden from MCP and «vivat browser status» explains why.
 
+«vivat serve» starts the local daemon + WebUI (assets / generate / tasks / timeline / config).
+It prints a WebUI URL carrying «?token=…»; «/api/*» (except «/api/health») needs that token as
+«Authorization: Bearer <token>», «X-Vivat-Token», «?token=» or the «vivat_token» cookie
+(token file: «$VIVAT_HOME/serve-token»; override with «--token» / «VIVAT_SERVE_TOKEN»;
+«--no-auth» disables it). Cross-origin browser requests and non-loopback «Host» headers
+are refused.
+
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.
 
@@ -77,6 +84,9 @@ MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models»
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
+«vivat_timeline» export returns a second content block of type «resource_link» with
+«uri: vivat://assets/<id>» — read the bytes through MCP «resources/read» with that URI
+(or use «vivat asset get <id> --out file»).
 
 ## Progressive disclosure
 
@@ -100,5 +110,7 @@ MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models»
 - Some protocols require a public media URL («requiresPublicUrl»); most accept inline data URLs from local files or assets.
 - When a command fails, read stderr / the «--json» «error» field; do not retry billed generation blindly.
 `, version.Version)
-	return strings.ReplaceAll(md, "«", "`")
+	md = strings.ReplaceAll(md, "«", "`")
+	md = strings.ReplaceAll(md, "»", "`")
+	return md
 }

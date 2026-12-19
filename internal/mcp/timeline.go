@@ -64,49 +64,10 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 }
 
 func timelineSummary(doc *timeline.Document) map[string]any {
-	type clipSummary struct {
-		ID    string  `json:"id"`
-		Src   string  `json:"src"`
-		At    float64 `json:"at"`
-		For   float64 `json:"for"`
-		Track int     `json:"track"`
-	}
-	type overlaySummary struct {
-		ID    string  `json:"id"`
-		Kind  string  `json:"kind"`
-		Text  string  `json:"text,omitempty"`
-		At    float64 `json:"at"`
-		For   float64 `json:"for"`
-		Track int     `json:"track"`
-	}
-	type trackSummary struct {
-		Kind     string `json:"kind"`
-		Name     string `json:"name,omitempty"`
-		Clips    int    `json:"clips"`
-		Overlays int    `json:"overlays"`
-		Hidden   bool   `json:"hidden,omitempty"`
-	}
-	tracks := make([]trackSummary, 0, len(doc.Tracks))
-	clips := make([]clipSummary, 0)
-	overlays := make([]overlaySummary, 0)
-	for ti, t := range doc.Tracks {
-		tracks = append(tracks, trackSummary{Kind: t.Kind, Name: t.Name, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
-		for _, c := range t.Clips {
-			clips = append(clips, clipSummary{ID: c.ID, Src: c.Src, At: c.At, For: c.For, Track: ti})
-		}
-		for _, o := range t.Overlays {
-			overlays = append(overlays, overlaySummary{ID: o.ID, Kind: o.Kind, Text: o.Text, At: o.At, For: o.For, Track: ti})
-		}
-	}
+	s := doc.Summary()
 	return map[string]any{
-		"width":    doc.Width,
-		"height":   doc.Height,
-		"fps":      doc.FPS,
-		"revision": doc.Revision,
-		"duration": doc.Duration(),
-		"tracks":   tracks,
-		"clips":    clips,
-		"overlays": overlays,
+		"width": s.Width, "height": s.Height, "fps": s.FPS, "revision": s.Revision, "duration": s.Duration,
+		"tracks": s.Tracks, "clips": s.Clips, "overlays": s.Overlays,
 	}
 }
 
@@ -259,10 +220,24 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 	if aerr != nil {
 		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
 	}
-	return timelineText(map[string]any{
+	text := jsonPayload("vivat.mcp-timeline@1", map[string]any{
 		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
 		"chunks": res.Chunks, "duration": res.Duration, "asset": asset,
-	}, false)
+	})
+	ext := map[string]string{"mp4": ".mp4", "webm": ".webm", "mp3": ".mp3"}[res.Container]
+	link := map[string]any{
+		"type":        "resource_link",
+		"uri":         AssetResourcePrefix + asset.ID,
+		"name":        asset.ID + ext,
+		"title":       fmt.Sprintf("vivat export (%s, %.2fs)", res.Container, res.Duration),
+		"description": fmt.Sprintf("Exported timeline: %s, %d bytes. Read it with resources/read on %s%s.", res.Mime, res.Bytes, AssetResourcePrefix, asset.ID),
+		"mimeType":    res.Mime,
+		"size":        res.Bytes,
+	}
+	return []map[string]any{
+		{"type": "text", "text": text},
+		link,
+	}, false
 }
 
 func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {

@@ -18,7 +18,8 @@ vivat asset get asset_… --out out.png
 
 ```
 vivat            CLI client (--json, stable exit codes)
-vivat serve      local daemon + embedded WebUI (assets / tasks / workbench / timeline / config)
+vivat serve      local daemon + embedded WebUI (assets / tasks / workbench / timeline / config);
+                 prints a /?token=… URL — /api/* needs Authorization: Bearer <token> (--no-auth disables)
 vivat mcp        MCP server (7 fixed tools) + skill
 vivat pack       capability packs (tool subset + skills + model defaults)
 ```

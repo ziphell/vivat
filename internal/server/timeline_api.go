@@ -1,0 +1,284 @@
+package server
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+// timelineRoutes registers the /api/timeline/* endpoints backing the WebUI
+// timeline page. Every handler works on a timeline source path (a directory
+// holding index.tlml.html, or the file itself) supplied by the caller.
+func (s *Server) timelineRoutes() {
+	m := s.mux
+	m.HandleFunc("/api/timeline/state", handleTimelineState)
+	m.HandleFunc("/api/timeline/apply", handleTimelineApply)
+	m.HandleFunc("/api/timeline/snapshot", handleTimelineSnapshot)
+	m.HandleFunc("/api/timeline/storyboard", handleTimelineStoryboard)
+	m.HandleFunc("/api/timeline/export", handleTimelineExport)
+}
+
+type timelineStateResponse struct {
+	OK bool `json:"ok"`
+	timeline.Summary
+	Warnings []string `json:"warnings,omitempty"`
+}
+
+func handleTimelineState(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "path query parameter is required (timeline directory or index.tlml.html)")
+		return
+	}
+	doc, warnings, err := timeline.Load(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, timelineStateResponse{OK: true, Summary: doc.Summary(), Warnings: warnings})
+}
+
+func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return false
+	}
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return false
+	}
+	return true
+}
+
+func handleTimelineApply(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path             string        `json:"path"`
+		Ops              []timeline.Op `json:"ops"`
+		ExpectedRevision *int          `json:"expected_revision"`
+		DryRun           bool          `json:"dry_run"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	if len(body.Ops) == 0 {
+		writeError(w, http.StatusBadRequest, "ops is required (array of operation objects)")
+		return
+	}
+	file, _, err := timeline.ResolveSource(body.Path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	doc, warnings, err := timeline.ParseTLML(string(before))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.ExpectedRevision != nil && doc.Revision != *body.ExpectedRevision {
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":            fmt.Sprintf("revision conflict: %s is at revision %d, expected %d (re-read state and retry)", file, doc.Revision, *body.ExpectedRevision),
+			"revision":         doc.Revision,
+			"expectedRevision": *body.ExpectedRevision,
+		})
+		return
+	}
+	next, notes, err := timeline.Apply(doc, body.Ops)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	after := timeline.PrintTLML(next)
+	diff := timeline.DiffLines(string(before), after)
+	written := false
+	if !body.DryRun {
+		if err := os.WriteFile(file, []byte(after), info.Mode().Perm()); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		written = true
+	}
+	payload := map[string]any{
+		"ok":               true,
+		"path":             file,
+		"applied":          len(body.Ops),
+		"notes":            notes,
+		"previousRevision": doc.Revision,
+		"revision":         next.Revision,
+		"dryRun":           body.DryRun,
+		"written":          written,
+		"changed":          diff != "",
+	}
+	if diff != "" {
+		payload["diff"] = diff
+	}
+	if len(warnings) > 0 {
+		payload["warnings"] = warnings
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func renderHostOr503(w http.ResponseWriter) (*render.Host, bool) {
+	host, err := render.New()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, err.Error())
+		return nil, false
+	}
+	return host, true
+}
+
+func putRenderAsset(data []byte, mime string) (assets.Asset, error) {
+	return assets.NewStore(config.Home()).PutBytes(data, mime, assets.Source{Kind: "render"})
+}
+
+func handleTimelineSnapshot(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path    string  `json:"path"`
+		At      float64 `json:"at"`
+		MaxEdge int     `json:"max_edge"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	host, ok := renderHostOr503(w)
+	if !ok {
+		return
+	}
+	defer host.Close()
+	res, err := timeline.Snapshot(r.Context(), host, timeline.SnapshotOptions{
+		DocumentPath: body.Path, At: body.At, MaxEdge: body.MaxEdge, Timeout: 90 * time.Second,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	mime := res.Mime
+	if mime == "" {
+		mime = "image/jpeg"
+	}
+	asset, err := putRenderAsset(res.Image, mime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	payload := map[string]any{
+		"ok": true, "at": res.At, "width": res.Width, "height": res.Height,
+		"mime": mime, "bytes": len(res.Image), "asset": asset,
+	}
+	if len(res.Warnings) > 0 {
+		payload["warnings"] = res.Warnings
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func handleTimelineStoryboard(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path      string  `json:"path"`
+		Every     float64 `json:"every"`
+		Start     float64 `json:"start"`
+		End       float64 `json:"end"`
+		Columns   int     `json:"columns"`
+		TileWidth int     `json:"tile_width"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	host, ok := renderHostOr503(w)
+	if !ok {
+		return
+	}
+	defer host.Close()
+	res, err := timeline.Storyboard(r.Context(), host, timeline.StoryboardOptions{
+		DocumentPath: body.Path, Every: body.Every, Start: body.Start, End: body.End,
+		Columns: body.Columns, TileWidth: body.TileWidth, Timeout: 90 * time.Second,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	asset, err := putRenderAsset(res.Image, res.Mime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	payload := map[string]any{
+		"ok": true, "frames": len(res.Times), "times": res.Times, "columns": res.Columns,
+		"width": res.Width, "height": res.Height, "mime": res.Mime,
+		"bytes": len(res.Image), "asset": asset,
+	}
+	if len(res.Warnings) > 0 {
+		payload["warnings"] = res.Warnings
+	}
+	writeJSON(w, http.StatusOK, payload)
+}
+
+func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path         string `json:"path"`
+		Container    string `json:"container"`
+		Quality      string `json:"quality"`
+		VideoBitrate int    `json:"video_bitrate"`
+		AudioOnly    bool   `json:"audio_only"`
+	}
+	if !decodeBody(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	host, ok := renderHostOr503(w)
+	if !ok {
+		return
+	}
+	defer host.Close()
+	res, err := timeline.Export(r.Context(), host, timeline.ExportOptions{
+		DocumentPath: body.Path, Container: body.Container, Quality: body.Quality,
+		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Timeout: 10 * time.Minute,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	asset, err := putRenderAsset(res.Data, res.Mime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
+		"chunks": res.Chunks, "duration": res.Duration, "asset": asset,
+	})
+}
+
+var _ = errors.New

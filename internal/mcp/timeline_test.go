@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/png"
@@ -156,10 +157,43 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 		t.Fatalf("storyboard blocks = %v", blocks)
 	}
 
-	// export returns a video asset
+	// export returns a video asset as a text block + resource_link
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "export", "path": dir, "container": "mp4", "quality": "low"})
-	if !ok || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"mime":"video/mp4"`) {
+	if !ok || len(blocks) != 2 || !strings.Contains(blocks[0]["text"].(string), `"mime":"video/mp4"`) {
 		t.Fatalf("export blocks = %v", blocks)
+	}
+	link := blocks[1]
+	if link["type"] != "resource_link" || link["mimeType"] != "video/mp4" {
+		t.Fatalf("export link = %v", link)
+	}
+	uri, _ := link["uri"].(string)
+	if !strings.HasPrefix(uri, AssetResourcePrefix) || !strings.HasSuffix(link["name"].(string), ".mp4") {
+		t.Fatalf("export link uri/name = %v", link)
+	}
+
+	// resources/read resolves vivat://assets/<id> to the blob
+	var rres bytes.Buffer
+	server.In = strings.NewReader(rpcLine(map[string]any{"jsonrpc": "2.0", "id": 9, "method": "resources/read", "params": map[string]any{"uri": uri}}))
+	server.Out = &rres
+	if err := server.Serve(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	rmsgs := decodeLines(t, rres.String())
+	contents, _ := rmsgs[0]["result"].(map[string]any)["contents"].([]any)
+	if len(contents) != 1 {
+		t.Fatalf("resources/read = %v", rmsgs[0])
+	}
+	blob, _ := base64.StdEncoding.DecodeString(contents[0].(map[string]any)["blob"].(string))
+	if len(blob) < 100 || !bytes.Contains(blob[:16], []byte("ftyp")) {
+		t.Fatalf("resources/read blob is not the exported MP4 (%d bytes)", len(blob))
+	}
+	// an unknown resource URI is an error
+	rres.Reset()
+	server.In = strings.NewReader(rpcLine(map[string]any{"jsonrpc": "2.0", "id": 10, "method": "resources/read", "params": map[string]any{"uri": "vivat://nope"}}))
+	server.Out = &rres
+	_ = server.Serve(context.Background())
+	if !strings.Contains(rres.String(), `"error"`) {
+		t.Fatalf("unknown resource should error: %s", rres.String())
 	}
 
 	// gated server refuses the call

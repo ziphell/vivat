@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/doctor"
 	"github.com/vivat-ai/vivat/internal/gen"
@@ -22,21 +23,32 @@ import (
 
 // Server is the local daemon HTTP handler.
 type Server struct {
-	mux *http.ServeMux
+	mux   *http.ServeMux
+	token string
 }
 
-// New returns a server with all routes registered.
-func New() *Server {
-	s := &Server{mux: http.NewServeMux()}
+// New returns a server with all routes registered and no auth (historical
+// behaviour for tests and in-process embedders).
+func New() *Server { return NewWithOptions(Options{}) }
+
+// NewWithOptions returns a server with all routes registered; a non-empty
+// Token enables /api/* authentication and Origin/Host guards (auth.go).
+func NewWithOptions(opts Options) *Server {
+	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token)}
 	s.routes()
 	return s
 }
 
 // Handler returns the root handler (useful with httptest).
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler {
+	if s.token == "" {
+		return s.mux
+	}
+	return s.secure(s.mux)
+}
 
 // ServeHTTP lets *Server satisfy http.Handler directly.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.Handler().ServeHTTP(w, r) }
 
 func (s *Server) routes() {
 	m := s.mux
@@ -52,10 +64,11 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/tasks/", handleTaskPath)
 	m.HandleFunc("/api/generate", handleGenerate)
 	m.HandleFunc("/api/doctor", handleDoctor)
+	s.timelineRoutes()
 	m.HandleFunc("/", handleUI)
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload map[string]any) {
+func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	enc := json.NewEncoder(w)
@@ -94,6 +107,10 @@ func handleStatus(w http.ResponseWriter, _ *http.Request) {
 	if tools, err := toolbox.ResolveAvailable(WebuiPacks(cfg, "mcp"), disabled); err == nil {
 		mcpTools = len(tools)
 	}
+	browserPath := ""
+	if info := browser.Resolve(); info.Found {
+		browserPath = info.Path
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"version":    version.Version,
 		"home":       home,
@@ -103,7 +120,7 @@ func handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"assets":     assetCount,
 		"tasks":      taskCount,
 		"mcpTools":   mcpTools,
-		"browser":    "not-installed",
+		"browser":    browserPath,
 	})
 }
 

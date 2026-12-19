@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/server"
 )
 
@@ -25,6 +28,8 @@ func serveCmd(e *env, args []string, open bool) int {
 	fs := newFlagSet("serve")
 	addr := fs.String("addr", DefaultServeAddr, "listen address")
 	port := fs.Int("port", 0, "port (overrides the port in --addr)")
+	tokenFlag := fs.String("token", "", "bearer token for /api/* (default: $VIVAT_SERVE_TOKEN, else $VIVAT_HOME/serve-token, generated on first run)")
+	noAuth := fs.Bool("no-auth", false, "disable token auth (loopback only — not recommended)")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -37,28 +42,61 @@ func serveCmd(e *env, args []string, open bool) int {
 		}
 		listenAddr = net.JoinHostPort(host, strconv.Itoa(*port))
 	}
+	token := ""
+	tokenSource := ""
+	if !*noAuth {
+		switch {
+		case strings.TrimSpace(*tokenFlag) != "":
+			token = strings.TrimSpace(*tokenFlag)
+			tokenSource = "--token"
+		case strings.TrimSpace(os.Getenv("VIVAT_SERVE_TOKEN")) != "":
+			token = strings.TrimSpace(os.Getenv("VIVAT_SERVE_TOKEN"))
+			tokenSource = "VIVAT_SERVE_TOKEN"
+		default:
+			tok, err := server.LoadOrCreateToken(config.Home())
+			if err != nil {
+				fmt.Fprintln(e.err, "serve token:", err)
+				return ExitError
+			}
+			token = tok
+			tokenSource = server.TokenPath(config.Home())
+		}
+	}
+	webURL := func(base string) string {
+		if token == "" {
+			return base
+		}
+		return base + "/?token=" + url.QueryEscape(token)
+	}
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		if open {
 			// Possibly already running: open the page anyway.
-			url := "http://" + listenAddr
-			if openBrowser(url) == nil {
-				fmt.Fprintf(e.out, "vivat daemon already running? opened %s\n", url)
+			target := webURL("http://" + listenAddr)
+			if openBrowser(target) == nil {
+				fmt.Fprintf(e.out, "vivat daemon already running? opened %s\n", target)
 				return ExitOK
 			}
 		}
 		fmt.Fprintf(e.err, "listen %s: %v\n", listenAddr, err)
 		return ExitError
 	}
-	url := "http://" + ln.Addr().String()
-	fmt.Fprintf(e.out, "vivat server listening on %s\n", url)
-	fmt.Fprintf(e.out, "webui: %s  ·  api: %s/api/health\n", url, url)
+	baseURL := "http://" + ln.Addr().String()
+	fmt.Fprintf(e.out, "vivat server listening on %s\n", baseURL)
+	if token != "" {
+		fmt.Fprintf(e.out, "webui: %s\n", webURL(baseURL))
+		fmt.Fprintf(e.out, "api:   %s/api/status  (Authorization: Bearer <token>)\n", baseURL)
+		fmt.Fprintf(e.out, "token: %s  (override: --token / VIVAT_SERVE_TOKEN; disable: --no-auth)\n", tokenSource)
+	} else {
+		fmt.Fprintf(e.out, "webui: %s  ·  api: %s/api/health\n", baseURL, baseURL)
+		fmt.Fprintln(e.out, "warning: --no-auth — any local process or web page that reaches this port can call the API")
+	}
 	if open {
-		if err := openBrowser(url); err != nil {
+		if err := openBrowser(webURL(baseURL)); err != nil {
 			fmt.Fprintf(e.err, "open browser: %v\n", err)
 		}
 	}
-	srv := &http.Server{Handler: server.New()}
+	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token})}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	go func() {

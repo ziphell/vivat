@@ -2,6 +2,34 @@
 
 ## Unreleased
 
+- `vivat serve` auth (`internal/server/auth.go`): every `/api/*` route except
+  `/api/health` now needs a bearer token (`Authorization: Bearer`, `X-Vivat-Token`,
+  `?token=` or the `vivat_token` cookie the WebUI sets). `vivat serve` reads
+  `$VIVAT_HOME/serve-token` (created with 32 random bytes, mode 0600, on first run),
+  or `--token` / `VIVAT_SERVE_TOKEN`; `--no-auth` restores the old open behaviour.
+  It prints the WebUI URL carrying `?token=…` (the page moves it into a SameSite=Strict
+  cookie and cleans the address bar). Guarded separately: non-loopback `Host` headers
+  are refused (DNS rebinding), and state-changing requests with a foreign `Origin`
+  or `Sec-Fetch-Site` are refused (CSRF). `server.New()` stays unauthenticated for
+  tests/embedders; `server.NewWithOptions(Options{Token})` enables the guard.
+
+- WebUI Timeline tab (`/api/timeline/{state,apply,snapshot,storyboard,export}` in
+  `internal/server/timeline_api.go` + `internal/webui/index.html`): load a timeline
+  path, see the state (tracks / clips / overlays / revision), scrub a time slider and
+  snapshot a frame, render a storyboard contact sheet, edit with an ops JSON box
+  (`Dry run` shows the diff, `Apply` sends `expected_revision` and gets 409 on a stale
+  revision), and export MP4/WebM/MP3 with an inline `<video>`/`<audio>` player. All
+  results are stored as assets and served from `/api/assets/<id>/blob`.
+  `timeline.Summary()` is now shared by the MCP tool, the CLI and the API.
+
+- MCP export results now carry a `resource_link` block (`uri: vivat://assets/<id>`,
+  name with extension, mimeType, size) next to the JSON text block; `initialize`
+  advertises `resources`, and `resources/read` resolves `vivat://assets/<id>` to the
+  file bytes (base64 blob, with mimeType). SKILL.md notes the resource URI.
+
+- `vivat serve` / `/api/status` report the resolved browser path instead of a
+  hard-coded `not-installed`.
+
 - Timeline export (`vivat timeline export <dir> [--container mp4|webm|mp3] [--quality
   low|medium|high|very-high] [--video-bitrate N] [--audio-only] [--out film.mp4]
   [--timeout 10m] [--json]`): renders the whole cut with Craft's export page bundle

@@ -446,3 +446,78 @@ func TestBrowserStatusWithEnvOverride(t *testing.T) {
 		t.Fatalf("browser path: %d %q", code, out.String())
 	}
 }
+
+func TestTimelineCreateApplyAndState(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	dir := filepath.Join(t.TempDir(), "tl")
+
+	var out, errb bytes.Buffer
+	if code := run([]string{"timeline", "create", dir, "--width", "64", "--height", "64"}, &out, &errb); code != ExitOK {
+		t.Fatalf("create exit = %d, stderr = %s", code, errb.String())
+	}
+	src, err := os.ReadFile(filepath.Join(dir, "index.tlml.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), `<script type="text/tlml" id="timeline-source">`) {
+		t.Fatalf("created source unexpected:\n%s", src)
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "apply", dir, "--ops", `[{"op":"add_clip","id":"c1","src":"shot.png","at":0,"for":2}]`, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("apply exit = %d, stderr = %s", code, errb.String())
+	}
+	var applied struct {
+		OK       bool     `json:"ok"`
+		Revision int      `json:"revision"`
+		Applied  int      `json:"applied"`
+		Notes    []string `json:"notes"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &applied); err != nil {
+		t.Fatalf("apply json: %v\n%s", err, out.String())
+	}
+	if !applied.OK || applied.Revision != 2 || applied.Applied != 1 || len(applied.Notes) != 1 {
+		t.Fatalf("apply result = %+v", applied)
+	}
+
+	// revision conflict is rejected without touching the file
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "apply", dir, "--ops", `[{"op":"remove_clip","id":"c1"}]`, "--expected-revision", "1"}, &out, &errb); code != ExitError {
+		t.Fatalf("conflict exit = %d, stderr = %s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "revision conflict") {
+		t.Fatalf("stderr = %s", errb.String())
+	}
+
+	// dry-run does not write
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "apply", dir, "--ops", `[{"op":"remove_clip","id":"c1"}]`, "--dry-run"}, &out, &errb); code != ExitOK {
+		t.Fatalf("dry-run exit = %d, stderr = %s", code, errb.String())
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, "index.tlml.html"))
+	if !strings.Contains(string(after), `id="c1"`) || !strings.Contains(string(after), `revision="2"`) {
+		t.Fatalf("dry-run changed the file:\n%s", after)
+	}
+
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "state", dir, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("state exit = %d, stderr = %s", code, errb.String())
+	}
+	var state struct {
+		Revision int `json:"revision"`
+		Clips    []struct {
+			ID string `json:"id"`
+		} `json:"clips"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &state); err != nil {
+		t.Fatalf("state json: %v\n%s", err, out.String())
+	}
+	if state.Revision != 2 || len(state.Clips) != 1 || state.Clips[0].ID != "c1" {
+		t.Fatalf("state = %+v", state)
+	}
+}

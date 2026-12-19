@@ -61,18 +61,25 @@ type SnapshotResult struct {
 func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*SnapshotResult, error) {
 	doc := opts.Doc
 	baseDir := ""
+	var parseWarnings []string
 	if doc == nil {
 		if strings.TrimSpace(opts.DocumentPath) == "" {
 			return nil, errors.New("DocumentPath or Doc is required")
 		}
-		loaded, err := Load(opts.DocumentPath)
+		loaded, warnings, err := Load(opts.DocumentPath)
 		if err != nil {
 			return nil, err
 		}
 		doc = loaded
-		baseDir = filepath.Dir(opts.DocumentPath)
+		parseWarnings = warnings
+		baseDir = SourceDir(opts.DocumentPath)
 	} else if opts.DocumentPath != "" {
-		baseDir = filepath.Dir(opts.DocumentPath)
+		baseDir = SourceDir(opts.DocumentPath)
+	}
+	if baseDir != "" {
+		if abs, aerr := filepath.Abs(baseDir); aerr == nil {
+			baseDir = abs
+		}
 	}
 	if err := doc.Validate(); err != nil {
 		return nil, err
@@ -142,7 +149,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		return nil, fmt.Errorf("decode snapshot answer: %w (%s)", err, truncate(raw, 400))
 	}
 	if !answer.OK {
-		return &SnapshotResult{Warnings: answer.Warnings, At: opts.At}, fmt.Errorf("snapshot failed: %s", firstNonEmpty(answer.Message, "unknown error"))
+		return &SnapshotResult{Warnings: append(parseWarnings, answer.Warnings...), At: opts.At}, fmt.Errorf("snapshot failed: %s", firstNonEmpty(answer.Message, "unknown error"))
 	}
 	mime, data, err := decodeImageDataURL(answer.DataURL)
 	if err != nil {
@@ -153,7 +160,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		Mime:     mime,
 		Width:    answer.Width,
 		Height:   answer.Height,
-		Warnings: answer.Warnings,
+		Warnings: append(parseWarnings, answer.Warnings...),
 		At:       opts.At,
 	}, nil
 }

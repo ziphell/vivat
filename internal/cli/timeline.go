@@ -3,8 +3,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -13,62 +16,306 @@ import (
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
+const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
+       vivat timeline state <dir|index.tlml.html> [--json]
+       vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
+       vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]`
+
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat timeline state <timeline.json> | snapshot <timeline.json> --at <seconds> [--out frame.jpg] [--max-edge N]")
+		fmt.Fprintln(e.err, timelineUsage)
 		return ExitUsage
 	}
 	switch args[0] {
+	case "create", "new", "init":
+		return timelineCreate(e, args[1:])
 	case "state":
 		return timelineState(e, args[1:])
+	case "apply":
+		return timelineApply(e, args[1:])
 	case "snapshot", "shot":
 		return timelineSnapshot(e, args[1:])
 	default:
-		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n", args[0])
+		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage
 	}
+}
+
+func timelineCreate(e *env, args []string) int {
+	fs := newFlagSet("timeline create")
+	width := fs.Int("width", 1080, "frame width in pixels")
+	height := fs.Int("height", 1920, "frame height in pixels")
+	fps := fs.Float64("fps", 30, "frames per second")
+	force := fs.Bool("force", false, "overwrite an existing index.tlml.html")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]")
+		return ExitUsage
+	}
+	dir := rest[0]
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	file := filepath.Join(dir, timeline.DefaultSourceFile)
+	if _, err := os.Stat(file); err == nil && !*force {
+		fmt.Fprintf(e.err, "%s already exists (use --force to overwrite)\n", file)
+		return ExitError
+	}
+	doc := &timeline.Document{
+		Width: *width, Height: *height, FPS: *fps, Revision: 1,
+		Tracks: []timeline.Track{
+			{Kind: "video", Name: "main"},
+			{Kind: "caption"},
+		},
+	}
+	if err := doc.Validate(); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if err := os.WriteFile(file, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-timeline-create@1", map[string]any{
+			"ok": true, "path": file, "revision": doc.Revision,
+			"width": doc.Width, "height": doc.Height, "fps": doc.FPS,
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "created timeline %s (%dx%d @%vfps, revision %d)\n", file, doc.Width, doc.Height, doc.FPS, doc.Revision)
+	return ExitOK
 }
 
 func timelineState(e *env, args []string) int {
 	rest, asJSON := splitJSON(args)
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline state <timeline.json> [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline state <dir|index.tlml.html> [--json]")
 		return ExitUsage
 	}
-	doc, err := timeline.Load(rest[0])
+	doc, warnings, err := timeline.Load(rest[0])
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	for _, w := range warnings {
+		fmt.Fprintln(e.err, "warning:", w)
+	}
+	type clipSummary struct {
+		ID    string  `json:"id"`
+		Src   string  `json:"src"`
+		At    float64 `json:"at"`
+		For   float64 `json:"for"`
+		Track int     `json:"track"`
+	}
+	type overlaySummary struct {
+		ID    string  `json:"id"`
+		Kind  string  `json:"kind"`
+		Text  string  `json:"text,omitempty"`
+		At    float64 `json:"at"`
+		For   float64 `json:"for"`
+		Track int     `json:"track"`
+	}
 	type trackSummary struct {
 		Kind     string `json:"kind"`
+		Name     string `json:"name,omitempty"`
 		Clips    int    `json:"clips"`
 		Overlays int    `json:"overlays"`
 		Hidden   bool   `json:"hidden,omitempty"`
 	}
 	tracks := make([]trackSummary, 0, len(doc.Tracks))
-	clips, overlays := 0, 0
-	for _, t := range doc.Tracks {
-		tracks = append(tracks, trackSummary{Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
-		clips += len(t.Clips)
-		overlays += len(t.Overlays)
+	clipList := make([]clipSummary, 0)
+	overlayList := make([]overlaySummary, 0)
+	for ti, t := range doc.Tracks {
+		tracks = append(tracks, trackSummary{Kind: t.Kind, Name: t.Name, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
+		for _, c := range t.Clips {
+			clipList = append(clipList, clipSummary{ID: c.ID, Src: c.Src, At: c.At, For: c.For, Track: ti})
+		}
+		for _, o := range t.Overlays {
+			overlayList = append(overlayList, overlaySummary{ID: o.ID, Kind: o.Kind, Text: o.Text, At: o.At, For: o.For, Track: ti})
+		}
 	}
 	if asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-state@1", map[string]any{
-			"width":    doc.Width,
-			"height":   doc.Height,
-			"fps":      doc.FPS,
-			"revision": doc.Revision,
-			"duration": doc.Duration(),
-			"clips":    clips,
-			"overlays": overlays,
-			"tracks":   tracks,
+			"width":        doc.Width,
+			"height":       doc.Height,
+			"fps":          doc.FPS,
+			"revision":     doc.Revision,
+			"duration":     doc.Duration(),
+			"clips":        clipList,
+			"overlays":     overlayList,
+			"tracks":       tracks,
+			"capabilities": timelineCapabilities(),
+			"warnings":     warnings,
 		})
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "%dx%d @%vfps  duration %.2fs  revision %d\n", doc.Width, doc.Height, doc.FPS, doc.Duration(), doc.Revision)
-	for _, t := range tracks {
-		fmt.Fprintf(e.out, "  track %-9s clips=%d overlays=%d hidden=%v\n", t.Kind, t.Clips, t.Overlays, t.Hidden)
+	for ti, t := range tracks {
+		fmt.Fprintf(e.out, "  track %d %-9s clips=%d overlays=%d hidden=%v\n", ti, t.Kind, t.Clips, t.Overlays, t.Hidden)
+	}
+	for _, c := range clipList {
+		fmt.Fprintf(e.out, "    clip %-10s at=%gs for=%gs src=%s\n", c.ID, c.At, c.For, c.Src)
+	}
+	for _, o := range overlayList {
+		fmt.Fprintf(e.out, "    %s %-10s at=%gs for=%gs %q\n", o.Kind, o.ID, o.At, o.For, o.Text)
+	}
+	return ExitOK
+}
+
+func timelineCapabilities() []string {
+	return []string{
+		"create", "state", "apply", "snapshot",
+		"ops:add_track,remove_track,move_track,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,set_transform,set_opacity,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,set_settings",
+	}
+}
+
+func timelineApply(e *env, args []string) int {
+	fs := newFlagSet("timeline apply")
+	opsFlag := fs.String("ops", "", "operations as JSON: an array, {\\\"ops\\\":[...]}, a single op object, or @file")
+	expected := fs.Int("expected-revision", -1, "abort unless the file is at this revision")
+	dryRun := fs.Bool("dry-run", false, "print the diff without writing the file")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 || strings.TrimSpace(*opsFlag) == "" {
+		fmt.Fprintln(e.err, "usage: vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]")
+		return ExitUsage
+	}
+	file, _, err := timeline.ResolveSource(rest[0])
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	beforeBytes, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	doc, warnings, err := timeline.ParseTLML(string(beforeBytes))
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(e.err, "warning:", w)
+	}
+	if *expected >= 0 && doc.Revision != *expected {
+		fail := func(msg string) int {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-timeline-apply@1", map[string]any{
+					"ok": false, "error": msg, "revision": doc.Revision, "expectedRevision": *expected, "path": file,
+				})
+			} else {
+				fmt.Fprintln(e.err, msg)
+			}
+			return ExitError
+		}
+		return fail(fmt.Sprintf("revision conflict: %s is at revision %d, expected %d (re-read state and retry)", file, doc.Revision, *expected))
+	}
+	raw := strings.TrimSpace(*opsFlag)
+	if strings.HasPrefix(raw, "@") {
+		path := strings.TrimSpace(strings.TrimPrefix(raw, "@"))
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			fmt.Fprintln(e.err, "read ops file:", rerr)
+			return ExitError
+		}
+		raw = strings.TrimSpace(string(data))
+	}
+	var ops []timeline.Op
+	if strings.HasPrefix(raw, "[") {
+		if err := json.Unmarshal([]byte(raw), &ops); err != nil {
+			fmt.Fprintln(e.err, "parse ops:", err)
+			return ExitUsage
+		}
+	} else {
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(raw), &obj); err != nil {
+			fmt.Fprintln(e.err, "parse ops:", err)
+			return ExitUsage
+		}
+		if inner, ok := obj["ops"].([]any); ok {
+			for _, item := range inner {
+				m, ok := item.(map[string]any)
+				if !ok {
+					fmt.Fprintln(e.err, "parse ops: every element of ops must be an object")
+					return ExitUsage
+				}
+				ops = append(ops, timeline.Op(m))
+			}
+		} else if _, ok := obj["op"].(string); ok {
+			ops = []timeline.Op{timeline.Op(obj)}
+		} else {
+			fmt.Fprintln(e.err, "parse ops: expected an array of operations, {\"ops\":[...]}, or a single {\"op\":...} object")
+			return ExitUsage
+		}
+	}
+	next, notes, err := timeline.Apply(doc, ops)
+	if err != nil {
+		msg := err.Error()
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-apply@1", map[string]any{"ok": false, "error": msg, "revision": doc.Revision, "path": file})
+		} else {
+			fmt.Fprintln(e.err, "apply failed:", msg)
+		}
+		return ExitError
+	}
+	after := timeline.PrintTLML(next)
+	diff := timeline.DiffLines(string(beforeBytes), after)
+	written := false
+	if !*dryRun {
+		if err := os.WriteFile(file, []byte(after), info.Mode().Perm()); err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		written = true
+	}
+	if *asJSON {
+		payload := map[string]any{
+			"ok":               true,
+			"path":             file,
+			"applied":          len(ops),
+			"notes":            notes,
+			"previousRevision": doc.Revision,
+			"revision":         next.Revision,
+			"dryRun":           *dryRun,
+			"written":          written,
+			"changed":          diff != "",
+		}
+		if diff != "" {
+			payload["diff"] = diff
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-apply@1", payload)
+		return ExitOK
+	}
+	mode := "applied"
+	if *dryRun {
+		mode = "dry-run"
+	}
+	fmt.Fprintf(e.out, "%s %d op(s): revision %d → %d\n", mode, len(ops), doc.Revision, next.Revision)
+	for _, n := range notes {
+		fmt.Fprintf(e.out, "  %s\n", n)
+	}
+	if diff != "" {
+		fmt.Fprint(e.out, diff)
+	}
+	if !written {
+		fmt.Fprintln(e.out, "(dry-run: file not written)")
 	}
 	return ExitOK
 }
@@ -86,7 +333,7 @@ func timelineSnapshot(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <timeline.json> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]")
 		return ExitUsage
 	}
 	host, err := render.New()
@@ -149,4 +396,4 @@ func timelineSnapshot(e *env, args []string) int {
 	return ExitOK
 }
 
-var _ = json.Marshal
+var _ = errors.New

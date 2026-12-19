@@ -33,36 +33,142 @@ func writePNG(t *testing.T, path string, w, h int, c color.Color) {
 	}
 }
 
-func TestDurationAndProjection(t *testing.T) {
-	doc := &Document{
-		Width: 100, Height: 100,
-		Tracks: []Track{
-			{Kind: "video", Clips: []Clip{{Src: "a.png", At: 0, For: 2}, {Src: "b.mp4", At: 2, For: 3}}},
-			{Kind: "caption", Overlays: []Overlay{{Kind: "caption", Text: "hi", At: 0.5, For: 1.5}}},
-		},
-	}
-	if err := doc.Validate(); err != nil {
+const sampleTLML = `<!doctype html>
+<meta charset="utf-8">
+<title>demo</title>
+<script type="text/tlml" id="timeline-source">
+<timeline width="320" height="200" fps="30" revision="3">
+  <track kind="video" name="main">
+    <clip id="hook" src="green.png" at="0s" for="2s"/>
+    <clip src="green.png" in="1s" for="3s" transition="crossfade 0.4s" x="25%" opacity="0.9"/>
+  </track>
+  <track kind="caption">
+    <cue at="0.5s" for="2s" preset="subtitle" color="#ffffff" font-size="24">Hello vivat &amp; friends</cue>
+  </track>
+</timeline>
+</script>
+`
+
+func TestParseTLML(t *testing.T) {
+	doc, warnings, err := ParseTLML(sampleTLML)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := doc.Duration(); got != 5 {
-		t.Fatalf("duration = %v, want 5", got)
+	if len(warnings) != 0 {
+		t.Fatalf("unexpected warnings: %v", warnings)
 	}
-	clips := doc.RenderClips("/tmp/proj")
-	if len(clips) != 2 {
-		t.Fatalf("clips = %d", len(clips))
+	if doc.Width != 320 || doc.Height != 200 || doc.FPS != 30 || doc.Revision != 3 {
+		t.Fatalf("settings = %dx%d @%v rev %d", doc.Width, doc.Height, doc.FPS, doc.Revision)
 	}
-	if clips[0]["kind"] != "image" || clips[1]["kind"] != "video" {
-		t.Fatalf("kinds = %v, %v", clips[0]["kind"], clips[1]["kind"])
+	if len(doc.Tracks) != 2 {
+		t.Fatalf("tracks = %d", len(doc.Tracks))
 	}
-	if p := clips[0]["path"].(string); !strings.HasSuffix(filepath.ToSlash(p), "/tmp/proj/a.png") {
-		t.Fatalf("path = %v", p)
+	video := doc.Tracks[0]
+	if video.Kind != "video" || video.Name != "main" || len(video.Clips) != 2 {
+		t.Fatalf("video track = %+v", video)
 	}
-	if clips[1]["track"] != 0 || clips[0]["duration"] != 2.0 {
-		t.Fatalf("clip = %v", clips[0])
+	if video.Clips[0].ID != "hook" || video.Clips[0].At != 0 || video.Clips[0].For != 2 {
+		t.Fatalf("clip0 = %+v", video.Clips[0])
 	}
-	overlays := doc.RenderOverlays("/tmp/proj")
-	if len(overlays) != 1 || overlays[0]["kind"] != "caption" || overlays[0]["text"] != "hi" || overlays[0]["start"] != 0.5 || overlays[0]["duration"] != 1.5 {
-		t.Fatalf("overlays = %v", overlays)
+	c1 := video.Clips[1]
+	if c1.At != 2 || c1.In != 1 || c1.For != 3 {
+		t.Fatalf("clip1 timing = at %v in %v for %v", c1.At, c1.In, c1.For)
+	}
+	if tr, ok := c1.Transition["kind"].(string); !ok || tr != "crossfade" || c1.Transition["duration"] != 0.4 {
+		t.Fatalf("transition = %v", c1.Transition)
+	}
+	if c1.Transform == nil || c1.Transform["x"] != 0.25 {
+		t.Fatalf("transform = %v", c1.Transform)
+	}
+	if c1.Opacity == nil || *c1.Opacity != 0.9 {
+		t.Fatalf("opacity = %v", c1.Opacity)
+	}
+	capTrack := doc.Tracks[1]
+	if capTrack.Kind != "caption" || len(capTrack.Overlays) != 1 {
+		t.Fatalf("caption track = %+v", capTrack)
+	}
+	ov := capTrack.Overlays[0]
+	if ov.Kind != "caption" || ov.Text != "Hello vivat & friends" || ov.At != 0.5 || ov.For != 2 || ov.Preset != "subtitle" {
+		t.Fatalf("overlay = %+v", ov)
+	}
+	if ov.Style["color"] != "#ffffff" || ov.Style["fontSize"] != 24.0 {
+		t.Fatalf("style = %v", ov.Style)
+	}
+	if doc.Duration() != 5 {
+		t.Fatalf("duration = %v", doc.Duration())
+	}
+}
+
+func TestPrintTLMLRoundTrip(t *testing.T) {
+	doc, _, err := ParseTLML(sampleTLML)
+	if err != nil {
+		t.Fatal(err)
+	}
+	printed := PrintTLML(doc)
+	if !strings.Contains(printed, `<script type="text/tlml" id="timeline-source">`) || !strings.Contains(printed, `index`) && !strings.Contains(printed, "timeline") {
+		t.Fatalf("printed source unexpected: %s", printed)
+	}
+	again, _, err := ParseTLML(printed)
+	if err != nil {
+		t.Fatalf("reparse printed: %v\n%s", err, printed)
+	}
+	// compare stable projection
+	if again.Width != doc.Width || again.Height != doc.Height || again.Revision != doc.Revision || len(again.Tracks) != len(doc.Tracks) {
+		t.Fatalf("round trip mismatch: %+v vs %+v", again, doc)
+	}
+	if len(again.Tracks[0].Clips) != 2 || again.Tracks[0].Clips[1].Transition["kind"] != "crossfade" {
+		t.Fatalf("round trip clips: %+v", again.Tracks[0].Clips)
+	}
+	if again.Tracks[1].Overlays[0].Text != "Hello vivat & friends" {
+		t.Fatalf("round trip overlay text: %q", again.Tracks[1].Overlays[0].Text)
+	}
+}
+
+func TestParseTLMLRejectsUnknown(t *testing.T) {
+	_, _, err := ParseTLML(`<timeline width="10" height="10"><track kind="video"><clip src="a.png" for="1s" bogus="1"/></track></timeline>`)
+	if err == nil || !strings.Contains(err.Error(), "unknown attribute") {
+		t.Fatalf("err = %v", err)
+	}
+	_, _, err = ParseTLML(`<timeline width="10" height="10"><track kind="video"><cue at="0s" for="1s">x</cue></track></timeline>`)
+	if err == nil {
+		t.Fatal("expected cue-on-video-track error")
+	}
+	_, _, err = ParseTLML(`<html><body>no timeline here</body></html>`)
+	if err == nil {
+		t.Fatal("expected missing TLML block error")
+	}
+}
+
+func TestFrameUnitsAndKeyframes(t *testing.T) {
+	src := `<timeline width="100" height="100" fps="30">
+  <track kind="video">
+    <clip src="a.png" at="30f" for="2s">
+      <keyframe at="0s" scale="1.05" easing="ease-out"/>
+      <keyframe at="100%" scale="1" opacity="0.5"/>
+    </clip>
+  </track>
+</timeline>`
+	doc, _, err := ParseTLML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := doc.Tracks[0].Clips[0]
+	if clip.At != 1.0 {
+		t.Fatalf("at (30f @30fps) = %v, want 1", clip.At)
+	}
+	if len(clip.Keyframes) != 2 {
+		t.Fatalf("keyframes = %d", len(clip.Keyframes))
+	}
+	kf0 := clip.Keyframes[0]
+	if kf0["time"] != 0.0 || kf0["easing"] != "ease-out" {
+		t.Fatalf("kf0 = %v", kf0)
+	}
+	tr := kf0["transform"].(map[string]any)
+	if tr["scale"] != 1.05 || tr["x"] != 0.0 || tr["rotation"] != 0.0 {
+		t.Fatalf("kf0 transform = %v", tr)
+	}
+	if clip.Keyframes[1]["time"] != 2.0 || clip.Keyframes[1]["opacity"] != 0.5 {
+		t.Fatalf("kf1 = %v", clip.Keyframes[1])
 	}
 }
 
@@ -86,19 +192,19 @@ func TestSnapshotImageClip(t *testing.T) {
 	defer host.Close()
 	dir := t.TempDir()
 	writePNG(t, filepath.Join(dir, "green.png"), 64, 64, color.RGBA{R: 0, G: 255, B: 0, A: 255})
-	docPath := filepath.Join(dir, "timeline.json")
-	docJSON := `{
-  "version": 1, "width": 64, "height": 64, "fps": 30, "revision": 1,
-  "tracks": [
-    {"kind": "video", "clips": [{"id": "c1", "src": "green.png", "at": 0, "for": 2}]}
-  ]
-}`
-	if err := os.WriteFile(docPath, []byte(docJSON), 0o644); err != nil {
+	tlmlHTML := `<!doctype html><meta charset="utf-8">
+<script type="text/tlml" id="timeline-source">
+<timeline width="64" height="64" fps="30" revision="1">
+  <track kind="video" name="main"><clip id="c1" src="green.png" at="0s" for="2s"/></track>
+</timeline>
+</script>`
+	if err := os.WriteFile(filepath.Join(dir, DefaultSourceFile), []byte(tlmlHTML), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	res, err := Snapshot(ctx, host, SnapshotOptions{DocumentPath: docPath, At: 1.0})
+	// Snapshot accepts the timeline directory (index.tlml.html inside it).
+	res, err := Snapshot(ctx, host, SnapshotOptions{DocumentPath: dir, At: 1.0})
 	if err != nil {
 		t.Fatal(err)
 	}

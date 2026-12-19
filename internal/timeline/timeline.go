@@ -4,7 +4,7 @@
 package timeline
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -15,7 +15,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
-// Document is a timeline.json file: composition settings + tracks.
+// Document is a timeline source document (index.tlml.html): composition settings + tracks.
 type Document struct {
 	Version  int     `json:"version,omitempty"`
 	Width    int     `json:"width"`
@@ -36,19 +36,20 @@ type Track struct {
 
 // Clip is one piece of media on a track.
 type Clip struct {
-	ID         string         `json:"id,omitempty"`
-	Src        string         `json:"src"` // relative to the timeline file, absolute, or asset:<id>
-	At         float64        `json:"at"`  // timeline seconds
-	In         float64        `json:"in,omitempty"`
-	For        float64        `json:"for"` // duration in seconds
-	Speed      float64        `json:"speed,omitempty"`
-	Opacity    *float64       `json:"opacity,omitempty"`
-	Transform  map[string]any `json:"transform,omitempty"`
-	Freeze     bool           `json:"freeze,omitempty"`
-	BlendMode  string         `json:"blendMode,omitempty"`
-	Crop       map[string]any `json:"crop,omitempty"`
-	Effect     map[string]any `json:"effect,omitempty"`
-	Transition map[string]any `json:"transition,omitempty"`
+	ID         string           `json:"id,omitempty"`
+	Src        string           `json:"src"` // relative to the timeline file, absolute, or asset:<id>
+	At         float64          `json:"at"`  // timeline seconds
+	In         float64          `json:"in,omitempty"`
+	For        float64          `json:"for"` // duration in seconds
+	Speed      float64          `json:"speed,omitempty"`
+	Opacity    *float64         `json:"opacity,omitempty"`
+	Transform  map[string]any   `json:"transform,omitempty"`
+	Freeze     bool             `json:"freeze,omitempty"`
+	BlendMode  string           `json:"blendMode,omitempty"`
+	Crop       map[string]any   `json:"crop,omitempty"`
+	Effect     map[string]any   `json:"effect,omitempty"`
+	Transition map[string]any   `json:"transition,omitempty"`
+	Keyframes  []map[string]any `json:"keyframes,omitempty"`
 }
 
 // Box is an overlay rectangle in composition fractions.
@@ -74,20 +75,47 @@ type Overlay struct {
 	Opacity *float64       `json:"opacity,omitempty"`
 }
 
-// Load reads and validates a timeline document.
-func Load(path string) (*Document, error) {
-	data, err := os.ReadFile(path)
+// ResolveSource resolves a timeline source argument: a directory holding
+// index.tlml.html, or a path to the source file itself.
+func ResolveSource(arg string) (file string, dir string, err error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "", "", errors.New("timeline source path is required")
+	}
+	info, err := os.Stat(arg)
 	if err != nil {
-		return nil, fmt.Errorf("read timeline: %w", err)
+		return "", "", err
 	}
-	var doc Document
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("parse timeline %s: %w", path, err)
+	if info.IsDir() {
+		return filepath.Join(arg, DefaultSourceFile), arg, nil
 	}
-	if err := doc.Validate(); err != nil {
-		return nil, err
+	return arg, filepath.Dir(arg), nil
+}
+
+// SourceDir returns the directory that relative clip sources resolve against.
+func SourceDir(arg string) string {
+	_, dir, err := ResolveSource(arg)
+	if err != nil {
+		return filepath.Dir(arg)
 	}
-	return &doc, nil
+	return dir
+}
+
+// Load reads and parses a timeline source (index.tlml.html or a directory).
+func Load(arg string) (*Document, []string, error) {
+	file, _, err := ResolveSource(arg)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read timeline: %w", err)
+	}
+	doc, warnings, err := ParseTLML(string(data))
+	if err != nil {
+		return nil, warnings, fmt.Errorf("%s: %w", file, err)
+	}
+	return doc, warnings, nil
 }
 
 // Validate checks the basic document contract.
@@ -191,6 +219,9 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			}
 			if clip.Speed > 0 {
 				item["speed"] = clip.Speed
+			}
+			if len(clip.Keyframes) > 0 {
+				item["keyframes"] = clip.Keyframes
 			}
 			out = append(out, item)
 		}

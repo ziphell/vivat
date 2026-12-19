@@ -1,0 +1,846 @@
+package timeline
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+)
+
+// Op is one edit operation decoded from JSON.
+type Op map[string]any
+
+// MaxOpsPerApply bounds one atomic batch.
+const MaxOpsPerApply = 50
+
+func opName(op Op) string {
+	s, _ := op["op"].(string)
+	return strings.TrimSpace(s)
+}
+
+func opString(op Op, key string) (string, bool) {
+	v, ok := op[key]
+	if !ok || v == nil {
+		return "", false
+	}
+	if s, ok := v.(string); ok {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			return s, true
+		}
+	}
+	return "", false
+}
+
+func opFloat(op Op, key string) (float64, bool) {
+	v, ok := op[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case int:
+		return float64(t), true
+	case json.Number:
+		f, err := t.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+func opInt(op Op, key string) (int, bool) {
+	f, ok := opFloat(op, key)
+	if !ok {
+		return 0, false
+	}
+	return int(math.Round(f)), true
+}
+
+func opBool(op Op, key string) (bool, bool) {
+	if b, ok := op[key].(bool); ok {
+		return b, true
+	}
+	return false, false
+}
+
+func opMap(op Op, key string) (map[string]any, bool) {
+	if m, ok := op[key].(map[string]any); ok {
+		return m, true
+	}
+	return nil, false
+}
+
+// Apply runs a batch of operations on a copy of doc, bumps the revision and
+// returns the new document. It is all-or-nothing: the first failing op aborts
+// the batch and doc is untouched.
+func Apply(doc *Document, ops []Op) (*Document, []string, error) {
+	if len(ops) == 0 {
+		return nil, nil, errors.New("no operations given")
+	}
+	if len(ops) > MaxOpsPerApply {
+		return nil, nil, fmt.Errorf("too many operations in one batch (%d > %d)", len(ops), MaxOpsPerApply)
+	}
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	var next Document
+	if err := json.Unmarshal(raw, &next); err != nil {
+		return nil, nil, err
+	}
+	notes := make([]string, 0, len(ops))
+	for i, op := range ops {
+		name := opName(op)
+		if name == "" {
+			return nil, nil, fmt.Errorf("operation %d: missing op name", i+1)
+		}
+		if err := applyOne(&next, name, op, &notes); err != nil {
+			return nil, nil, fmt.Errorf("operation %d (%s): %w", i+1, name, err)
+		}
+	}
+	if err := next.Validate(); err != nil {
+		return nil, nil, fmt.Errorf("result is invalid: %w", err)
+	}
+	next.Revision++
+	return &next, notes, nil
+}
+
+func applyOne(doc *Document, name string, op Op, notes *[]string) error {
+	switch name {
+	case "add_track":
+		return opAddTrack(doc, op, notes)
+	case "remove_track":
+		return opRemoveTrack(doc, op)
+	case "move_track":
+		return opMoveTrack(doc, op)
+	case "add_clip":
+		return opAddClip(doc, op, notes)
+	case "move_clip":
+		return opMoveClip(doc, op)
+	case "trim_clip":
+		return opTrimClip(doc, op)
+	case "split_clip":
+		return opSplitClip(doc, op, notes)
+	case "remove_clip":
+		return opRemoveClip(doc, op)
+	case "duplicate_clip":
+		return opDuplicateClip(doc, op, notes)
+	case "set_transform":
+		return opSetTransform(doc, op)
+	case "set_opacity":
+		return opSetOpacity(doc, op)
+	case "set_speed":
+		return opSetSpeed(doc, op)
+	case "set_transition":
+		return opSetTransition(doc, op)
+	case "clear_transition":
+		return opClearTransition(doc, op)
+	case "add_overlay":
+		return opAddOverlay(doc, op, notes)
+	case "update_overlay":
+		return opUpdateOverlay(doc, op)
+	case "remove_overlay":
+		return opRemoveOverlay(doc, op)
+	case "set_settings":
+		return opSetSettings(doc, op)
+	default:
+		return fmt.Errorf("unknown op %q", name)
+	}
+}
+
+func opAddTrack(doc *Document, op Op, notes *[]string) error {
+	kind, ok := opString(op, "kind")
+	if !ok {
+		return errors.New("kind is required")
+	}
+	switch kind {
+	case "video", "audio", "caption", "text", "graphics":
+	default:
+		return fmt.Errorf("unknown track kind %q", kind)
+	}
+	track := Track{Kind: kind}
+	if name, ok := opString(op, "name"); ok {
+		track.Name = name
+	}
+	if hidden, ok := opBool(op, "hidden"); ok {
+		track.Hidden = hidden
+	}
+	index := len(doc.Tracks)
+	if at, ok := opInt(op, "at"); ok {
+		if at < 0 || at > len(doc.Tracks) {
+			return fmt.Errorf("at %d is out of range (0..%d)", at, len(doc.Tracks))
+		}
+		index = at
+		doc.Tracks = append(doc.Tracks, Track{})
+		copy(doc.Tracks[index+1:], doc.Tracks[index:])
+		doc.Tracks[index] = track
+	} else {
+		doc.Tracks = append(doc.Tracks, track)
+	}
+	*notes = append(*notes, fmt.Sprintf("track %d (%s)", index, kind))
+	return nil
+}
+
+func opRemoveTrack(doc *Document, op Op) error {
+	index, ok := opInt(op, "index")
+	if !ok {
+		return errors.New("index is required")
+	}
+	if index < 0 || index >= len(doc.Tracks) {
+		return fmt.Errorf("index %d is out of range (0..%d)", index, len(doc.Tracks)-1)
+	}
+	doc.Tracks = append(doc.Tracks[:index], doc.Tracks[index+1:]...)
+	return nil
+}
+
+func opMoveTrack(doc *Document, op Op) error {
+	from, ok := opInt(op, "from")
+	if !ok {
+		return errors.New("from is required")
+	}
+	to, ok := opInt(op, "to")
+	if !ok {
+		return errors.New("to is required")
+	}
+	if from < 0 || from >= len(doc.Tracks) || to < 0 || to >= len(doc.Tracks) {
+		return fmt.Errorf("from/to out of range (0..%d)", len(doc.Tracks)-1)
+	}
+	t := doc.Tracks[from]
+	doc.Tracks = append(doc.Tracks[:from], doc.Tracks[from+1:]...)
+	doc.Tracks = append(doc.Tracks, Track{})
+	copy(doc.Tracks[to+1:], doc.Tracks[to:])
+	doc.Tracks[to] = t
+	return nil
+}
+
+func clipTrack(doc *Document, kind string) int {
+	for i, t := range doc.Tracks {
+		if t.Kind == kind {
+			return i
+		}
+	}
+	return -1
+}
+
+func findClip(doc *Document, id string) (int, int, error) {
+	for ti := range doc.Tracks {
+		for ci := range doc.Tracks[ti].Clips {
+			if doc.Tracks[ti].Clips[ci].ID == id {
+				return ti, ci, nil
+			}
+		}
+	}
+	return -1, -1, fmt.Errorf("clip %q not found", id)
+}
+
+func findOverlay(doc *Document, id string) (int, int, error) {
+	for ti := range doc.Tracks {
+		for oi := range doc.Tracks[ti].Overlays {
+			if doc.Tracks[ti].Overlays[oi].ID == id {
+				return ti, oi, nil
+			}
+		}
+	}
+	return -1, -1, fmt.Errorf("overlay %q not found", id)
+}
+
+func usedClipIDs(doc *Document) map[string]bool {
+	used := map[string]bool{}
+	for _, t := range doc.Tracks {
+		for _, c := range t.Clips {
+			if c.ID != "" {
+				used[c.ID] = true
+			}
+		}
+	}
+	return used
+}
+
+func nextID(used map[string]bool, prefix string) string {
+	for i := 1; ; i++ {
+		id := fmt.Sprintf("%s-%d", prefix, i)
+		if !used[id] {
+			used[id] = true
+			return id
+		}
+	}
+}
+
+func opAddClip(doc *Document, op Op, notes *[]string) error {
+	src, ok := opString(op, "src")
+	if !ok {
+		return errors.New("src is required")
+	}
+	dur, ok := opFloat(op, "for")
+	if !ok || dur <= 0 {
+		return errors.New("for (duration) is required and must be > 0")
+	}
+	trackIndex := -1
+	if ti, ok := opInt(op, "track"); ok {
+		if ti < 0 || ti >= len(doc.Tracks) {
+			return fmt.Errorf("track %d is out of range (0..%d)", ti, len(doc.Tracks)-1)
+		}
+		trackIndex = ti
+	} else {
+		trackIndex = clipTrack(doc, "video")
+		if trackIndex < 0 {
+			doc.Tracks = append(doc.Tracks, Track{Kind: "video", Name: "main"})
+			trackIndex = len(doc.Tracks) - 1
+		}
+	}
+	track := &doc.Tracks[trackIndex]
+	if track.Kind != "video" && track.Kind != "audio" {
+		return fmt.Errorf("track %d is %q; clips go on video/audio tracks", trackIndex, track.Kind)
+	}
+	clip := Clip{Src: src, For: dur}
+	if at, ok := opFloat(op, "at"); ok {
+		clip.At = at
+	} else if at, ok := opString(op, "at"); ok {
+		if t, err := parseTimeValue(at, doc.FPS); err == nil {
+			clip.At = t
+		} else {
+			return fmt.Errorf("at: %w", err)
+		}
+	} else {
+		lastEnd := 0.0
+		for _, c := range track.Clips {
+			if end := c.At + c.For; end > lastEnd {
+				lastEnd = end
+			}
+		}
+		clip.At = lastEnd
+	}
+	if in, ok := opFloat(op, "in"); ok {
+		if in < 0 {
+			return errors.New("in must be >= 0")
+		}
+		clip.In = in
+	}
+	if speed, ok := opFloat(op, "speed"); ok {
+		if speed <= 0 {
+			return errors.New("speed must be > 0")
+		}
+		clip.Speed = speed
+	}
+	if opacity, ok := opFloat(op, "opacity"); ok {
+		clip.Opacity = &opacity
+	}
+	if freeze, ok := opBool(op, "freeze"); ok && freeze {
+		clip.Freeze = true
+	}
+	if blend, ok := opString(op, "blend"); ok {
+		clip.BlendMode = blend
+	}
+	if tr, ok := opMap(op, "transform"); ok {
+		clip.Transform = sanitizeTransformMap(tr)
+	}
+	if crop, ok := opMap(op, "crop"); ok {
+		clip.Crop = crop
+	}
+	if transition, ok := opMap(op, "transition"); ok {
+		kind, _ := transition["kind"].(string)
+		if _, _, err := parseTransitionValue(kind, doc.FPS); err != nil {
+			return fmt.Errorf("transition: %w", err)
+		}
+		dur, _ := transition["duration"].(float64)
+		if dur <= 0 {
+			dur = 0.5
+		}
+		clip.Transition = map[string]any{"kind": kind, "duration": dur}
+	}
+	used := usedClipIDs(doc)
+	if id, ok := opString(op, "id"); ok {
+		if used[id] {
+			return fmt.Errorf("clip id %q is already in use", id)
+		}
+		clip.ID = id
+	} else {
+		clip.ID = nextID(used, "clip")
+	}
+	track.Clips = append(track.Clips, clip)
+	*notes = append(*notes, fmt.Sprintf("clip %s on track %d", clip.ID, trackIndex))
+	return nil
+}
+
+func sanitizeTransformMap(in map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range in {
+		if f, ok := toNumber(v); ok {
+			out[k] = f
+		} else if b, ok := v.(bool); ok {
+			out[k] = b
+		}
+	}
+	return out
+}
+
+func toNumber(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case json.Number:
+		f, err := t.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+func opMoveClip(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	at, ok := opFloat(op, "at")
+	if !ok {
+		if s, ok := opString(op, "at"); ok {
+			t, err := parseTimeValue(s, doc.FPS)
+			if err != nil {
+				return fmt.Errorf("at: %w", err)
+			}
+			at = t
+		} else {
+			return errors.New("at is required")
+		}
+	}
+	if at < 0 {
+		return errors.New("at must be >= 0")
+	}
+	doc.Tracks[ti].Clips[ci].At = at
+	return nil
+}
+
+func opTrimClip(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	clip := &doc.Tracks[ti].Clips[ci]
+	changed := false
+	if at, ok := opFloat(op, "at"); ok {
+		if at < 0 {
+			return errors.New("at must be >= 0")
+		}
+		clip.At = at
+		changed = true
+	}
+	if in, ok := opFloat(op, "in"); ok {
+		if in < 0 {
+			return errors.New("in must be >= 0")
+		}
+		clip.In = in
+		changed = true
+	}
+	if dur, ok := opFloat(op, "for"); ok {
+		if dur <= 0 {
+			return errors.New("for must be > 0")
+		}
+		clip.For = dur
+		changed = true
+	}
+	if !changed {
+		return errors.New("trim_clip needs at least one of at / in / for")
+	}
+	return nil
+}
+
+func opSplitClip(doc *Document, op Op, notes *[]string) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	at, ok := opFloat(op, "at")
+	if !ok {
+		return errors.New("at is required")
+	}
+	track := &doc.Tracks[ti]
+	clip := track.Clips[ci]
+	if at <= clip.At || at >= clip.At+clip.For {
+		return fmt.Errorf("split time %v is outside clip %s (%v..%v)", at, id, clip.At, clip.At+clip.For)
+	}
+	leftFor := at - clip.At
+	rightFor := clip.For - leftFor
+	speed := clip.Speed
+	if speed <= 0 {
+		speed = 1
+	}
+	right := clip
+	right.ID = ""
+	right.At = at
+	right.For = rightFor
+	right.In = clip.In + leftFor*speed
+	if right.Keyframes != nil {
+		right.Keyframes = nil
+	}
+	left := clip
+	left.For = leftFor
+	left.Keyframes = clip.Keyframes
+	used := usedClipIDs(doc)
+	if id2, ok := opString(op, "new_id"); ok {
+		if used[id2] {
+			return fmt.Errorf("clip id %q is already in use", id2)
+		}
+		right.ID = id2
+	} else {
+		right.ID = nextID(used, id)
+	}
+	track.Clips[ci] = left
+	rest := append([]Clip{right}, track.Clips[ci+1:]...)
+	track.Clips = append(track.Clips[:ci+1], rest...)
+	*notes = append(*notes, fmt.Sprintf("split %s -> %s + %s", id, left.ID, right.ID))
+	return nil
+}
+
+func opRemoveClip(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	t := &doc.Tracks[ti]
+	t.Clips = append(t.Clips[:ci], t.Clips[ci+1:]...)
+	return nil
+}
+
+func opDuplicateClip(doc *Document, op Op, notes *[]string) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	t := &doc.Tracks[ti]
+	src := t.Clips[ci]
+	dup := src
+	dup.ID = ""
+	if at, ok := opFloat(op, "at"); ok {
+		dup.At = at
+	} else {
+		dup.At = src.At + src.For
+	}
+	used := usedClipIDs(doc)
+	dup.ID = nextID(used, "clip")
+	t.Clips = append(t.Clips, dup)
+	*notes = append(*notes, fmt.Sprintf("clip %s (copy of %s)", dup.ID, id))
+	return nil
+}
+
+func opSetTransform(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	clip := &doc.Tracks[ti].Clips[ci]
+	if clip.Transform == nil {
+		clip.Transform = map[string]any{}
+	}
+	set := false
+	for _, key := range []string{"x", "y", "scale", "rotation", "radius"} {
+		if v, ok := opFloat(op, key); ok {
+			clip.Transform[key] = v
+			set = true
+		}
+	}
+	if v, ok := opFloat(op, "rotate"); ok {
+		clip.Transform["rotation"] = v
+		set = true
+	}
+	if v, ok := opFloat(op, "border-radius"); ok {
+		clip.Transform["radius"] = v
+		set = true
+	}
+	if v, ok := opBool(op, "flipX"); ok {
+		clip.Transform["flipX"] = v
+		set = true
+	}
+	if !set {
+		return errors.New("set_transform needs at least one of x / y / scale / rotate / border-radius")
+	}
+	return nil
+}
+
+func opSetOpacity(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	v, ok := opFloat(op, "opacity")
+	if !ok {
+		return errors.New("opacity is required")
+	}
+	if v < 0 || v > 1 {
+		return errors.New("opacity must be within 0..1")
+	}
+	doc.Tracks[ti].Clips[ci].Opacity = &v
+	return nil
+}
+
+func opSetSpeed(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	v, ok := opFloat(op, "speed")
+	if !ok || v <= 0 {
+		return errors.New("speed is required and must be > 0")
+	}
+	doc.Tracks[ti].Clips[ci].Speed = v
+	return nil
+}
+
+func opSetTransition(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	kind, ok := opString(op, "kind")
+	if !ok {
+		return errors.New("kind is required")
+	}
+	if _, _, err := parseTransitionValue(kind, doc.FPS); err != nil {
+		return err
+	}
+	dur := 0.5
+	if v, ok := opFloat(op, "duration"); ok {
+		if v <= 0 {
+			return errors.New("duration must be > 0")
+		}
+		dur = v
+	}
+	doc.Tracks[ti].Clips[ci].Transition = map[string]any{"kind": kind, "duration": dur}
+	return nil
+}
+
+func opClearTransition(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	doc.Tracks[ti].Clips[ci].Transition = nil
+	return nil
+}
+
+func opAddOverlay(doc *Document, op Op, notes *[]string) error {
+	kind, _ := opString(op, "kind")
+	if kind == "" {
+		kind = "caption"
+	}
+	if kind != "caption" && kind != "text" && kind != "media" {
+		return fmt.Errorf("overlay kind must be caption|text|media, got %q", kind)
+	}
+	text, _ := opString(op, "text")
+	if kind != "media" && text == "" {
+		return errors.New("text is required for caption/text overlays")
+	}
+	dur, ok := opFloat(op, "for")
+	if !ok || dur <= 0 {
+		return errors.New("for (duration) is required and must be > 0")
+	}
+	at, _ := opFloat(op, "at")
+	if at < 0 {
+		return errors.New("at must be >= 0")
+	}
+	trackKind := "caption"
+	if kind == "text" {
+		trackKind = "text"
+	} else if kind == "media" {
+		trackKind = "graphics"
+	}
+	ti := clipTrack(doc, trackKind)
+	if ti < 0 {
+		doc.Tracks = append(doc.Tracks, Track{Kind: trackKind})
+		ti = len(doc.Tracks) - 1
+	}
+	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
+	if src, ok := opString(op, "src"); ok {
+		ov.Src = src
+	}
+	if preset, ok := opString(op, "preset"); ok {
+		ov.Preset = preset
+	}
+	if opacity, ok := opFloat(op, "opacity"); ok {
+		ov.Opacity = &opacity
+	}
+	if style, ok := opMap(op, "style"); ok {
+		ov.Style = style
+	}
+	if box, ok := opMap(op, "box"); ok {
+		b := &Box{X: 0, Y: 0, W: 0, H: 0}
+		if v, ok := toNumber(box["x"]); ok {
+			b.X = v
+		}
+		if v, ok := toNumber(box["y"]); ok {
+			b.Y = v
+		}
+		if v, ok := toNumber(box["w"]); ok {
+			b.W = v
+		}
+		if v, ok := toNumber(box["h"]); ok {
+			b.H = v
+		}
+		ov.Box = b
+	}
+	used := map[string]bool{}
+	for _, t := range doc.Tracks {
+		for _, o := range t.Overlays {
+			if o.ID != "" {
+				used[o.ID] = true
+			}
+		}
+	}
+	if id, ok := opString(op, "id"); ok {
+		if used[id] {
+			return fmt.Errorf("overlay id %q is already in use", id)
+		}
+		ov.ID = id
+	} else {
+		ov.ID = nextID(used, "ov")
+	}
+	doc.Tracks[ti].Overlays = append(doc.Tracks[ti].Overlays, ov)
+	*notes = append(*notes, fmt.Sprintf("overlay %s on track %d", ov.ID, ti))
+	return nil
+}
+
+func opUpdateOverlay(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, oi, err := findOverlay(doc, id)
+	if err != nil {
+		return err
+	}
+	ov := &doc.Tracks[ti].Overlays[oi]
+	if text, ok := opString(op, "text"); ok {
+		ov.Text = text
+	}
+	if at, ok := opFloat(op, "at"); ok {
+		if at < 0 {
+			return errors.New("at must be >= 0")
+		}
+		ov.At = at
+	}
+	if dur, ok := opFloat(op, "for"); ok {
+		if dur <= 0 {
+			return errors.New("for must be > 0")
+		}
+		ov.For = dur
+	}
+	if preset, ok := opString(op, "preset"); ok {
+		ov.Preset = preset
+	}
+	if opacity, ok := opFloat(op, "opacity"); ok {
+		ov.Opacity = &opacity
+	}
+	if style, ok := opMap(op, "style"); ok {
+		if ov.Style == nil {
+			ov.Style = map[string]any{}
+		}
+		for k, v := range style {
+			ov.Style[k] = v
+		}
+	}
+	if box, ok := opMap(op, "box"); ok {
+		if ov.Box == nil {
+			ov.Box = &Box{X: 0, Y: 0, W: 1, H: 1}
+		}
+		if v, ok := toNumber(box["x"]); ok {
+			ov.Box.X = v
+		}
+		if v, ok := toNumber(box["y"]); ok {
+			ov.Box.Y = v
+		}
+		if v, ok := toNumber(box["w"]); ok {
+			ov.Box.W = v
+		}
+		if v, ok := toNumber(box["h"]); ok {
+			ov.Box.H = v
+		}
+	}
+	return nil
+}
+
+func opRemoveOverlay(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, oi, err := findOverlay(doc, id)
+	if err != nil {
+		return err
+	}
+	t := &doc.Tracks[ti]
+	t.Overlays = append(t.Overlays[:oi], t.Overlays[oi+1:]...)
+	return nil
+}
+
+func opSetSettings(doc *Document, op Op) error {
+	changed := false
+	if w, ok := opInt(op, "width"); ok {
+		if w <= 0 {
+			return errors.New("width must be > 0")
+		}
+		doc.Width = w
+		changed = true
+	}
+	if h, ok := opInt(op, "height"); ok {
+		if h <= 0 {
+			return errors.New("height must be > 0")
+		}
+		doc.Height = h
+		changed = true
+	}
+	if fps, ok := opFloat(op, "fps"); ok {
+		if fps <= 0 || fps > 240 {
+			return errors.New("fps must be within 1..240")
+		}
+		doc.FPS = fps
+		changed = true
+	}
+	if !changed {
+		return errors.New("set_settings needs at least one of width / height / fps")
+	}
+	return nil
+}

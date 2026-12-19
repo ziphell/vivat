@@ -2,14 +2,35 @@
 
 ## Unreleased
 
-- Timeline documents + snapshot (`internal/timeline` + `vivat timeline state|snapshot`):
-  `timeline.json` (width/height/fps/tracks of clips and caption/text overlays; clip
-  sources relative, absolute or `asset:<id>`), projected to Craft Agents' render-clip /
-  overlay format and drawn by Craft's canvas-compositor snapshot page bundle
-  (embedded, Apache-2.0 — see NOTICE) running in the headless system Chromium via a
-  loopback page server (`/page.html`, `/snapshot-page.js`, `/file`).
-  `vivat timeline snapshot <file.json> --at <s> [--out frame.jpg] [--max-edge N] [--json]`
-  returns/stores the JPEG asset (and warnings for undecodable sources).
+- Timeline source is Go-owned TLML (`internal/timeline/tlml.go`): the single source of
+  truth is Craft's `index.tlml.html` (`<script type="text/tlml" id="timeline-source">`,
+  `timeline-source@1`) — `timeline.json` is gone. Parses `<timeline width height fps
+  revision>` / `<track kind name hidden>` / `<clip id src at in for speed opacity freeze
+  blend x y scale rotate border-radius flip-x transition crop-x/y/w/h>` with `<keyframe
+  at easing x y scale rotate border-radius opacity>`, and `<cue|title|media>` overlays
+  with style attributes (font-family, font-size, color, align, bold, stroke-*, …).
+  Units: `4s`, `120f` (fps), `25%` ratios, `15deg` angles, `crossfade 0.4s` transitions;
+  omitted `at` appends after the previous clip. Unknown elements/attributes are errors;
+  known-but-unsupported Craft constructs (markers, masks, takes, audio effects, volume…)
+  are reported as warnings. `PrintTLML` writes the document back (round-trips).
+  `vivat timeline state|snapshot` accept a timeline directory (auto
+  `index.tlml.html`) or the file itself; relative clip sources resolve against its directory.
+
+- Timeline edit ops in Go (`internal/timeline/ops.go`) + `vivat timeline create <dir>` and
+  `vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N]
+  [--dry-run] [--json]`: `add_track/remove_track/move_track`, `add_clip/move_clip/
+  trim_clip/split_clip/remove_clip/duplicate_clip`, `set_transform/set_opacity/set_speed/
+  set_transition/clear_transition`, `add_overlay/update_overlay/remove_overlay`,
+  `set_settings` — 1–50 ops per atomic batch (all-or-nothing), revision +1, revision
+  conflict guard, unified line diff output, `--dry-run` leaves the file untouched.
+  `timeline state` now lists every clip/overlay with its id (for ops), plus capabilities.
+
+- Timeline snapshot (`vivat timeline snapshot <dir|index.tlml.html> --at <s> [--out
+  frame.jpg] [--max-edge N] [--json]`): the document is projected to Craft Agents'
+  render-clip / overlay format and drawn by Craft's canvas-compositor snapshot page
+  bundle (embedded, Apache-2.0 — see NOTICE) running in the headless system Chromium
+  through a loopback page server (`/page.html`, `/snapshot-page.js`, `/file`); returns/
+  stores the JPEG asset and warnings for undecodable sources.
 
 - Render host (`internal/render`) on top of the browser package: exported
   `browser.Open` / `Session.NewPage` / `Page` (Navigate, Eval, SetViewport,

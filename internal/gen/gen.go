@@ -372,6 +372,14 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 	}
 
+	// Inline payloads travel base64-encoded inside the request body; check the
+	// budget before any upload or send so an oversized reference fails locally
+	// instead of as a provider 413/400. --dry-run only reports it as a note.
+	inlineProblem := inlineBudgetProblem(req, md, transports)
+	if inlineProblem != "" && !req.DryRun {
+		return nil, fmt.Errorf("%s", inlineProblem)
+	}
+
 	if req.DryRun {
 		spec, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: baseURL, Request: gr})
 		if err != nil {
@@ -395,6 +403,9 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 		if materializeNote != "" {
 			plan.Notes = append(plan.Notes, materializeNote)
+		}
+		if inlineProblem != "" {
+			plan.Notes = append(plan.Notes, inlineProblem)
 		}
 		for _, group := range []struct {
 			kind string

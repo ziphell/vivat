@@ -228,29 +228,43 @@
                               },
                               "as": "p",
                               "in": {
-                                "$if": {
-                                  "condition": {
-                                    "$eq": [
-                                      {
-                                        "$ref": "p.type"
+                                "$switch": {
+                                  "cases": [
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "p.type"
+                                          },
+                                          "text"
+                                        ]
                                       },
-                                      "text"
-                                    ]
-                                  },
-                                  "then": {
-                                    "type": "text",
-                                    "text": {
-                                      "$ref": "p.text"
-                                    }
-                                  },
-                                  "else": {
-                                    "type": "image_url",
-                                    "image_url": {
-                                      "url": {
-                                        "$ref": "p.value"
+                                      "then": {
+                                        "type": "text",
+                                        "text": {
+                                          "$ref": "p.text"
+                                        }
+                                      }
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$ref": "p.type"
+                                          },
+                                          "image"
+                                        ]
+                                      },
+                                      "then": {
+                                        "type": "image_url",
+                                        "image_url": {
+                                          "url": {
+                                            "$ref": "p.value"
+                                          }
+                                        }
                                       }
                                     }
-                                  }
+                                  ]
                                 }
                               }
                             }
@@ -355,7 +369,7 @@
                 0
               ]
             },
-            "message": "该协议不支持输入或历史消息中的媒体类型"
+            "message": "该协议不支持输入或历史消息中的媒体类型（minimax-text-native 仅支持文本与图片，不支持视频或音频；视频/音频理解请改用 gemini-generate-content 或 volcengine-ark-responses）"
           },
           {
             "assert": {

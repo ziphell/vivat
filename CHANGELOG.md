@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Inline media budget preflight (`internal/gen/preflight.go`): before any upload or send,
+  references whose resolved transport is inline are summed (base64 data-URL length per kind);
+  more than 16 MB fails locally with a breakdown and a hint (native-upload protocol or
+  `providers.<id>.transport.<kind> url|upload`) instead of a provider 413/400. `--dry-run`
+  reports it as a plan note; upload/url transports are not counted.
+- Text protocols no longer rely on a catch-all fallback to label media parts: `minimax-text-native`
+  and `dashscope-qwen-native` map parts with an explicit type switch (text/image, plus video for
+  dashscope) and their validations reject unsupported kinds up front with a specific message
+  (video/audio → `minimax-text-native` was silently sent as `image_url`; audio → `dashscope-qwen-native`
+  as a `video` block). Regression tests: `internal/gen/media_preflight_test.go`.
+
 - Seed Audio 1.5 on Volcengine Ark (`volcengine-ark-audio`, capability audio) — prompt-driven
   audio generation covering speech, dialogue, sound effects and **music**:
   `POST /api/v3/contents/generations` with model `doubao-seed-audio-1-5-261128`; content =

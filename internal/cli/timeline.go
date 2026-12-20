@@ -24,7 +24,7 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
-       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--timeout 30m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
        vivat timeline check <dir|index.tlml.html> [--render] [--json]
@@ -478,7 +478,7 @@ func timelineExport(e *env, args []string) int {
 	to := fs.Float64("to", 0, "range export: end time in seconds (default: timeline end)")
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
 	out := fs.String("out", "", "write the exported file to this path")
-	timeout := fs.Duration("timeout", 10*time.Minute, "whole export timeout")
+	timeout := fs.Duration("timeout", 30*time.Minute, "whole export timeout")
 	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	background := fs.Bool("background", false, "start the export in the background; use --status / --cancel")
 	statusFlag := fs.String("status", "", "show background export job(s): a job id, or all")

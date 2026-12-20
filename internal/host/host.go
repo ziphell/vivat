@@ -185,7 +185,7 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 		opts.PollMax = 5 * time.Second
 	}
 	if opts.Timeout <= 0 {
-		opts.Timeout = 15 * time.Minute
+		opts.Timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
@@ -323,7 +323,7 @@ func (h *Host) Resume(ctx context.Context, p Provider, adapter protocol.Adapter,
 		return nil, errors.New("resume needs an upstream task id")
 	}
 	if opts.Timeout <= 0 {
-		opts.Timeout = 15 * time.Minute
+		opts.Timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()

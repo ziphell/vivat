@@ -273,7 +273,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 
 	timeout := opts.Timeout
 	if timeout <= 0 {
-		timeout = 10 * time.Minute
+		timeout = 30 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

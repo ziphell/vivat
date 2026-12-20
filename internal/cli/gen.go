@@ -66,11 +66,12 @@ func cmdGen(e *env, args []string) int {
 	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
-	background := fs.Bool("background", false, "start the generation in the background and return the job id immediately (use `vivat task wait <id>` or `vivat task show <id>`)")
+	background := fs.Bool("background", false, "return the job id immediately instead of waiting for the result (the helper keeps running; use `vivat task wait <id>` or `vivat task show <id>`)")
+	idempotencyKey := fs.String("idempotency-key", "", "stable idempotency/cache key sent as request.extra.idempotencyKey on protocols that support one; 'auto' derives a stable key from the request content so a retry hits the provider cache")
 	jobIDFlag := fs.String("job-id", "", "")
 	requestFile := fs.String("request-file", "", "")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
-	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
+	timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m, minimum 30m is recommended), e.g. 45m")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs, videoRefs, audioRefs, srtRefs, opts, extras stringList
 	fs.Var(&refs, "ref", "image reference: path | URL | asset:<id> (repeatable)")
@@ -171,37 +172,35 @@ func cmdGen(e *env, args []string) int {
 		Watermark:        *watermark,
 		ProviderOptions:  providerOptions,
 		Extra:            extra,
+		IdempotencyKey:   strings.TrimSpace(*idempotencyKey),
 		DryRun:           *dryRun,
 		TranscriptFormat: transcriptFormat,
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
 		JobID:            *jobIDFlag,
 	}
-	if *background {
-		if *jobIDFlag != "" {
-			fmt.Fprintln(e.err, "--background and --job-id are internal combinations that cannot be used together")
-			return ExitUsage
-		}
-		protocolID := cfg.Providers[providerID].Protocol
-		if protocolID == "" {
-			protocolID = providerID
-		}
-		spec := genbg.Spec{
-			Capability: string(capability), Protocol: protocolID,
-			Provider: providerID, Model: modelID,
-			Prompt: text, Instructions: strings.TrimSpace(*system),
-			ImageRefs: []string(refs), VideoRefs: []string(videoRefs),
-			AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
-			AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
-			Duration: req.Duration, Count: req.ImageCount,
-			GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
-			ProviderOptions: providerOptions, Extra: extra,
-			TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
-			TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
-		}
-		return startBackgroundGen(e, req, spec, *asJSON)
+	if *dryRun || genbg.InlineMode() {
+		return runGenAndPrint(e, cfg, req, *asJSON, *srtOut)
 	}
-	return runGenAndPrint(e, cfg, req, *asJSON, *srtOut)
+	protocolID := cfg.Providers[providerID].Protocol
+	if protocolID == "" {
+		protocolID = providerID
+	}
+	spec := genbg.Spec{
+		Capability: string(capability), Protocol: protocolID,
+		Provider: providerID, Model: modelID,
+		Prompt: text, Instructions: strings.TrimSpace(*system),
+		ImageRefs: []string(refs), VideoRefs: []string(videoRefs),
+		AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
+		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
+		Duration: req.Duration, Count: req.ImageCount,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		ProviderOptions: providerOptions, Extra: extra,
+		IdempotencyKey:   req.IdempotencyKey,
+		TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
+		TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
+	}
+	return startGenTask(e, req, spec, *asJSON, *srtOut, *background)
 }
 
 func resultJob(r *gen.Result) *jobs.Job {
@@ -262,7 +261,7 @@ func parseExtra(values []string) (map[string]any, error) {
 
 func cmdTask(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat task list|show <id>|resume <id>|cancel <id>")
+		fmt.Fprintln(e.err, "usage: vivat task list|show <id>|wait <id>|resume <id>|cancel <id>")
 		return ExitUsage
 	}
 	store := jobs.NewStore(config.Home())
@@ -313,6 +312,17 @@ func cmdTask(e *env, args []string) int {
 		if job.RemoteTaskID != "" {
 			fmt.Fprintf(e.out, "remoteTask: %s\n", job.RemoteTaskID)
 		}
+		if job.IdempotencyKey != "" {
+			fmt.Fprintf(e.out, "idempotencyKey: %s\n", job.IdempotencyKey)
+		}
+		if len(job.Result) > 0 {
+			var stored struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(job.Result, &stored) == nil && stored.Text != "" {
+				fmt.Fprintf(e.out, "text:       %s\n", stored.Text)
+			}
+		}
 		if job.Error != "" {
 			fmt.Fprintf(e.out, "error:      %s\n", job.Error)
 		}
@@ -322,7 +332,7 @@ func cmdTask(e *env, args []string) int {
 		return ExitOK
 	case "wait":
 		fs := newFlagSet("task wait")
-		timeout := fs.Duration("timeout", 15*time.Minute, "give up after this long (0 = wait forever)")
+		timeout := fs.Duration("timeout", 30*time.Minute, "give up after this long (0 = wait forever)")
 		pollInterval := fs.Duration("poll-interval", time.Second, "how often to check the job record")
 		asJSON := fs.Bool("json", false, "JSON output")
 		rest, err := parseWithLeadingPositional(fs, args[1:])
@@ -331,7 +341,7 @@ func cmdTask(e *env, args []string) int {
 			return ExitUsage
 		}
 		if len(rest) != 1 {
-			fmt.Fprintln(e.err, "usage: vivat task wait <job id> [--timeout 15m] [--poll-interval 1s] [--json]")
+			fmt.Fprintln(e.err, "usage: vivat task wait <job id> [--timeout 30m] [--poll-interval 1s] [--json]")
 			return ExitUsage
 		}
 		if *pollInterval <= 0 {
@@ -385,7 +395,7 @@ func cmdTask(e *env, args []string) int {
 	case "resume":
 		fs := newFlagSet("task resume")
 		pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
-		timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 15m")
+		timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m), e.g. 45m")
 		asJSON := fs.Bool("json", false, "JSON output")
 		rest, err := parseWithLeadingPositional(fs, args[1:])
 		if err != nil {
@@ -393,7 +403,7 @@ func cmdTask(e *env, args []string) int {
 			return ExitUsage
 		}
 		if len(rest) != 1 {
-			fmt.Fprintln(e.err, "usage: vivat task resume <job id> [--poll-interval 2s] [--timeout 15m] [--json]")
+			fmt.Fprintln(e.err, "usage: vivat task resume <job id> [--poll-interval 2s] [--timeout 30m] [--json]")
 			return ExitUsage
 		}
 		cfg, cerr := config.Load()

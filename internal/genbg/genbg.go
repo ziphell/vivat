@@ -17,6 +17,13 @@ import (
 // Executable resolves the CLI binary used for the helper (tests may override).
 var Executable = os.Executable
 
+// InlineMode reports whether generation should run in-process instead of the
+// detached helper. It is an escape hatch for embedded/test environments
+// (VIVAT_GEN_INLINE=1); normal CLI and MCP usage is taskized by default.
+func InlineMode() bool {
+	return os.Getenv("VIVAT_GEN_INLINE") == "1"
+}
+
 // Spec is the JSON request written for the helper process. References stay as
 // the original strings (path / URL / asset:<id>) and are resolved by the helper.
 type Spec struct {
@@ -39,6 +46,7 @@ type Spec struct {
 	Watermark        bool                      `json:"watermark,omitempty"`
 	ProviderOptions  map[string]map[string]any `json:"provider_options,omitempty"`
 	Extra            map[string]any            `json:"extra,omitempty"`
+	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`
 	TranscriptFormat string                    `json:"transcript_format,omitempty"`
 	SrtOut           string                    `json:"srt_out,omitempty"`
 	TimeoutSeconds   float64                   `json:"timeout_seconds,omitempty"`

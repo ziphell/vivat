@@ -5,7 +5,9 @@ package gen
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 )
+
+// DefaultTimeout is the minimum default timeout for a generation request
+// (paid upstream calls are allowed to run long).
+const DefaultTimeout = 30 * time.Minute
 
 // Request is one normalized generation request (already resolved to a
 // provider instance and model id).
@@ -49,6 +55,11 @@ type Request struct {
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
 	DryRun          bool
+	// IdempotencyKey is sent to the provider as request.extra.idempotencyKey
+	// for protocols that declare an idempotency / cache key header or field.
+	// The special value "auto" derives a stable key from the request content
+	// (same inputs → same key → a retry can hit the provider's cache).
+	IdempotencyKey string
 	// TranscriptFormat selects the artifacts stored for a transcription
 	// result: "" / "both" (text asset + SRT asset, default), "text" (plain
 	// text asset only) or "srt" (SRT asset only).
@@ -312,14 +323,49 @@ func normalizeTranscriptFormat(capability protocol.Capability, raw string) (stri
 }
 
 // Run executes the request (or just plans it when DryRun is set).
+//
+// Every real (non-dry-run) generation attempt is recorded as a job before any
+// provider call, including attempts that fail local preflight checks, so paid
+// upstream work is never started without a durable record.
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
+	home := config.Home()
+	jobStore := jobs.NewStore(home)
+	assetStore := assets.NewStore(home)
+	var job jobs.Job
+	fail := func(err error) (*Result, error) {
+		if req.DryRun {
+			return nil, err
+		}
+		finishJob(jobStore, &job, jobs.StatusFailed, err.Error(), nil, nil)
+		return &Result{Job: &job, Status: protocol.StatusFailed}, err
+	}
+	if !req.DryRun {
+		key := resolveIdempotencyKey(&req)
+		jobID := strings.TrimSpace(req.JobID)
+		if jobID == "" {
+			jobID = jobs.NewID()
+		}
+		job = jobs.Job{
+			ID:             jobID,
+			Kind:           "generate",
+			Capability:     string(req.Capability),
+			Status:         jobs.StatusRunning,
+			Provider:       req.ProviderID,
+			Model:          req.Model,
+			PromptChars:    len([]rune(req.Prompt)),
+			CreatedAt:      time.Now().UTC(),
+			PID:            os.Getpid(),
+			IdempotencyKey: key,
+		}
+		_ = jobStore.Save(job)
+	}
 	transcriptFormat, err := normalizeTranscriptFormat(req.Capability, req.TranscriptFormat)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	p, err := providerFromConfig(cfg, req.ProviderID)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	protocolID := strings.TrimSpace(p.Protocol)
 	if protocolID == "" {
@@ -327,14 +373,18 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	}
 	adapter, err := LoadAdapter(protocolID, req.Capability)
 	if err != nil {
-		return nil, err
+		return fail(err)
+	}
+	if !req.DryRun {
+		job.Protocol = adapter.Metadata().ID
+		_ = jobStore.Save(job)
 	}
 	baseURL := strings.TrimSpace(p.BaseURL)
 	if baseURL == "" {
 		baseURL = manifests.DefaultBaseURL(adapter.Metadata().ID)
 	}
 	if baseURL == "" {
-		return nil, fmt.Errorf("provider %q has no base URL (set --base-url)", req.ProviderID)
+		return fail(fmt.Errorf("provider %q has no base URL (set --base-url)", req.ProviderID))
 	}
 	provider := host.Provider{
 		ID:         req.ProviderID,
@@ -364,7 +414,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	for _, kind := range protocol.MediaKinds {
 		decision, derr := protocol.ResolveMediaTransport(p.Transport, md, kind)
 		if derr != nil {
-			return nil, fmt.Errorf("provider %s: %w", req.ProviderID, derr)
+			return fail(fmt.Errorf("provider %s: %w", req.ProviderID, derr))
 		}
 		transports[kind] = decision
 	}
@@ -404,10 +454,10 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		} else {
 			up, merr := materialize.New(cfg)
 			if merr != nil {
-				return nil, fmt.Errorf("media transport url (%s) needs object storage for %d inline reference(s) but %w — alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID)
+				return fail(fmt.Errorf("media transport url (%s) needs object storage for %d inline reference(s) but %w — alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID))
 			}
 			if err := materializeRefs(ctx, up, &req); err != nil {
-				return nil, fmt.Errorf("media transport url (%s): %w", md.ID, err)
+				return fail(fmt.Errorf("media transport url (%s): %w", md.ID, err))
 			}
 			gr = buildGenerationRequest(req, adapter, baseURL)
 		}
@@ -418,7 +468,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	// instead of as a provider 413/400. --dry-run only reports it as a note.
 	inlineProblem := inlineBudgetProblem(req, md, transports)
 	if inlineProblem != "" && !req.DryRun {
-		return nil, fmt.Errorf("%s", inlineProblem)
+		return fail(fmt.Errorf("%s", inlineProblem))
 	}
 
 	if req.DryRun {
@@ -470,26 +520,6 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		return &Result{DryRun: true, Plan: plan}, nil
 	}
 
-	home := config.Home()
-	jobStore := jobs.NewStore(home)
-	assetStore := assets.NewStore(home)
-	jobID := strings.TrimSpace(req.JobID)
-	if jobID == "" {
-		jobID = jobs.NewID()
-	}
-	job := jobs.Job{
-		ID:          jobID,
-		Kind:        "generate",
-		Capability:  string(req.Capability),
-		Status:      jobs.StatusRunning,
-		Provider:    req.ProviderID,
-		Protocol:    adapter.Metadata().ID,
-		Model:       req.Model,
-		PromptChars: len([]rune(req.Prompt)),
-		CreatedAt:   time.Now().UTC(),
-		PID:         os.Getpid(),
-	}
-	_ = jobStore.Save(job)
 	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
 		finishJob(jobStore, &job, status, errMsg, assetList, usage)
 	}
@@ -519,6 +549,90 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		return &Result{Job: &job, Status: protocol.StatusFailed}, err
 	}
 	return completeOutcome(ctx, h, assetStore, jobStore, &job, req, adapter, outcome, transcriptFormat)
+}
+
+// resolveIdempotencyKey normalizes Request.IdempotencyKey (and an explicit
+// Extra["idempotencyKey"]) into the value carried by the request. "auto"
+// derives a stable key from the request content so a retry of the same inputs
+// reuses the same provider cache / idempotency key.
+func resolveIdempotencyKey(req *Request) string {
+	key := strings.TrimSpace(req.IdempotencyKey)
+	if key == "" && req.Extra != nil {
+		if s, ok := req.Extra["idempotencyKey"].(string); ok {
+			key = strings.TrimSpace(s)
+		}
+	}
+	if strings.EqualFold(key, "auto") {
+		key = requestContentKey(*req)
+	}
+	if key != "" {
+		if req.Extra == nil {
+			req.Extra = map[string]any{}
+		}
+		req.Extra["idempotencyKey"] = key
+	}
+	return key
+}
+
+// requestContentKey hashes the semantic request inputs into a stable
+// idempotency/cache key. Media references are hashed by identity and payload;
+// the idempotencyKey field itself is excluded.
+func requestContentKey(req Request) string {
+	refDigests := func(refs []protocol.MediaReference) []string {
+		out := make([]string, 0, len(refs))
+		for _, r := range refs {
+			h := sha256.New()
+			fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%s\x00%d\x00%v\x00%v",
+				r.ID, r.URL, r.DataURL, r.Kind, r.Role, r.MIMEType, r.Name, r.Order, r.Weight, r.Ephemeral)
+			for k, v := range r.Metadata {
+				if k == protocol.MediaTransportKey {
+					continue
+				}
+				fmt.Fprintf(h, "\x00%s=%v", k, v)
+			}
+			out = append(out, hex.EncodeToString(h.Sum(nil)))
+		}
+		return out
+	}
+	extra := make(map[string]any, len(req.Extra))
+	for k, v := range req.Extra {
+		if k == "idempotencyKey" {
+			continue
+		}
+		extra[k] = v
+	}
+	canonical := struct {
+		Capability      string
+		ProviderID      string
+		Model           string
+		Prompt          string
+		Instructions    string
+		Images          []string
+		Videos          []string
+		Audios          []string
+		Subtitles       []string
+		AspectRatio     string
+		Resolution      string
+		Quality         string
+		Duration        int
+		ImageCount      int
+		GenerateAudio   bool
+		Watermark       bool
+		ProviderOptions map[string]map[string]any
+		Extra           map[string]any
+	}{
+		Capability: string(req.Capability), ProviderID: req.ProviderID, Model: req.Model,
+		Prompt: req.Prompt, Instructions: req.Instructions,
+		Images: refDigests(req.Images), Videos: refDigests(req.Videos),
+		Audios: refDigests(req.Audios), Subtitles: refDigests(req.Subtitles),
+		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
+		Duration: req.Duration, ImageCount: req.ImageCount,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		ProviderOptions: req.ProviderOptions, Extra: extra,
+	}
+	data, _ := json.Marshal(canonical)
+	sum := sha256.Sum256(data)
+	return "vivat-" + hex.EncodeToString(sum[:16])
 }
 
 // finishJob records a terminal state on the job and persists it.
@@ -637,6 +751,16 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	}
 	if out.Text == "" {
 		out.Text = transcriptText
+	}
+	if data, merr := json.Marshal(map[string]any{
+		"status":        out.Status,
+		"text":          out.Text,
+		"reasoning":     out.Reasoning,
+		"transcription": out.Transcription,
+		"usage":         out.Usage,
+	}); merr == nil {
+		job.Result = data
+		_ = jobStore.Save(*job)
 	}
 	return out, nil
 }

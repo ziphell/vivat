@@ -273,7 +273,7 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 	defer host.Close()
 	res, err := timeline.Export(r.Context(), host, timeline.ExportOptions{
 		DocumentPath: body.Path, Container: body.Container, Quality: body.Quality,
-		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Timeout: 10 * time.Minute,
+		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Timeout: 30 * time.Minute,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())

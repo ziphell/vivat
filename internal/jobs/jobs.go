@@ -57,6 +57,13 @@ type Job struct {
 	// Resume holds the provider request context needed to poll the remote task
 	// again after a restart (provider, protocol, model and a sanitized request).
 	Resume json.RawMessage `json:"resume,omitempty"`
+	// IdempotencyKey is the caller-provided (or request-derived) idempotency /
+	// cache key sent to the provider for protocols that use one.
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// Result stores the terminal generation result (text, reasoning,
+	// transcription, usage) so a completed job stays readable after the
+	// process that ran it is gone.
+	Result json.RawMessage `json:"result,omitempty"`
 }
 
 // Store keeps job records as JSON files.

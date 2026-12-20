@@ -16,8 +16,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
-// runGenAndPrint executes a generation request and prints its result (shared by
-// the foreground path and the --request-file helper path).
+// runGenAndPrint executes a generation request in-process and prints its result.
 func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, srtOut string) int {
 	result, err := gen.Run(context.Background(), cfg, req)
 	if err != nil {
@@ -31,7 +30,12 @@ func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, sr
 		}
 		return ExitError
 	}
-	if req.DryRun {
+	return printGenResult(e, result, asJSON, srtOut)
+}
+
+// printGenResult renders a generation result (dry-run plan, JSON or text).
+func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int {
+	if result.DryRun {
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-gen-plan@1", map[string]any{"plan": result.Plan})
 			return ExitOK
@@ -213,6 +217,7 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		Watermark:        spec.Watermark,
 		ProviderOptions:  spec.ProviderOptions,
 		Extra:            spec.Extra,
+		IdempotencyKey:   spec.IdempotencyKey,
 		TranscriptFormat: spec.TranscriptFormat,
 		PollInterval:     pollInterval,
 		Timeout:          timeout,
@@ -224,9 +229,12 @@ func filepathIsAbs(p string) bool {
 	return strings.HasPrefix(p, "/") || (len(p) > 1 && p[1] == ':')
 }
 
-// startBackgroundGen reserves the job id, launches the detached helper and
-// returns immediately with the running job record.
-func startBackgroundGen(e *env, req gen.Request, spec genbg.Spec, asJSON bool) int {
+// startGenTask reserves the job id, launches the detached helper and either
+// returns immediately (background) or waits for the job to finish and prints
+// its result. Running every generation as a detached helper means a caller
+// timeout or disconnect cannot lose a paid synchronous upstream response: the
+// helper keeps the HTTP request alive and stores the result on the job/assets.
+func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut string, background bool) int {
 	if req.DryRun {
 		msg := "--dry-run cannot be combined with --background"
 		if asJSON {
@@ -238,10 +246,17 @@ func startBackgroundGen(e *env, req gen.Request, spec genbg.Spec, asJSON bool) i
 	}
 	jobID := jobs.NewID()
 	store := jobs.NewStore(config.Home())
+	key := strings.TrimSpace(req.IdempotencyKey)
+	if key == "" {
+		if v, ok := req.Extra["idempotencyKey"].(string); ok {
+			key = strings.TrimSpace(v)
+		}
+	}
 	placeholder := jobs.Job{
 		ID: jobID, Kind: "generate", Capability: string(req.Capability), Status: jobs.StatusRunning,
 		Provider: req.ProviderID, Protocol: spec.Protocol, Model: req.Model,
 		PromptChars: len([]rune(req.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
+		IdempotencyKey: key,
 	}
 	if err := store.Save(placeholder); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -260,17 +275,73 @@ func startBackgroundGen(e *env, req gen.Request, spec genbg.Spec, asJSON bool) i
 	placeholder.PID = pid
 	placeholder.UpdatedAt = time.Now().UTC()
 	_ = store.Save(placeholder)
-	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{
-			"ok": true, "background": true, "status": jobs.StatusRunning,
-			"job": placeholder, "log": logPath,
-		})
+	if background {
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{
+				"ok": true, "background": true, "status": jobs.StatusRunning,
+				"job": placeholder, "log": logPath,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "job %s: running (background) — %s/%s\n", jobID, req.ProviderID, req.Model)
+		fmt.Fprintf(e.out, "  log:  %s\n", logPath)
+		fmt.Fprintf(e.out, "  show: vivat task show %s\n  wait: vivat task wait %s\n", jobID, jobID)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "job %s: running (background) — %s/%s\n", jobID, req.ProviderID, req.Model)
-	fmt.Fprintf(e.out, "  log:  %s\n", logPath)
-	fmt.Fprintf(e.out, "  show: vivat task show %s\n  wait: vivat task wait %s\n", jobID, jobID)
-	return ExitOK
+
+	effectiveTimeout := req.Timeout
+	if effectiveTimeout <= 0 {
+		effectiveTimeout = gen.DefaultTimeout
+	}
+	deadline := time.Now().Add(effectiveTimeout + 2*time.Minute)
+	for {
+		job, lerr := store.Load(jobID)
+		if lerr != nil {
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": lerr.Error(), "job": placeholder})
+			} else {
+				fmt.Fprintln(e.err, lerr)
+			}
+			return ExitError
+		}
+		switch job.Status {
+		case jobs.StatusSucceeded:
+			res, rerr := gen.ResultFromJob(job)
+			if rerr != nil {
+				if asJSON {
+					_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": rerr.Error(), "job": job})
+				} else {
+					fmt.Fprintln(e.err, rerr)
+				}
+				return ExitError
+			}
+			return printGenResult(e, res, asJSON, srtOut)
+		case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
+			msg := job.Error
+			if msg == "" {
+				msg = job.Status
+			}
+			if job.Status == jobs.StatusInterrupted {
+				msg += " (helper exited before finishing; `vivat task resume " + job.ID + "` continues polling when a remote task was recorded)"
+			}
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": msg, "job": job})
+			} else {
+				fmt.Fprintln(e.err, "error:", msg)
+			}
+			return ExitError
+		}
+		if !time.Now().Before(deadline) {
+			msg := fmt.Sprintf("job %s is still %s after %s — it was not cancelled; the helper keeps running (`vivat task show %s`)", job.ID, job.Status, (effectiveTimeout + 2*time.Minute).String(), job.ID)
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{"ok": false, "timedOut": true, "status": job.Status, "job": job, "error": msg})
+			} else {
+				fmt.Fprintln(e.err, msg)
+			}
+			return ExitTimeout
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func markJobFailed(jobID string, cause error) {

@@ -2,6 +2,9 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -75,5 +78,36 @@ func TestTaskWaitMCP(t *testing.T) {
 		"action": "wait", "id": "job_mcp_slow", "timeout_seconds": 2, "poll_interval_seconds": 0.02,
 	}); isErr || !strings.Contains(text, `"status":"succeeded"`) {
 		t.Fatalf("wait transition = %s", text)
+	}
+}
+
+func TestGenerateIdempotencyKeyMCP(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hi from mcp"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := handleGenerate(context.Background(), map[string]any{
+		"capability": "text", "provider": "ds", "model": "deepseek-chat", "prompt": "hi", "idempotency_key": "auto",
+	})
+	if isErr || !strings.Contains(text, `"text":"hi from mcp"`) || !strings.Contains(text, `"idempotencyKey":"vivat-`) {
+		t.Fatalf("generate with auto key = %s", text)
+	}
+	var payload struct {
+		Job jobs.Job `json:"job"`
+	}
+	if err := json.Unmarshal([]byte(text), &payload); err != nil {
+		t.Fatal(err)
+	}
+	job, err := jobs.NewStore(config.Home()).Load(payload.Job.ID)
+	if err != nil || job.Status != jobs.StatusSucceeded || len(job.Result) == 0 || !strings.HasPrefix(job.IdempotencyKey, "vivat-") {
+		t.Fatalf("job = %+v (%v)", job, err)
 	}
 }

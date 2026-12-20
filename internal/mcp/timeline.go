@@ -569,7 +569,7 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 		Settings:          settings,
 		Range:             exportRange,
 		AudioOnly:         argBool(args, "audio_only"),
-		Timeout:           10 * time.Minute,
+		Timeout:           30 * time.Minute,
 		AllowFontFallback: argBool(args, "allow_font_fallback"),
 	})
 	if err != nil {

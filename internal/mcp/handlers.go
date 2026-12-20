@@ -162,52 +162,12 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
-	if argBool(args, "background") {
-		if argBool(args, "dry_run") {
-			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "dry_run cannot be combined with background"}), true
-		}
-		protocolID := cfg.Providers[providerID].Protocol
-		if protocolID == "" {
-			protocolID = providerID
-		}
-		spec := genbg.Spec{
-			Capability: string(capability), Protocol: protocolID, Provider: providerID, Model: modelID,
-			Prompt: argString(args, "prompt"), Instructions: argString(args, "instructions"),
-			ImageRefs: argStringSlice(args, "image_refs"), VideoRefs: argStringSlice(args, "video_refs"),
-			AudioRefs: argStringSlice(args, "audio_refs"), SrtRefs: argStringSlice(args, "srt_refs"),
-			AspectRatio: argString(args, "aspect_ratio"), Resolution: argString(args, "resolution"), Quality: argString(args, "quality"),
-			Duration: argInt(args, "duration"), Count: argInt(args, "count"),
-			GenerateAudio: argBool(args, "generate_audio"), Watermark: argBool(args, "watermark"),
-			ProviderOptions: argProviderOptions(args), Extra: argObject(args, "extra"),
-			TranscriptFormat: argString(args, "transcript_format"),
-			TimeoutSeconds:   argFloat(args, "timeout_seconds", 0),
-		}
-		store := jobs.NewStore(config.Home())
-		jobID := jobs.NewID()
-		placeholder := jobs.Job{
-			ID: jobID, Kind: "generate", Capability: string(capability), Status: jobs.StatusRunning,
-			Provider: providerID, Protocol: protocolID, Model: modelID,
-			PromptChars: len([]rune(spec.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
-		}
-		if serr := store.Save(placeholder); serr != nil {
-			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": serr.Error()}), true
-		}
-		logPath, pid, lerr := genbg.Launch(jobID, spec)
-		if lerr != nil {
-			placeholder.Status = jobs.StatusFailed
-			placeholder.Error = lerr.Error()
-			now := time.Now().UTC()
-			placeholder.FinishedAt = &now
-			_ = store.Save(placeholder)
-			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": lerr.Error(), "job": placeholder}), true
-		}
-		placeholder.PID = pid
-		placeholder.UpdatedAt = time.Now().UTC()
-		_ = store.Save(placeholder)
-		return jsonPayload("vivat.mcp-generate@1", map[string]any{
-			"ok": true, "background": true, "status": jobs.StatusRunning, "job": placeholder, "log": logPath,
-		}), false
+	dryRun := argBool(args, "dry_run")
+	if argBool(args, "background") && dryRun {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "dry_run cannot be combined with background"}), true
 	}
+	idempotencyKey := strings.TrimSpace(argString(args, "idempotency_key"))
+	timeout := time.Duration(argFloat(args, "timeout_seconds", 0) * float64(time.Second))
 	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -227,43 +187,151 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Watermark:        argBool(args, "watermark"),
 		ProviderOptions:  argProviderOptions(args),
 		Extra:            argObject(args, "extra"),
-		DryRun:           argBool(args, "dry_run"),
+		IdempotencyKey:   idempotencyKey,
+		DryRun:           dryRun,
 		TranscriptFormat: argString(args, "transcript_format"),
+		Timeout:          timeout,
 	}
-	result, err := gen.Run(ctx, cfg, req)
+	if dryRun || genbg.InlineMode() {
+		result, err := gen.Run(ctx, cfg, req)
+		fields := map[string]any{}
+		if result != nil {
+			for k, v := range generateResultFields(result) {
+				fields[k] = v
+			}
+		}
+		if err != nil {
+			fields["error"] = err.Error()
+			return jsonPayload("vivat.mcp-generate@1", fields), true
+		}
+		return jsonPayload("vivat.mcp-generate@1", fields), false
+	}
+	protocolID := cfg.Providers[providerID].Protocol
+	if protocolID == "" {
+		protocolID = providerID
+	}
+	spec := genbg.Spec{
+		Capability: string(capability), Protocol: protocolID, Provider: providerID, Model: modelID,
+		Prompt: req.Prompt, Instructions: req.Instructions,
+		ImageRefs: argStringSlice(args, "image_refs"), VideoRefs: argStringSlice(args, "video_refs"),
+		AudioRefs: argStringSlice(args, "audio_refs"), SrtRefs: argStringSlice(args, "srt_refs"),
+		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
+		Duration: req.Duration, Count: req.ImageCount,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		ProviderOptions: req.ProviderOptions, Extra: req.Extra,
+		IdempotencyKey:   idempotencyKey,
+		TranscriptFormat: req.TranscriptFormat,
+		TimeoutSeconds:   timeout.Seconds(),
+	}
+	store := jobs.NewStore(config.Home())
+	jobID := jobs.NewID()
+	placeholder := jobs.Job{
+		ID: jobID, Kind: "generate", Capability: string(capability), Status: jobs.StatusRunning,
+		Provider: providerID, Protocol: protocolID, Model: modelID,
+		PromptChars: len([]rune(req.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
+		IdempotencyKey: idempotencyKey,
+	}
+	if serr := store.Save(placeholder); serr != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": serr.Error()}), true
+	}
+	logPath, pid, lerr := genbg.Launch(jobID, spec)
+	if lerr != nil {
+		placeholder.Status = jobs.StatusFailed
+		placeholder.Error = lerr.Error()
+		now := time.Now().UTC()
+		placeholder.FinishedAt = &now
+		_ = store.Save(placeholder)
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": lerr.Error(), "job": placeholder}), true
+	}
+	placeholder.PID = pid
+	placeholder.UpdatedAt = time.Now().UTC()
+	_ = store.Save(placeholder)
+	if argBool(args, "background") {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{
+			"ok": true, "background": true, "status": jobs.StatusRunning, "job": placeholder, "log": logPath,
+		}), false
+	}
+
+	// Default: every generation is a task executed by the detached helper; the
+	// MCP call waits for the terminal record. If this call is cancelled or the
+	// client times out, the helper keeps running and the result stays on the
+	// job (recoverable via vivat_task show/wait).
+	effectiveTimeout := timeout
+	if effectiveTimeout <= 0 {
+		effectiveTimeout = gen.DefaultTimeout
+	}
+	deadline := time.Now().Add(effectiveTimeout + 2*time.Minute)
+	for {
+		job, lerr := store.Load(jobID)
+		if lerr != nil {
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": lerr.Error(), "job": placeholder}), true
+		}
+		switch job.Status {
+		case jobs.StatusSucceeded:
+			res, rerr := gen.ResultFromJob(job)
+			if rerr != nil {
+				return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error(), "job": job}), true
+			}
+			return jsonPayload("vivat.mcp-generate@1", generateResultFields(res)), false
+		case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
+			detail := job.Error
+			if detail == "" {
+				detail = job.Status
+			}
+			payload := map[string]any{"status": string(protocol.StatusFailed), "error": detail, "job": job}
+			if job.Status == jobs.StatusInterrupted {
+				payload["hint"] = "the helper exited; call vivat_task with action=resume to keep polling a recorded remote task"
+			}
+			return jsonPayload("vivat.mcp-generate@1", payload), true
+		}
+		if !time.Now().Before(deadline) {
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{
+				"ok": false, "timedOut": true, "status": job.Status, "job": job,
+				"error": fmt.Sprintf("timed out after %s waiting for job %s (still %s; it was not cancelled and the helper keeps running)", (effectiveTimeout + 2*time.Minute).String(), job.ID, job.Status),
+			}), true
+		}
+		select {
+		case <-ctx.Done():
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{
+				"ok": false, "status": job.Status, "job": job, "error": ctx.Err().Error(),
+				"hint": "the generation continues in the background; call vivat_task action=show or action=wait with this job id",
+			}), true
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func generateResultFields(result *gen.Result) map[string]any {
 	fields := map[string]any{}
-	if result != nil {
-		if result.DryRun && result.Plan != nil {
-			fields["dryRun"] = true
-			fields["plan"] = result.Plan
-		}
-		if result.Job != nil {
-			fields["job"] = result.Job
-		}
-		if len(result.Assets) > 0 {
-			fields["assets"] = result.Assets
-		}
-		if result.Status != "" {
-			fields["status"] = string(result.Status)
-		}
-		if len(result.Usage) > 0 {
-			fields["usage"] = result.Usage
-		}
-		if result.Text != "" {
-			fields["text"] = result.Text
-		}
-		if result.Reasoning != "" {
-			fields["reasoning"] = result.Reasoning
-		}
-		if result.Transcription != nil {
-			fields["transcription"] = result.Transcription
-		}
+	if result == nil {
+		return fields
 	}
-	if err != nil {
-		fields["error"] = err.Error()
-		return jsonPayload("vivat.mcp-generate@1", fields), true
+	if result.DryRun && result.Plan != nil {
+		fields["dryRun"] = true
+		fields["plan"] = result.Plan
 	}
-	return jsonPayload("vivat.mcp-generate@1", fields), false
+	if result.Job != nil {
+		fields["job"] = result.Job
+	}
+	if len(result.Assets) > 0 {
+		fields["assets"] = result.Assets
+	}
+	if result.Status != "" {
+		fields["status"] = string(result.Status)
+	}
+	if len(result.Usage) > 0 {
+		fields["usage"] = result.Usage
+	}
+	if result.Text != "" {
+		fields["text"] = result.Text
+	}
+	if result.Reasoning != "" {
+		fields["reasoning"] = result.Reasoning
+	}
+	if result.Transcription != nil {
+		fields["transcription"] = result.Transcription
+	}
+	return fields
 }
 
 func handleTask(ctx context.Context, args map[string]any) (string, bool) {
@@ -318,9 +386,9 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		if id == "" {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action wait"}), true
 		}
-		timeoutSec := argFloat(args, "timeout_seconds", 900)
+		timeoutSec := argFloat(args, "timeout_seconds", 1800)
 		if timeoutSec <= 0 {
-			timeoutSec = 900
+			timeoutSec = 1800
 		}
 		pollSec := argFloat(args, "poll_interval_seconds", 1)
 		if pollSec <= 0 {

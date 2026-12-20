@@ -55,8 +55,10 @@ func Catalog() []Tool {
 				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`; " +
 				"transcription returns timed segments and stores a text asset and an SRT asset by default (transcript_format: both|text|srt); video dubbing (capability video, e.g. volcengine-ark-video-dubbing) takes " +
 				"video_refs + srt_refs (optional custom subtitle) + provider_options target_language and returns the dubbed video, audio and subtitle assets. " +
-				"Use dry_run=true to inspect the outgoing request without sending it. " +
-				"Set background=true to launch the generation as a detached background job and return its job id immediately (then poll with vivat_task action=show or action=wait; use background when the client call would time out on a long task); the job tracks stage and remote task id and can be resumed with vivat_task action=resume or cancelled with action=cancel.",
+				"Every non-dry-run generation is recorded as a job task executed by a detached helper process; by default the call waits for the terminal record and returns the result, so a client timeout/cancellation cannot lose a paid synchronous response (the helper keeps running and the result stays on the job via vivat_task action=show/wait). " +
+				"Set background=true to return the job id immediately instead of waiting; the job tracks stage and remote task id and can be resumed with vivat_task action=resume or cancelled with action=cancel. " +
+				"Use dry_run=true to inspect the outgoing request without sending it (no job is recorded). " +
+				"Pass idempotency_key (or \"auto\" to derive a stable key from the request content) for protocols that accept an idempotency/cache key; timeout_seconds defaults to 1800 (30m).",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
@@ -78,19 +80,20 @@ func Catalog() []Tool {
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*)"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
-				"background":        boolProp("run as a detached background job and return its job id immediately (check it with vivat_task show / wait)"),
-				"timeout_seconds":   map[string]any{"type": "number", "description": "for background: helper timeout in seconds"},
+				"idempotency_key":   str("stable idempotency/cache key sent as request.extra.idempotencyKey where the protocol supports one; \"auto\" derives a stable key from the request content so a retry can hit the provider cache"),
+				"background":        boolProp("return the running job id immediately instead of waiting for the result (check it with vivat_task show / wait)"),
+				"timeout_seconds":   map[string]any{"type": "number", "description": "upstream request timeout in seconds (default 1800 = 30m)"},
 			}, "capability"),
 		},
 		{
 			Name:        "vivat_task",
 			Pack:        "tasks",
 			Title:       "Track generation jobs",
-			Description: "List generation jobs, show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error) or block until a job finishes. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (the job keeps running on timeout; use after vivat_generate background=true). A running job whose process vanished is shown as interrupted.",
+			Description: "List generation jobs, show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error) or block until a job finishes. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted.",
 			InputSchema: schema(object{
 				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task) or cancel"},
 				"id":                    str("job id (show / wait / resume / cancel)"),
-				"timeout_seconds":       map[string]any{"type": "number", "description": "for wait / resume: timeout in seconds (default 900)"},
+				"timeout_seconds":       map[string]any{"type": "number", "description": "for wait / resume: timeout in seconds (default 1800 = 30m)"},
 				"poll_interval_seconds": map[string]any{"type": "number", "description": "for wait: how often to check the job record (default 1)"},
 			}, "action"),
 		},

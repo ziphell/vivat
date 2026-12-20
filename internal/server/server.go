@@ -505,6 +505,16 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, payload)
 		return
 	}
+	if dir := strings.TrimSpace(argString(args, "out_dir")); dir != "" && result != nil && len(result.Assets) > 0 {
+		exported, exportErr := gen.ExportAssets(dir, result.Assets)
+		if exportErr != nil {
+			payload["error"] = "export to out_dir: " + exportErr.Error()
+			writeJSON(w, http.StatusInternalServerError, payload)
+			return
+		}
+		payload["outDir"] = dir
+		payload["files"] = exported
+	}
 	writeJSON(w, http.StatusOK, payload)
 }
 

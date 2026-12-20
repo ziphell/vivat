@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Output directory for generation: `vivat gen … --out-dir <dir>` (alias `--output-dir`), MCP
+  `vivat_generate` `out_dir`, `POST /api/generate` `out_dir`. After a successful run every
+  result asset is copied into the directory as `<asset_id><ext>` (extension from the asset MIME —
+  `.txt`, `.srt`, `.mp3`, `.mp4`, …; unknown → `.bin`) via `gen.ExportAssets`; the JSON result
+  carries `outDir` + `files: [{asset, path, bytes, mime}]` and text mode prints `out: <path>`.
+  The content-addressed asset library remains the authority; `assets.ExtForMime` gained
+  flac/aac/webm/pcm/mkv/md/html/json/jsonl mappings. Tests: `internal/gen/export_test.go`,
+  `internal/cli/gen_outdir_test.go`.
+
 - Seed Audio 1.5 参考视频生音频 (multimodal reference with video) in `volcengine-ark-audio`:
   `--video-ref` → `content` entry `{type: video_url, role: reference_video}` (text + audio + video
   allowed; image refs are mutually exclusive with audio/video refs; max 1 video, HTTP(S)/TOS URL

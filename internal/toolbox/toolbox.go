@@ -77,6 +77,7 @@ func Catalog() []Tool {
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*)"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
+				"out_dir":           str("optional directory: copy every result asset there as <asset_id><ext> (returns files: [{asset, path, bytes, mime}]); the asset library stays the authority"),
 			}, "capability"),
 		},
 		{

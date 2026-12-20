@@ -64,6 +64,9 @@ func cmdGen(e *env, args []string) int {
 	transcriptFormat := ""
 	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
+	outDir := ""
+	fs.StringVar(&outDir, "out-dir", "", "also copy every result asset into this directory as <asset_id><ext>")
+	fs.StringVar(&outDir, "output-dir", "", "alias of --out-dir")
 	asJSON := fs.Bool("json", false, "JSON output")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
@@ -194,6 +197,15 @@ func cmdGen(e *env, args []string) int {
 		}
 		return ExitOK
 	}
+	var exported []gen.ExportedFile
+	if dir := strings.TrimSpace(outDir); dir != "" && len(result.Assets) > 0 {
+		var exportErr error
+		exported, exportErr = gen.ExportAssets(dir, result.Assets)
+		if exportErr != nil {
+			fmt.Fprintln(e.err, "export to out-dir:", exportErr)
+			return ExitError
+		}
+	}
 	if *srtOut != "" {
 		var writeErr error
 		if result.Transcription == nil {
@@ -233,6 +245,10 @@ func cmdGen(e *env, args []string) int {
 		if *srtOut != "" {
 			payload["srt"] = *srtOut
 		}
+		if len(exported) > 0 {
+			payload["outDir"] = strings.TrimSpace(outDir)
+			payload["files"] = exported
+		}
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
 		}
@@ -250,6 +266,9 @@ func cmdGen(e *env, args []string) int {
 	}
 	if *srtOut != "" {
 		fmt.Fprintf(e.out, "srt: %s\n", *srtOut)
+	}
+	for _, f := range exported {
+		fmt.Fprintf(e.out, "out: %s\n", f.Path)
 	}
 	if len(result.Assets) > 0 {
 		fmt.Fprintf(e.out, "next: vivat asset get %s --out <file>\n", result.Assets[0].ID)

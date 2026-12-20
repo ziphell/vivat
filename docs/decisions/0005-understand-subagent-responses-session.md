@@ -115,10 +115,16 @@ gateways commonly reject bodies above 64 MB). Rules for the session layer:
 2. **Prefer a provider-side handle, always.** When the protocol declares an upload flow
    (`gemini-files`, Ark `/api/v3/files`, `dashscope-temp`) or a URL transport, multi-turn
    sessions pin media to `upload`/`url` rather than `inline`, regardless of the
-   protocol's inline default. The media is materialized at first use; the handle
-   (`file.uri` / `file_id` / `oss://…`) is recorded in the session record and reused on
-   every later turn through `uploadcache` (same tenant scope, TTL aligned). The body then
-   carries a short URI/id, not bytes.
+   protocol's inline default. The media is materialized at first use; the handle is
+   recorded in the session record and reused on every later turn through `uploadcache`
+   (same tenant scope, TTL aligned). The body then carries a short URI/id, not bytes.
+   The handle form is per protocol: Gemini Files yields `file.uri`
+   (`…/v1beta/files/<id>`); Ark `/api/v3/files` yields a `file_id` (`file-…`); MiniMax
+   yields `mm_file://<file_id>`; **DashScope temporary storage yields an `oss://…` URL,
+   not a file id** (48 h, bound to the model — hence `perModel` in the upload cache — and
+   the request must carry `X-DashScope-OssResourceResolve: enable`). DashScope's OpenAI
+   compatible `/compatible-mode/v1/files` `file-…` ids are for batch / Qwen-Long document
+   QA only and are not media reference handles.
 3. **Inline only within a budget.** Inline is allowed only when the protocol has no
    upload/url path AND the turn's total inline payload stays under a per-protocol budget
    (conservative defaults: Gemini ~20 MB total request, generic gateways 64 MB body;

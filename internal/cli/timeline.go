@@ -481,17 +481,38 @@ func timelineExport(e *env, args []string) int {
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
 	out := fs.String("out", "", "write the exported file to this path")
 	timeout := fs.Duration("timeout", 10*time.Minute, "whole export timeout")
+	background := fs.Bool("background", false, "start the export in the background; use --status / --cancel")
+	statusFlag := fs.String("status", "", "show background export job(s): a job id, or all")
+	cancelFlag := fs.String("cancel", "", "cancel a background export job by id")
+	jobFile := fs.String("job-file", "", "")
 	asJSON := fs.Bool("json", false, "JSON output")
-	rest, err := parseWithLeadingPositional(fs, args)
+	exportArgs := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--status" && (i+1 >= len(args) || strings.HasPrefix(args[i+1], "-")) {
+			exportArgs = append(exportArgs, "--status=all")
+			continue
+		}
+		exportArgs = append(exportArgs, args[i])
+	}
+	rest, err := parseWithLeadingPositional(fs, exportArgs)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
+	if strings.TrimSpace(*cancelFlag) != "" {
+		return timelineExportCancel(e, *cancelFlag, *asJSON)
+	}
+	if strings.TrimSpace(*statusFlag) != "" {
+		return timelineExportStatus(e, *statusFlag, *asJSON)
+	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--background] [--json]\n       vivat timeline export --status [<job id>] [--json] | --cancel <job id>")
 		return ExitUsage
 	}
 	usageErr := func(msg string) int {
+		if *jobFile != "" {
+			_ = updateExportJobFile(*jobFile, map[string]any{"status": "failed", "error": msg})
+		}
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": msg})
 		} else {
@@ -500,6 +521,9 @@ func timelineExport(e *env, args []string) int {
 		return ExitUsage
 	}
 	fail := func(msg string) int {
+		if *jobFile != "" {
+			_ = updateExportJobFile(*jobFile, map[string]any{"status": "failed", "error": msg})
+		}
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": msg})
 		} else {
@@ -585,6 +609,56 @@ func timelineExport(e *env, args []string) int {
 		}
 		exportRange = &timeline.ExportRange{From: rangeFrom, To: rangeTo}
 	}
+	if *background {
+		forwarded := make([]string, 0, 12)
+		if flagSet["width"] {
+			forwarded = append(forwarded, "--width", strconv.Itoa(*width))
+		}
+		if flagSet["height"] {
+			forwarded = append(forwarded, "--height", strconv.Itoa(*height))
+		}
+		if flagSet["fps"] {
+			forwarded = append(forwarded, "--fps", strconv.FormatFloat(*fps, 'f', -1, 64))
+		}
+		if flagSet["bitrate"] {
+			forwarded = append(forwarded, "--bitrate", strconv.FormatFloat(*bitrate, 'f', -1, 64))
+		}
+		if *videoBitrate > 0 {
+			forwarded = append(forwarded, "--video-bitrate", strconv.Itoa(*videoBitrate))
+		}
+		if q != "" {
+			forwarded = append(forwarded, "--quality", q)
+		}
+		if audioOnlyEffective {
+			forwarded = append(forwarded, "--audio-only")
+		}
+		if exportRange != nil {
+			forwarded = append(forwarded, "--from", strconv.FormatFloat(exportRange.From, 'f', -1, 64), "--to", strconv.FormatFloat(exportRange.To, 'f', -1, 64))
+		}
+		if *timeout > 0 {
+			forwarded = append(forwarded, "--timeout", timeout.String())
+		}
+		if strings.TrimSpace(*out) != "" {
+			forwarded = append(forwarded, "--out", *out)
+		}
+		jobs := make([]map[string]any, 0, len(presets))
+		for _, preset := range presets {
+			job, jerr := launchBackgroundExport(rest[0], preset.ID, container, forwarded, strings.TrimSpace(*out))
+			if jerr != nil {
+				return fail(jerr.Error())
+			}
+			jobs = append(jobs, job)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-export-jobs@1", map[string]any{"ok": true, "count": len(jobs), "jobs": jobs})
+			return ExitOK
+		}
+		for _, job := range jobs {
+			fmt.Fprintf(e.out, "export started: job %v (%v → %v, log %v)\n", job["id"], job["preset"], job["container"], job["log"])
+		}
+		fmt.Fprintln(e.out, "ask `vivat timeline export --status <job id>` for the result")
+		return ExitOK
+	}
 	host, err := render.New()
 	if err != nil {
 		return fail(err.Error())
@@ -663,6 +737,15 @@ func timelineExport(e *env, args []string) int {
 			if exportRange != nil {
 				payload["range"] = exportRange
 			}
+			if *jobFile != "" {
+				_ = updateExportJobFile(*jobFile, map[string]any{
+					"status": "completed",
+					"result": map[string]any{
+						"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes,
+						"duration": o.Result.Duration, "width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
+					},
+				})
+			}
 			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", payload)
 			return ExitOK
 		}
@@ -679,8 +762,18 @@ func timelineExport(e *env, args []string) int {
 			}
 			list = append(list, entry)
 		}
+		if *jobFile != "" {
+			_ = updateExportJobFile(*jobFile, map[string]any{"status": "completed", "result": map[string]any{"outputs": list}})
+		}
 		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": true, "outputs": list})
 		return ExitOK
+	}
+	if *jobFile != "" {
+		results := make([]any, 0, len(outputs))
+		for _, o := range outputs {
+			results = append(results, map[string]any{"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes})
+		}
+		_ = updateExportJobFile(*jobFile, map[string]any{"status": "completed", "result": map[string]any{"outputs": results}})
 	}
 	for _, o := range outputs {
 		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → asset %s\n",

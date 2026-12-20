@@ -94,9 +94,10 @@ func (s *exportState) message() string {
 	return s.finalMsg
 }
 
-const exportPageHTML = `<!doctype html>
-<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}</style></head>
-<body>
+func exportPageHTMLFor(styleTag, bootstrap string) string {
+	return `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}</style>` + styleTag + `</head>
+` + `<body>
 <script>
 window.editExport = (() => {
   const pending = [];
@@ -128,8 +129,9 @@ window.editExport = (() => {
   };
 })();
 </script>
-<script src="/export-page.js"></script>
+` + bootstrap + `
 </body></html>`
+}
 
 // Export renders the whole timeline to MP4 / WebM / MP3 through Craft's export
 // page bundle (WebCodecs + muxer) running in the system Chromium. The page
@@ -168,6 +170,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 			baseDir = abs
 		}
 	}
+	fonts, fontFiles := collectProjectFonts(baseDir)
 	if err := doc.Validate(); err != nil {
 		return nil, err
 	}
@@ -257,7 +260,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if err != nil {
 		return nil, fmt.Errorf("start export bridge: %w", err)
 	}
-	srv := &http.Server{Handler: exportHandler(jobJSON, state)}
+	srv := &http.Server{Handler: exportHandler(jobJSON, state, fonts, fontFiles)}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 	base := "http://" + ln.Addr().String()
@@ -343,11 +346,31 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}, nil
 }
 
-func exportHandler(jobJSON []byte, state *exportState) http.Handler {
+func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset, fontFiles map[string]string) http.Handler {
 	mux := http.NewServeMux()
+	page := exportPageHTMLFor(fontFaceStyle(fonts), fontLoadBootstrap("/export-page.js", fonts))
 	mux.HandleFunc("/page.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(exportPageHTML))
+		_, _ = w.Write([]byte(page))
+	})
+	mux.HandleFunc("/fonts/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/fonts/")
+		path, ok := fontFiles[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if strings.HasSuffix(strings.ToLower(name), ".otf") {
+			w.Header().Set("Content-Type", "font/otf")
+		} else {
+			w.Header().Set("Content-Type", "font/ttf")
+		}
+		_, _ = w.Write(data)
 	})
 	mux.HandleFunc("/export-page.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")

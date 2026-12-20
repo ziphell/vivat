@@ -23,8 +23,9 @@ import (
 //go:embed pages/timeline-snapshot-page.js
 var snapshotPageBundle []byte
 
-const snapshotPageHTML = `<!doctype html>
-<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}</style></head>
+func snapshotPageHTMLFor(styleTag, bootstrap string) string {
+	return `<!doctype html>
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}</style>` + styleTag + `</head>
 <body>
 <script>
 window.editExport = {
@@ -35,8 +36,9 @@ window.editExport = {
   }
 };
 </script>
-<script src="/snapshot-page.js"></script>
+` + bootstrap + `
 </body></html>`
+}
 
 // SnapshotOptions selects one moment of a timeline to draw.
 type SnapshotOptions struct {
@@ -107,7 +109,8 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	if err != nil {
 		return nil, fmt.Errorf("start page server: %w", err)
 	}
-	srv := &http.Server{Handler: snapshotHandler()}
+	fonts, fontFiles := collectProjectFonts(baseDir)
+	srv := &http.Server{Handler: snapshotHandler(fonts, fontFiles)}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
 	base := "http://" + ln.Addr().String()
@@ -169,11 +172,31 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	}, nil
 }
 
-func snapshotHandler() http.Handler {
+func snapshotHandler(fonts []projectFontAsset, fontFiles map[string]string) http.Handler {
 	mux := http.NewServeMux()
+	page := snapshotPageHTMLFor(fontFaceStyle(fonts), fontLoadBootstrap("/snapshot-page.js", fonts))
 	mux.HandleFunc("/page.html", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(snapshotPageHTML))
+		_, _ = w.Write([]byte(page))
+	})
+	mux.HandleFunc("/fonts/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/fonts/")
+		path, ok := fontFiles[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if strings.HasSuffix(strings.ToLower(name), ".otf") {
+			w.Header().Set("Content-Type", "font/otf")
+		} else {
+			w.Header().Set("Content-Type", "font/ttf")
+		}
+		_, _ = w.Write(data)
 	})
 	mux.HandleFunc("/snapshot-page.js", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/javascript")

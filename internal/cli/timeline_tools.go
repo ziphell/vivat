@@ -1,10 +1,14 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -81,5 +85,146 @@ func timelinePreview(e *env, args []string) int {
 	fmt.Fprintf(e.out, "  %s\n", info.URL)
 	fmt.Fprintf(e.out, "Runtime written: %s\n", info.Runtime)
 	fmt.Fprintln(e.out, "Add #t=12.5 to open at that second. The page compiles the source and plays it with timeline-runtime.js.")
+	return ExitOK
+}
+
+// timelineProbe reads media container metadata (duration, size, fps, codec, sound).
+func timelineProbe(e *env, args []string) int {
+	rest, asJSON := splitJSON(args)
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline probe <file> [--json]")
+		return ExitUsage
+	}
+	path := rest[0]
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	info := timeline.ProbeFile(path)
+	if asJSON {
+		data, _ := json.Marshal(info)
+		payload := map[string]any{}
+		_ = json.Unmarshal(data, &payload)
+		_ = writeJSON(e.out, "vivat.cli-timeline-probe@1", payload)
+		if info.Duration == nil {
+			return ExitError
+		}
+		return ExitOK
+	}
+	if info.Duration == nil {
+		fmt.Fprintf(e.out, "%s: %s\n", info.Path, info.Message)
+		return ExitError
+	}
+	dur := *info.Duration
+	line := fmt.Sprintf("%s: %.3fs", info.Path, dur)
+	if info.Width > 0 && info.Height > 0 {
+		line += fmt.Sprintf(" %dx%d", info.Width, info.Height)
+	}
+	if info.FPS > 0 {
+		line += fmt.Sprintf(" @%vfps", info.FPS)
+	}
+	if info.FrameCount > 0 {
+		line += fmt.Sprintf(" %d frames", info.FrameCount)
+	}
+	if info.Codec != "" {
+		line += " codec=" + info.Codec
+	}
+	if info.HasAudio {
+		line += " audio=yes"
+	} else {
+		line += " audio=no"
+	}
+	fmt.Fprintln(e.out, line)
+	return ExitOK
+}
+
+// timelineBeats analyses a source's tempo/beat grid (and maps it onto a clip when
+// given a timeline path + --clip).
+func timelineBeats(e *env, args []string) int {
+	fs := newFlagSet("timeline beats")
+	srcFlag := fs.String("src", "", "audio/video file to analyse (default: the clip's own source)")
+	clipFlag := fs.String("clip", "", "map the beats onto this clip's timeline window")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	var clip *timeline.Clip
+	var baseDir string
+	src := strings.TrimSpace(*srcFlag)
+	if len(rest) == 1 {
+		file, _, lerr := timeline.ResolveSource(rest[0])
+		if lerr != nil {
+			fmt.Fprintln(e.err, lerr)
+			return ExitError
+		}
+		baseDir = filepath.Dir(file)
+		if *clipFlag != "" {
+			doc, _, lerr := timeline.Load(rest[0])
+			if lerr != nil {
+				fmt.Fprintln(e.err, lerr)
+				return ExitError
+			}
+			for ti := range doc.Tracks {
+				for ci := range doc.Tracks[ti].Clips {
+					if doc.Tracks[ti].Clips[ci].ID == *clipFlag {
+						c := doc.Tracks[ti].Clips[ci]
+						clip = &c
+					}
+				}
+			}
+			if clip == nil {
+				fmt.Fprintf(e.err, "no clip %s in %s\n", *clipFlag, rest[0])
+				return ExitError
+			}
+			if src == "" {
+				src = clip.Src
+			}
+		}
+	}
+	if src == "" {
+		fmt.Fprintln(e.err, "usage: vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]")
+		return ExitUsage
+	}
+	path := timeline.ResolveSrc(baseDir, src)
+	if abs, aerr := filepath.Abs(path); aerr == nil {
+		path = abs
+	}
+	host, herr := render.New()
+	if herr != nil {
+		fmt.Fprintln(e.err, "beats need the browser audio decoder:", herr)
+		return ExitCapability
+	}
+	defer host.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	levels, lerr := timeline.AudioLevels(ctx, host, path, 0.01)
+	if lerr != nil {
+		fmt.Fprintln(e.err, lerr)
+		return ExitError
+	}
+	analysis := timeline.AnalyzeBeats(levels.RMS, timeline.BeatAnalyzeOptions{BucketSeconds: levels.BucketSeconds})
+	if clip != nil {
+		analysis = timeline.ClipBeatsOf(clip.At, clip.In, clip.For, timeline.ClipSpeed(clip), analysis)
+	}
+	if *asJSON {
+		data, _ := json.Marshal(analysis)
+		payload := map[string]any{}
+		_ = json.Unmarshal(data, &payload)
+		_ = writeJSON(e.out, "vivat.cli-timeline-beats@1", payload)
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "bpm=%.0f confidence=%.2f duration=%.2fs onsets=%d beats=%d downbeats=%d\n",
+		analysis.BPM, analysis.Confidence, analysis.Duration, len(analysis.Onsets), len(analysis.Beats), len(analysis.Downbeats))
+	if len(analysis.Downbeats) > 0 {
+		parts := make([]string, 0, min(12, len(analysis.Downbeats)))
+		for i, t := range analysis.Downbeats {
+			if i >= 12 {
+				break
+			}
+			parts = append(parts, fmt.Sprintf("%.2fs", t))
+		}
+		fmt.Fprintln(e.out, "downbeats:", strings.Join(parts, " "))
+	}
 	return ExitOK
 }

@@ -159,6 +159,7 @@ type Overlay struct {
 	Volume    *float64       `json:"volume,omitempty"`
 	Muted     bool           `json:"muted,omitempty"`
 	Animation map[string]any `json:"animation,omitempty"` // {preset, inDuration?, outDuration?}
+	Frame     map[string]any `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
 }
 
 // ResolveSource resolves a timeline source argument: a directory holding
@@ -428,6 +429,9 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			}
 			if ov.Animation != nil {
 				item["animation"] = ov.Animation
+			}
+			if ov.Frame != nil {
+				item["frame"] = ov.Frame
 			}
 			out = append(out, item)
 		}

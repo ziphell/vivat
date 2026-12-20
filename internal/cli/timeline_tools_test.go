@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,5 +97,79 @@ func TestTimelineToolsCLI(t *testing.T) {
 	}
 	if st, err := os.Stat(filepath.Join(dir, "timeline-three.js")); err != nil || st.Size() < 1000 {
 		t.Fatalf("three runtime file: %v", err)
+	}
+}
+
+func writeBeatWAV(t *testing.T, path string) {
+	t.Helper()
+	const sr = 44100.0
+	const seconds = 4.0
+	n := int(seconds * sr)
+	buf := make([]byte, 0, 44+n*2)
+	put32 := func(v uint32) { buf = append(buf, byte(v), byte(v>>8), byte(v>>16), byte(v>>24)) }
+	put16 := func(v uint16) { buf = append(buf, byte(v), byte(v>>8)) }
+	buf = append(buf, []byte("RIFF")...)
+	put32(uint32(36 + n*2))
+	buf = append(buf, []byte("WAVEfmt ")...)
+	put32(16)
+	put16(1)
+	put16(1)
+	put32(uint32(sr))
+	put32(uint32(sr * 2))
+	put16(2)
+	put16(16)
+	buf = append(buf, []byte("data")...)
+	put32(uint32(n * 2))
+	for i := 0; i < n; i++ {
+		tm := float64(i) / sr
+		phase := math.Mod(tm, 0.5)
+		amp := 0.0005
+		if phase < 0.2 {
+			amp = 0.9 * math.Exp(-phase*25)
+		}
+		v := int16(amp * 32767 * math.Sin(2*math.Pi*880*tm))
+		put16(uint16(v))
+	}
+	if err := os.WriteFile(path, buf, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTimelineProbeAndBeatsCLI(t *testing.T) {
+	wav := filepath.Join(t.TempDir(), "beat.wav")
+	writeBeatWAV(t, wav)
+	var out, errb bytes.Buffer
+	if code := run([]string{"timeline", "probe", wav, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("probe: %d %s", code, errb.String())
+	}
+	var probe struct {
+		Format   string   `json:"format"`
+		Duration *float64 `json:"duration"`
+		HasAudio bool     `json:"hasAudio"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &probe); err != nil || probe.Format != "vivat.cli-timeline-probe@1" || probe.Duration == nil || math.Abs(*probe.Duration-4.0) > 0.05 || !probe.HasAudio {
+		t.Fatalf("probe payload = %s (%v)", out.String(), err)
+	}
+	out.Reset()
+	errb.Reset()
+	code := run([]string{"timeline", "beats", "--src", wav, "--json"}, &out, &errb)
+	if code == ExitCapability {
+		t.Skip("no Chromium for beats:", errb.String())
+	}
+	if code != ExitOK {
+		t.Fatalf("beats: %d %s", code, errb.String())
+	}
+	var beats struct {
+		Format    string  `json:"format"`
+		BPM       float64 `json:"bpm"`
+		Onsets    []any   `json:"onsets"`
+		Beats     []any   `json:"beats"`
+		Downbeats []any   `json:"downbeats"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &beats); err != nil || beats.Format != "vivat.cli-timeline-beats@1" {
+		t.Fatalf("beats payload = %s (%v)", out.String(), err)
+	}
+	if beats.BPM < 110 || beats.BPM > 130 || len(beats.Beats) < 5 || len(beats.Downbeats) < 1 {
+		t.Fatalf("beats = %+v", beats)
 	}
 }

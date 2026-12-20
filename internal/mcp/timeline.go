@@ -70,6 +70,20 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineStoryboardMCP(ctx, path, args)
 	case "export":
 		return timelineExportMCP(ctx, path, args)
+	case "probe":
+		src := strings.TrimSpace(argString(args, "src"))
+		if src == "" {
+			return timelineText(map[string]any{"ok": false, "error": "probe needs src (a media file)"}, true)
+		}
+		info := timeline.ProbeResolved(filepath.Dir(path), src)
+		fields := map[string]any{}
+		if data, merr := json.Marshal(info); merr == nil {
+			_ = json.Unmarshal(data, &fields)
+		}
+		fields["ok"] = info.Duration != nil
+		return timelineText(fields, info.Duration == nil)
+	case "beats":
+		return timelineBeatsMCP(path, args)
 	case "check", "validate":
 		report := timeline.CheckFile(path)
 		fields := map[string]any{}
@@ -88,7 +102,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	case "srt_export":
 		return timelineSRTExportMCP(path)
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats)", action)}, true)
 	}
 }
 
@@ -151,7 +165,9 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 			}, true)
 		}
 	}
-	next, notes, err := timeline.Apply(doc, ops)
+	applyOpts, closeHost := timeline.ApplyServices(filepath.Dir(file))
+	defer closeHost()
+	next, notes, err := timeline.ApplyWithOptions(doc, ops, applyOpts)
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error(), "revision": doc.Revision}, true)
 	}
@@ -463,4 +479,54 @@ func timelineSRTExportMCP(path string) ([]map[string]any, bool) {
 		{"type": "text", "text": text},
 		assetLinkBlock(asset, ".srt", fmt.Sprintf("vivat subtitles (SRT, %d cues)", len(cues)), len(srt)),
 	}, false
+}
+
+func timelineBeatsMCP(path string, args map[string]any) ([]map[string]any, bool) {
+	baseDir := filepath.Dir(path)
+	doc, _, err := timeline.Load(path)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	baseDir = timeline.SourceDir(path)
+	clipID := argString(args, "clip")
+	src := strings.TrimSpace(argString(args, "src"))
+	var clip *timeline.Clip
+	if clipID != "" {
+		for ti := range doc.Tracks {
+			for ci := range doc.Tracks[ti].Clips {
+				if doc.Tracks[ti].Clips[ci].ID == clipID {
+					c := doc.Tracks[ti].Clips[ci]
+					clip = &c
+				}
+			}
+		}
+		if clip == nil {
+			return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("no clip %s in %s", clipID, path)}, true)
+		}
+		if src == "" {
+			src = clip.Src
+		}
+	}
+	if src == "" {
+		return timelineText(map[string]any{"ok": false, "error": "beats needs src (a media file) or clip (with path)"}, true)
+	}
+	host, herr := newRenderHost()
+	if herr != nil {
+		return timelineText(map[string]any{"ok": false, "error": "beats need the browser audio decoder: " + herr.Error()}, true)
+	}
+	defer host.Close()
+	levels, lerr := timeline.AudioLevels(context.Background(), host, timeline.ResolveSrc(baseDir, src), 0.01)
+	if lerr != nil {
+		return timelineText(map[string]any{"ok": false, "error": lerr.Error()}, true)
+	}
+	analysis := timeline.AnalyzeBeats(levels.RMS, timeline.BeatAnalyzeOptions{BucketSeconds: levels.BucketSeconds})
+	if clip != nil {
+		analysis = timeline.ClipBeatsOf(clip.At, clip.In, clip.For, timeline.ClipSpeed(clip), analysis)
+	}
+	fields := map[string]any{}
+	if data, merr := json.Marshal(analysis); merr == nil {
+		_ = json.Unmarshal(data, &fields)
+	}
+	fields["ok"] = true
+	return timelineText(fields, false)
 }

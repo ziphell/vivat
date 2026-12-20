@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Timeline tool surface, second batch (completes the Craft timeline_tool ops):
+  - `internal/timeline/probe.go`: Go container probe — mp4/mov (mvhd/tkhd/mdhd/hdlr/stsd/stts:
+    duration, width, height, fps, frame count, codec, audio), webm/mkv (EBML Info/Tracks),
+    wav, mp3 (Xing/Info or bitrate estimate). `vivat timeline probe <file> [--json]`, MCP `probe`.
+  - `internal/timeline/audio_levels.go`: RMS envelope via headless Chromium WebAudio
+    (`AudioLevels`, `ApplyServices` builds ApplyOptions with BaseDir/Probe/AudioLevels lazily).
+  - `internal/timeline/beats.go`: `AnalyzeBeats` (onsets, tempo vote, beat grid, downbeats,
+    confidence), `BeatTimes`, `CutPointsFromBeats` (beats|downbeats|segments), `ClipBeatsOf`
+    (speed-aware mapping), `ArrangeOnCutPoints` (skip/shorten/walk|hold), `DuckingEnvelope` +
+    `DuckingPresets`. CLI `vivat timeline beats --src <file> | <timeline> --clip <id> [--json]`,
+    MCP `beats`.
+  - ops: `auto_edit` (beats/downbeats/segments, sources as paths or {src,duration}, min/max
+    clip, totalDuration, inPoint, replace), `cut_on_beats` (beats|downbeats|onsets),
+    `apply_ducking` (preset/threshold/reduction/attack/release/holdTime), `detach_audio`,
+    `set_clip_animation` (9 presets → keyframes), `set_overlay_frame` (media frame
+    width/color/radius; TLML frame-*); `add_clip` may omit duration when a probe is available.
+    `ApplyWithOptions(doc, ops, ApplyOptions{BaseDir, Probe, AudioLevels})`; CLI/MCP/server
+    apply use `ApplyServices`.
+  - `timeline vocabulary` moved these ops into `ops` and lists `notPorted` (motion/shape items,
+    templates, fonts, voice, subtitles --auto, fcpxml, jianying/otio, motion components).
+  - tests: probe_beats_test.go (synthetic wav/mp4, beat analysis, arrangement, ducking envelope,
+    Chromium WebAudio decode), ops_batch2_test.go, CLI probe/beats test.
+
 - Timeline agent tool surface ported from Craft's `timeline_tool` (frontend is preview-only):
   - TLML model/parser/printer now covers the Craft vocabulary: track id/lang/muted/solo/locked/
     hidden/style, clip volume/muted/fade/blend/crop/effect(+regions)/audio-effect/automation/

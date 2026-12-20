@@ -72,10 +72,25 @@ func opMap(op Op, key string) (map[string]any, bool) {
 	return nil, false
 }
 
+// ApplyOptions carries the optional host services some ops need: resolving
+// relative paths against the timeline directory, probing media durations
+// (auto_edit, add_clip without a duration) and decoding audio levels
+// (cut_on_beats, apply_ducking).
+type ApplyOptions struct {
+	BaseDir     string
+	Probe       func(path string) SourceInfo
+	AudioLevels func(path string, bucketSeconds float64) (*AudioLevelsResult, error)
+}
+
 // Apply runs a batch of operations on a copy of doc, bumps the revision and
 // returns the new document. It is all-or-nothing: the first failing op aborts
 // the batch and doc is untouched.
 func Apply(doc *Document, ops []Op) (*Document, []string, error) {
+	return ApplyWithOptions(doc, ops, ApplyOptions{})
+}
+
+// ApplyWithOptions is Apply with host services available to the file/audio ops.
+func ApplyWithOptions(doc *Document, ops []Op, opts ApplyOptions) (*Document, []string, error) {
 	if len(ops) == 0 {
 		return nil, nil, errors.New("no operations given")
 	}
@@ -96,7 +111,7 @@ func Apply(doc *Document, ops []Op) (*Document, []string, error) {
 		if name == "" {
 			return nil, nil, fmt.Errorf("operation %d: missing op name", i+1)
 		}
-		if err := applyOne(&next, name, op, &notes); err != nil {
+		if err := applyOne(&next, name, op, &notes, opts); err != nil {
 			return nil, nil, fmt.Errorf("operation %d (%s): %w", i+1, name, err)
 		}
 	}
@@ -107,7 +122,7 @@ func Apply(doc *Document, ops []Op) (*Document, []string, error) {
 	return &next, notes, nil
 }
 
-func applyOne(doc *Document, name string, op Op, notes *[]string) error {
+func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOptions) error {
 	switch name {
 	case "add_track":
 		return opAddTrack(doc, op, notes)
@@ -116,7 +131,7 @@ func applyOne(doc *Document, name string, op Op, notes *[]string) error {
 	case "move_track":
 		return opMoveTrack(doc, op)
 	case "add_clip":
-		return opAddClip(doc, op, notes)
+		return opAddClipWithOptions(doc, op, notes, opts)
 	case "move_clip":
 		return opMoveClip(doc, op)
 	case "trim_clip":
@@ -219,8 +234,18 @@ func applyOne(doc *Document, name string, op Op, notes *[]string) error {
 		return opUpdateClipMarker(doc, op)
 	case "remove_clip_marker":
 		return opRemoveClipMarker(doc, op)
-	case "apply_ducking", "cut_on_beats", "auto_edit", "detach_audio", "set_clip_animation", "set_overlay_frame":
-		return fmt.Errorf("op %q needs an audio decoder / arrangement engine that is not ported yet", name)
+	case "cut_on_beats":
+		return opCutOnBeats(doc, op, opts)
+	case "apply_ducking":
+		return opApplyDucking(doc, op, opts)
+	case "auto_edit":
+		return opAutoEdit(doc, op, notes, opts)
+	case "detach_audio":
+		return opDetachAudio(doc, op, notes)
+	case "set_clip_animation":
+		return opSetClipAnimation(doc, op)
+	case "set_overlay_frame":
+		return opSetOverlayFrame(doc, op)
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
@@ -423,11 +448,32 @@ func nextID(used map[string]bool, prefix string) string {
 }
 
 func opAddClip(doc *Document, op Op, notes *[]string) error {
+	return opAddClipWithOptions(doc, op, notes, ApplyOptions{})
+}
+
+func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptions) error {
 	src, ok := opString(op, "src")
 	if !ok {
 		return errors.New("src is required")
 	}
 	dur, ok := opFloatAlias(op, "for", "duration")
+	inProbe, hasIn := opFloat(op, "in")
+	if (!ok || dur <= 0) && opts.Probe != nil {
+		probe := opts.Probe(resolveOpPath(opts, src))
+		length := SourceDuration(probe)
+		if length <= 0 {
+			msg := "add_clip needs a duration in seconds"
+			if probe.Message != "" {
+				msg = "add_clip could not read how long " + src + " is: " + probe.Message
+			}
+			return errors.New(msg)
+		}
+		if !hasIn {
+			inProbe = 0
+		}
+		dur = length - inProbe
+		ok = dur >= minClip
+	}
 	if !ok || dur <= 0 {
 		return errors.New("for (duration) is required and must be > 0")
 	}

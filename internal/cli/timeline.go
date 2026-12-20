@@ -26,7 +26,9 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
        vivat timeline check <dir|index.tlml.html> [--json]
        vivat timeline vocabulary [--json]
-       vivat timeline preview <dir|index.tlml.html> [--json]`
+       vivat timeline preview <dir|index.tlml.html> [--json]
+       vivat timeline probe <file> [--json]
+       vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -54,6 +56,10 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineVocabulary(e, args[1:])
 	case "preview":
 		return timelinePreview(e, args[1:])
+	case "probe":
+		return timelineProbe(e, args[1:])
+	case "beats":
+		return timelineBeats(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage
@@ -284,7 +290,9 @@ func timelineApply(e *env, args []string) int {
 			return ExitUsage
 		}
 	}
-	next, notes, err := timeline.Apply(doc, ops)
+	applyOpts, closeHost := timeline.ApplyServices(filepath.Dir(file))
+	defer closeHost()
+	next, notes, err := timeline.ApplyWithOptions(doc, ops, applyOpts)
 	if err != nil {
 		msg := err.Error()
 		if *asJSON {

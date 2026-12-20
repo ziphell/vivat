@@ -1084,6 +1084,31 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 			ov.Animation = animation
 		}
 	}
+	{
+		var width, radius float64
+		color := ""
+		hasFrame := false
+		if v, ok := node.attrs["frame-width"]; ok && strings.TrimSpace(v) != "" {
+			f, err := parseNumberValue(v)
+			if err != nil || f < 0 {
+				return ov, fmt.Errorf("%s frame-width: %q is invalid", node.name, v)
+			}
+			width, hasFrame = f, true
+		}
+		if v, ok := node.attrs["frame-radius"]; ok && strings.TrimSpace(v) != "" {
+			f, err := parseNumberValue(v)
+			if err != nil || f < 0 {
+				return ov, fmt.Errorf("%s frame-radius: %q is invalid", node.name, v)
+			}
+			radius = f
+		}
+		if v, ok := node.attrs["frame-color"]; ok && strings.TrimSpace(v) != "" {
+			color = strings.TrimSpace(v)
+		}
+		if hasFrame && width > 0 && kind == "media" {
+			ov.Frame = map[string]any{"width": width, "color": defaultString(color, "#ffffff"), "radius": radius}
+		}
+	}
 	box := &Box{X: 0, Y: 0, W: 0, H: 0}
 	hasBox := false
 	for attr, key := range map[string]*float64{"x": &box.X, "y": &box.Y, "w": &box.W, "h": &box.H} {
@@ -1102,18 +1127,14 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 	ov.Style = readStyleAttrs(node.attrs)
 	for name := range node.attrs {
 		switch name {
-		case "id", "at", "for", "in", "opacity", "preset", "src", "x", "y", "w", "h", "blend", "volume", "muted", "animation", "animation-in", "animation-out":
+		case "id", "at", "for", "in", "opacity", "preset", "src", "x", "y", "w", "h", "blend", "volume", "muted", "animation", "animation-in", "animation-out",
+			"frame-width", "frame-color", "frame-radius":
 			continue
 		default:
 			if isStyleAttr(name) {
 				continue
 			}
-			switch name {
-			case "frame-width", "frame-color", "frame-radius":
-				p.warnf("%s: attribute %q is ignored", node.name, name)
-			default:
-				return ov, fmt.Errorf("unknown attribute %q on <%s>", name, node.name)
-			}
+			return ov, fmt.Errorf("unknown attribute %q on <%s>", name, node.name)
 		}
 	}
 	if len(node.children) > 0 {
@@ -1887,6 +1908,17 @@ func printOverlay(ov Overlay, trackKind string) string {
 		}
 		if v, ok := ov.Animation["outDuration"]; ok {
 			push("animation-out", formatTimeValue(toFloat(v)))
+		}
+	}
+	if ov.Frame != nil {
+		if v, ok := toNumber(ov.Frame["width"]); ok {
+			push("frame-width", trimFloat(v))
+		}
+		if c, ok := ov.Frame["color"].(string); ok && c != "" {
+			push("frame-color", c)
+		}
+		if v, ok := toNumber(ov.Frame["radius"]); ok && v != 0 {
+			push("frame-radius", trimFloat(v))
 		}
 	}
 	attrs = append(attrs, styleAttrPairs(ov.Style)...)

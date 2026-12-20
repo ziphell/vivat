@@ -200,6 +200,9 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		if result.Reasoning != "" {
 			fields["reasoning"] = result.Reasoning
 		}
+		if result.Transcription != nil {
+			fields["transcription"] = result.Transcription
+		}
 	}
 	if err != nil {
 		fields["error"] = err.Error()

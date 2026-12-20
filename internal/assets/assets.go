@@ -72,7 +72,7 @@ func MediaTypeFromMime(mime string) string {
 		return "video"
 	case strings.HasPrefix(mime, "audio/"):
 		return "audio"
-	case strings.HasPrefix(mime, "text/"):
+	case strings.HasPrefix(mime, "text/"), mime == "application/x-subrip", mime == "application/srt":
 		return "text"
 	default:
 		return "other"

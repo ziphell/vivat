@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+- Subtitles / SRT:
+  - `internal/subtitles`: SubRip parser/formatter (BOM, CRLF, optional index, `.`/`,`
+    milliseconds, MM:SS form, positioning suffixes; format normalizes negative starts,
+    non-positive durations and blank lines; `PlainText` / `SingleLine` helpers).
+  - `gen transcription` no longer drops its result: protocol transcription segments become
+    `Result.Transcription` (JSON `transcription`), plain text (`text`), and an **SRT asset**
+    (`application/x-subrip`, mediaType text) stored in the asset library; CLI
+    `vivat gen transcription --srt subs.srt` also writes the SRT file; MCP `vivat_generate`
+    returns `transcription`. Asset MIME tables know `.srt` / `ExtForMime`.
+  - Timeline bridge (`internal/timeline/srt.go`): `ImportCues` (append caption overlays
+    `cue_N` preset `subtitle` to the first caption track, creating one; offset in ms, replace,
+    text flattened to one line, revision +1, input doc untouched) and `ExportCues`
+    (caption overlays sorted by start → cues).
+  - CLI: `vivat timeline srt import <dir> <file.srt|asset:<id>|-> [--offset s] [--replace]
+    [--preset] [--expected-revision N] [--dry-run] [--json]` and `vivat timeline srt export
+    <dir> [--out subs.srt] [--json]`.
+  - MCP `vivat_timeline`: actions `srt_import` (`srt` text / `srt_path` / `asset`, `offset`,
+    `replace`, `preset`, `expected_revision`, `dry_run`) and `srt_export` (stores the SRT as
+    an asset, returns its id/path + file:// resource_link).
+  - tests: `internal/subtitles`, `internal/timeline/srt_test.go`,
+    `internal/gen/transcription_test.go`, `internal/cli/timeline_srt_test.go`,
+    `internal/mcp/timeline_srt_test.go`.
+
 - Doubao TTS preset voice catalogs embedded and browsable (`internal/voices`, `vivat voices`,
   MCP `vivat_voices`): **tts-2.0** — 466 voices (seed-tts-2.0; also the Seed Audio 1.5
   `speaker://<id>` presets; includes the `ICL_uranus_*_tob` set), **tts-3.0** — 69 voices

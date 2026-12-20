@@ -150,10 +150,12 @@ func Catalog() []Tool {
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
-				"action=export renders the whole cut to mp4 / webm / mp3 (WebCodecs, stored as a video/audio asset). " +
+				"action=export renders the whole cut to mp4 / webm / mp3 (WebCodecs, stored as a video/audio asset); " +
+				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
+				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export"}, "description": "what to do"},
+				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export"}, "description": "what to do"},
 				"path":              str("timeline directory (containing index.tlml.html) or path to the source file"),
 				"ops":               map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision": intProp("for apply: abort unless the file is at this revision"),
@@ -169,6 +171,12 @@ func Catalog() []Tool {
 				"quality":           map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
 				"video_bitrate":     intProp("for export: video bitrate in bits per second (overrides quality)"),
 				"audio_only":        boolProp("for export: render audio only"),
+				"srt":               str("for srt_import: SRT document text"),
+				"srt_path":          str("for srt_import: path to an .srt file on disk"),
+				"asset":             str("for srt_import: id of an SRT asset already in the local library (asset_…)"),
+				"offset":            map[string]any{"type": "number", "description": "for srt_import: shift every cue by this many seconds (may be negative)"},
+				"replace":           boolProp("for srt_import: remove existing caption overlays before importing"),
+				"preset":            str("for srt_import: caption overlay preset (default subtitle)"),
 			}, "action", "path"),
 		},
 		{

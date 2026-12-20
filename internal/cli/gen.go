@@ -16,6 +16,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
 func capabilityForGenKind(kind string) (protocol.Capability, bool) {
@@ -59,6 +60,7 @@ func cmdGen(e *env, args []string) int {
 	generateAudio := fs.Bool("generate-audio", false, "generate audio track (video)")
 	watermark := fs.Bool("watermark", false, "request watermark (where supported)")
 	dryRun := fs.Bool("dry-run", false, "print the outgoing request plan and exit")
+	srtOut := fs.String("srt", "", "write a transcription result as an SRT file to this path")
 	asJSON := fs.Bool("json", false, "JSON output")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
@@ -180,6 +182,27 @@ func cmdGen(e *env, args []string) int {
 		}
 		return ExitOK
 	}
+	if *srtOut != "" {
+		var writeErr error
+		if result.Transcription == nil {
+			writeErr = fmt.Errorf("--srt: this result has no transcription")
+		} else {
+			cues := make([]subtitles.Cue, 0, len(result.Transcription.Segments))
+			for _, seg := range result.Transcription.Segments {
+				cues = append(cues, subtitles.Cue{StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text})
+			}
+			srt := subtitles.FormatSRT(cues)
+			if srt == "" {
+				writeErr = fmt.Errorf("--srt: the transcription has no timed segments to write")
+			} else {
+				writeErr = os.WriteFile(*srtOut, []byte(srt), 0o644)
+			}
+		}
+		if writeErr != nil {
+			fmt.Fprintln(e.err, writeErr)
+			return ExitError
+		}
+	}
 	if *asJSON {
 		payload := map[string]any{
 			"status": string(result.Status),
@@ -191,6 +214,12 @@ func cmdGen(e *env, args []string) int {
 		}
 		if result.Reasoning != "" {
 			payload["reasoning"] = result.Reasoning
+		}
+		if result.Transcription != nil {
+			payload["transcription"] = result.Transcription
+		}
+		if *srtOut != "" {
+			payload["srt"] = *srtOut
 		}
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
@@ -206,6 +235,9 @@ func cmdGen(e *env, args []string) int {
 	}
 	for _, a := range result.Assets {
 		fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+	}
+	if *srtOut != "" {
+		fmt.Fprintf(e.out, "srt: %s\n", *srtOut)
 	}
 	if len(result.Assets) > 0 {
 		fmt.Fprintf(e.out, "next: vivat asset get %s --out <file>\n", result.Assets[0].ID)

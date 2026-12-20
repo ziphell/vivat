@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
 // Request is one normalized generation request (already resolved to a
@@ -71,9 +72,13 @@ type Result struct {
 	Plan   *Plan           `json:"plan,omitempty"`
 	Usage  map[string]any  `json:"usage,omitempty"`
 	DryRun bool            `json:"dryRun,omitempty"`
-	// Text is the model output for text capability requests.
+	// Text is the model output for text capability requests (and the plain
+	// transcript for transcription requests).
 	Text      string `json:"text,omitempty"`
 	Reasoning string `json:"reasoning,omitempty"`
+	// Transcription is the timed transcript of a transcription request; its
+	// segments are also stored as an SRT asset (assets.MimeSRT).
+	Transcription *protocol.TranscriptionResult `json:"transcription,omitempty"`
 }
 
 // LoadAdapter loads the bundled protocol manifest for protocolID and returns
@@ -485,6 +490,8 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 		return nil
 	}
+	var transcription *protocol.TranscriptionResult
+	transcriptText := ""
 	if outcome.Result != nil {
 		for _, group := range [][]protocol.MediaReference{outcome.Result.Images, outcome.Result.Videos, outcome.Result.Audios} {
 			if err := store(group); err != nil {
@@ -500,12 +507,31 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			}
 			stored = append(stored, asset)
 		}
+		if tr := outcome.Result.Transcription; tr != nil {
+			transcription = tr
+			cues := make([]subtitles.Cue, 0, len(tr.Segments))
+			for _, seg := range tr.Segments {
+				cues = append(cues, subtitles.Cue{StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text})
+			}
+			transcriptText = subtitles.PlainText(cues)
+			if srt := subtitles.FormatSRT(cues); srt != "" {
+				asset, err := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
+				if err != nil {
+					finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+					return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+				}
+				stored = append(stored, asset)
+			}
+		}
 	}
 	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
-	out := &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage}
+	out := &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning
+	}
+	if out.Text == "" {
+		out.Text = transcriptText
 	}
 	return out, nil
 }

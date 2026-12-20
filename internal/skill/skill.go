@@ -50,6 +50,8 @@ vivat gen audio --provider sep --model doubao-seed-audio-1-5-261128 --audio-ref 
 vivat gen audio --provider dou2 --model seed-tts-2.0 --prompt "你好" --extra audioVoice=zh_female_vv_uranus_bigtts   # Doubao TTS 2.0 (doubao-voice-tts-2-0)
 vivat gen audio --provider dou3 --model doubao-seed-tts-3.0 --prompt "你好" --extra audioVoice=multi_female_tuanzi_v3_uranus_bigtts   # Doubao TTS 3.0 (doubao-voice-tts-3-0)
 
+vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> --srt subs.srt   # ASR → transcript + SRT asset (+ --srt file)
+
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
@@ -63,6 +65,9 @@ vivat timeline apply cut --ops @ops.json --dry-run --json   # diff without writi
 vivat timeline snapshot cut --at 1.5 --out frame.jpg       # one frame → asset
 vivat timeline storyboard cut --every 1 --out sheet.png    # contact sheet
 vivat timeline export cut --out film.mp4                   # mp4 / webm / mp3 → video asset
+vivat timeline srt import cut subs.srt --offset 0.5        # SRT → caption cues (preset=subtitle; burned into snapshot/export)
+vivat timeline srt import cut asset:asset_<id> --replace   # replace existing caption cues from an SRT asset
+vivat timeline srt export cut --out subs.srt               # caption track → SRT (stdout without --out)
 «««
 
 The timeline is rendered by the system Chromium (WebCodecs). If no browser resolves,
@@ -147,6 +152,17 @@ Plain TTS is «doubao-voice-tts-2-0» / «-2-0-async» (resource seed-tts-2.0, v
 «doubao-voice-tts-3-0» (doubao-seed-tts-3.0, same «extra.audioVoice» → path {voice_id}); preset voice ids come from
 «vivat voices list --family tts-2.0|tts-3.0» (2.0: 466 incl. the Seed Audio 1.5 speaker:// presets; 3.0: 69
 «multi_*_v3_uranus_bigtts»), MCP tool «vivat_voices» does the same. Cloned/custom voice ids also work and are not listed.
+
+Transcription and subtitles: «vivat gen transcription --audio-ref <audio|asset:<id>>» (openai-transcription /
+whisper-cpp-transcription / volcengine-transcription / minimax-transcription) returns the timed segments
+in «transcription», plain text in «text», and stores the transcript as an SRT asset
+(«application/x-subrip», mediaType text; «--srt file.srt» also writes it locally). SRT ↔ timeline:
+«vivat timeline srt import <cut> <file.srt|asset:<id>|-> [--offset seconds] [--replace] [--preset subtitle]
+[--expected-revision N] [--dry-run]» adds caption overlays (ids «cue_N», flattened to one line, revision +1,
+same diff/guard as apply) and «vivat timeline srt export <cut> [--out file.srt]» writes the caption track
+back to SRT. MCP: «vivat_timeline» actions «srt_import» ({srt | srt_path | asset, offset, replace, preset,
+expected_revision, dry_run}) and «srt_export» (returns the SRT as an asset + file:// resource_link).
+Captions are burned into snapshot/storyboard/export frames through the caption track.
 
 «vivat_timeline» «snapshot» / «storyboard» / «export» answer with
 a text JSON block (carries «asset» and «path») plus a «resource_link» content block whose

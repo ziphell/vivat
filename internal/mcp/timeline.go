@@ -3,7 +3,9 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -59,8 +62,12 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineStoryboardMCP(ctx, path, args)
 	case "export":
 		return timelineExportMCP(ctx, path, args)
+	case "srt_import", "srt_add":
+		return timelineSRTImportMCP(path, args)
+	case "srt_export":
+		return timelineSRTExportMCP(path)
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export)", action)}, true)
 	}
 }
 
@@ -308,5 +315,131 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	return []map[string]any{
 		{"type": "text", "text": text},
 		assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image)),
+	}, false
+}
+
+// srtFromArgs reads SRT text for srt_import from inline `srt`, a file path
+// (`srt_path`), or an asset library id (`asset`, with or without asset:).
+func srtFromArgs(args map[string]any) (string, error) {
+	if text := argString(args, "srt"); strings.TrimSpace(text) != "" {
+		return text, nil
+	}
+	if path := strings.TrimSpace(argString(args, "srt_path")); path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
+	if id := strings.TrimSpace(argString(args, "asset")); id != "" {
+		id = strings.TrimPrefix(id, "asset:")
+		data, err := assets.NewStore(config.Home()).Read(id)
+		if err != nil {
+			return "", err
+		}
+		return string(data), nil
+	}
+	return "", errors.New("srt (text), srt_path or asset is required for action srt_import")
+}
+
+func timelineSRTImportMCP(path string, args map[string]any) ([]map[string]any, bool) {
+	file, _, err := timeline.ResolveSource(path)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	info, err := os.Stat(file)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	before, err := os.ReadFile(file)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	doc, warnings, err := timeline.ParseTLML(string(before))
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	if _, has := args["expected_revision"]; has {
+		expected := argInt(args, "expected_revision")
+		if doc.Revision != expected {
+			return timelineText(map[string]any{
+				"ok": false, "error": fmt.Sprintf("revision conflict: %s is at revision %d, expected %d (re-read state and retry)", file, doc.Revision, expected),
+				"revision": doc.Revision, "expectedRevision": expected,
+			}, true)
+		}
+	}
+	srtText, err := srtFromArgs(args)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	cues, err := subtitles.ParseSRT(srtText)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	if len(cues) == 0 {
+		return timelineText(map[string]any{"ok": false, "error": "no subtitle cues found"}, true)
+	}
+	next, notes, err := timeline.ImportCues(doc, cues, timeline.ImportCuesOptions{
+		OffsetMs: int64(math.Round(argFloat(args, "offset", 0) * 1000)),
+		Replace:  argBool(args, "replace"),
+		Preset:   argString(args, "preset"),
+	})
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error(), "revision": doc.Revision}, true)
+	}
+	after := timeline.PrintTLML(next)
+	diff := timeline.DiffLines(string(before), after)
+	dryRun := argBool(args, "dry_run")
+	written := false
+	if !dryRun {
+		if err := os.WriteFile(file, []byte(after), info.Mode().Perm()); err != nil {
+			return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+		}
+		written = true
+	}
+	fields := map[string]any{
+		"ok":               true,
+		"path":             file,
+		"cues":             len(cues),
+		"notes":            notes,
+		"previousRevision": doc.Revision,
+		"revision":         next.Revision,
+		"dryRun":           dryRun,
+		"written":          written,
+		"changed":          diff != "",
+	}
+	if diff != "" {
+		fields["diff"] = diff
+	}
+	if len(warnings) > 0 {
+		fields["warnings"] = warnings
+	}
+	return timelineText(fields, false)
+}
+
+func timelineSRTExportMCP(path string) ([]map[string]any, bool) {
+	doc, warnings, err := timeline.Load(path)
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	cues := timeline.ExportCues(doc)
+	srt := subtitles.FormatSRT(cues)
+	if srt == "" {
+		return timelineText(map[string]any{"ok": false, "error": "timeline has no caption overlays to export"}, true)
+	}
+	asset, err := assets.NewStore(config.Home()).PutBytes([]byte(srt), assets.MimeSRT, assets.Source{Kind: "subtitle"})
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	fields := map[string]any{
+		"ok": true, "count": len(cues), "cues": cues, "asset": asset, "path": assetFilePath(asset.ID),
+	}
+	if len(warnings) > 0 {
+		fields["warnings"] = warnings
+	}
+	text := jsonPayload("vivat.mcp-timeline@1", fields)
+	return []map[string]any{
+		{"type": "text", "text": text},
+		assetLinkBlock(asset, ".srt", fmt.Sprintf("vivat subtitles (SRT, %d cues)", len(cues)), len(srt)),
 	}, false
 }

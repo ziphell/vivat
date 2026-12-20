@@ -6,6 +6,9 @@ import (
 	"strings"
 )
 
+// MimeSRT is the MIME type vivat uses for SubRip subtitle assets.
+const MimeSRT = "application/x-subrip"
+
 var extMime = map[string]string{
 	".png":  "image/png",
 	".jpg":  "image/jpeg",
@@ -29,6 +32,7 @@ var extMime = map[string]string{
 	".txt":  "text/plain",
 	".md":   "text/markdown",
 	".json": "application/json",
+	".srt":  "application/x-subrip",
 	".html": "text/html",
 	".pdf":  "application/pdf",
 }
@@ -98,6 +102,8 @@ func ExtForMime(mimeType string) string {
 		return ".ogg"
 	case "text/plain":
 		return ".txt"
+	case "application/x-subrip", "text/srt", "application/srt":
+		return ".srt"
 	default:
 		return ""
 	}

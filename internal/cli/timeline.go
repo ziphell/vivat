@@ -21,7 +21,9 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
-       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]`
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]
+       vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
+       vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -41,6 +43,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineExport(e, args[1:])
 	case "snapshot", "shot":
 		return timelineSnapshot(e, args[1:])
+	case "srt", "subtitle", "subtitles":
+		return timelineSRT(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage

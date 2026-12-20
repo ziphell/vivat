@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
-	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -53,13 +52,8 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 	if err != nil {
 		return protocol.MediaReference{}, err
 	}
-	mimeType := mime.TypeByExtension(strings.ToLower(filepath.Ext(value)))
-	if idx := strings.Index(mimeType, ";"); idx >= 0 {
-		mimeType = mimeType[:idx]
-	}
-	if mimeType == "" {
-		mimeType = http.DetectContentType(data)
-	}
+	head := data[:min(len(data), 512)]
+	mimeType := assets.GuessMime("", head, value)
 	sum := sha256.Sum256(data)
 	return protocol.MediaReference{
 		Kind:     kind,

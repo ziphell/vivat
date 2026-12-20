@@ -51,6 +51,8 @@ vivat gen audio --provider dou2 --model seed-tts-2.0 --prompt "你好" --extra a
 vivat gen audio --provider dou3 --model doubao-seed-tts-3.0 --prompt "你好" --extra audioVoice=multi_female_tuanzi_v3_uranus_bigtts   # Doubao TTS 3.0 (doubao-voice-tts-3-0)
 
 vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> --srt subs.srt   # ASR → transcript + SRT asset (+ --srt file)
+vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en   # Seed Audio 1.5 video dubbing (auto translate + dub)
+vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref asset:<video> --srt-ref asset:<srt> --opt volcengine-ark-video-dubbing.target_language=ja   # dub by a target-language SRT (SRT materialized to an OSS URL)
 
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
@@ -164,6 +166,18 @@ same diff/guard as apply) and «vivat timeline srt export <cut> [--out file.srt]
 back to SRT. MCP: «vivat_timeline» actions «srt_import» ({srt | srt_path | asset, offset, replace, preset,
 expected_revision, dry_run}) and «srt_export» (returns the SRT as an asset + file:// resource_link).
 Captions are burned into snapshot/storyboard/export frames through the caption track.
+
+Video dubbing (视频翻配) is Seed Audio 1.5 on Ark, protocol «volcengine-ark-video-dubbing» (capability video):
+«--video-ref» takes the video to dub (or «asset:<id>»), «--opt volcengine-ark-video-dubbing.target_language=<lang>»
+is required (zh/en/ja/ko/de/fr/pt-BR/th/id/vi/ms/fil/it/ru/nl/pl/tr/sv/es-ES/es-MX/ar/pt-PT/fi/da/no/cs/hu/el/ro/hi);
+without «--srt-ref» the model auto-translates and dubs the source speech; with «--srt-ref <file|asset:<id>|URL>»
+(«srt_refs» in MCP) it skips translation and voices the subtitle text and timeline exactly (UTF-8 SRT, monotonic,
+≤15 s per cue, must be a URL — the protocol requires public media URLs, so a local/asset video and SRT are
+materialized to object storage on demand, i.e. storage.oss must be configured). Prompt, image refs and audio refs
+are rejected. Options: dialogue_enhancement off|low|medium|high, glossaries [{source,target}] (mutually exclusive
+with --srt-ref), include (default video_url + subtitles.srt + subtitles_source.srt), output_format. Outputs are
+stored as assets: the dubbed video, the dubbed audio, and the translated / source SRT files
+(application/x-subrip). Audio separation is «volcengine-ark-audio-separate» (one --audio-ref → up to 6 tracks).
 
 Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
 «vivat asset url <asset_<id>> [--json]» (MCP «vivat_asset {action:"url", id}») uploads the asset blob on

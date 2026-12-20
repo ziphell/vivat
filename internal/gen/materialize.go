@@ -29,7 +29,7 @@ func countInlineRefs(groups ...[]protocol.MediaReference) int {
 // URL are left alone. It mutates req in place; the caller rebuilds the
 // generation request from it afterwards.
 func materializeRefs(ctx context.Context, up *materialize.Uploader, req *Request) error {
-	for _, group := range []*[]protocol.MediaReference{&req.Images, &req.Videos, &req.Audios} {
+	for _, group := range []*[]protocol.MediaReference{&req.Images, &req.Videos, &req.Audios, &req.Subtitles} {
 		for i := range *group {
 			ref := &(*group)[i]
 			if t, _ := ref.Metadata[protocol.MediaTransportKey].(string); t != "" && t != protocol.MediaTransportURL {

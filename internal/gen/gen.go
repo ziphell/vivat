@@ -26,14 +26,18 @@ import (
 // Request is one normalized generation request (already resolved to a
 // provider instance and model id).
 type Request struct {
-	Capability      protocol.Capability
-	ProviderID      string
-	Model           string
-	Prompt          string
-	Instructions    string
-	Images          []protocol.MediaReference
-	Videos          []protocol.MediaReference
-	Audios          []protocol.MediaReference
+	Capability   protocol.Capability
+	ProviderID   string
+	Model        string
+	Prompt       string
+	Instructions string
+	Images       []protocol.MediaReference
+	Videos       []protocol.MediaReference
+	Audios       []protocol.MediaReference
+	// Subtitles carries text-style references (SRT subtitle files). They follow
+	// the same transport decisions as media: protocols that require public URLs
+	// get them materialized to object storage on demand.
+	Subtitles       []protocol.MediaReference
 	AspectRatio     string
 	Resolution      string
 	Quality         string
@@ -239,6 +243,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		Images:          withKind(req.Images, "image"),
 		Videos:          withKind(req.Videos, "video"),
 		Audios:          withKind(req.Audios, "audio"),
+		Subtitles:       withKind(req.Subtitles, "subtitle"),
 		AspectRatio:     req.AspectRatio,
 		Resolution:      req.Resolution,
 		Quality:         req.Quality,
@@ -250,6 +255,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		Extra:           req.Extra,
 		BaseURL:         baseURL,
 		InterfaceType:   adapter.Metadata().ID,
+		DryRun:          req.DryRun,
 		Output: protocol.OutputOptions{
 			Count:         req.ImageCount,
 			Duration:      req.Duration,
@@ -337,7 +343,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		kind string
 		refs []protocol.MediaReference
 	}{
-		{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios},
+		{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios}, {"subtitle", req.Subtitles},
 	} {
 		for i := range group.refs {
 			ref := &group.refs[i]
@@ -351,9 +357,10 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 	}
 	inlineByKind := map[string]int{
-		"image": countInlineRefs(req.Images),
-		"video": countInlineRefs(req.Videos),
-		"audio": countInlineRefs(req.Audios),
+		"image":    countInlineRefs(req.Images),
+		"video":    countInlineRefs(req.Videos),
+		"audio":    countInlineRefs(req.Audios),
+		"subtitle": countInlineRefs(req.Subtitles),
 	}
 	urlInline := 0
 	for _, kind := range protocol.MediaKinds {
@@ -416,7 +423,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			kind string
 			refs []protocol.MediaReference
 		}{
-			{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios},
+			{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios}, {"subtitle", req.Subtitles},
 		} {
 			if transports[group.kind] != protocol.MediaTransportUpload || len(group.refs) == 0 {
 				continue
@@ -473,13 +480,17 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 
 	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID}
 	stored := make([]assets.Asset, 0, 4)
-	store := func(refs []protocol.MediaReference) error {
+	// store downloads one media group into the asset library. preferDeclared
+	// makes ref.MIMEType win over the HTTP Content-Type — subtitle downloads
+	// often come back as text/plain while the protocol mapping already knows
+	// the file is an SRT (application/x-subrip).
+	store := func(refs []protocol.MediaReference, preferDeclared bool) error {
 		for _, ref := range refs {
 			data, mimeType, err := h.ReferenceBytes(ctx, ref)
 			if err != nil {
 				return err
 			}
-			if mimeType == "" {
+			if (preferDeclared && ref.MIMEType != "") || mimeType == "" {
 				mimeType = ref.MIMEType
 			}
 			asset, err := assetStore.PutBytes(data, mimeType, src)
@@ -494,10 +505,14 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	transcriptText := ""
 	if outcome.Result != nil {
 		for _, group := range [][]protocol.MediaReference{outcome.Result.Images, outcome.Result.Videos, outcome.Result.Audios} {
-			if err := store(group); err != nil {
+			if err := store(group, false); err != nil {
 				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
 				return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
 			}
+		}
+		if err := store(outcome.Result.Subtitles, true); err != nil {
+			finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+			return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
 		}
 		if outcome.Result.Text != "" {
 			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)

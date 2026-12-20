@@ -80,6 +80,7 @@ type ManifestResponse struct {
 	Images        any                    `json:"images,omitempty"`
 	Videos        any                    `json:"videos,omitempty"`
 	Audios        any                    `json:"audios,omitempty"`
+	Subtitles     any                    `json:"subtitles,omitempty"`
 	Usage         any                    `json:"usage,omitempty"`
 	Transcription *ManifestTranscription `json:"transcription,omitempty"`
 }

@@ -434,6 +434,11 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	subtitleRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "srt_refs"), "subtitle")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	providerID, modelID, err := gen.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -457,6 +462,7 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		Images:          imageRefs,
 		Videos:          videoRefs,
 		Audios:          audioRefs,
+		Subtitles:       subtitleRefs,
 		AspectRatio:     argString(args, "aspect_ratio"),
 		Resolution:      argString(args, "resolution"),
 		Quality:         argString(args, "quality"),

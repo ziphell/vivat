@@ -152,6 +152,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
+	subtitleRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "srt_refs"), "subtitle")
+	if err != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
+	}
 	providerID, modelID, err := gen.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
@@ -165,6 +169,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Images:          imageRefs,
 		Videos:          videoRefs,
 		Audios:          audioRefs,
+		Subtitles:       subtitleRefs,
 		AspectRatio:     argString(args, "aspect_ratio"),
 		Resolution:      argString(args, "resolution"),
 		Quality:         argString(args, "quality"),

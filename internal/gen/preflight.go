@@ -26,7 +26,7 @@ func inlinePayloadUsage(req Request, transports map[string]string) (int64, map[s
 	groups := []struct {
 		kind string
 		refs []protocol.MediaReference
-	}{{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios}}
+	}{{"image", req.Images}, {"video", req.Videos}, {"audio", req.Audios}, {"subtitle", req.Subtitles}}
 	for _, group := range groups {
 		if transports[group.kind] != protocol.MediaTransportInline {
 			continue

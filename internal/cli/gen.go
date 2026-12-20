@@ -65,10 +65,12 @@ func cmdGen(e *env, args []string) int {
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
-	var refs, videoRefs, audioRefs, opts, extras stringList
+	var refs, videoRefs, audioRefs, srtRefs, opts, extras stringList
 	fs.Var(&refs, "ref", "image reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&videoRefs, "video-ref", "video reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&audioRefs, "audio-ref", "audio reference: path | URL | asset:<id> (repeatable)")
+	fs.Var(&srtRefs, "srt-ref", "subtitle reference (SRT): path | URL | asset:<id> (repeatable; materialized to a public URL for protocols that need it)")
+	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
 	fs.Var(&extras, "extra", "request extra k=v (repeatable)")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -106,6 +108,11 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	subtitleRefList, err := gen.ResolveMediaRefs(srtRefs, "subtitle")
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
 	providerOptions, err := parseProviderOptions(opts)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -136,6 +143,7 @@ func cmdGen(e *env, args []string) int {
 		Images:          imageRefs,
 		Videos:          videoRefList,
 		Audios:          audioRefList,
+		Subtitles:       subtitleRefList,
 		AspectRatio:     strings.TrimSpace(*aspectRatio),
 		Resolution:      strings.TrimSpace(*resolution),
 		Quality:         strings.TrimSpace(*quality),

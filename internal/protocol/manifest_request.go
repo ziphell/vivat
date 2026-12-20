@@ -335,6 +335,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"images":          manifestMediaValues(request.Images),
 		"videos":          manifestMediaValues(request.Videos),
 		"audios":          manifestMediaValues(request.Audios),
+		"subtitles":       manifestMediaValues(request.Subtitles),
 		"imageCount":      request.ImageCount,
 		"duration":        request.Duration,
 		"aspectRatio":     request.AspectRatio,
@@ -346,6 +347,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"output":          outputValue,
 		"providerOptions": providerOptionsValue,
 		"extra":           request.Extra,
+		"dryRun":          request.DryRun,
 	}
 }
 

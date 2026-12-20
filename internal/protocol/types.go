@@ -95,6 +95,7 @@ type GenerationRequest struct {
 	Images          []MediaReference          `json:"images,omitempty"`
 	Videos          []MediaReference          `json:"videos,omitempty"`
 	Audios          []MediaReference          `json:"audios,omitempty"`
+	Subtitles       []MediaReference          `json:"subtitles,omitempty"`
 	Duration        int                       `json:"duration,omitempty"`
 	AspectRatio     string                    `json:"aspectRatio,omitempty"`
 	Resolution      string                    `json:"resolution,omitempty"`
@@ -114,8 +115,11 @@ type GenerationRequest struct {
 	// 不序列化、不进供应商 body。
 	BaseURL string `json:"-"`
 	// LinePath 是宿主/插件解析后的创建端点路径（如 /v1/messages），仅供宿主判断线格式。
-	LinePath string         `json:"-"`
-	Extra    map[string]any `json:"extra,omitempty"`
+	LinePath string `json:"-"`
+	// DryRun marks a planning-only build: validation may accept references that
+	// would be materialized (object storage upload) before a real send.
+	DryRun bool           `json:"-"`
+	Extra  map[string]any `json:"extra,omitempty"`
 }
 
 type RequestContext struct {
@@ -179,6 +183,7 @@ type Result struct {
 	Images        []MediaReference     `json:"images,omitempty"`
 	Videos        []MediaReference     `json:"videos,omitempty"`
 	Audios        []MediaReference     `json:"audios,omitempty"`
+	Subtitles     []MediaReference     `json:"subtitles,omitempty"`
 	Text          string               `json:"text,omitempty"`
 	Reasoning     string               `json:"reasoning,omitempty"`
 	Usage         map[string]any       `json:"usage,omitempty"`

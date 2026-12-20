@@ -458,7 +458,7 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 		}
 		return nil
 	}
-	for _, items := range [][]protocol.MediaReference{request.Images, request.Videos, request.Audios, request.Inputs} {
+	for _, items := range [][]protocol.MediaReference{request.Images, request.Videos, request.Audios, request.Subtitles, request.Inputs} {
 		if err := assign(items); err != nil {
 			return err
 		}

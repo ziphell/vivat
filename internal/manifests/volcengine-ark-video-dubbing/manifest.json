@@ -1,0 +1,444 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "volcengine-ark-video-dubbing",
+  "name": "火山方舟 Seed Audio 1.5 视频翻配",
+  "version": "1.0.0",
+  "author": "vivat",
+  "description": "火山方舟 Seed Audio 1.5（doubao-seed-audio-1-5-261128）视频翻配：输入 1 段视频（+ 可选目标语言 SRT），返回翻配后的视频、配音音频与字幕（自动翻译配音或按字幕逐句配音）。",
+  "documentation": "# 火山方舟 Seed Audio 1.5 视频翻配（video dubbing）\n\nSeed Audio 1.5（`doubao-seed-audio-1-5-261128`）的**视频翻配**任务，capability: `video`。\n输入 1 段视频，返回翻配后的视频、配音音频和字幕文件（同步返回 URL，24 小时内下载，vivat 会立刻入库）。\n\n- 创建：`POST https://ark.cn-beijing.volces.com/api/v3/contents/generations`（同步），`Authorization: Bearer <ARK_API_KEY>`。\n- 任务形态（与文生音频 / 分轨 / 多模态参考生音频互斥）：`content` 里只有一个 `{\"type\":\"video_url\",\"video_url\":{\"url\":…},\"role\":\"dubbing_video\"}`；\n  **不接受文本提示词、参考图片、参考音频**（传了会被校验拒绝）。\n- 两种翻配方式：\n  - **自动翻译配音**（默认）：只传视频 + `target_language`，模型先翻译源视频语音再按译文配音。\n  - **按目标语言字幕配音**：加 `--srt-ref <SRT>`（`custom_subtitle`），模型跳过翻译，严格按字幕文本与时间轴配音。\n    字幕必须 UTF-8 SRT、时间轴递增、无负值/重叠、不得超出视频时长、单句 ≤ 15 秒；**必须是 URL**（HTTP(S) 或 TOS URI，不接受 Base64）——\n    vivat 的 `requiresPublicUrl` 会把你给的字幕自动物化到对象存储（`--srt-ref asset:<srt资产>` / 本地 .srt 都行），也可以直接传公网 URL。\n    传了自定义字幕就不会再返回字幕文件；且与 `glossaries` 互斥。\n- 输入视频：mp4 / mov，4–360 秒，360p–1080p，宽高比 0.4–2.5，帧率 12–60，HTTP(S) ≤ 200 MB（TOS ≤ 1 GB）；地址必须是公网 HTTP(S) URL 或 `tos://` ——\n  本地视频 / 资产同样由 `requiresPublicUrl` 按需物化到对象存储（需要配置 `storage.oss`）。\n- 参数（`--opt volcengine-ark-video-dubbing.<key>=<value>`）：\n  - `target_language`（必填）：zh、en、ja、ko、de、fr、pt-BR、th、id、vi、ms、fil、it、ru、nl、pl、tr、sv、es-ES、es-MX、ar、pt-PT、fi、da、no、cs、hu、el、ro、hi；\n  - `dialogue_enhancement`：off（默认）| low | medium | high —— 人声增强（压低背景音，不额外计费）；\n  - `glossaries`：术语/热词数组（≤20，`[{\"source\":\"火山方舟\",\"target\":\"ModelArk\"}]`；热词 source=target 可省 target），与自定义字幕互斥；\n  - `include`：附加产物，默认 `[\"video_url\",\"subtitles.srt\",\"subtitles_source.srt\"]`，可选 `subtitles.jsonl` / `subtitles_source.jsonl`；\n  - `output_format`：wav（默认）| mp3 | pcm | ogg_opus。\n  - `audio_config`（语速/音量/音调）对视频翻配不支持，本协议不发送。\n- 返回：`content.video_url`（翻配后视频）、`content.audios[]`（配音音频）、`content.subtitles[]`（译文 SRT）、`content.subtitles_source[]`（原文 SRT）、`usage`。\n  vivat 把视频、音频、字幕全部下载入库：字幕资产 mime 为 `application/x-subrip`（译文 role=translated、原文 role=source），可直接 `vivat timeline srt import`。\n\n示例：\n```bash\n# 自动翻译配音：本地视频 → OSS 链接 → 英语配音视频\nvivat gen video --provider ark --model doubao-seed-audio-1-5-261128 \\\n  --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en\n\n# 按定稿 SRT 翻配（SRT 资产自动物化为 OSS 链接）\nvivat gen video --provider ark --model doubao-seed-audio-1-5-261128 \\\n  --video-ref asset:<video_asset> --srt-ref asset:<srt_asset> \\\n  --opt volcengine-ark-video-dubbing.target_language=ja \\\n  --opt volcengine-ark-video-dubbing.dialogue_enhancement=medium\n```\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "volcengine-ark-video-dubbing",
+        "label": "火山方舟视频翻配（Seed Audio 1.5）",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://ark.cn-beijing.volces.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "doubao-seed-audio-1-5-261128（或其 Endpoint ID）。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": true,
+            "mapping": "content[type=video_url,role=dubbing_video]",
+            "description": "待翻配视频（mp4/mov，4–360s，≤200MB HTTP URL 或 TOS URI；本地视频/资产会物化到对象存储）。"
+          },
+          {
+            "name": "subtitles",
+            "type": "media[]",
+            "required": false,
+            "mapping": "dubbing_config.custom_subtitle",
+            "description": "自定义目标语言 SRT（最多 1 份）。传入后跳过自动翻译，按字幕文本与时间轴配音；必须可被上游以 URL 获取（本地/资产 SRT 会自动物化到对象存储）；与 glossaries 互斥。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "volcengine-ark-video-dubbing.{target_language, dialogue_enhancement, glossaries, include, output_format}。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "视频翻配需要且仅需要 1 段待翻配视频（--video-ref <视频URL|asset:<id>|本地文件>）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$in": [
+                    {
+                      "$first": {
+                        "$split": [
+                          {
+                            "$ref": "request.videos.0.value"
+                          },
+                          ":"
+                        ]
+                      }
+                    },
+                    [
+                      "http",
+                      "https",
+                      "tos"
+                    ]
+                  ]
+                },
+                {
+                  "$ref": "request.dryRun"
+                }
+              ]
+            },
+            "message": "视频翻配的视频地址必须是公网 HTTP(S) URL 或 TOS URI（本地视频/资产在 requiresPublicUrl 下会先物化到对象存储）"
+          },
+          {
+            "assert": {
+              "$not": {
+                "$ref": "request.prompt"
+              }
+            },
+            "message": "Seed Audio 1.5 视频翻配不接受文本提示词（--prompt）"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Seed Audio 1.5 视频翻配不支持参考图片（--ref）"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "Seed Audio 1.5 视频翻配不支持参考音频（--audio-ref）"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.subtitles"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "视频翻配最多传入 1 份自定义字幕（--srt-ref）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.subtitles"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$in": [
+                    {
+                      "$first": {
+                        "$split": [
+                          {
+                            "$ref": "request.subtitles.0.value"
+                          },
+                          ":"
+                        ]
+                      }
+                    },
+                    [
+                      "http",
+                      "https",
+                      "tos"
+                    ]
+                  ]
+                },
+                {
+                  "$ref": "request.dryRun"
+                }
+              ]
+            },
+            "message": "自定义字幕地址必须是公网 HTTP(S) URL 或 TOS URI（本地/资产 SRT 在 requiresPublicUrl 下会先物化到对象存储）"
+          },
+          {
+            "assert": {
+              "$ref": "request.providerOptions.volcengine-ark-video-dubbing.target_language"
+            },
+            "message": "视频翻配需要 --opt volcengine-ark-video-dubbing.target_language=<lang>（30 种语言：zh、en、ja、ko…）"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.providerOptions.volcengine-ark-video-dubbing.target_language"
+                },
+                [
+                  "zh",
+                  "en",
+                  "ja",
+                  "ko",
+                  "de",
+                  "fr",
+                  "pt-BR",
+                  "th",
+                  "id",
+                  "vi",
+                  "ms",
+                  "fil",
+                  "it",
+                  "ru",
+                  "nl",
+                  "pl",
+                  "tr",
+                  "sv",
+                  "es-ES",
+                  "es-MX",
+                  "ar",
+                  "pt-PT",
+                  "fi",
+                  "da",
+                  "no",
+                  "cs",
+                  "hu",
+                  "el",
+                  "ro",
+                  "hi"
+                ]
+              ]
+            },
+            "message": "target_language 不在 Seed Audio 1.5 视频翻配支持的 30 种语言内（zh、en、ja、ko、de、fr、pt-BR、th、id、vi、ms、fil、it、ru、nl、pl、tr、sv、es-ES、es-MX、ar、pt-PT、fi、da、no、cs、hu、el、ro、hi）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.subtitles"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.volcengine-ark-video-dubbing.glossaries"
+                  }
+                }
+              ]
+            },
+            "message": "自定义字幕（--srt-ref / custom_subtitle）与 glossaries 互斥，不能同时传入"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v3/contents/generations",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "content": [
+              {
+                "type": "video_url",
+                "video_url": {
+                  "url": {
+                    "$ref": "request.videos.0.value"
+                  }
+                },
+                "role": "dubbing_video"
+              }
+            ],
+            "dubbing_config": {
+              "target_language": {
+                "$ref": "request.providerOptions.volcengine-ark-video-dubbing.target_language"
+              },
+              "custom_subtitle": {
+                "$omitEmpty": {
+                  "$if": {
+                    "condition": {
+                      "$ref": "request.subtitles.0.value"
+                    },
+                    "then": {
+                      "format": "srt",
+                      "url": {
+                        "$ref": "request.subtitles.0.value"
+                      }
+                    },
+                    "else": null
+                  }
+                }
+              },
+              "dialogue_enhancement": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.volcengine-ark-video-dubbing.dialogue_enhancement"
+                }
+              },
+              "glossaries": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.volcengine-ark-video-dubbing.glossaries"
+                }
+              }
+            },
+            "include": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.volcengine-ark-video-dubbing.include"
+                },
+                [
+                  "video_url",
+                  "subtitles.srt",
+                  "subtitles_source.srt"
+                ]
+              ]
+            },
+            "output_format": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.volcengine-ark-video-dubbing.output_format"
+              }
+            },
+            "watermark": false
+          }
+        },
+        "response": {
+          "status": "succeeded",
+          "videos": {
+            "$ref": "response.content.video_url"
+          },
+          "audios": {
+            "$ref": "response.content.audios"
+          },
+          "subtitles": {
+            "$concatArrays": [
+              {
+                "$map": {
+                  "from": {
+                    "$ref": "response.content.subtitles"
+                  },
+                  "as": "s",
+                  "in": {
+                    "url": {
+                      "$ref": "s.url"
+                    },
+                    "mimeType": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "s.format"
+                            },
+                            "srt"
+                          ]
+                        },
+                        "then": "application/x-subrip",
+                        "else": "application/x-ndjson"
+                      }
+                    },
+                    "name": {
+                      "$concat": [
+                        "subtitles.",
+                        {
+                          "$ref": "s.format"
+                        }
+                      ]
+                    },
+                    "role": "translated"
+                  }
+                }
+              },
+              {
+                "$map": {
+                  "from": {
+                    "$ref": "response.content.subtitles_source"
+                  },
+                  "as": "s",
+                  "in": {
+                    "url": {
+                      "$ref": "s.url"
+                    },
+                    "mimeType": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$ref": "s.format"
+                            },
+                            "srt"
+                          ]
+                        },
+                        "then": "application/x-subrip",
+                        "else": "application/x-ndjson"
+                      }
+                    },
+                    "name": {
+                      "$concat": [
+                        "subtitles_source.",
+                        {
+                          "$ref": "s.format"
+                        }
+                      ]
+                    },
+                    "role": "source"
+                  }
+                }
+              }
+            ]
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "error.code",
+            "error"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

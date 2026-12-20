@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- Seed Audio 1.5 **video dubbing** on Volcengine Ark (`volcengine-ark-video-dubbing`, capability video):
+  `POST /api/v3/contents/generations` with `content = [{type: video_url, role: dubbing_video,
+  video_url: {url}}]` and `dubbing_config {target_language, custom_subtitle:{format:"srt", url},
+  dialogue_enhancement, glossaries}`, `include` (default video_url + subtitles.srt +
+  subtitles_source.srt), `output_format`; prompt / image / audio refs rejected, target_language
+  (30 languages) validated locally, custom_subtitle and glossaries are mutually exclusive.
+  `requiresPublicMediaUrls` — local videos and SRTs are materialized to object storage on demand
+  (a custom subtitle is a URL for the API, never Base64). Response `content.video_url`,
+  `content.audios[]`, `content.subtitles[]` and `content.subtitles_source[]` are stored as
+  assets (dubbed video, dubbed audio, translated/source SRT as `application/x-subrip`; the
+  protocol-declared MIME wins over the download Content-Type).
+- Subtitle input pipeline: `GenerationRequest.Subtitles` / `Result.Subtitles` /
+  `ManifestResponse.subtitles`; "subtitle" joins the media transport kinds (inline/url/upload,
+  inline budget, dry-run notes); `vivat gen … --srt-ref <file|URL|asset:<id>>` (alias
+  `--subtitle-ref`), MCP `vivat_generate` `srt_refs`, server `/api/generate` `srt_refs`;
+  local `--srt-ref` files resolve to `application/x-subrip`; `request.dryRun` is exposed to
+  manifest validations so `--dry-run` works with local refs that would be materialized
+  (scheme checks accept them in planning only).
 - Asset → object-storage URL on demand (`materialize.Uploader.PublicAssetURL`, `vivat asset url
   <asset_id> [--json]`, MCP `vivat_asset {action:"url", id}`): any stored asset blob — SRT
   (`application/x-subrip` → `.srt`), text (`.txt`), JSON, images/video/audio — is uploaded to the

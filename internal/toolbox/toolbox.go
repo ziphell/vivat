@@ -52,7 +52,9 @@ func Catalog() []Tool {
 			Pack:  "generate",
 			Title: "Generate media",
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider " +
-				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`. " +
+				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`; " +
+				"transcription returns timed segments + an SRT asset; video dubbing (capability video, e.g. volcengine-ark-video-dubbing) takes " +
+				"video_refs + srt_refs (optional custom subtitle) + provider_options target_language and returns the dubbed video, audio and subtitle assets. " +
 				"Use dry_run=true to inspect the outgoing request without sending it.",
 			InputSchema: schema(object{
 				"capability":       map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
@@ -63,6 +65,7 @@ func Catalog() []Tool {
 				"image_refs":       arrOf("string", "image references: local path | URL | asset:<id>"),
 				"video_refs":       arrOf("string", "video references: local path | URL | asset:<id>"),
 				"audio_refs":       arrOf("string", "audio references: local path | URL | asset:<id>"),
+				"srt_refs":         arrOf("string", "subtitle references (SRT): local path | URL | asset:<id>; protocols that need public URLs (video dubbing) materialize them to object storage"),
 				"aspect_ratio":     str("aspect ratio, e.g. 16:9"),
 				"resolution":       str("resolution tier, e.g. 1080p / 2K"),
 				"quality":          str("quality tier"),

@@ -41,7 +41,7 @@ Overview · Generate · Assets · Tasks · Timeline · Config — every page cal
 cmd/vivat/               CLI entry point
 internal/cli/            command dispatch, JSON envelopes, doctor, protocol inspection
 internal/config/         ~/.vivat/config.json (+ VIVAT_HOME)
-internal/manifests/      embedded protocol manifests (122 plugins)
+internal/manifests/      embedded protocol manifests (123 plugins)
 internal/protocol/       manifest-driven protocol engine (expression eval, adapter, validation, response mapping)
 internal/storage/        object storage backends (aliyun / tencent / qiniu / volcengine TOS / S3)
 internal/providercatalog/  provider/model catalog seed + pricing helpers

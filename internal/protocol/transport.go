@@ -32,7 +32,9 @@ const MediaContentSHA256Key = "contentSha256"
 const MediaTransportKey = "mediaTransport"
 
 // MediaKinds lists the reference media kinds a transport decision is made for.
-var MediaKinds = []string{"image", "video", "audio"}
+// "subtitle" covers text-style references such as SRT files, which remote
+// APIs (video dubbing / translation) only accept as public URLs.
+var MediaKinds = []string{"image", "video", "audio", "subtitle"}
 
 // SupportsUpload reports whether the protocol declares a native upload for
 // the given media kind (ManifestUpload.Kinds).

@@ -1,6 +1,6 @@
 //go:build !windows
 
-package cli
+package exportjob
 
 import (
 	"errors"
@@ -11,7 +11,8 @@ func detachedSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{Setsid: true}
 }
 
-func processAlive(pid int) bool {
+// ProcessAlive reports whether the pid is a live process.
+func ProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

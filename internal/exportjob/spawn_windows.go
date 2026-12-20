@@ -1,6 +1,6 @@
 //go:build windows
 
-package cli
+package exportjob
 
 import (
 	"syscall"
@@ -13,7 +13,8 @@ func detachedSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x08000000, HideWindow: true}
 }
 
-func processAlive(pid int) bool {
+// ProcessAlive reports whether the pid is a live process.
+func ProcessAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

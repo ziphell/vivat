@@ -154,7 +154,7 @@ func Catalog() []Tool {
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
-				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; " +
+				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|completed|failed|cancelled with asset/out/bytes) and cancel=<id> stops one; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
 				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice and checks determinism); " +
@@ -173,6 +173,9 @@ func Catalog() []Tool {
 				"dry_run":           boolProp("for apply: compute the diff without writing the file"),
 				"label":             str("for apply: a short label for this batch (echoed in the reply)"),
 				"render":            boolProp("for check: draw sample frames twice and check determinism"),
+				"background":        boolProp("for export: start a background export job and return its id"),
+				"status":            str("for export: background job to read — a job id, or all"),
+				"cancel":            str("for export: background job id to cancel"),
 				"edge":              str("for snapshot with clip: first (default) or last frame"),
 				"width":             intProp("for export: output width in pixels (overrides the preset)"),
 				"height":            intProp("for export: output height in pixels (overrides the preset)"),

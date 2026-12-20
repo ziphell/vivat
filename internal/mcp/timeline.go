@@ -10,11 +10,13 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -420,6 +422,90 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 }
 
 func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
+	// background job queries / control under the same action
+	if raw, has := args["status"]; has {
+		target := "all"
+		if s, ok := raw.(string); ok && strings.TrimSpace(s) != "" {
+			target = strings.TrimSpace(s)
+		}
+		if target == "all" || target == "*" {
+			jobs, jerr := exportjob.List()
+			if jerr != nil {
+				return timelineText(map[string]any{"ok": false, "error": jerr.Error()}, true)
+			}
+			return timelineText(map[string]any{"ok": true, "count": len(jobs), "jobs": jobs}, false)
+		}
+		job, jerr := exportjob.Get(target)
+		if jerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": jerr.Error()}, true)
+		}
+		return timelineText(map[string]any{"ok": true, "job": job}, false)
+	}
+	if cancel := strings.TrimSpace(argString(args, "cancel")); cancel != "" {
+		job, cerr := exportjob.Cancel(cancel)
+		if cerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": cerr.Error()}, true)
+		}
+		return timelineText(map[string]any{"ok": true, "job": job}, false)
+	}
+	if argBool(args, "background") {
+		presetID := strings.ToLower(strings.TrimSpace(argString(args, "preset")))
+		if strings.Contains(presetID, ",") {
+			return timelineText(map[string]any{"ok": false, "error": "background export takes one preset per call"}, true)
+		}
+		if presetID == "" {
+			presetID = "project"
+		}
+		if _, ok := timeline.FindExportPreset(presetID); !ok {
+			ids := make([]string, 0)
+			for _, p := range timeline.ExportPresets() {
+				ids = append(ids, p.ID)
+			}
+			return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown preset %q (choose: %s)", presetID, strings.Join(ids, ", "))}, true)
+		}
+		container := strings.ToLower(strings.TrimSpace(argString(args, "container")))
+		if container == "" {
+			container = "mp4"
+		}
+		if container != "mp4" && container != "webm" && container != "mp3" {
+			return timelineText(map[string]any{"ok": false, "error": "--container must be mp4, webm or mp3"}, true)
+		}
+		forwarded := make([]string, 0, 14)
+		if v := argInt(args, "width"); v > 0 {
+			forwarded = append(forwarded, "--width", fmt.Sprint(v))
+		}
+		if v := argInt(args, "height"); v > 0 {
+			forwarded = append(forwarded, "--height", fmt.Sprint(v))
+		}
+		if v := argFloat(args, "fps", 0); v > 0 {
+			forwarded = append(forwarded, "--fps", strconv.FormatFloat(v, 'f', -1, 64))
+		}
+		if v := argFloat(args, "bitrate", 0); v > 0 {
+			forwarded = append(forwarded, "--bitrate", strconv.FormatFloat(v, 'f', -1, 64))
+		}
+		if v := argInt(args, "video_bitrate"); v > 0 {
+			forwarded = append(forwarded, "--video-bitrate", fmt.Sprint(v))
+		}
+		if q := strings.TrimSpace(argString(args, "quality")); q != "" {
+			forwarded = append(forwarded, "--quality", q)
+		}
+		if argBool(args, "audio_only") {
+			forwarded = append(forwarded, "--audio-only")
+		}
+		_, hasFrom := args["from"]
+		_, hasTo := args["to"]
+		if hasFrom || hasTo {
+			forwarded = append(forwarded, "--from", strconv.FormatFloat(argFloat(args, "from", 0), 'f', -1, 64))
+			if hasTo {
+				forwarded = append(forwarded, "--to", strconv.FormatFloat(argFloat(args, "to", 0), 'f', -1, 64))
+			}
+		}
+		job, lerr := exportjob.Launch(path, presetID, container, forwarded, "")
+		if lerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": lerr.Error()}, true)
+		}
+		return timelineText(map[string]any{"ok": true, "job": job, "jobs": []any{job}, "count": 1}, false)
+	}
 	host, err := newRenderHost()
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)

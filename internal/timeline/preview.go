@@ -127,6 +127,6 @@ func Vocabulary() map[string]any {
 			"add_marker", "rename_marker", "remove_marker", "rename", "set_settings",
 			"auto_edit", "cut_on_beats", "apply_ducking", "detach_audio", "set_clip_animation", "set_overlay_animation", "set_overlay_frame",
 		},
-		"notPorted": []string{"jianying / jianying-otio export"},
+		"notPorted": []string{},
 	}
 }

@@ -32,6 +32,8 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline templates [--category <c>] [--json]
        vivat timeline fonts [--json]
        vivat timeline fcpxml <dir|index.tlml.html> [--out cut.fcpxml] [--json]
+       vivat timeline jianying <dir> [--flavor jianying|capcut] [--name <draft>] [--out <draft dir> | --install] [--json]
+       vivat timeline jianying-otio <dir> [--out cut.otioz] [--name <name>] [--cover <image>] [--json]
        vivat timeline components [dir] [--json]
        vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]
        vivat timeline subtitles <dir> --auto (--src <media> | --clip <id>) [--model <m>] [--language zh] [--preset name] [--track <caption track>] [--replace] [--json]
@@ -75,6 +77,10 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineFonts(e, args[1:])
 	case "fcpxml":
 		return timelineFcpxml(e, args[1:])
+	case "jianying":
+		return timelineJianying(e, args[1:])
+	case "jianying-otio", "jianying_otio":
+		return timelineJianyingOtio(e, args[1:])
 	case "voice":
 		return timelineVoice(e, args[1:])
 	case "components", "component":

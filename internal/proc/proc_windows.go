@@ -1,20 +1,20 @@
 //go:build windows
 
-package exportjob
+package proc
 
 import (
 	"syscall"
 	"unsafe"
 )
 
-// detachedSysProcAttr starts the helper process without a console and outside
-// the parent's process group so it survives the CLI exiting.
-func detachedSysProcAttr() *syscall.SysProcAttr {
+// DetachedSysProcAttr starts a helper without a console and outside the
+// parent's process group so it survives the parent exiting.
+func DetachedSysProcAttr() *syscall.SysProcAttr {
 	return &syscall.SysProcAttr{CreationFlags: 0x00000008 | 0x08000000, HideWindow: true}
 }
 
-// ProcessAlive reports whether the pid is a live process.
-func ProcessAlive(pid int) bool {
+// Alive reports whether the pid is a live process.
+func Alive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/proc"
 )
 
 // Executable resolves the CLI binary used for helper processes (tests may override).
@@ -27,6 +28,9 @@ var jobIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 func Dir() string {
 	return filepath.Join(config.Home(), "export-jobs")
 }
+
+// ProcessAlive reports whether a pid is a live process.
+func ProcessAlive(pid int) bool { return proc.Alive(pid) }
 
 // NewID returns a fresh job id.
 func NewID() string {
@@ -85,7 +89,7 @@ func Refresh(job map[string]any) map[string]any {
 		return job
 	}
 	pid, _ := job["pid"].(float64)
-	if pid > 0 && ProcessAlive(int(pid)) {
+	if pid > 0 && proc.Alive(int(pid)) {
 		return job
 	}
 	if pid <= 0 {
@@ -143,7 +147,7 @@ func Launch(dir, presetID, container string, forwarded []string, out string) (ma
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = os.Environ()
-	cmd.SysProcAttr = detachedSysProcAttr()
+	cmd.SysProcAttr = proc.DetachedSysProcAttr()
 	if serr := cmd.Start(); serr != nil {
 		_ = logFile.Close()
 		job["status"] = "failed"

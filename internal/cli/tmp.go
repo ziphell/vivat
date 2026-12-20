@@ -1,0 +1,246 @@
+package cli
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/config"
+)
+
+// vivatTmpRoot is the scratch root: $VIVAT_TMP when set, else $VIVAT_HOME/tmp.
+func vivatTmpRoot() string {
+	if v := strings.TrimSpace(os.Getenv("VIVAT_TMP")); v != "" {
+		return v
+	}
+	return filepath.Join(config.Home(), "tmp")
+}
+
+func newTmpRunDir() (string, error) {
+	root := vivatTmpRoot()
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return "", err
+	}
+	var b [3]byte
+	_, _ = rand.Read(b[:])
+	dir := filepath.Join(root, fmt.Sprintf("%d-%s", time.Now().UnixMilli(), hex.EncodeToString(b[:])))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// cmdTmp hands out a scratch directory for this run. Files there are
+// expendable: they are not in the asset library and `vivat storage gc` removes
+// runs older than its TTL. Promote something worth keeping with
+// `vivat asset add <file>` (or `vivat draft add <file>`).
+func cmdTmp(e *env, args []string) int {
+	fs := newFlagSet("tmp")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rootOnly := fs.Bool("root", false, "print the scratch root without creating a run directory")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintln(e.err, "usage: vivat tmp [--root] [--json]")
+		return ExitUsage
+	}
+	root := vivatTmpRoot()
+	path := root
+	if !*rootOnly {
+		dir, err := newTmpRunDir()
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		path = dir
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-tmp@1", map[string]any{
+			"ok": true, "path": path, "root": root, "ttl": "24h",
+			"note": "expendable scratch; run `vivat asset add <file>` to keep something",
+		})
+		return ExitOK
+	}
+	fmt.Fprintln(e.out, path)
+	return ExitOK
+}
+
+func dirSize(path string) int64 {
+	var total int64
+	_ = filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if info, ierr := d.Info(); ierr == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+func humanBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
+}
+
+func countEntries(dir, suffix string) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if entry.IsDir() || (suffix != "" && !strings.HasSuffix(entry.Name(), suffix)) {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
+// localStorageStats summarizes the local data directories for `storage status`.
+func localStorageStats() map[string]any {
+	home := config.Home()
+	assetsDir := filepath.Join(home, "assets", "blobs")
+	jobsDir := filepath.Join(home, "jobs")
+	exportDir := filepath.Join(home, "export-jobs")
+	tmpRoot := vivatTmpRoot()
+	runs, err := os.ReadDir(tmpRoot)
+	runCount := 0
+	if err == nil {
+		for _, entry := range runs {
+			if entry.IsDir() {
+				runCount++
+			}
+		}
+	}
+	return map[string]any{
+		"assets":          countEntries(filepath.Join(home, "assets", "meta"), ".json"),
+		"assetsBytes":     dirSize(assetsDir),
+		"jobs":            countEntries(jobsDir, ".json"),
+		"exportJobs":      countEntries(exportDir, ".json"),
+		"exportJobsBytes": dirSize(exportDir),
+		"tmpDir":          tmpRoot,
+		"tmpRuns":         runCount,
+		"tmpBytes":        dirSize(tmpRoot),
+	}
+}
+
+// gcLocal removes scratch runs and finished export-job records older than the
+// given ages. It never touches the asset library, jobs of running processes, or
+// anything a draft/timeline references.
+func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Duration) map[string]any {
+	tmpRoot := vivatTmpRoot()
+	removedTmp := make([]string, 0)
+	skippedTmp := 0
+	var freedTmp int64
+	if entries, err := os.ReadDir(tmpRoot); err == nil {
+		for _, entry := range entries {
+			path := filepath.Join(tmpRoot, entry.Name())
+			info, ierr := entry.Info()
+			if ierr != nil {
+				continue
+			}
+			if now.Sub(info.ModTime()) < tmpMaxAge {
+				skippedTmp++
+				continue
+			}
+			size := dirSize(path)
+			if !dryRun {
+				if rerr := os.RemoveAll(path); rerr != nil {
+					skippedTmp++
+					continue
+				}
+			}
+			removedTmp = append(removedTmp, path)
+			freedTmp += size
+		}
+	}
+
+	exportDir := filepath.Join(config.Home(), "export-jobs")
+	removedJobs := make([]string, 0)
+	skippedJobs := 0
+	var freedJobs int64
+	if entries, err := os.ReadDir(exportDir); err == nil {
+		jsonStems := map[string]bool{}
+		for _, entry := range entries {
+			if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".json") {
+				jsonStems[strings.TrimSuffix(entry.Name(), ".json")] = true
+			}
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			stem := name
+			if strings.HasSuffix(name, ".json") {
+				stem = strings.TrimSuffix(name, ".json")
+			} else if strings.HasSuffix(name, ".log") {
+				stem = strings.TrimSuffix(name, ".log")
+			} else {
+				continue
+			}
+			info, ierr := entry.Info()
+			if ierr != nil {
+				continue
+			}
+			path := filepath.Join(exportDir, name)
+			if strings.HasSuffix(name, ".json") {
+				job, lerr := loadExportJob(path)
+				if lerr == nil {
+					if status, _ := job["status"].(string); status == "running" {
+						skippedJobs++
+						continue
+					}
+					if refreshExportJob(job)["status"] == "running" {
+						skippedJobs++
+						continue
+					}
+				}
+			}
+			if now.Sub(info.ModTime()) < exportJobsMaxAge {
+				skippedJobs++
+				continue
+			}
+			size := info.Size()
+			if !dryRun {
+				if rerr := os.Remove(path); rerr != nil {
+					skippedJobs++
+					continue
+				}
+			}
+			freedJobs += size
+			if strings.HasSuffix(name, ".json") {
+				removedJobs = append(removedJobs, stem)
+			}
+			_ = jsonStems
+		}
+	}
+
+	return map[string]any{
+		"tmpDir":            tmpRoot,
+		"tmpRemoved":        removedTmp,
+		"tmpSkipped":        skippedTmp,
+		"tmpFreedBytes":     freedTmp,
+		"exportJobsRemoved": removedJobs,
+		"exportJobsSkipped": skippedJobs,
+		"exportJobsFreed":   freedJobs,
+	}
+}

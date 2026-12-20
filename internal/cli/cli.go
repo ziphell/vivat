@@ -72,6 +72,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdTimeline(e, args[1:])
 	case "storage":
 		return cmdStorage(e, args[1:])
+	case "draft":
+		return cmdDraft(e, args[1:])
+	case "tmp":
+		return cmdTmp(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
 	case "voices", "voice":
@@ -109,7 +113,9 @@ Core commands:
   mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, 剪映 draft/OTIO
-  storage status|gc [--dry-run]   Inspect the object-storage cache (materialized reference media) and expire objects past objectTtl
+  storage status|gc [--dry-run]   Local usage (assets/jobs/tmp/export-jobs) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records
+  draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
+  tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers

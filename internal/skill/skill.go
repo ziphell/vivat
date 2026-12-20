@@ -60,6 +60,18 @@ vivat asset get asset_<id> --out out.png
 vivat asset add ./ref.png --json               # import a local file into the library
 vivat asset url asset_<id> --json              # materialize any asset (SRT / text / image / …) to object storage on demand → fetchable URL
 
+# draft: an optional draft.json in a working directory — no global project, the directory is the context
+vivat draft init work --name cut
+vivat draft add work asset_<id> --role ref --select
+vivat draft add work ./notes.srt --role note     # plain files are imported into the asset library; the draft keeps no copies
+vivat draft add work cut/                        # a timeline directory (stored relative to the draft)
+vivat draft show work --json
+vivat draft pick work d2
+vivat draft rm work d2                           # removes the entry only; the asset stays in the library
+vivat tmp --json                                 # create an expendable scratch run dir ($VIVAT_HOME/tmp or $VIVAT_TMP)
+vivat storage status --json                      # local assets/jobs/export-jobs/tmp + object-storage cache
+vivat storage gc --dry-run                       # OSS expired objects + tmp runs >24h + finished export jobs >7d
+
 # timeline: a directory holding index.tlml.html (TLML timeline-source@1)
 vivat timeline create cut --width 1080 --height 1920 --fps 30
 vivat timeline state cut --json                # tracks, clip/overlay ids, revision, duration
@@ -140,8 +152,21 @@ this is how a third-party gateway that does not implement the upstream Files API
 library is the authority; bucket objects are a disposable cache: an expired entry is
 re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects (best
 effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»). «vivat storage status»
-lists the materialized objects and their expiry. Without native upload or storage, pass an
-http(s) URL yourself or the request is refused with a clear error. Provider-side upload ids
+lists the materialized objects and their expiry, together with a local section (assets, jobs,
+export-jobs, tmp runs and their sizes). «storage gc» also prunes locally: scratch runs under
+$VIVAT_HOME/tmp (or $VIVAT_TMP) older than «--tmp-max-age» (default 24h) and finished
+export-job records/logs older than «--export-jobs-max-age» (default 168h); running export jobs,
+generation jobs, assets and anything a draft or timeline references are never touched.
+Without native upload or storage, pass an
+http(s) URL yourself or the request is refused with a clear error. Drafts and scratch (no global project): there is no project/canvas registry — the working
+directory is the context, and external callers address work by path or asset/job/timeline ids.
+An optional «draft.json» (vivat draft init|show|add|pick|rm [dir]) lists entries with roles,
+notes and one selected item: asset ids, job ids, timeline directories (relative) or plain files
+(imported into the asset library when added — the draft stores no media copies). Removing an
+entry never deletes the asset. Scratch files get a home from «vivat tmp» (a fresh run directory
+under $VIVAT_HOME/tmp or $VIVAT_TMP); they are expendable and not referenced by drafts or
+timelines — promote one with «vivat asset add» when it should survive.
+Provider-side upload ids
 are cached per tenant — protocol + endpoint + a credential fingerprint (HMAC of the keys with a
 local salt, never the key itself; provider names are not part of it) — so the same asset is
 uploaded once per account and reused until the protocol's declared upload TTL runs out; rotating

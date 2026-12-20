@@ -9,7 +9,7 @@ import (
 )
 
 const storageUsage = `usage: vivat storage status [--json]
-       vivat storage gc [--dry-run] [--json]`
+       vivat storage gc [--dry-run] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]`
 
 func cmdStorage(e *env, args []string) int {
 	if len(args) == 0 {
@@ -38,15 +38,17 @@ func storageStatus(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	local := localStorageStats()
 	up, uerr := materialize.New(cfg)
 	if uerr != nil {
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-storage-status@1", map[string]any{
-				"configured": false, "reason": uerr.Error(),
+				"configured": false, "reason": uerr.Error(), "local": local,
 			})
 			return ExitOK
 		}
 		fmt.Fprintln(e.out, "object storage: not configured —", uerr)
+		printLocalStats(e, local)
 		return ExitOK
 	}
 	now := time.Now()
@@ -89,6 +91,7 @@ func storageStatus(e *env, args []string) int {
 			"objects":       len(views),
 			"expired":       len(expired),
 			"entries":       views,
+			"local":         local,
 		})
 		return ExitOK
 	}
@@ -101,19 +104,46 @@ func storageStatus(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "  %-9s %s  uploaded %s\n", state, v.Key, v.UploadedAt.Format(time.RFC3339))
 	}
+	printLocalStats(e, local)
 	return ExitOK
+}
+
+func printLocalStats(e *env, local map[string]any) {
+	fmt.Fprintf(e.out, "local: assets %v (%s) · jobs %v · export-jobs %v (%s) · tmp %v run(s) (%s) at %v\n",
+		local["assets"], humanBytes(toInt64(local["assetsBytes"])),
+		local["jobs"],
+		local["exportJobs"], humanBytes(toInt64(local["exportJobsBytes"])),
+		local["tmpRuns"], humanBytes(toInt64(local["tmpBytes"])), local["tmpDir"])
+}
+
+func toInt64(v any) int64 {
+	switch t := v.(type) {
+	case int64:
+		return t
+	case int:
+		return int64(t)
+	case float64:
+		return int64(t)
+	}
+	return 0
 }
 
 func storageGC(e *env, args []string) int {
 	fs := newFlagSet("storage gc")
-	dryRun := fs.Bool("dry-run", false, "list expired objects without deleting them")
+	dryRun := fs.Bool("dry-run", false, "list what would be deleted without deleting anything")
+	tmpMaxAge := fs.Duration("tmp-max-age", 24*time.Hour, "remove scratch runs under $VIVAT_HOME/tmp older than this")
+	jobsMaxAge := fs.Duration("export-jobs-max-age", 7*24*time.Hour, "remove finished export-job records/logs older than this")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(e.err, "usage: vivat storage gc [--dry-run] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat storage gc [--dry-run] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]")
+		return ExitUsage
+	}
+	if *tmpMaxAge < 0 || *jobsMaxAge < 0 {
+		fmt.Fprintln(e.err, "ages must be >= 0")
 		return ExitUsage
 	}
 	cfg, err := config.Load()
@@ -121,16 +151,33 @@ func storageGC(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	now := time.Now()
+	local := gcLocal(now, *dryRun, *tmpMaxAge, *jobsMaxAge)
+
 	up, uerr := materialize.New(cfg)
 	if uerr != nil {
+		// Local cleanup still happened; object storage is simply not configured.
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-storage-gc@1", map[string]any{"ok": false, "error": uerr.Error()})
-		} else {
-			fmt.Fprintln(e.err, uerr)
+			_ = writeJSON(e.out, "vivat.cli-storage-gc@1", map[string]any{
+				"ok": true, "dryRun": *dryRun, "configured": false,
+				"objectReason": uerr.Error(), "local": local,
+			})
+			return ExitOK
 		}
-		return ExitCapability
+		mode := "gc"
+		if *dryRun {
+			mode = "dry-run"
+		}
+		fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s\n",
+			mode, len(local["tmpRemoved"].([]string)), humanBytes(toInt64(local["tmpFreedBytes"])),
+			len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])))
+		fmt.Fprintln(e.out, "object storage: not configured —", uerr)
+		if *dryRun && len(local["tmpRemoved"].([]string))+len(local["exportJobsRemoved"].([]string)) > 0 {
+			fmt.Fprintln(e.out, "(dry-run: nothing deleted)")
+		}
+		return ExitOK
 	}
-	res := up.GC(time.Now(), *dryRun)
+	res := up.GC(now, *dryRun)
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-storage-gc@1", map[string]any{
 			"ok":        true,
@@ -142,6 +189,7 @@ func storageGC(e *env, args []string) int {
 			"removed":   res.Removed,
 			"failed":    res.Failed,
 			"keys":      res.Keys,
+			"local":     local,
 		})
 		return ExitOK
 	}
@@ -156,7 +204,16 @@ func storageGC(e *env, args []string) int {
 	for _, f := range res.Failed {
 		fmt.Fprintf(e.err, "warning: delete failed (object left for the bucket lifecycle rule): %s\n", f)
 	}
-	if res.DryRun && res.Expired > 0 {
+	fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s\n",
+		mode, len(local["tmpRemoved"].([]string)), humanBytes(toInt64(local["tmpFreedBytes"])),
+		len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])))
+	for _, p := range local["tmpRemoved"].([]string) {
+		fmt.Fprintf(e.out, "  tmp %s\n", p)
+	}
+	for _, id := range local["exportJobsRemoved"].([]string) {
+		fmt.Fprintf(e.out, "  export-job %s\n", id)
+	}
+	if res.DryRun && (res.Expired > 0 || len(local["tmpRemoved"].([]string))+len(local["exportJobsRemoved"].([]string)) > 0) {
 		fmt.Fprintln(e.out, "(dry-run: nothing deleted)")
 	}
 	return ExitOK

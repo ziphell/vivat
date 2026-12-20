@@ -162,11 +162,11 @@ func Catalog() []Tool {
 				"action=preview writes the browser runtime beside the source and returns a file:// preview URL; " +
 				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
 				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in + bundle templates/<id>); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
-				"action=voice synthesizes text with the configured speech model (capability audio: provider/model/voice/speed/instructions/optimization provider_options), places the audio as a clip (at/track) and with subtitles=true adds the spoken timings as caption cues (subtitle_track, replace; srt writes a file); action=subtitles_auto transcribes src or clip with the configured transcription model and adds cues (language/preset/track/replace). " +
+				"Speech is orthogonal to the timeline: synthesize with vivat_generate (audio capability) and place the asset with apply add_clip; transcribe with vivat_generate (transcription capability, transcript_format srt gives an SRT asset) then apply add_subtitles (srt/path/cues; sourceClipId maps source seconds through a clip's in/start/duration/speed). " +
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "voice", "subtitles_auto", "components", "jianying", "jianying_otio"}, "description": "what to do"},
+				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":              str("timeline directory (containing index.tlml.html) or path to the source file"),
 				"ops":               map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision": intProp("for apply: abort unless the file is at this revision"),
@@ -183,7 +183,7 @@ func Catalog() []Tool {
 				"bitrate":           map[string]any{"type": "number", "description": "for export: video bitrate in kbps (overrides the preset)"},
 				"from":              map[string]any{"type": "number", "description": "for export: range start in seconds"},
 				"to":                map[string]any{"type": "number", "description": "for export: range end in seconds (default timeline end)"},
-				"at":                map[string]any{"type": "number", "description": "for snapshot: timeline time in seconds; for voice: start in seconds"},
+				"at":                map[string]any{"type": "number", "description": "for snapshot: timeline time in seconds"},
 				"every":             map[string]any{"type": "number", "description": "for storyboard: seconds between frames (default 1)"},
 				"start":             map[string]any{"type": "number", "description": "for storyboard: first frame time (default 0)"},
 				"end":               map[string]any{"type": "number", "description": "for storyboard: last frame time (default document duration)"},
@@ -194,29 +194,20 @@ func Catalog() []Tool {
 				"quality":           map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
 				"video_bitrate":     intProp("for export: video bitrate in bits per second (overrides quality)"),
 				"audio_only":        boolProp("for export: render audio only"),
-				"srt":               str("for srt_import: SRT document text; for voice: path to write the spoken timings (.srt; bare srt = <clipId>.srt beside the timeline)"),
+				"srt":               str("for srt_import: SRT document text"),
 				"srt_path":          str("for srt_import: path to an .srt file on disk"),
 				"asset":             str("for srt_import: id of an SRT asset already in the local library (asset_…)"),
 				"offset":            map[string]any{"type": "number", "description": "for srt_import: shift every cue by this many seconds (may be negative)"},
-				"replace":           boolProp("for srt_import / voice / subtitles_auto: remove existing caption overlays on the track first"),
-				"preset":            str("for export: delivery preset (project|vertical|vertical-lite|square|landscape); for srt_import / subtitles_auto: caption overlay preset (subtitle|title|neon|label)"),
+				"replace":           boolProp("for srt_import: remove existing caption overlays before importing"),
+				"preset":            str("for export: delivery preset (project|vertical|vertical-lite|square|landscape); for srt_import: caption overlay preset (subtitle|title|neon|label)"),
 				"src":               str("for probe / beats: media file path"),
 				"category":          str("for templates: filter by category (subtitle|title|label|promo|utility)"),
-				"text":              str("for voice: the script to speak"),
-				"voice":             str("for voice: voice id (see vivat_voices)"),
-				"speed":             map[string]any{"type": "number", "description": "for voice: speaking speed 0.5-2.0"},
-				"instructions":      str("for voice: style instructions"),
-				"language":          str("for voice / subtitles_auto: language hint"),
-				"model":             str("for voice / subtitles_auto: model id or <provider>/<model>"),
-				"provider":          str("for voice / subtitles_auto: provider instance id"),
-				"subtitles":         boolProp("for voice: lay the spoken timings down as caption cues"),
-				"subtitle_track":    str("for voice: caption track id, or new"),
-				"clip":              str("for subtitles_auto: transcribe this clip's source and map cues onto the timeline; for snapshot: sample this clip's edge"),
+				"clip":              str("for snapshot: sample this clip's first or last frame edge"),
 				"flavor":            str("for jianying: editor flavor — jianying (default) or capcut"),
 				"name":              str("for jianying / jianying_otio: draft or timeline name"),
 				"os":                str("for jianying: platform in the draft block — windows (default) or mac"),
 				"cover":             str("for jianying_otio: cover image path declared as an extra media reference"),
-				"track":             str("for srt_export / subtitles_auto / voice: caption or audio track id"),
+				"track":             str("for srt_export: export only this caption track"),
 			}, "action", "path"),
 		},
 		{

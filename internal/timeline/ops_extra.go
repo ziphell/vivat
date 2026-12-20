@@ -1406,6 +1406,45 @@ func opAddSubtitles(doc *Document, op Op) error {
 	if len(cues) == 0 {
 		return errors.New("add_subtitles needs srt text, a path to an .srt file, or cues[{start,end,text}] — and found no cues")
 	}
+	if sourceClipID, _ := opString(op, "sourceClipId"); strings.TrimSpace(sourceClipID) != "" {
+		sourceClipID = strings.TrimSpace(sourceClipID)
+		var target *Clip
+		for ti := range doc.Tracks {
+			for ci := range doc.Tracks[ti].Clips {
+				if doc.Tracks[ti].Clips[ci].ID == sourceClipID {
+					c := doc.Tracks[ti].Clips[ci]
+					target = &c
+				}
+			}
+		}
+		if target == nil {
+			return fmt.Errorf("add_subtitles.sourceClipId: no clip %s in this timeline", sourceClipID)
+		}
+		speed := target.Speed
+		if speed <= 0 {
+			speed = 1
+		}
+		if speed < 0.1 {
+			speed = 0.1
+		}
+		mapped := make([]cue, 0, len(cues))
+		for _, c := range cues {
+			from := math.Max(c.Start, target.In)
+			to := math.Min(c.End, target.In+target.For*speed)
+			if to-from <= 0.01 {
+				continue
+			}
+			mapped = append(mapped, cue{
+				Start: target.At + (from-target.In)/speed,
+				End:   target.At + (to-target.In)/speed,
+				Text:  c.Text,
+			})
+		}
+		if len(mapped) == 0 {
+			return fmt.Errorf("add_subtitles.sourceClipId: no cue falls inside clip %s's source window", target.ID)
+		}
+		cues = mapped
+	}
 	var tpl *TextTemplate
 	if templateID, ok := opString(op, "template"); ok && templateID != "" {
 		found, exists := TemplateByID(templateID)

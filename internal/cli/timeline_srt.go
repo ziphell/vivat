@@ -149,14 +149,6 @@ func timelineSRTExport(e *env, args []string) int {
 	fs := newFlagSet("timeline srt export")
 	out := fs.String("out", "", "write the SRT to this path (default: print to stdout)")
 	trackID := fs.String("track", "", "export only this caption track (default: every caption track)")
-	auto := fs.Bool("auto", false, "transcribe a media file / clip source with the configured transcription model and add the cues")
-	autoSrc := fs.String("src", "", "with --auto: media file to transcribe")
-	autoClip := fs.String("clip", "", "with --auto: transcribe this clip's source and map cues onto the timeline")
-	autoModel := fs.String("model", "", "with --auto: transcription model id or <provider>/<model>")
-	autoProvider := fs.String("provider", "", "with --auto: provider instance id")
-	autoLanguage := fs.String("language", "", "with --auto: language hint (zh, en, yue…)")
-	autoPreset := fs.String("preset", "", "with --auto: caption preset for the new cues")
-	autoReplace := fs.Bool("replace", false, "with --auto: clear the caption track before adding the new cues")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -174,13 +166,6 @@ func timelineSRTExport(e *env, args []string) int {
 	}
 	for _, w := range warnings {
 		fmt.Fprintln(e.err, "warning:", w)
-	}
-	if *auto {
-		return timelineSubtitlesAuto(e, rest[0], subtitlesAutoOptions{
-			src: *autoSrc, clip: *autoClip, model: *autoModel, provider: *autoProvider,
-			language: *autoLanguage, preset: *autoPreset, track: *trackID,
-			replace: *autoReplace, asJSON: *asJSON,
-		})
 	}
 	doc := result
 	if *trackID != "" {

@@ -38,9 +38,7 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline jianying <dir> [--flavor jianying|capcut] [--name <draft>] [--out <draft dir> | --install] [--json]
        vivat timeline jianying-otio <dir> [--out cut.otioz] [--name <name>] [--cover <image>] [--json]
        vivat timeline components [dir] [--json]
-       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]
-       vivat timeline subtitles <dir> --auto (--src <media> | --clip <id>) [--model <m>] [--language zh] [--preset name] [--track <caption track>] [--replace] [--json]
-       vivat timeline voice <dir> (--text "…" | --text-file <path>) [--voice <id>] [--speed 0.5-2] [--at <s>] [--track <audio track>] [--subtitles [--subtitle-track <id|new>] [--replace]] [--srt file.srt] [--model <m>] [--json]`
+       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -84,8 +82,6 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineJianying(e, args[1:])
 	case "jianying-otio", "jianying_otio":
 		return timelineJianyingOtio(e, args[1:])
-	case "voice":
-		return timelineVoice(e, args[1:])
 	case "components", "component":
 		return timelineComponents(e, args[1:])
 	default:

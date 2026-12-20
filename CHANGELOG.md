@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Seed Audio 1.5 on Volcengine Ark (`volcengine-ark-audio`, capability audio) — prompt-driven
+  audio generation covering speech, dialogue, sound effects and **music**:
+  `POST /api/v3/contents/generations` with model `doubao-seed-audio-1-5-261128`; content =
+  `[text, (optional) audio_url role=reference_audio for a preset voice `speaker://<id>` or
+  `voice_url` (e.g. `file://<FILE_ID>` from Ark Files purpose=voice), reference audios (data URL),
+  one reference image role=reference_image (cannot mix with audio/voice)]`; `output_format`
+  (mp3 default / wav) and `audio_config` {sample_rate, speech_rate, loudness_rate, pitch_rate}
+  via `--opt volcengine-ark-audio.*`; `audios` → `response.content.audios[]` URLs (24 h)
+  downloaded into the asset library. Validations: prompt ≤ 10000 chars, ≤ 1 image, ≤ 6 audios,
+  image vs audio/voice exclusivity. Companion protocol `volcengine-ark-audio-separate` splits
+  one recording (`--audio-ref`, 2–360 s, ≤ 90 MB) into up to 6 tracks (speaker/sfx/bgm/
+  composite) — each returned track becomes an audio asset. e2e tests with a fake Ark server.
+
 - `volcengine-ark-responses` image/video Files API details per the Ark image- and
   video-understanding docs: `input_image` accepts `file_id` (Responses) — already mapped;
   **video uploads now send `preprocess_configs[video][model]`** (required by Ark for video

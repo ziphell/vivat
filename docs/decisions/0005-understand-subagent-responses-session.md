@@ -36,7 +36,7 @@ Responses-API passthrough (forwarding `previous_response_id`, `store`, `tools`, 
   usage, errors are vivat's error envelope. A passthrough field would be a second,
   drifting schema — another description of the upstream API to maintain.
 - **The input side is already vivat's own Files API.** Every media reference is
-  materialized by vivat (upload cache, Gemini Files flow, DashScope temp storage …).
+  materialized by vivat (upload cache, Gemini Files flow, Ark files upload, MiniMax upload …).
   There is no `image_url` / `file_id` / `video_url` in vivat's input vocabulary, so
   forwarding upstream input items cannot apply.
 - **Errors cannot be passed through** — they are normalized (HTTP status → vivat error
@@ -113,18 +113,17 @@ gateways commonly reject bodies above 64 MB). Rules for the session layer:
    metadata) — never base64. The request builder decides the wire representation per
    turn.
 2. **Prefer a provider-side handle, always.** When the protocol declares an upload flow
-   (`gemini-files`, Ark `/api/v3/files`, `dashscope-temp`) or a URL transport, multi-turn
+   (`gemini-files`, Ark `/api/v3/files`, MiniMax upload) or a URL transport, multi-turn
    sessions pin media to `upload`/`url` rather than `inline`, regardless of the
    protocol's inline default. The media is materialized at first use; the handle is
    recorded in the session record and reused on every later turn through `uploadcache`
    (same tenant scope, TTL aligned). The body then carries a short URI/id, not bytes.
    The handle form is per protocol: Gemini Files yields `file.uri`
    (`…/v1beta/files/<id>`); Ark `/api/v3/files` yields a `file_id` (`file-…`); MiniMax
-   yields `mm_file://<file_id>`; **DashScope temporary storage yields an `oss://…` URL,
-   not a file id** (48 h, bound to the model — hence `perModel` in the upload cache — and
-   the request must carry `X-DashScope-OssResourceResolve: enable`). DashScope's OpenAI
-   compatible `/compatible-mode/v1/files` `file-…` ids are for batch / Qwen-Long document
-   QA only and are not media reference handles.
+   yields `mm_file://<file_id>`. DashScope has no media handle (its temporary-storage
+   upload flow and 百炼 asset-center `asset_id` are not integrated): its inputs take a
+   public URL or Base64/data URL, so DashScope sessions use `inline` within the budget or
+   `url` through configured object storage.
 3. **Inline only within a budget.** Inline is allowed only when the protocol has no
    upload/url path AND the turn's total inline payload stays under a per-protocol budget
    (conservative defaults: Gemini ~20 MB total request, generic gateways 64 MB body;

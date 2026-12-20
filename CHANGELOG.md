@@ -43,18 +43,6 @@
     the text call path (`vivat gen text` / `vivat understand` / `auxiliary.understand`)
     is the next step.
 
-- DashScope (Alibaba Model Studio) temporary storage as a host upload flow: `ManifestUpload`
-  gains `flow` ("dashscope-temp": `GET /api/v1/uploads?action=getPolicy&model=<model>` →
-  multipart form POST to `upload_host` → `oss://<key>`, implemented in
-  `host.dashscopeTempUpload`; a flow replaces method/path/id in validation) and `perModel`
-  (the upload cache key becomes `sha|model=<model>` because DashScope binds files to the
-  model). Declared on `dashscope-wan-video`, `dashscope-wan3-video`, `dashscope-wanx-image`
-  (image) and `dashscope-minimax-video` (image/video/audio) with `ttl: 48h`, and their create
-  requests now send `X-DashScope-OssResourceResolve: enable`; create templates prefer
-  `media.uploadId` (`oss://…`) over `media.value`. Verified e2e with a fake DashScope server
-  (getPolicy params/auth, OSS form fields, oss:// ref + header, cache hit for the same model,
-  a different model uploads again).
-
 - MiniMax H3-Image (`minimax-image`) now declares `purpose=image_generation_input` uploads
   (`POST /v1/files/upload` → `mm_file://<file_id>` in `images[].image_url`, `ttl: 7d`),
   so edits (`/v1/images/edits`) no longer send inline images by default. Verified e2e.

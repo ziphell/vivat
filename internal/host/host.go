@@ -390,8 +390,6 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 	meta := adapter.Metadata()
 	ttl := meta.UploadTTL()
 	flow := meta.UploadFlow()
-	perModel := meta.UploadPerModel()
-	model := strings.TrimSpace(request.Model)
 	cache, cacheErr := uploadcache.Open(config.Home(), meta.ID, p.BaseURL, p.APIKey, p.SecretKey)
 	if cacheErr != nil {
 		cache = nil
@@ -413,35 +411,19 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 			}
 			key := item.Kind + "\x00" + value
 			sha := contentSHA(item)
-			cacheKey := sha
-			if cacheKey != "" && perModel {
-				// The uploaded id is bound to the model (DashScope temporary storage).
-				cacheKey = sha + "|model=" + model
-			}
 			now := time.Now()
 			id := ""
 			if cached, done := uploaded[key]; done {
 				id = cached
-			} else if cache != nil && cacheKey != "" {
-				if entry, hit := cache.Get(cacheKey, now); hit {
+			} else if cache != nil && sha != "" {
+				if entry, hit := cache.Get(sha, now); hit {
 					id = entry.RemoteID
 					uploaded[key] = id
 				}
 			}
 			if id == "" {
-				if flow == "dashscope-temp" || flow == "gemini-files" {
-					var uploadedID string
-					var err error
-					if flow == "dashscope-temp" {
-						uploadedID, err = h.dashscopeTempUpload(ctx, p, *request, *item)
-					} else {
-						uploadedID, err = h.geminiFilesUpload(ctx, p, *request, *item)
-					}
-					if err != nil {
-						return fmt.Errorf("upload reference media: %w", err)
-					}
-					id = uploadedID
-				} else {
+				switch flow {
+				case "":
 					spec, err := uploader.BuildUpload(ctx, protocol.RequestContext{BaseURL: p.BaseURL, Request: *request}, *item)
 					if err != nil {
 						return err
@@ -453,10 +435,18 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 					if id, err = uploader.ParseUpload(ctx, body); err != nil {
 						return err
 					}
+				case "gemini-files":
+					uploadedID, err := h.geminiFilesUpload(ctx, p, *request, *item)
+					if err != nil {
+						return fmt.Errorf("upload reference media: %w", err)
+					}
+					id = uploadedID
+				default:
+					return fmt.Errorf("protocol %s: unknown upload flow %q", meta.ID, flow)
 				}
 				uploaded[key] = id
-				if cache != nil && cacheKey != "" {
-					_ = cache.Put(cacheKey, id, ttl, now)
+				if cache != nil && sha != "" {
+					_ = cache.Put(sha, id, ttl, now)
 				}
 			}
 			metadata := make(map[string]any, len(item.Metadata)+1)

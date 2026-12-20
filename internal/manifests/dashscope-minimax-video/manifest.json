@@ -37,16 +37,6 @@
         ],
         "baseUrl": "",
         "requiresPublicMediaUrls": true,
-        "upload": {
-          "kinds": [
-            "image",
-            "video",
-            "audio"
-          ],
-          "flow": "dashscope-temp",
-          "ttl": "48h",
-          "perModel": true
-        },
         "auth": {
           "type": "bearer",
           "field": "apiKey"
@@ -1527,14 +1517,7 @@
                         }
                       },
                       "url": {
-                        "$coalesce": [
-                          {
-                            "$ref": "media.uploadId"
-                          },
-                          {
-                            "$ref": "media.value"
-                          }
-                        ]
+                        "$ref": "media.value"
                       }
                     }
                   }
@@ -1662,8 +1645,7 @@
             }
           },
           "headers": {
-            "X-DashScope-Async": "enable",
-            "X-DashScope-OssResourceResolve": "enable"
+            "X-DashScope-Async": "enable"
           },
           "originPath": true
         },

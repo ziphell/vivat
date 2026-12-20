@@ -56,14 +56,14 @@ capability on the protocol, pin the gateway to `url` or `inline`.
   `POST /api/v3/files` (`purpose=user_data` → `file_id`, ttl 7d) with parts mapped to
   `input_image`/`input_video` `file_id` or url. Vertex Gemini keeps `gs://`/http URIs (no
   Files API there). The call entry (`vivat gen text` / `vivat understand`) is still pending.
-- Third: DashScope (Alibaba Model Studio) temporary OSS storage declared as
-  `upload.flow: "dashscope-temp"` (`dashscope-wan-video`, `dashscope-wan3-video`,
-  `dashscope-wanx-image`, `dashscope-minimax-video`): a host-implemented two-step flow
-  (getPolicy → OSS form POST → `oss://<key>`), `perModel: true` (files are bound to the
-  model, so it is part of the cache key), `ttl: 48h`; the manifests add the
-  `X-DashScope-OssResourceResolve: enable` header to their create requests.
-- Fourth: MiniMax H3-Image (`minimax-image`) uploads `purpose=image_generation_input`
+- Third: MiniMax H3-Image (`minimax-image`) uploads `purpose=image_generation_input`
   (`mm_file://<file_id>` in `images[].image_url`).
+- Evaluated and removed: DashScope (Alibaba Model Studio) temporary OSS storage as a
+  `flow: "dashscope-temp"` upload (`getPolicy` → OSS form POST → `oss://<key>`, 48 h,
+  model-bound). It added a per-model cache key and an extra header for little value;
+  DashScope generation inputs keep the generic paths (inline Base64 / data URL within
+  the request budget, or a public URL via object storage). 百炼 asset-center `asset_id` is
+  not integrated either.
 - Second: WaveSpeedAI (`wavespeed-image-edit`, `image-tools-remove-background`,
   `image-tools-layer-decomposition`) uploads images through the one-step legacy endpoint
   `POST /api/v3/media/upload/binary` → `data.download_url`, which is directly the model

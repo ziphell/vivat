@@ -35,13 +35,9 @@ type ManifestUpload struct {
 	// ("7d", "24h"; empty or "0" = not declared — ids are assumed reusable).
 	TTL string `json:"ttl,omitempty"`
 	// Flow names a host-implemented upload flow for APIs that cannot be a
-	// single request: "dashscope-temp" is Alibaba Model Studio temporary OSS
-	// storage (GET uploads?action=getPolicy → form POST to the OSS host →
-	// oss://<key>). A flow replaces Method/Path/ID.
+	// single request: "gemini-files" is the Gemini Files API resumable upload
+	// (start → upload, finalize → file.uri). A flow replaces Method/Path/ID.
 	Flow string `json:"flow,omitempty"`
-	// PerModel marks the uploaded id as bound to the request's model (e.g.
-	// DashScope temporary files) — the upload cache key then includes the model.
-	PerModel bool `json:"perModel,omitempty"`
 }
 
 type ManifestFilePart struct {

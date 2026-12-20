@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -69,6 +70,31 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	if action == "fonts" {
 		fonts := timeline.SafeFonts()
 		return timelineText(map[string]any{"ok": true, "default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts}, false)
+	}
+	if action == "components" {
+		baseDir := ""
+		if p := argString(args, "path"); p != "" {
+			if _, dir, derr := timeline.ResolveSource(p); derr == nil {
+				baseDir = dir
+			}
+		}
+		sources := timeline.MotionSourcesFor(baseDir)
+		builtin := map[string]bool{}
+		for _, m := range timeline.BuiltinMotions() {
+			builtin[m.ID] = true
+		}
+		ids := make([]string, 0, len(sources))
+		for id := range sources {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		list := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			src, _ := sources[id].(map[string]any)
+			manifest, _ := src["manifest"].(map[string]any)
+			list = append(list, map[string]any{"id": id, "builtin": builtin[id], "manifest": manifest})
+		}
+		return timelineText(map[string]any{"ok": true, "count": len(list), "components": list}, false)
 	}
 	path := argString(args, "path")
 	if path == "" {
@@ -139,7 +165,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size})
 		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|voice|subtitles_auto)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|voice|subtitles_auto|components)", action)}, true)
 	}
 }
 

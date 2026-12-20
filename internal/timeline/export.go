@@ -165,12 +165,13 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		fps = 30
 	}
 	job := map[string]any{
-		"clips":     doc.RenderClips(baseDir),
-		"overlays":  doc.RenderOverlays(baseDir),
-		"width":     doc.Width,
-		"height":    doc.Height,
-		"fps":       fps,
-		"container": container,
+		"clips":            doc.RenderClips(baseDir),
+		"overlays":         doc.RenderOverlays(baseDir),
+		"width":            doc.Width,
+		"height":           doc.Height,
+		"fps":              fps,
+		"container":        container,
+		"motionComponents": MotionSourcesFor(baseDir),
 	}
 	if q := strings.ToLower(strings.TrimSpace(opts.Quality)); q != "" {
 		switch q {

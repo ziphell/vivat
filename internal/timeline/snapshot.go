@@ -85,11 +85,12 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		return nil, err
 	}
 	job := map[string]any{
-		"clips":    doc.RenderClips(baseDir),
-		"overlays": doc.RenderOverlays(baseDir),
-		"width":    doc.Width,
-		"height":   doc.Height,
-		"at":       opts.At,
+		"clips":            doc.RenderClips(baseDir),
+		"overlays":         doc.RenderOverlays(baseDir),
+		"width":            doc.Width,
+		"height":           doc.Height,
+		"at":               opts.At,
+		"motionComponents": MotionSourcesFor(baseDir),
 	}
 	if opts.MaxEdge > 0 {
 		job["maxEdge"] = opts.MaxEdge

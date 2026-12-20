@@ -38,6 +38,9 @@ func TestTimelineCatalogFcpxmlMCP(t *testing.T) {
 	if text, isErr := textOf(map[string]any{"action": "fonts"}); isErr || !strings.Contains(text, `"noto-sans-sc"`) || !strings.Contains(text, `"default":"noto-sans-sc"`) {
 		t.Fatalf("fonts = %s", text)
 	}
+	if text, isErr := textOf(map[string]any{"action": "components", "path": dir}); isErr || !strings.Contains(text, `"builtin/title-rise"`) || !strings.Contains(text, `"builtin":true`) {
+		t.Fatalf("components = %s", text)
+	}
 	if text, isErr := textOf(map[string]any{"action": "srt_export", "path": dir, "track": "cap2"}); isErr || !strings.Contains(text, "Two") || strings.Contains(text, "One") {
 		t.Fatalf("srt_export track = %s", text)
 	}

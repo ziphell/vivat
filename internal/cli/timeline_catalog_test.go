@@ -88,6 +88,13 @@ func TestTimelineCatalogFcpxmlSubtitlesCLI(t *testing.T) {
 		t.Fatalf("fcpxml json: %d %s", code, out.String())
 	}
 
+	// components catalog
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "components", "--json"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), `"id": "builtin/title-rise"`) || !strings.Contains(out.String(), `"builtin": true`) {
+		t.Fatalf("components json: %d %s", code, out.String())
+	}
+
 	// font policy surfaces in check
 	badDir := filepath.Join(t.TempDir(), "bad")
 	if err := os.MkdirAll(badDir, 0o755); err != nil {

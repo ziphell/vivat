@@ -1,6 +1,7 @@
 package timeline
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"sort"
@@ -35,7 +36,7 @@ type CheckReport struct {
 // CheckFile validates a timeline source file: TLML parse issues, overlapping
 // items or clips on one track, and masks that point at a missing clip.
 func CheckFile(arg string) *CheckReport {
-	file, _, err := ResolveSource(arg)
+	file, dir, err := ResolveSource(arg)
 	if err != nil {
 		return &CheckReport{OK: false, Path: arg, Issues: []CheckIssue{{Severity: "error", Code: "path", Message: err.Error()}}}
 	}
@@ -114,11 +115,144 @@ func CheckFile(arg string) *CheckReport {
 		}
 	}
 	for ti, track := range doc.Tracks {
-		checkFont(fmt.Sprintf("track %d (%s)", ti, track.ID), track.Style)
-		for oi, ov := range track.Overlays {
+		where := fmt.Sprintf("track %d (%s)", ti, track.ID)
+		checkFont(where, track.Style)
+		for _, ov := range track.Overlays {
 			checkFont(fmt.Sprintf("overlay %s", ov.ID), ov.Style)
-			_ = oi
+			switch ov.Kind {
+			case "motion":
+				if track.Kind != "graphics" {
+					addIssue("error", "motion-on-wrong-track", fmt.Sprintf("overlay %s: <motion> belongs on a graphics track", ov.ID))
+				}
+				if strings.TrimSpace(ov.ComponentID) == "" {
+					addIssue("error", "motion-component-required", fmt.Sprintf("overlay %s: <motion> needs component=\"…\" (the template id)", ov.ID))
+					continue
+				}
+				manifest, ok := MotionManifestFor(dir, ov.ComponentID)
+				if !ok {
+					addIssue("error", "unknown-motion-component", fmt.Sprintf("overlay %s: unknown motion component %q (available: %s)", ov.ID, ov.ComponentID, strings.Join(MotionComponentIDs(dir), ", ")))
+					continue
+				}
+				defs := motionParamDefs(manifest)
+				for name, value := range ov.Params {
+					def, exists := defs[name]
+					if !exists {
+						addIssue("error", "unknown-motion-param", fmt.Sprintf("overlay %s: component %q has no parameter %q", ov.ID, ov.ComponentID, name))
+						continue
+					}
+					if perr := validateMotionParam(def, value); perr != "" {
+						addIssue("error", "bad-motion-param", fmt.Sprintf("overlay %s: %s: %s", ov.ID, name, perr))
+					}
+				}
+			case "shape":
+				if track.Kind != "graphics" {
+					addIssue("error", "shape-on-wrong-track", fmt.Sprintf("overlay %s: <shape> belongs on a graphics track", ov.ID))
+				}
+				if ov.Shape != "" && ov.Shape != "rect" && ov.Shape != "ellipse" && ov.Shape != "line" && ov.Shape != "arrow" {
+					addIssue("error", "bad-shape", fmt.Sprintf("overlay %s: shape %q must be rect, ellipse, line or arrow", ov.ID, ov.Shape))
+				}
+			}
 		}
 	}
 	return report
+}
+
+// motionParamDefs maps a component manifest's parameter keys to their definitions.
+func motionParamDefs(manifest map[string]any) map[string]map[string]any {
+	defs := map[string]map[string]any{}
+	for _, group := range []string{"contentParams", "params"} {
+		items, _ := manifest[group].([]any)
+		for _, raw := range items {
+			def, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			key, _ := def["key"].(string)
+			if key = strings.TrimSpace(key); key != "" {
+				defs[key] = def
+			}
+		}
+	}
+	return defs
+}
+
+// validateMotionParam checks a parameter value against its manifest definition
+// the way motion-component.ts parseMotionParamValue does; "" means valid.
+func validateMotionParam(def map[string]any, raw any) string {
+	typ, _ := def["type"].(string)
+	if typ == "list" {
+		switch v := raw.(type) {
+		case string:
+			var list []string
+			if err := json.Unmarshal([]byte(v), &list); err != nil {
+				return "expects a JSON string array"
+			}
+			return ""
+		case []string:
+			return ""
+		case []any:
+			for _, entry := range v {
+				if _, ok := entry.(string); !ok {
+					return "list entries must be strings"
+				}
+			}
+			return ""
+		default:
+			return "expects a JSON string array"
+		}
+	}
+	if typ == "number" {
+		var n float64
+		switch v := raw.(type) {
+		case float64:
+			n = v
+		case int:
+			n = float64(v)
+		case string:
+			parsed, err := parseNumberValue(v)
+			if err != nil {
+				return "expects a number"
+			}
+			n = parsed
+		default:
+			return "expects a number"
+		}
+		if min, ok := toNumber(def["min"]); ok && n < min {
+			return fmt.Sprintf("must be at least %s", trimFloat(min))
+		}
+		if max, ok := toNumber(def["max"]); ok && n > max {
+			return fmt.Sprintf("must be at most %s", trimFloat(max))
+		}
+		return ""
+	}
+	if typ == "boolean" {
+		switch v := raw.(type) {
+		case bool:
+			return ""
+		case string:
+			switch strings.ToLower(strings.TrimSpace(v)) {
+			case "true", "1", "false", "0":
+				return ""
+			}
+		}
+		return "expects true or false"
+	}
+	str, ok := raw.(string)
+	if !ok {
+		return "expects a string"
+	}
+	if typ == "enum" {
+		options, _ := def["options"].([]any)
+		for _, opt := range options {
+			if fmt.Sprint(opt) == str {
+				return ""
+			}
+		}
+		names := make([]string, 0, len(options))
+		for _, opt := range options {
+			names = append(names, fmt.Sprint(opt))
+		}
+		return "must be one of: " + strings.Join(names, ", ")
+	}
+	return ""
 }

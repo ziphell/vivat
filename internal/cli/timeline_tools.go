@@ -3,9 +3,11 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -341,4 +343,97 @@ func timelineFcpxml(e *env, args []string) int {
 	}
 	fmt.Fprint(e.out, xml)
 	return ExitOK
+}
+
+type motionComponentEntry struct {
+	ID       string         `json:"id"`
+	Builtin  bool           `json:"builtin"`
+	Manifest map[string]any `json:"manifest"`
+}
+
+// timelineComponents lists motion components available to a timeline bundle
+// (built-in templates plus <dir>/templates/<id>/).
+func timelineComponents(e *env, args []string) int {
+	fs := newFlagSet("timeline components")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseLeadingOptionalPositionals(fs, args, 1)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	baseDir := ""
+	if len(rest) == 1 {
+		_, dir, rerr := timeline.ResolveSource(rest[0])
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return ExitError
+		}
+		baseDir = dir
+	}
+	sources := timeline.MotionSourcesFor(baseDir)
+	builtinIDs := map[string]bool{}
+	for _, m := range timeline.BuiltinMotions() {
+		builtinIDs[m.ID] = true
+	}
+	ids := make([]string, 0, len(sources))
+	for id := range sources {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	entries := make([]motionComponentEntry, 0, len(ids))
+	for _, id := range ids {
+		src, _ := sources[id].(map[string]any)
+		manifest, _ := src["manifest"].(map[string]any)
+		entries = append(entries, motionComponentEntry{ID: id, Builtin: builtinIDs[id], Manifest: manifest})
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-timeline-components@1", map[string]any{"count": len(entries), "components": entries})
+		return ExitOK
+	}
+	for _, entry := range entries {
+		kind := "custom"
+		if entry.Builtin {
+			kind = "builtin"
+		}
+		three := ""
+		if v, _ := entry.Manifest["three"].(bool); v {
+			three = " three"
+		}
+		fmt.Fprintf(e.out, "%-26s %-8s%s\n", entry.ID, kind, three)
+	}
+	return ExitOK
+}
+
+// parseLeadingOptionalPositionals parses flags and up to max positional
+// arguments that may appear before, after or between flags.
+func parseLeadingOptionalPositionals(fs *flag.FlagSet, args []string, max int) ([]string, error) {
+	var pos []string
+	var flagArgs []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if strings.HasPrefix(arg, "-") && arg != "-" {
+			flagArgs = append(flagArgs, arg)
+			if !strings.Contains(arg, "=") && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+				// value may be a boolean's absent value; let the flag set decide by
+				// including the next token only for non-bool flags
+				name := strings.TrimLeft(arg, "-")
+				if f := fs.Lookup(name); f != nil {
+					if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); !ok || !bf.IsBoolFlag() {
+						i++
+						flagArgs = append(flagArgs, args[i])
+					}
+				}
+			}
+			continue
+		}
+		if len(pos) < max {
+			pos = append(pos, arg)
+		} else {
+			return nil, fmt.Errorf("unexpected positional argument %q", arg)
+		}
+	}
+	if err := fs.Parse(flagArgs); err != nil {
+		return nil, err
+	}
+	return pos, nil
 }

@@ -145,7 +145,7 @@ type Box struct {
 // Overlay is a caption, title or other item overlay.
 type Overlay struct {
 	ID        string         `json:"id,omitempty"`
-	Kind      string         `json:"kind"` // caption | text | media
+	Kind      string         `json:"kind"` // caption | text | media | motion | shape
 	Text      string         `json:"text,omitempty"`
 	Src       string         `json:"src,omitempty"`
 	At        float64        `json:"at"`
@@ -160,6 +160,20 @@ type Overlay struct {
 	Muted     bool           `json:"muted,omitempty"`
 	Animation map[string]any `json:"animation,omitempty"` // {preset, inDuration?, outDuration?}
 	Frame     map[string]any `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
+
+	// Motion component items (kind=motion): a code-rendered template.
+	ComponentID      string         `json:"componentId,omitempty"`
+	ComponentVersion int            `json:"componentVersion,omitempty"`
+	Params           map[string]any `json:"params,omitempty"`
+	Seed             *float64       `json:"seed,omitempty"`
+
+	// Shape items (kind=shape): geometry drawn inside the box.
+	Shape    string         `json:"shape,omitempty"` // rect | ellipse | line | arrow
+	Fill     string         `json:"fill,omitempty"`
+	Gradient map[string]any `json:"gradient,omitempty"`
+	Stroke   map[string]any `json:"stroke,omitempty"` // {width, color}
+	Radius   *float64       `json:"radius,omitempty"`
+	Rotate   *float64       `json:"rotate,omitempty"`
 }
 
 // ResolveSource resolves a timeline source argument: a directory holding
@@ -429,6 +443,52 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			}
 			if ov.Animation != nil {
 				item["animation"] = ov.Animation
+			}
+			switch kind {
+			case "motion":
+				if ov.ComponentID != "" {
+					item["componentId"] = ov.ComponentID
+				}
+				if ov.ComponentVersion > 0 {
+					item["componentVersion"] = ov.ComponentVersion
+				}
+				if len(ov.Params) > 0 {
+					item["params"] = ov.Params
+				}
+				if ov.Seed != nil {
+					item["seed"] = *ov.Seed
+				}
+				if ov.Box == nil {
+					if manifest, ok := MotionManifestFor(baseDir, ov.ComponentID); ok {
+						if box := MotionDefaultBox(manifest); box != nil {
+							item["box"] = map[string]any{"x": box.X, "y": box.Y, "w": box.W, "h": box.H}
+						}
+					}
+				}
+			case "shape":
+				shape := ov.Shape
+				if shape == "" {
+					shape = "rect"
+				}
+				item["shape"] = shape
+				if ov.Fill != "" {
+					item["fill"] = ov.Fill
+				}
+				if ov.Gradient != nil {
+					item["gradient"] = ov.Gradient
+				}
+				if ov.Stroke != nil {
+					item["stroke"] = ov.Stroke
+				}
+				if ov.Radius != nil {
+					item["radius"] = *ov.Radius
+				}
+				if ov.Rotate != nil {
+					item["rotate"] = *ov.Rotate
+				}
+				if ov.Box == nil {
+					item["box"] = map[string]any{"x": 0.1, "y": 0.3, "w": 0.8, "h": 0.4}
+				}
 			}
 			if ov.Frame != nil {
 				item["frame"] = ov.Frame

@@ -1034,11 +1034,11 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	if kind == "" {
 		kind = "caption"
 	}
-	if kind != "caption" && kind != "text" && kind != "media" {
-		return fmt.Errorf("overlay kind must be caption|text|media, got %q", kind)
+	if kind != "caption" && kind != "text" && kind != "media" && kind != "motion" && kind != "shape" {
+		return fmt.Errorf("overlay kind must be caption|text|media|motion|shape, got %q", kind)
 	}
 	text, _ := opString(op, "text")
-	if kind != "media" && text == "" {
+	if (kind == "caption" || kind == "text") && text == "" {
 		return errors.New("text is required for caption/text overlays")
 	}
 	dur, ok := opFloat(op, "for")
@@ -1052,7 +1052,7 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	trackKind := "caption"
 	if kind == "text" {
 		trackKind = "text"
-	} else if kind == "media" {
+	} else if kind == "media" || kind == "motion" || kind == "shape" {
 		trackKind = "graphics"
 	}
 	ti := clipTrack(doc, trackKind)
@@ -1063,6 +1063,16 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
 	if src, ok := opString(op, "src"); ok {
 		ov.Src = src
+	}
+	if kind == "motion" {
+		if err := applyMotionFields(&ov, op, true); err != nil {
+			return err
+		}
+	}
+	if kind == "shape" {
+		if err := applyShapeFields(&ov, op); err != nil {
+			return err
+		}
 	}
 	if preset, ok := opString(op, "preset"); ok {
 		ov.Preset = preset
@@ -1186,6 +1196,16 @@ func opUpdateOverlay(doc *Document, op Op) error {
 			ov.Box.H = v
 		}
 	}
+	if ov.Kind == "motion" {
+		if err := applyMotionFields(ov, op, false); err != nil {
+			return err
+		}
+	}
+	if ov.Kind == "shape" {
+		if err := applyShapeFields(ov, op); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1291,5 +1311,142 @@ func opSetOverlayAnimation(doc *Document, op Op) error {
 		}
 	}
 	doc.Tracks[ti].Overlays[oi].Animation = anim
+	return nil
+}
+
+// applyMotionFields reads motion-only overlay fields (component, version, params, seed).
+func applyMotionFields(ov *Overlay, op Op, requireComponent bool) error {
+	if component, ok := opString(op, "component"); ok && strings.TrimSpace(component) != "" {
+		ov.ComponentID = strings.TrimSpace(component)
+	} else if component, ok := opString(op, "componentId"); ok && strings.TrimSpace(component) != "" {
+		ov.ComponentID = strings.TrimSpace(component)
+	}
+	if requireComponent && ov.ComponentID == "" {
+		return errors.New("motion overlays need a component (the template id, e.g. builtin/title-rise)")
+	}
+	if v, ok := opFloat(op, "version"); ok {
+		if v < 1 || v != math.Trunc(v) {
+			return fmt.Errorf("version must be a positive integer, got %v", v)
+		}
+		ov.ComponentVersion = int(v)
+	}
+	if params, ok := opMap(op, "params"); ok {
+		out := map[string]any{}
+		for k, v := range params {
+			switch val := v.(type) {
+			case string, float64, bool, nil:
+				out[k] = val
+			case int:
+				out[k] = float64(val)
+			case []any:
+				list := make([]string, 0, len(val))
+				for _, entry := range val {
+					list = append(list, fmt.Sprint(entry))
+				}
+				out[k] = list
+			default:
+				out[k] = fmt.Sprint(v)
+			}
+		}
+		if len(out) > 0 {
+			if ov.Params == nil {
+				ov.Params = map[string]any{}
+			}
+			for k, v := range out {
+				ov.Params[k] = v
+			}
+		}
+	}
+	if v, ok := opFloat(op, "seed"); ok {
+		ov.Seed = &v
+	}
+	if ov.Box == nil {
+		if manifest, ok := MotionManifestFor("", ov.ComponentID); ok {
+			ov.Box = MotionDefaultBox(manifest)
+		}
+	}
+	return nil
+}
+
+// applyShapeFields reads shape-only overlay fields (shape, fill, gradient, stroke, radius, rotate).
+func applyShapeFields(ov *Overlay, op Op) error {
+	if shape, ok := opString(op, "shape"); ok && shape != "" {
+		switch shape {
+		case "rect", "ellipse", "line", "arrow":
+			ov.Shape = shape
+		default:
+			return fmt.Errorf("shape must be rect|ellipse|line|arrow, got %q", shape)
+		}
+	}
+	if ov.Shape == "" {
+		ov.Shape = "rect"
+	}
+	if fill, ok := opString(op, "fill"); ok {
+		ov.Fill = fill
+	}
+	if raw, exists := op["gradient"]; exists {
+		switch v := raw.(type) {
+		case nil:
+			ov.Gradient = nil
+		case string:
+			if strings.TrimSpace(v) == "" {
+				ov.Gradient = nil
+			} else {
+				g, err := parseLinearGradient(v)
+				if err != nil {
+					return fmt.Errorf("gradient: %w", err)
+				}
+				ov.Gradient = g
+			}
+		case map[string]any:
+			if colors, ok := v["colors"].([]any); ok && len(colors) < 2 {
+				return errors.New("gradient needs at least two colors")
+			}
+			ov.Gradient = v
+		default:
+			return errors.New("gradient must be a CSS linear-gradient string or {colors, angle?, stops?}")
+		}
+	}
+	if raw, exists := op["stroke"]; exists {
+		switch v := raw.(type) {
+		case nil:
+			ov.Stroke = nil
+		case string:
+			if strings.TrimSpace(v) == "" {
+				ov.Stroke = nil
+			} else {
+				st, err := parseShapeStroke(v)
+				if err != nil {
+					return fmt.Errorf("stroke: %w", err)
+				}
+				ov.Stroke = st
+			}
+		case map[string]any:
+			if _, ok := toNumber(v["width"]); !ok {
+				return errors.New("stroke needs a numeric width")
+			}
+			if color, ok := opString(v, "color"); !ok || strings.TrimSpace(color) == "" {
+				return errors.New("stroke needs a color")
+			}
+			ov.Stroke = v
+		default:
+			return errors.New("stroke must be a \"<width>px <colour>\" string or {width, color}")
+		}
+	}
+	if v, ok := opFloat(op, "radius"); ok {
+		if v < 0 || v > 0.5 {
+			return fmt.Errorf("radius must be within 0..0.5, got %v", v)
+		}
+		ov.Radius = &v
+	}
+	if v, ok := opFloat(op, "rotate"); ok {
+		if v < -360 || v > 360 {
+			return fmt.Errorf("rotate must be within -360..360, got %v", v)
+		}
+		ov.Rotate = &v
+	}
+	if ov.Box == nil {
+		ov.Box = &Box{X: 0.1, Y: 0.3, W: 0.8, H: 0.4}
+	}
 	return nil
 }

@@ -443,8 +443,30 @@ func (p *tlmlParser) parseTrackNode(node *tnode) (Track, error) {
 			if end := ov.At + ov.For; end > lastEnd {
 				lastEnd = end
 			}
-		case "motion", "shape":
-			return track, fmt.Errorf("<%s> items are not supported by vivat yet", child.name)
+		case "motion":
+			if kind != "graphics" {
+				return track, fmt.Errorf("<motion> is only allowed on graphics tracks, not %q", kind)
+			}
+			ov, err := p.parseMotionNode(child)
+			if err != nil {
+				return track, err
+			}
+			track.Overlays = append(track.Overlays, ov)
+			if end := ov.At + ov.For; end > lastEnd {
+				lastEnd = end
+			}
+		case "shape":
+			if kind != "graphics" {
+				return track, fmt.Errorf("<shape> is only allowed on graphics tracks, not %q", kind)
+			}
+			ov, err := p.parseShapeNode(child)
+			if err != nil {
+				return track, err
+			}
+			track.Overlays = append(track.Overlays, ov)
+			if end := ov.At + ov.For; end > lastEnd {
+				lastEnd = end
+			}
 		default:
 			return track, fmt.Errorf("unknown element <%s> under <track>", child.name)
 		}
@@ -1573,7 +1595,9 @@ func PrintTLML(doc *Document) string {
 			}
 		}
 		for _, ov := range track.Overlays {
-			b.WriteString("    " + printOverlay(ov, track.Kind) + "\n")
+			for _, line := range strings.Split(printOverlay(ov, track.Kind), "\n") {
+				b.WriteString("    " + line + "\n")
+			}
 		}
 		b.WriteString("  </track>\n")
 	}
@@ -1860,6 +1884,12 @@ func printOverlay(ov Overlay, trackKind string) string {
 		} else {
 			kind = "text"
 		}
+	}
+	if kind == "motion" {
+		return printMotionOverlay(ov)
+	}
+	if kind == "shape" {
+		return printShapeOverlay(ov)
 	}
 	switch kind {
 	case "caption":

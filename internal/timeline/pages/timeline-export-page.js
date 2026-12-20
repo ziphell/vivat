@@ -35285,6 +35285,9 @@ self.onmessage = async function (event) {
         height: message.height,
         seed: message.seed,
         resolveAsset: __motionResolveAsset,
+        // vivat: this render host has no project-font loader; draw with the
+        // catalog stack so components that require host.fontFamily still mount.
+        fontFamily: message.fontFamily || "\\"Noto Sans SC\\", \\"PingFang SC\\", sans-serif",
         THREE: typeof THREE !== 'undefined' ? THREE : undefined,
       };
       await __motionDefinition.mount?.(host, message.params || {});

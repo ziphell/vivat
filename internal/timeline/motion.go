@@ -1,0 +1,126 @@
+package timeline
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// MotionSourcesFor returns the motion component sources a render page needs
+// (job.motionComponents): the built-in components plus any bundle templates
+// under <baseDir>/templates/<id>/component.js (+ component.json). Components
+// whose manifest sets "three": true also get the shared Three.js source.
+func MotionSourcesFor(baseDir string) map[string]any {
+	loadTimelineData()
+	out := map[string]any{}
+	for _, m := range tlMotionBuiltin {
+		source := map[string]any{"manifest": m.Manifest}
+		if code, ok := m.Source["code"].(string); ok && code != "" {
+			source["code"] = code
+		}
+		if three, _ := m.Manifest["three"].(bool); three {
+			source["threeCode"] = string(timelineThreeJS)
+		}
+		out[m.ID] = source
+	}
+	if strings.TrimSpace(baseDir) == "" {
+		return out
+	}
+	root := filepath.Join(baseDir, "templates")
+	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || entry.Name() != "component.js" {
+			return nil
+		}
+		dir := filepath.Dir(path)
+		rel, rerr := filepath.Rel(root, dir)
+		if rerr != nil {
+			return nil
+		}
+		id := filepath.ToSlash(rel)
+		if id == "." || id == "" {
+			return nil
+		}
+		if _, exists := out[id]; exists {
+			return nil
+		}
+		code, cerr := os.ReadFile(path)
+		if cerr != nil {
+			return nil
+		}
+		source := map[string]any{"code": string(code)}
+		manifest := map[string]any{}
+		if raw, merr := os.ReadFile(filepath.Join(dir, "component.json")); merr == nil {
+			_ = json.Unmarshal(raw, &manifest)
+		}
+		source["manifest"] = manifest
+		if three, _ := manifest["three"].(bool); three {
+			source["threeCode"] = string(timelineThreeJS)
+		}
+		out[id] = source
+		return nil
+	})
+	return out
+}
+
+// MotionManifestFor resolves a motion component's manifest: a built-in first,
+// then <baseDir>/templates/<id>/component.json.
+func MotionManifestFor(baseDir, id string) (map[string]any, bool) {
+	loadTimelineData()
+	id = strings.TrimSpace(id)
+	for _, m := range tlMotionBuiltin {
+		if m.ID == id {
+			return copyMap(m.Manifest), true
+		}
+	}
+	if baseDir == "" || id == "" {
+		return nil, false
+	}
+	raw, err := os.ReadFile(filepath.Join(baseDir, "templates", filepath.FromSlash(id), "component.json"))
+	if err != nil {
+		return nil, false
+	}
+	manifest := map[string]any{}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		return nil, false
+	}
+	return manifest, true
+}
+
+// MotionComponentIDs lists the component ids available for a bundle, sorted.
+func MotionComponentIDs(baseDir string) []string {
+	loadTimelineData()
+	seen := map[string]bool{}
+	for _, m := range tlMotionBuiltin {
+		seen[m.ID] = true
+	}
+	if strings.TrimSpace(baseDir) != "" {
+		for id := range MotionSourcesFor(baseDir) {
+			seen[id] = true
+		}
+	}
+	ids := make([]string, 0, len(seen))
+	for id := range seen {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// MotionDefaultBox returns the manifest's defaultBox as a Box when present.
+func MotionDefaultBox(manifest map[string]any) *Box {
+	raw, ok := manifest["defaultBox"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	b := &Box{X: toFloat(raw["x"]), Y: toFloat(raw["y"]), W: toFloat(raw["w"]), H: toFloat(raw["h"])}
+	if b.W <= 0 {
+		b.W = 1
+	}
+	if b.H <= 0 {
+		b.H = 1
+	}
+	return b
+}

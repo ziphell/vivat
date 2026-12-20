@@ -33,7 +33,7 @@ Overview · Generate · Assets · Tasks · Timeline · Config — every page cal
 - **Assets**: browse the content-addressed library and upload files (browser file picker → `POST /api/assets`, or a local path via JSON).
 - **Generate**: prompt/model form with **dry run**; the image refs list accepts a local path, a URL, `asset:<id>` or the bare `asset_<id>` shown on asset cards, and an **image asset picker** ("+ add as image ref") appends `asset:<id>` for you.
 - **Timeline**: load a timeline directory, scrub + snapshot, storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
-- **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames).
+- **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames); `vivat asset url <srt asset>` materializes an asset to a fetchable object-storage URL (e.g. an SRT link for a video dubbing / translation API).
 
 ## Repository layout
 

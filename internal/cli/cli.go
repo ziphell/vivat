@@ -116,7 +116,7 @@ Core commands:
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT asset, --srt file)
   task list|show <id>       Inspect generation jobs
-  asset list|show|get|add   Inspect the local asset library or import a local file (asset add <file>)
+  asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   help                      Show this help
 
 Environment:

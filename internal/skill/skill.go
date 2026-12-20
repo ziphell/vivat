@@ -56,6 +56,7 @@ vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
 vivat asset add ./ref.png --json               # import a local file into the library
+vivat asset url asset_<id> --json              # materialize any asset (SRT / text / image / …) to object storage on demand → fetchable URL
 
 # timeline: a directory holding index.tlml.html (TLML timeline-source@1)
 vivat timeline create cut --width 1080 --height 1920 --fps 30
@@ -163,6 +164,14 @@ same diff/guard as apply) and «vivat timeline srt export <cut> [--out file.srt]
 back to SRT. MCP: «vivat_timeline» actions «srt_import» ({srt | srt_path | asset, offset, replace, preset,
 expected_revision, dry_run}) and «srt_export» (returns the SRT as an asset + file:// resource_link).
 Captions are burned into snapshot/storyboard/export frames through the caption track.
+
+Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
+«vivat asset url <asset_<id>> [--json]» (MCP «vivat_asset {action:"url", id}») uploads the asset blob on
+demand to the configured object storage — content-addressed, extension preserved (<sha>.srt /
+<sha>.txt / …), governed by storage.oss.objectTtl, re-uploaded after expiry, «vivat storage gc»
+cleans expired objects; the local asset library stays the authority. Works for any kind, e.g.
+ASR SRT asset → URL → dubbing API. Needs object storage configured (storage.backend=oss; otherwise
+it exits with the capability code and an actionable message).
 
 «vivat_timeline» «snapshot» / «storyboard» / «export» answer with
 a text JSON block (carries «asset» and «path») plus a «resource_link» content block whose

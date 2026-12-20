@@ -89,10 +89,10 @@ func Catalog() []Tool {
 			Name:        "vivat_asset",
 			Pack:        "assets",
 			Title:       "Inspect assets",
-			Description: "List assets in the local content-addressed library or show one asset's metadata (id, mediaType, mime, size, sha256, provenance).",
+			Description: "List assets in the local content-addressed library, show one asset's metadata (id, mediaType, mime, size, sha256, provenance), or make one fetchable by a remote provider: action=url uploads the asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its URL — e.g. an SRT link for a video dubbing / translation API.",
 			InputSchema: schema(object{
-				"action": map[string]any{"type": "string", "enum": []string{"list", "show"}, "description": "list or show"},
-				"id":     str("asset id (for show), e.g. asset_ab12cd34ef56"),
+				"action": map[string]any{"type": "string", "enum": []string{"list", "show", "url"}, "description": "list, show, or url (materialize to object storage and return a fetchable URL)"},
+				"id":     str("asset id, e.g. asset_ab12cd34ef56 (show / url)"),
 			}, "action"),
 		},
 		{

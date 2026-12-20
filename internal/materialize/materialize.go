@@ -34,6 +34,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/storage"
 )
@@ -240,6 +241,31 @@ func (u *Uploader) PublicURL(ctx context.Context, data []byte, mimeType string) 
 	return out, uploaded, nil
 }
 
+// PublicAssetURL materializes a stored asset's blob on demand and returns a
+// fetchable URL (see PublicURL). It is not limited to media: text and SRT
+// assets work the same way, so a transcript or subtitle file can be handed to
+// a provider that only accepts URLs (e.g. video dubbing / translation APIs).
+// The object key keeps the asset's extension (<sha>.srt, <sha>.txt, …).
+func (u *Uploader) PublicAssetURL(ctx context.Context, store *assets.Store, id string) (url string, uploaded bool, err error) {
+	id = strings.TrimPrefix(strings.TrimSpace(id), "asset:")
+	if store == nil {
+		return "", false, errors.New("materialize: asset store is required")
+	}
+	asset, err := store.Get(id)
+	if err != nil {
+		return "", false, err
+	}
+	data, err := store.Read(id)
+	if err != nil {
+		return "", false, err
+	}
+	mimeType := strings.TrimSpace(asset.Mime)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	return u.PublicURL(ctx, data, mimeType)
+}
+
 // ObjectURL builds the fetchable URL for an object key: the public base URL
 // when configured (public bucket / CDN), otherwise a signed origin URL.
 func (u *Uploader) ObjectURL(key string) (string, error) {
@@ -418,6 +444,16 @@ func extForMime(mimeType string) string {
 		return ".m4a"
 	case "audio/ogg":
 		return ".ogg"
+	case assets.MimeSRT, "text/srt":
+		return ".srt"
+	case "text/plain":
+		return ".txt"
+	case "application/json":
+		return ".json"
+	case "text/markdown":
+		return ".md"
+	case "text/html":
+		return ".html"
 	default:
 		return ""
 	}

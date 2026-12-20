@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Asset → object-storage URL on demand (`materialize.Uploader.PublicAssetURL`, `vivat asset url
+  <asset_id> [--json]`, MCP `vivat_asset {action:"url", id}`): any stored asset blob — SRT
+  (`application/x-subrip` → `.srt`), text (`.txt`), JSON, images/video/audio — is uploaded to the
+  configured object storage and returned as a fetchable URL (public base URL or signed origin
+  URL), reusing the content-addressed key + TTL index (`storage.oss.objectTtl`, re-upload after
+  expiry, `vivat storage gc`). Covers handing an ASR SRT asset to a video dubbing / translation
+  API that only accepts URLs. Not configured → exit code 6 with an actionable message (MCP tool
+  error). Tests: `internal/materialize/asset_url_test.go`, `internal/cli/asset_url_test.go`,
+  `internal/mcp/asset_url_test.go`.
+- `assets.GuessMime`: when content sniffing reports plain text, a known text extension wins
+  (`.srt` → `application/x-subrip`, `.json` → `application/json`, `.md` → `text/markdown`), so
+  `vivat asset add subs.srt` keeps the SRT MIME and its materialized URL ends in `.srt`.
+
 - Subtitles / SRT:
   - `internal/subtitles`: SubRip parser/formatter (BOM, CRLF, optional index, `.`/`,`
     milliseconds, MM:SS form, positioning suffixes; format normalizes negative starts,

@@ -15,6 +15,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
@@ -238,7 +239,7 @@ func handleTask(_ context.Context, args map[string]any) (string, bool) {
 	}
 }
 
-func handleAsset(_ context.Context, args map[string]any) (string, bool) {
+func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 	store := assets.NewStore(config.Home())
 	switch argString(args, "action") {
 	case "list":
@@ -260,8 +261,38 @@ func handleAsset(_ context.Context, args map[string]any) (string, bool) {
 			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
 		}
 		return jsonPayload("vivat.mcp-asset@1", map[string]any{"asset": asset}), false
+	case "url":
+		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
+		if id == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id is required for action url"}), true
+		}
+		asset, err := store.Get(id)
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
+		}
+		up, uerr := materialize.New(cfg)
+		if uerr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": uerr.Error(), "asset": asset}), true
+		}
+		url, uploaded, err := up.PublicAssetURL(ctx, store, id)
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error(), "asset": asset}), true
+		}
+		ttl := up.ObjectTTL()
+		ttlText := "never"
+		if ttl > 0 {
+			ttlText = ttl.String()
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{
+			"ok": true, "action": "url", "asset": asset, "url": url, "uploaded": uploaded,
+			"objectTtl": ttlText, "provider": up.Setting.Provider, "bucket": up.Setting.Bucket, "pathPrefix": up.Setting.PathPrefix,
+		}), false
 	default:
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show|url)", argString(args, "action"))}), true
 	}
 }
 

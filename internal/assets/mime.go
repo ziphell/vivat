@@ -37,6 +37,13 @@ var extMime = map[string]string{
 	".pdf":  "application/pdf",
 }
 
+// isTextLikeMime reports MIME types that describe textual content but are
+// more specific than the text/plain that content sniffing reports for them.
+func isTextLikeMime(m string) bool {
+	m = strings.ToLower(strings.TrimSpace(m))
+	return strings.HasPrefix(m, "text/") || m == "application/json" || m == MimeSRT || m == "application/srt"
+}
+
 func isGenericMime(m string) bool {
 	switch strings.ToLower(strings.TrimSpace(m)) {
 	case "", "application/octet-stream", "binary/octet-stream", "application/unknown":
@@ -62,6 +69,13 @@ func GuessMime(declared string, head []byte, name string) string {
 			sniffed = sniffed[:i]
 		}
 		if !isGenericMime(sniffed) {
+			// http.DetectContentType reports every textual format as text/plain;
+			// a known text extension (.srt, .json, .md …) is more specific.
+			if sniffed == "text/plain" {
+				if m, ok := extMime[strings.ToLower(filepath.Ext(name))]; ok && isTextLikeMime(m) && m != "text/plain" {
+					return m
+				}
+			}
 			return sniffed
 		}
 	}

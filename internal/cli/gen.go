@@ -356,7 +356,7 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls|show|get <id> [--out <path>] | add <file> [--mime <type>] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat asset ls|show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id> [--json]")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
@@ -398,6 +398,8 @@ func cmdAsset(e *env, args []string) int {
 		data, _ := json.MarshalIndent(asset, "", "  ")
 		fmt.Fprintln(e.out, string(data))
 		return ExitOK
+	case "url", "link":
+		return cmdAssetURL(e, args[1:])
 	case "add", "import":
 		fs := newFlagSet("asset add")
 		mimeFlag := fs.String("mime", "", "MIME type override (default: sniffed or from the file extension)")

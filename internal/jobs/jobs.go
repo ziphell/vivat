@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vivat-ai/vivat/internal/proc"
 )
 
 // Status values for Job.Status.
@@ -21,6 +23,10 @@ const (
 	StatusSucceeded = "succeeded"
 	StatusFailed    = "failed"
 	StatusCanceled  = "canceled"
+	// StatusInterrupted means the process that owned a running job exited
+	// (crash, Ctrl-C, restart) before the job finished; it can be resumed when
+	// a remote task id was recorded.
+	StatusInterrupted = "interrupted"
 )
 
 // Job is one generation job record.
@@ -39,6 +45,18 @@ type Job struct {
 	Assets      []string       `json:"assets,omitempty"`
 	Usage       map[string]any `json:"usage,omitempty"`
 	Error       string         `json:"error,omitempty"`
+	// PID is the process running the job (used to detect interrupted jobs).
+	PID int `json:"pid,omitempty"`
+	// RemoteTaskID / ResultID are the upstream task identifiers once the
+	// provider accepted the request; they let a job be resumed after a restart.
+	RemoteTaskID string `json:"remoteTaskId,omitempty"`
+	ResultID     string `json:"resultId,omitempty"`
+	// Stage is the last progress stage reported by the host or upstream
+	// (submitted / processing / a readable queue stage).
+	Stage string `json:"stage,omitempty"`
+	// Resume holds the provider request context needed to poll the remote task
+	// again after a restart (provider, protocol, model and a sanitized request).
+	Resume json.RawMessage `json:"resume,omitempty"`
 }
 
 // Store keeps job records as JSON files.
@@ -102,7 +120,21 @@ func (s *Store) Load(id string) (Job, error) {
 	if err := json.Unmarshal(data, &job); err != nil {
 		return Job{}, fmt.Errorf("parse job %s: %w", id, err)
 	}
+	if refreshJob(&job) {
+		_ = s.Save(job)
+	}
 	return job, nil
+}
+
+// refreshJob marks a running job whose owning process has vanished as
+// interrupted. Jobs without a recorded PID are left as written.
+func refreshJob(job *Job) bool {
+	if job.Status != StatusRunning || job.PID <= 0 || proc.Alive(job.PID) {
+		return false
+	}
+	job.Status = StatusInterrupted
+	job.UpdatedAt = time.Now().UTC()
+	return true
 }
 
 // List returns all job records, newest first.
@@ -125,6 +157,9 @@ func (s *Store) List() ([]Job, error) {
 		}
 		var job Job
 		if json.Unmarshal(data, &job) == nil {
+			if refreshJob(&job) {
+				_ = s.Save(job)
+			}
 			out = append(out, job)
 		}
 	}

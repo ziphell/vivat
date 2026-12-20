@@ -57,6 +57,9 @@ type Options struct {
 	PollMax      time.Duration
 	Timeout      time.Duration
 	Progress     func(stage string)
+	// OnTaskID is called once the upstream task id is known (and again when a
+	// poll discovers a ResultID), so the caller can persist it for resume.
+	OnTaskID func(taskID, resultID string)
 }
 
 // Outcome is the final normalized result of a generation request.
@@ -240,18 +243,31 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 	if taskID == "" {
 		return nil, errors.New("protocol did not return a task id")
 	}
+	if opts.OnTaskID != nil {
+		opts.OnTaskID(taskID, created.ResultID)
+	}
 	if opts.Progress != nil {
 		opts.Progress("submitted")
 	}
+	return h.pollCreated(ctx, p, adapter, request, taskID, created.ResultID, opts)
+}
 
+// pollCreated is the shared poll loop of Execute and Resume.
+func (h *Host) pollCreated(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, taskID, resultID string, opts Options) (*Outcome, error) {
 	delay := opts.PollInterval
+	if delay <= 0 {
+		delay = time.Second
+	}
+	if opts.PollMax <= 0 {
+		opts.PollMax = 5 * time.Second
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("timed out waiting for task %s: %w", taskID, ctx.Err())
 		case <-time.After(delay):
 		}
-		pollCtx := protocol.PollContext{BaseURL: p.BaseURL, Model: request.Model, Request: request, TaskID: taskID, ResultID: created.ResultID}
+		pollCtx := protocol.PollContext{BaseURL: p.BaseURL, Model: request.Model, Request: request, TaskID: taskID, ResultID: resultID}
 		pollSpec, err := adapter.BuildPoll(ctx, pollCtx)
 		if err != nil {
 			return nil, err
@@ -263,6 +279,13 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 		state, err := adapter.ParsePoll(ctx, pollCtx, payload)
 		if err != nil {
 			return nil, err
+		}
+		if state.ResultID != "" && state.ResultID != resultID {
+			resultID = state.ResultID
+			pollCtx.ResultID = resultID
+			if opts.OnTaskID != nil {
+				opts.OnTaskID(taskID, resultID)
+			}
 		}
 		switch state.Status {
 		case protocol.StatusFailed, protocol.StatusCancelled:
@@ -291,6 +314,53 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 		}
 		delay = next
 	}
+}
+
+// Resume continues polling an upstream task that was created earlier (for
+// example before a restart). It never uploads media or creates a new task.
+func (h *Host) Resume(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, taskID, resultID string, opts Options) (*Outcome, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return nil, errors.New("resume needs an upstream task id")
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 15 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
+	defer cancel()
+	request.BaseURL = p.BaseURL
+	if request.InterfaceType == "" {
+		request.InterfaceType = p.ProtocolID
+	}
+	if len(request.Inputs) == 0 {
+		request.Inputs = append(request.Inputs, request.Images...)
+		request.Inputs = append(request.Inputs, request.Videos...)
+		request.Inputs = append(request.Inputs, request.Audios...)
+	}
+	return h.pollCreated(ctx, p, adapter, request, taskID, resultID, opts)
+}
+
+// Cancel asks the provider to cancel an upstream task. found is false when the
+// protocol has no cancel operation.
+func (h *Host) Cancel(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, taskID, resultID string) (bool, error) {
+	if strings.TrimSpace(taskID) == "" {
+		return false, nil
+	}
+	request.BaseURL = p.BaseURL
+	if request.InterfaceType == "" {
+		request.InterfaceType = p.ProtocolID
+	}
+	pollCtx := protocol.PollContext{BaseURL: p.BaseURL, Model: request.Model, Request: request, TaskID: taskID, ResultID: resultID}
+	spec, err := adapter.BuildCancel(ctx, pollCtx)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(spec.Method) == "" {
+		return false, nil
+	}
+	if _, _, _, err := h.do(ctx, p, spec); err != nil {
+		return true, err
+	}
+	return true, nil
 }
 
 func resultEndpoint(adapter protocol.Adapter) (protocol.ResultAdapter, bool) {

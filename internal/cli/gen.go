@@ -315,7 +315,7 @@ func parseExtra(values []string) (map[string]any, error) {
 
 func cmdTask(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat task list|show <id>")
+		fmt.Fprintln(e.err, "usage: vivat task list|show <id>|resume <id>|cancel <id>")
 		return ExitUsage
 	}
 	store := jobs.NewStore(config.Home())
@@ -336,7 +336,11 @@ func cmdTask(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, j := range list {
-			fmt.Fprintf(e.out, "%-28s %-10s %-8s %-24s %s\n", j.ID, j.Status, j.Capability, j.Provider+"/"+j.Model, strings.Join(j.Assets, ","))
+			stage := ""
+			if j.Status == jobs.StatusRunning && j.Stage != "" {
+				stage = "  [" + j.Stage + "]"
+			}
+			fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s\n", j.ID, j.Status, j.Capability, j.Provider+"/"+j.Model, strings.Join(j.Assets, ","), stage)
 		}
 		return ExitOK
 	case "show", "status":
@@ -356,9 +360,93 @@ func cmdTask(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "id:         %s\nstatus:     %s\ncapability: %s\nprovider:   %s\nmodel:      %s\nassets:     %s\n",
 			job.ID, job.Status, job.Capability, job.Provider, job.Model, strings.Join(job.Assets, ", "))
+		if job.Stage != "" {
+			fmt.Fprintf(e.out, "stage:      %s\n", job.Stage)
+		}
+		if job.RemoteTaskID != "" {
+			fmt.Fprintf(e.out, "remoteTask: %s\n", job.RemoteTaskID)
+		}
 		if job.Error != "" {
 			fmt.Fprintf(e.out, "error:      %s\n", job.Error)
 		}
+		if job.Status == jobs.StatusInterrupted {
+			fmt.Fprintf(e.out, "resume:     vivat task resume %s\n", job.ID)
+		}
+		return ExitOK
+	case "resume":
+		fs := newFlagSet("task resume")
+		pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
+		timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 15m")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitUsage
+		}
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat task resume <job id> [--poll-interval 2s] [--timeout 15m] [--json]")
+			return ExitUsage
+		}
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			fmt.Fprintln(e.err, cerr)
+			return ExitError
+		}
+		res, rerr := gen.Resume(context.Background(), cfg, rest[0], gen.ResumeOptions{PollInterval: *pollInterval, Timeout: *timeout})
+		if rerr != nil {
+			if *asJSON {
+				payload := map[string]any{"ok": false, "error": rerr.Error()}
+				if res != nil && res.Job != nil {
+					payload["task"] = res.Job
+				}
+				_ = writeJSON(e.out, "vivat.cli-task-resume@1", payload)
+			} else {
+				fmt.Fprintln(e.err, "resume failed:", rerr)
+			}
+			return ExitError
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-task-resume@1", map[string]any{
+				"ok": true, "status": string(res.Status), "task": res.Job, "assets": res.Assets,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "task %s: %s\n", res.Job.ID, res.Job.Status)
+		for _, a := range res.Assets {
+			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+		}
+		return ExitOK
+	case "cancel":
+		fs := newFlagSet("task cancel")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitUsage
+		}
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat task cancel <job id> [--json]")
+			return ExitUsage
+		}
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			fmt.Fprintln(e.err, cerr)
+			return ExitError
+		}
+		job, xerr := gen.Cancel(context.Background(), cfg, rest[0])
+		if xerr != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-task-cancel@1", map[string]any{"ok": false, "error": xerr.Error()})
+			} else {
+				fmt.Fprintln(e.err, xerr)
+			}
+			return ExitError
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-task-cancel@1", map[string]any{"ok": true, "task": job})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "task %s is %s\n", job.ID, job.Status)
 		return ExitOK
 	default:
 		fmt.Fprintf(e.err, "unknown task subcommand %q\n", args[0])

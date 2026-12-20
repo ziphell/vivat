@@ -54,7 +54,10 @@ vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> 
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en   # Seed Audio 1.5 video dubbing (auto translate + dub)
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref asset:<video> --srt-ref asset:<srt> --opt volcengine-ark-video-dubbing.target_language=ja   # dub by a target-language SRT (SRT materialized to an OSS URL)
 
-vivat task list --json                         # generation jobs
+vivat task list --json                         # generation jobs (status, stage, assets)
+vivat task show job_<id> --json                # stage / remoteTaskId / error; a dead running job reads interrupted
+vivat task resume job_<id> --json              # continue polling the recorded remote task (never re-creates it)
+vivat task cancel job_<id>                     # cancel the remote task (best effort) + mark canceled
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
 vivat asset add ./ref.png --json               # import a local file into the library
@@ -241,6 +244,14 @@ stored as assets: the dubbed video, the dubbed audio, and the translated / sourc
 (application/x-subrip). Audio separation is «volcengine-ark-audio-separate» (one --audio-ref → up to 6 tracks).
 
 Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
+Generation jobs are tracked across restarts: each job record (jobs/<id>.json) stores the pid,
+last stage, upstream remoteTaskId/resultId and a sanitized resume context (provider, protocol,
+model, prompt/options/extra, media roles only — no payloads). «vivat task list|show» reports
+status running / succeeded / failed / canceled / interrupted (a running job whose process is gone
+reads interrupted); failures keep the error message and any partially stored assets. «vivat task
+resume <id>» continues polling that remote task (same task id, no new create) and stores its
+result; «vivat task cancel <id>» asks the provider to cancel when the protocol supports it and
+marks the job canceled. MCP: «vivat_task» actions list / show / resume / cancel.
 «vivat asset url <asset_<id>> [--json]» (MCP «vivat_asset {action:"url", id}») uploads the asset blob on
 demand to the configured object storage — content-addressed, extension preserved (<sha>.srt /
 <sha>.txt / …), governed by storage.oss.objectTtl, re-uploaded after expiry, «vivat storage gc»

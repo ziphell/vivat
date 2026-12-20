@@ -8,6 +8,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
@@ -218,7 +219,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	return jsonPayload("vivat.mcp-generate@1", fields), false
 }
 
-func handleTask(_ context.Context, args map[string]any) (string, bool) {
+func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 	store := jobs.NewStore(config.Home())
 	switch argString(args, "action") {
 	case "list":
@@ -239,9 +240,48 @@ func handleTask(_ context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
 		}
-		return jsonPayload("vivat.mcp-task@1", map[string]any{"task": job}), false
+		fields := map[string]any{"task": job}
+		if job.Status == jobs.StatusInterrupted {
+			fields["hint"] = "the process that owned this job exited; call vivat_task with action=resume to keep polling the upstream task"
+		}
+		return jsonPayload("vivat.mcp-task@1", fields), false
+	case "resume":
+		id := argString(args, "id")
+		if id == "" {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action resume"}), true
+		}
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": cerr.Error()}), true
+		}
+		timeout := time.Duration(argFloat(args, "timeout_seconds", 0) * float64(time.Second))
+		res, rerr := gen.Resume(ctx, cfg, id, gen.ResumeOptions{Timeout: timeout})
+		if rerr != nil {
+			payload := map[string]any{"error": rerr.Error()}
+			if res != nil && res.Job != nil {
+				payload["task"] = res.Job
+			}
+			return jsonPayload("vivat.mcp-task@1", payload), true
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{
+			"ok": true, "status": string(res.Status), "task": res.Job, "assets": res.Assets,
+		}), false
+	case "cancel":
+		id := argString(args, "id")
+		if id == "" {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action cancel"}), true
+		}
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": cerr.Error()}), true
+		}
+		job, xerr := gen.Cancel(ctx, cfg, id)
+		if xerr != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": xerr.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": true, "task": job}), false
 	default:
-		return jsonPayload("vivat.mcp-task@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show|resume|cancel)", argString(args, "action"))}), true
 	}
 }
 

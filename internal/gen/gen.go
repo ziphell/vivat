@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -480,31 +481,78 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		Model:       req.Model,
 		PromptChars: len([]rune(req.Prompt)),
 		CreatedAt:   time.Now().UTC(),
+		PID:         os.Getpid(),
 	}
 	_ = jobStore.Save(job)
 	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
-		job.Status = status
-		job.Error = errMsg
-		job.Usage = usage
-		for _, a := range assetList {
-			job.Assets = append(job.Assets, a.ID)
+		finishJob(jobStore, &job, status, errMsg, assetList, usage)
+	}
+	progress := stageProgress(jobStore, &job, req.Progress)
+	onTaskID := func(taskID, resultID string) {
+		job.RemoteTaskID = taskID
+		job.ResultID = resultID
+		env := resumeData{
+			ProviderID: req.ProviderID, Protocol: adapter.Metadata().ID,
+			Capability: string(req.Capability), Model: req.Model,
+			TranscriptFormat: transcriptFormat, Request: sanitizeGenerationRequest(gr),
 		}
-		now := time.Now().UTC()
-		job.FinishedAt = &now
+		if data, merr := json.Marshal(env); merr == nil {
+			job.Resume = data
+		}
 		_ = jobStore.Save(job)
 	}
 
 	outcome, err := h.Execute(ctx, provider, adapter, gr, host.Options{
 		PollInterval: req.PollInterval,
 		Timeout:      req.Timeout,
-		Progress:     req.Progress,
+		Progress:     progress,
+		OnTaskID:     onTaskID,
 	})
 	if err != nil {
 		finish(jobs.StatusFailed, err.Error(), nil, nil)
 		return &Result{Job: &job, Status: protocol.StatusFailed}, err
 	}
+	return completeOutcome(ctx, h, assetStore, jobStore, &job, req, adapter, outcome, transcriptFormat)
+}
 
+// finishJob records a terminal state on the job and persists it.
+func finishJob(jobStore *jobs.Store, job *jobs.Job, status, errMsg string, assetList []assets.Asset, usage map[string]any) {
+	job.Status = status
+	job.Error = errMsg
+	job.Usage = usage
+	for _, a := range assetList {
+		job.Assets = append(job.Assets, a.ID)
+	}
+	now := time.Now().UTC()
+	job.FinishedAt = &now
+	_ = jobStore.Save(*job)
+}
+
+// stageProgress returns a host progress callback that persists the stage on the
+// job (throttled for repeated stages) and forwards to the caller's callback.
+func stageProgress(jobStore *jobs.Store, job *jobs.Job, forward func(string)) func(string) {
+	lastStage := ""
+	var lastAt time.Time
+	return func(stage string) {
+		if stage == lastStage && time.Since(lastAt) < 3*time.Second {
+			return
+		}
+		lastStage, lastAt = stage, time.Now()
+		job.Stage = stage
+		_ = jobStore.Save(*job)
+		if forward != nil {
+			forward(stage)
+		}
+	}
+}
+
+// completeOutcome stores a successful outcome's media/text into the asset
+// library and finishes the job. Shared by Run and Resume.
+func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store, jobStore *jobs.Store, job *jobs.Job, req Request, adapter protocol.Adapter, outcome *host.Outcome, transcriptFormat string) (*Result, error) {
 	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID}
+	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
+		finishJob(jobStore, job, status, errMsg, assetList, usage)
+	}
 	stored := make([]assets.Asset, 0, 4)
 	// store downloads one media group into the asset library. preferDeclared
 	// makes ref.MIMEType win over the HTTP Content-Type — subtitle downloads
@@ -533,18 +581,18 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		for _, group := range [][]protocol.MediaReference{outcome.Result.Images, outcome.Result.Videos, outcome.Result.Audios} {
 			if err := store(group, false); err != nil {
 				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
-				return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+				return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 			}
 		}
 		if err := store(outcome.Result.Subtitles, true); err != nil {
 			finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
-			return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+			return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 		}
 		if outcome.Result.Text != "" {
 			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)
 			if err != nil {
 				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
-				return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+				return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 			}
 			stored = append(stored, asset)
 		}
@@ -559,7 +607,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 				asset, err := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
 				if err != nil {
 					finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
-					return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+					return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 				}
 				stored = append(stored, asset)
 			}
@@ -568,7 +616,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 					asset, err := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
 					if err != nil {
 						finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
-						return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+						return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 					}
 					stored = append(stored, asset)
 				}
@@ -576,7 +624,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		}
 	}
 	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
-	out := &Result{Status: outcome.Status, Job: &job, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
+	out := &Result{Status: outcome.Status, Job: job, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning
@@ -629,3 +677,195 @@ func decodeDataURLBytes(value string) ([]byte, error) {
 }
 
 var _ = json.Marshal
+
+type resumeData struct {
+	ProviderID       string                     `json:"providerId"`
+	Protocol         string                     `json:"protocol"`
+	Capability       string                     `json:"capability"`
+	Model            string                     `json:"model"`
+	TranscriptFormat string                     `json:"transcriptFormat,omitempty"`
+	Request          protocol.GenerationRequest `json:"request"`
+}
+
+// sanitizeGenerationRequest returns a copy of the request safe to persist for
+// resume: media payloads (paths, data URLs, remote URLs) are dropped — poll
+// builders only read roles, counts and request options — while prompt,
+// provider options and extra fields are kept.
+func sanitizeGenerationRequest(gr protocol.GenerationRequest) protocol.GenerationRequest {
+	out := gr
+	out.Images = sanitizeRefs(gr.Images)
+	out.Videos = sanitizeRefs(gr.Videos)
+	out.Audios = sanitizeRefs(gr.Audios)
+	out.Subtitles = sanitizeRefs(gr.Subtitles)
+	out.Inputs = sanitizeRefs(gr.Inputs)
+	out.Messages = nil
+	return out
+}
+
+func sanitizeRefs(refs []protocol.MediaReference) []protocol.MediaReference {
+	if len(refs) == 0 {
+		return nil
+	}
+	out := make([]protocol.MediaReference, len(refs))
+	for i, ref := range refs {
+		ref.URL = ""
+		ref.DataURL = ""
+		out[i] = ref
+	}
+	return out
+}
+
+// ResumeOptions configures Resume.
+type ResumeOptions struct {
+	PollInterval time.Duration
+	Timeout      time.Duration
+	Progress     func(string)
+}
+
+// Resume continues polling a generation job after a restart (or after the
+// original process timed out): it uses the recorded upstream task id and the
+// persisted resume context, never sends a new create request, stores whatever
+// the task returns into the asset library and finishes the job record.
+func Resume(ctx context.Context, cfg *config.Config, jobID string, opts ResumeOptions) (*Result, error) {
+	home := config.Home()
+	jobStore := jobs.NewStore(home)
+	assetStore := assets.NewStore(home)
+	job, err := jobStore.Load(jobID)
+	if err != nil {
+		return nil, err
+	}
+	switch job.Status {
+	case jobs.StatusSucceeded:
+		return nil, fmt.Errorf("job %s already succeeded", jobID)
+	case jobs.StatusCanceled:
+		return nil, fmt.Errorf("job %s was canceled", jobID)
+	}
+	if strings.TrimSpace(job.RemoteTaskID) == "" || len(job.Resume) == 0 {
+		return nil, fmt.Errorf("job %s has no remote task to resume (it never reached the provider, or predates resume tracking)", jobID)
+	}
+	var env resumeData
+	if err := json.Unmarshal(job.Resume, &env); err != nil {
+		return nil, fmt.Errorf("job %s: resume context is invalid: %w", jobID, err)
+	}
+	p, err := providerFromConfig(cfg, env.ProviderID)
+	if err != nil {
+		return nil, fmt.Errorf("job %s: %w", jobID, err)
+	}
+	capability := protocol.Capability(env.Capability)
+	if capability == "" {
+		capability = protocol.Capability(job.Capability)
+	}
+	protocolID := strings.TrimSpace(env.Protocol)
+	if protocolID == "" {
+		protocolID = strings.TrimSpace(p.Protocol)
+	}
+	if protocolID == "" {
+		protocolID = env.ProviderID
+	}
+	adapter, err := LoadAdapter(protocolID, capability)
+	if err != nil {
+		return nil, fmt.Errorf("job %s: %w", jobID, err)
+	}
+	baseURL := strings.TrimSpace(p.BaseURL)
+	if baseURL == "" {
+		baseURL = manifests.DefaultBaseURL(adapter.Metadata().ID)
+	}
+	if baseURL == "" {
+		return nil, fmt.Errorf("provider %q has no base URL (set --base-url)", env.ProviderID)
+	}
+	provider := host.Provider{
+		ID: env.ProviderID, ProtocolID: adapter.Metadata().ID, BaseURL: baseURL,
+		APIKey: p.APIKey, SecretKey: p.SecretKey, Headers: p.Headers,
+	}
+	request := env.Request
+	request.Capability = capability
+	if env.Model != "" {
+		request.Model = env.Model
+	}
+	if request.Model == "" {
+		request.Model = job.Model
+	}
+	transcriptFormat, nerr := normalizeTranscriptFormat(capability, env.TranscriptFormat)
+	if nerr != nil {
+		return nil, nerr
+	}
+	job.Status = jobs.StatusRunning
+	job.PID = os.Getpid()
+	job.Error = ""
+	job.FinishedAt = nil
+	_ = jobStore.Save(job)
+	progress := stageProgress(jobStore, &job, opts.Progress)
+	onTaskID := func(taskID, resultID string) {
+		if taskID != "" {
+			job.RemoteTaskID = taskID
+		}
+		job.ResultID = resultID
+		_ = jobStore.Save(job)
+	}
+	h := host.New()
+	outcome, err := h.Resume(ctx, provider, adapter, request, job.RemoteTaskID, job.ResultID, host.Options{
+		PollInterval: opts.PollInterval, Timeout: opts.Timeout, Progress: progress, OnTaskID: onTaskID,
+	})
+	if err != nil {
+		finishJob(jobStore, &job, jobs.StatusFailed, err.Error(), nil, nil)
+		return &Result{Job: &job, Status: protocol.StatusFailed}, err
+	}
+	return completeOutcome(ctx, h, assetStore, jobStore, &job, Request{
+		Capability: capability, ProviderID: env.ProviderID, Model: request.Model,
+		TranscriptFormat: transcriptFormat,
+	}, adapter, outcome, transcriptFormat)
+}
+
+// Cancel cancels a generation job: it asks the provider to cancel the remote
+// task when the protocol supports it (best effort) and marks the job canceled.
+func Cancel(ctx context.Context, cfg *config.Config, jobID string) (*jobs.Job, error) {
+	home := config.Home()
+	jobStore := jobs.NewStore(home)
+	job, err := jobStore.Load(jobID)
+	if err != nil {
+		return nil, err
+	}
+	switch job.Status {
+	case jobs.StatusSucceeded:
+		return nil, fmt.Errorf("job %s already succeeded", jobID)
+	case jobs.StatusCanceled:
+		return &job, nil
+	}
+	if job.RemoteTaskID != "" && len(job.Resume) > 0 {
+		var env resumeData
+		if json.Unmarshal(job.Resume, &env) == nil {
+			if p, perr := providerFromConfig(cfg, env.ProviderID); perr == nil {
+				capability := protocol.Capability(env.Capability)
+				if capability == "" {
+					capability = protocol.Capability(job.Capability)
+				}
+				protocolID := strings.TrimSpace(env.Protocol)
+				if protocolID == "" {
+					protocolID = strings.TrimSpace(p.Protocol)
+				}
+				if protocolID == "" {
+					protocolID = env.ProviderID
+				}
+				if adapter, aerr := LoadAdapter(protocolID, capability); aerr == nil {
+					baseURL := strings.TrimSpace(p.BaseURL)
+					if baseURL == "" {
+						baseURL = manifests.DefaultBaseURL(adapter.Metadata().ID)
+					}
+					if baseURL != "" {
+						provider := host.Provider{
+							ID: env.ProviderID, ProtocolID: adapter.Metadata().ID, BaseURL: baseURL,
+							APIKey: p.APIKey, SecretKey: p.SecretKey, Headers: p.Headers,
+						}
+						h := host.New()
+						_, _ = h.Cancel(ctx, provider, adapter, env.Request, job.RemoteTaskID, job.ResultID)
+					}
+				}
+			}
+		}
+	}
+	job.Status = jobs.StatusCanceled
+	now := time.Now().UTC()
+	job.FinishedAt = &now
+	_ = jobStore.Save(job)
+	return &job, nil
+}

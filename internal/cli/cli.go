@@ -121,7 +121,7 @@ Core commands:
   models list [--json]      List models available on configured providers
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref)
-  task list|show <id>       Inspect generation jobs
+  task list|show|resume|cancel <id>   Track generation jobs: status/stage/remote task id/error; resume keeps polling the recorded remote task after a restart; cancel stops it
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   help                      Show this help
 

@@ -82,11 +82,12 @@ func Catalog() []Tool {
 		{
 			Name:        "vivat_task",
 			Pack:        "tasks",
-			Title:       "Inspect jobs",
-			Description: "List generation jobs or show one job record (status, provider/model, resulting asset ids, error).",
+			Title:       "Track generation jobs",
+			Description: "List generation jobs or show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error). Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. A running job whose process vanished is shown as interrupted.",
 			InputSchema: schema(object{
-				"action": map[string]any{"type": "string", "enum": []string{"list", "show"}, "description": "list or show"},
-				"id":     str("job id (for show)"),
+				"action":          map[string]any{"type": "string", "enum": []string{"list", "show", "resume", "cancel"}, "description": "list, show, resume (continue polling a remote task) or cancel"},
+				"id":              str("job id (show / resume / cancel)"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "for resume: overall polling timeout in seconds (default 900)"},
 			}, "action"),
 		},
 		{

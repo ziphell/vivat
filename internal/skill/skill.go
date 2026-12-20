@@ -155,6 +155,12 @@ Plain TTS is «doubao-voice-tts-2-0» / «-2-0-async» (resource seed-tts-2.0, v
 «doubao-voice-tts-3-0» (doubao-seed-tts-3.0, same «extra.audioVoice» → path {voice_id}); preset voice ids come from
 «vivat voices list --family tts-2.0|tts-3.0» (2.0: 466 incl. the Seed Audio 1.5 speaker:// presets; 3.0: 69
 «multi_*_v3_uranus_bigtts»), MCP tool «vivat_voices» does the same. Cloned/custom voice ids also work and are not listed.
+TTS and Seed Audio outputs also carry subtitles: «doubao-voice-tts-2-0» (sentence word timings) and
+«doubao-voice-tts-3-0» (alignment events) enable subtitles by default — pass «--extra audioSubtitle=false» to turn
+it off — and store a sentence-level SRT asset (application/x-subrip) next to the audio; Seed Audio 1.5 generate
+requests «include:["subtitles.srt"]» by default (override with «--opt volcengine-ark-audio.include=[…]» or «[]» to
+disable) and stores the returned SRT (video dubbing already returns subtitles as assets). Not wired yet:
+doubao-voice-tts-2-0-async timestamps and minimax-tts subtitle_enable.
 
 Transcription and subtitles: «vivat gen transcription --audio-ref <audio|asset:<id>>» (openai-transcription /
 whisper-cpp-transcription / volcengine-transcription / minimax-transcription) returns the timed segments

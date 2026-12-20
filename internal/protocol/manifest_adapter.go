@@ -178,6 +178,7 @@ func streamedJSONAudioCreateResult(body []byte, resultKind string, format string
 	}
 	var audio bytes.Buffer
 	var usage map[string]any
+	var subtitles streamedSubtitles
 	for _, frame := range frames {
 		if event := strings.ToLower(strings.TrimSpace(manifestString(firstNonNilPathValue(frame, "event")))); event == "error" {
 			message := strings.TrimSpace(manifestString(firstNonNilPathValue(frame, "error.message", "message", "msg")))
@@ -208,13 +209,18 @@ func streamedJSONAudioCreateResult(body []byte, resultKind string, format string
 		if rawUsage := pathValue(frame, "usage"); rawUsage != nil {
 			usage = manifestObject(rawUsage)
 		}
+		subtitles.addFrame(frame)
 	}
 	if audio.Len() == 0 {
 		return CreateResult{}, fmt.Errorf("streamed JSON audio response contains no audio data")
 	}
 	mimeType := streamedAudioMIMEType(format)
 	reference := MediaReference{DataURL: "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(audio.Bytes()), MIMEType: mimeType}
-	return CreateResult{Status: StatusSucceeded, Result: &Result{Audios: []MediaReference{reference}, Usage: usage}}, nil
+	result := &Result{Audios: []MediaReference{reference}, Usage: usage}
+	if srtRef, ok := subtitles.reference(); ok {
+		result.Subtitles = []MediaReference{srtRef}
+	}
+	return CreateResult{Status: StatusSucceeded, Result: result}, nil
 }
 
 func decodeJSONFrames(body []byte) ([]map[string]any, error) {

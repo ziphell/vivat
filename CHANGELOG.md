@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- TTS / Seed Audio subtitle outputs stored as SRT assets:
+  - Seed Audio 1.5 generate (`volcengine-ark-audio`): sends `include: ["subtitles.srt"]` by default
+    (override/disable via `--opt volcengine-ark-audio.include=[…]` / `[]`) and maps
+    `content.subtitles[]` to subtitle assets (`application/x-subrip`).
+  - Doubao TTS 3.0 (`doubao-voice-tts-3-0`): `enable_subtitle` defaults to true (`--extra
+    audioSubtitle=false` opts out); the streamed `alignment` events (text + word start/end
+    seconds) become a sentence-level SRT asset next to the audio.
+  - Doubao TTS 2.0 unidirectional (`doubao-voice-tts-2-0`): `enable_subtitle` defaults to true
+    (same opt-out); `sentence` objects (text + word `startTime`/`endTime` seconds) become an
+    SRT asset.
+  - `internal/protocol/tts_subtitles.go`: `streamedSubtitles` collects cues from streamed JSON
+    audio frames and renders one SRT data-URL MediaReference (`Result.Subtitles`), stored by
+    gen.Run as `application/x-subrip`. Not wired yet: `doubao-voice-tts-2-0-async`
+    `enable_timestamp` (needs the v3 query response shape confirmed) and `minimax-tts`
+    `subtitle_enable`.
+  - tests: `internal/gen/tts_subtitles_test.go`.
+
 - Seed Audio 1.5 **video dubbing** on Volcengine Ark (`volcengine-ark-video-dubbing`, capability video):
   `POST /api/v3/contents/generations` with `content = [{type: video_url, role: dubbing_video,
   video_url: {url}}]` and `dubbing_config {target_language, custom_subtitle:{format:"srt", url},

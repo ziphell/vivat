@@ -101,6 +101,46 @@ scope. Records store references only — never bytes.
   upstream response ids are never exposed) plus the usual `text` / `reasoning` / `usage` /
   `assets`; MCP `vivat_generate` accepts and returns the same.
 
+#### Media in multi-turn sessions: handles, not bytes
+
+A stateless rebuild re-sends the history, and history contains the media of earlier
+turns. If media travels inline (base64 data URLs), every turn re-carries it and the
+request body grows by ~4/3 of the media size each time — eventually the provider rejects
+the HTTP request outright (Gemini inline requests are capped around 20 MB in total;
+gateways commonly reject bodies above 64 MB). Rules for the session layer:
+
+1. **Session records store references only** (`asset:<id>` plus the resolved handle
+   metadata) — never base64. The request builder decides the wire representation per
+   turn.
+2. **Prefer a provider-side handle, always.** When the protocol declares an upload flow
+   (`gemini-files`, Ark `/api/v3/files`, `dashscope-temp`) or a URL transport, multi-turn
+   sessions pin media to `upload`/`url` rather than `inline`, regardless of the
+   protocol's inline default. The media is materialized at first use; the handle
+   (`file.uri` / `file_id` / `oss://…`) is recorded in the session record and reused on
+   every later turn through `uploadcache` (same tenant scope, TTL aligned). The body then
+   carries a short URI/id, not bytes.
+3. **Inline only within a budget.** Inline is allowed only when the protocol has no
+   upload/url path AND the turn's total inline payload stays under a per-protocol budget
+   (conservative defaults: Gemini ~20 MB total request, generic gateways 64 MB body;
+   vivat budgets well below the limit, e.g. 8–10 MB of base64 payload). The builder sums
+   the inline payloads (base64 length + overhead) before sending and refuses early with
+   a clear capability error instead of letting the provider answer HTTP 413.
+4. **Compaction when there is no handle path.** If inline media would exceed the budget
+   and the protocol offers no upload/url transport: older turns' media are replaced in
+   the rebuilt history by compact text facts derived from them (transcript, storyboard /
+   frame description, “media asset_<id> was attached: 30 s video”) while the derived text
+   stays; only the newest media may remain inline. If the newest media alone exceeds the
+   budget, the turn fails with an actionable error (use a protocol with a Files API / URL
+   transport).
+5. **Tool outputs are bounded too.** `snapshot`/`storyboard` results fed back to the VL
+   model are small JPEGs (capped `max_edge`, capped count per round), or uploaded through
+   the same handle path; the session records `mediaBytesInline` / `bytesEstimate` per
+   response so `vivat responses show` can surface the budget state.
+
+`vivat understand` already pre-processes the media (duration, storyboard, transcript
+summary) into text/assets at session creation, so the history stays small: heavy media is
+referenced by handle, and frame-level detail is fetched on demand by local tools.
+
 ### 2. High-level tool — `vivat understand` (+ MCP `vivat_understand`)
 
 Input: `asset:<id>` (video / audio / image) + prompt. Output: text + `response_id` (+

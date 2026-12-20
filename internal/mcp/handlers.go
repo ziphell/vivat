@@ -215,15 +215,6 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		fields["error"] = err.Error()
 		return jsonPayload("vivat.mcp-generate@1", fields), true
 	}
-	if dir := strings.TrimSpace(argString(args, "out_dir")); dir != "" && result != nil && len(result.Assets) > 0 {
-		exported, exportErr := gen.ExportAssets(dir, result.Assets)
-		if exportErr != nil {
-			fields["error"] = "export to out_dir: " + exportErr.Error()
-			return jsonPayload("vivat.mcp-generate@1", fields), true
-		}
-		fields["outDir"] = dir
-		fields["files"] = exported
-	}
 	return jsonPayload("vivat.mcp-generate@1", fields), false
 }
 

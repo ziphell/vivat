@@ -26,11 +26,6 @@ Version: %s
 ## Core rules
 
 - **Assets are the currency.** Every generated result is stored locally and returned as «asset_<sha…>». Pass assets to later calls as «asset:<id>» — never paste URLs, base64 blobs, or file bytes into prompts or tool arguments. The bare id printed by the dashboard / «vivat asset list» («asset_ab12cd34ef56») is accepted too, wherever a reference is expected: CLI «--ref» / «--video-ref» / «--audio-ref», MCP «image_refs» / «video_refs» / «audio_refs», WebUI image refs, timeline clip «src».
-- **Outputs land in the asset library first.** «vivat gen … --out-dir <dir>» (alias «--output-dir»; MCP
-  «out_dir»; «/api/generate» «out_dir») additionally copies every result asset into that directory as
-  «<asset_id><ext>» (ext from the MIME: .txt/.srt/.mp3/.mp4/…; unknown → .bin) and reports «files:
-  [{asset, path, bytes, mime}]»; the library copy stays the authority. Single-asset export:
-  «vivat asset get <id> --out file». «VIVAT_HOME» moves the whole library/data directory.
 - **Import local files with «vivat asset add <file>»** (content-addressed, same bytes → same id; the WebUI Assets page and «POST /api/assets» do the same).
 - **Model identity is «<provider>/<model>»** (e.g. «ark-main/seedream-5-lite»). A bare model name only works when unambiguous.
 - **Secrets stay out of arguments.** Prefer «--key-env <VAR>» (or MCP «key_env») over a literal key; vivat never echoes keys.

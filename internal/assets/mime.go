@@ -114,26 +114,8 @@ func ExtForMime(mimeType string) string {
 		return ".m4a"
 	case "audio/ogg":
 		return ".ogg"
-	case "audio/flac", "audio/x-flac":
-		return ".flac"
-	case "audio/aac":
-		return ".aac"
-	case "audio/webm":
-		return ".webm"
-	case "audio/pcm":
-		return ".pcm"
-	case "video/x-matroska":
-		return ".mkv"
 	case "text/plain":
 		return ".txt"
-	case "text/markdown":
-		return ".md"
-	case "text/html":
-		return ".html"
-	case "application/json":
-		return ".json"
-	case "application/x-ndjson":
-		return ".jsonl"
 	case "application/x-subrip", "text/srt", "application/srt":
 		return ".srt"
 	default:

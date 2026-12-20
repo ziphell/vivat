@@ -175,7 +175,7 @@ func TestArkResponsesNativeUpload(t *testing.T) {
 	const fileID = "file-20251219-xyz"
 	var mu sync.Mutex
 	var uploadCalls int
-	var purpose, upName string
+	var purpose, upName, preModel string
 	var upBytes []byte
 	var respBody map[string]any
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -195,6 +195,7 @@ func TestArkResponsesNativeUpload(t *testing.T) {
 			uploadCalls++
 			purpose = r.FormValue("purpose")
 			upName = hdr.Filename
+			preModel = r.FormValue("preprocess_configs[video][model]")
 			upBytes = data
 			mu.Unlock()
 			w.Header().Set("Content-Type", "application/json")
@@ -241,11 +242,14 @@ func TestArkResponsesNativeUpload(t *testing.T) {
 		t.Fatalf("text asset = %q (%v)", string(data), err)
 	}
 	mu.Lock()
-	calls, p, n, ub := uploadCalls, purpose, upName, string(upBytes)
+	calls, p, n, ub, pm := uploadCalls, purpose, upName, string(upBytes), preModel
 	body := respBody
 	mu.Unlock()
 	if calls != 1 || p != "user_data" || n != "ref.png" || ub != string(pngBytes) {
 		t.Fatalf("upload: calls=%d purpose=%q name=%q bytes=%d", calls, p, n, len(ub))
+	}
+	if pm != "" {
+		t.Fatalf("image upload must not send preprocess_configs[video][model], got %q", pm)
 	}
 	if body["model"] != "doubao-seed-1-6-vision" || body["stream"] != false {
 		t.Fatalf("responses body = %v", body)
@@ -386,6 +390,118 @@ func TestArkResponsesAudioUpload(t *testing.T) {
 		t.Fatalf("responses body leaked an audio data URL: %s", bodyStr)
 	}
 	// second run reuses the cached file id
+	if _, err := Run(context.Background(), cfg, newReq()); err != nil {
+		t.Fatalf("second run: %v", err)
+	}
+	if uploadCalls != 1 {
+		t.Fatalf("second run uploaded again (%d uploads)", uploadCalls)
+	}
+}
+
+// Ark video understanding: Files API upload (purpose=user_data) must carry
+// preprocess_configs[video][model] (a video-capable model id) and the
+// Responses content references input_video.file_id.
+func TestArkResponsesVideoUpload(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	const fileID = "file-video-20251220"
+	mp4 := []byte("\x00\x00\x00ftypmp42fake-video-bytes")
+	var mu sync.Mutex
+	var uploadCalls int
+	var purpose, upName, preModel string
+	var upBytes []byte
+	var respBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v3/files":
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			f, hdr, err := r.FormFile("file")
+			if err != nil {
+				http.Error(w, "no file: "+err.Error(), 400)
+				return
+			}
+			data, _ := io.ReadAll(f)
+			mu.Lock()
+			uploadCalls++
+			purpose = r.FormValue("purpose")
+			upName = hdr.Filename
+			preModel = r.FormValue("preprocess_configs[video][model]")
+			upBytes = data
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"` + fileID + `","purpose":"user_data","status":"processing","filename":"clip.mp4"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v3/responses":
+			_ = json.NewDecoder(r.Body).Decode(&respBody)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"a cat jumps"}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"ark": {Protocol: "volcengine-ark-responses", APIKey: "ark-key", BaseURL: srv.URL, Models: []string{"doubao-seed-2-2-turbo-261215"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	newReq := func() Request {
+		return Request{
+			Capability: protocol.CapabilityText,
+			ProviderID: "ark",
+			Model:      "doubao-seed-2-2-turbo-261215",
+			Prompt:     "what happens in the video?",
+			Timeout:    20 * time.Second,
+			Videos: []protocol.MediaReference{{
+				Kind: "video", MIMEType: "video/mp4", Name: "clip.mp4",
+				DataURL: EncodeDataURL("video/mp4", mp4),
+			}},
+		}
+	}
+	res, err := Run(context.Background(), cfg, newReq())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if res.Status != protocol.StatusSucceeded || res.Text != "a cat jumps" {
+		t.Fatalf("result = %+v", res)
+	}
+	mu.Lock()
+	calls, p, n, ub, pm := uploadCalls, purpose, upName, string(upBytes), preModel
+	body := respBody
+	mu.Unlock()
+	if calls != 1 || p != "user_data" || n != "clip.mp4" || ub != string(mp4) {
+		t.Fatalf("upload: calls=%d purpose=%q name=%q bytes=%d", calls, p, n, len(ub))
+	}
+	if pm != "doubao-seed-2-2-turbo-261215" {
+		t.Fatalf("video upload preprocess model = %q, want the request model", pm)
+	}
+	input, _ := body["input"].([]any)
+	msg, _ := input[0].(map[string]any)
+	content, _ := msg["content"].([]any)
+	videoID, haveText := "", false
+	for _, raw := range content {
+		c, _ := raw.(map[string]any)
+		switch c["type"] {
+		case "input_text":
+			if c["text"] == "what happens in the video?" {
+				haveText = true
+			}
+		case "input_video":
+			if id, ok := c["file_id"].(string); ok {
+				videoID = id
+			}
+		}
+	}
+	if !haveText || videoID != fileID {
+		t.Fatalf("responses content = %v (want input_text + input_video.file_id=%s)", content, fileID)
+	}
+	if bodyStr, _ := json.Marshal(body); strings.Contains(string(bodyStr), "data:video") {
+		t.Fatalf("responses body leaked a video data URL: %s", bodyStr)
+	}
+	// second run reuses the cached file id and does not upload again
 	if _, err := Run(context.Background(), cfg, newReq()); err != nil {
 		t.Fatalf("second run: %v", err)
 	}

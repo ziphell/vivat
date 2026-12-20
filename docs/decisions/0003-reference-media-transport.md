@@ -55,7 +55,9 @@ capability on the protocol, pin the gateway to `url` or `inline`.
   `volcengine-ark-responses` (Ark Responses API, Doubao multimodal understanding) declares
   `POST /api/v3/files` (`purpose=user_data` → `file_id`, ttl 7d) with parts mapped to
   `input_image` / `input_video` / `input_audio` `file_id` or url (audio: ≤ 512 MB uploaded,
-  ≤ 120 min per request; 25 MB for the inline/url fallback). Vertex Gemini keeps `gs://`/http URIs (no
+  ≤ 120 min per request; 25 MB for the inline/url fallback). Video uploads carry
+  `preprocess_configs[video][model]` (Ark requires it for video preprocessing; defaults to
+  the request model, `--extra ark_preprocess_model` overrides). Vertex Gemini keeps `gs://`/http URIs (no
   Files API there). The call entry (`vivat gen text` / `vivat understand`) is still pending.
 - Third: MiniMax H3-Image (`minimax-image`) uploads `purpose=image_generation_input`
   (`mm_file://<file_id>` in `images[].image_url`).

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `volcengine-ark-responses` image/video Files API details per the Ark image- and
+  video-understanding docs: `input_image` accepts `file_id` (Responses) — already mapped;
+  **video uploads now send `preprocess_configs[video][model]`** (required by Ark for video
+  preprocessing; defaults to the request model, overridable with
+  `--extra ark_preprocess_model=<model>`), while image/audio uploads omit it. Limits noted
+  in the manifest documentation: Files upload ≤ 512 MB (video via TOS 2 GB), video Base64
+  < 50 MB and request body ≤ 64 MB, public URL ≤ 50 MB, `fps` 0.2–5 (default 1),
+  7-day default retention (1–30 days), `kimi-k3-1-pro-*` Base64-only. e2e test for the
+  video path (upload carries the preprocess model → `input_video.file_id`), and the image
+  test asserts the preprocess field is absent.
+
 - `volcengine-ark-responses` (Doubao multimodal understanding) now uploads audio too:
   `upload.kinds = image/video/audio` → `POST /api/v3/files` (`purpose=user_data`) →
   Responses content `{"type":"input_audio","file_id":"…"}`; without an upload it falls back

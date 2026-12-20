@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "vivat",
   "description": "火山方舟 Responses API 多模态理解协议（豆包 Seed 视觉 / 视频 / 文档），支持 Files API（purpose=user_data）以 file_id 引用大文件。",
-  "documentation": "# 火山方舟 Responses（豆包多模态理解）\n\n火山方舟 Responses API 的文本 + 多模态理解协议（capability: text）。\n\n- 创建：`POST /api/v3/responses`（同步，`stream: false`）。\n- 鉴权：`Authorization: Bearer <ARK_API_KEY>`。\n- 输入：`input[].content[]` 支持 `input_text`、`input_image`（`image_url` 或 `file_id`）、`input_video`（`video_url` 或 `file_id`）、`input_audio`（`audio_url`）。\n- 文件：`upload` 声明 `POST /api/v3/files`（multipart，`purpose=user_data` + `file`）→ 返回 `id`（`file-…`），请求用 `file_id` 引用；默认保留 7 天（`expire_at` 可设 1–30 天）；平台托管单文件 512 MB、账号 20 GB 免费额度（上传不计费）；指定 TOS 时视频最大 2 GB。\n- 预处理：`user_data` 文件上传后异步处理，`status: processing → active` 后才能引用（服务端按 `preprocess_configs.video.fps` 抽帧，默认 1 fps）。\n- 注意：豆包视频理解暂不支持音频轨；需要听声音请用 Gemini 或 MiniMax。\n\n- 音频：`upload.kinds` 含 audio → `POST /api/v3/files`（`purpose=user_data`）得 `file_id`，Responses 请求里 `{\"type\":\"input_audio\",\"file_id\":\"<file_id>\"}`（无上传时退回 `audio_url`：data URL 或公网 URL，≤25 MB）；上传 ≤512 MB、单次请求总时长 ≤120 分钟；文件默认保留 7 天（`expire_at` 1–30 天）；账号 20 GB 平台存储免费额度（上传不计费），Files API 20 QPS。\n- 视频含音轨：传 `input_video` + `file_id` 时上传可加 `preprocess_configs[video][model]=<支持音频理解的模型>`；上传/预处理模型与推理模型可不同。\n",
+  "documentation": "# 火山方舟 Responses（豆包多模态理解）\n\n火山方舟 Responses API 的文本 + 多模态理解协议（capability: text）。\n\n- 创建：`POST /api/v3/responses`（同步，`stream: false`）。\n- 鉴权：`Authorization: Bearer <ARK_API_KEY>`。\n- 输入：`input[].content[]` 支持 `input_text`、`input_image`（`image_url` 或 `file_id`）、`input_video`（`video_url` 或 `file_id`）、`input_audio`（`audio_url`）。\n- 文件：`upload` 声明 `POST /api/v3/files`（multipart，`purpose=user_data` + `file`）→ 返回 `id`（`file-…`），请求用 `file_id` 引用；默认保留 7 天（`expire_at` 可设 1–30 天）；平台托管单文件 512 MB、账号 20 GB 免费额度（上传不计费）；指定 TOS 时视频最大 2 GB。\n- 预处理：`user_data` 文件上传后异步处理，`status: processing → active` 后才能引用（服务端按 `preprocess_configs.video.fps` 抽帧，默认 1 fps）。\n- 注意：豆包视频理解暂不支持音频轨；需要听声音请用 Gemini 或 MiniMax。\n\n- 音频：`upload.kinds` 含 audio → `POST /api/v3/files`（`purpose=user_data`）得 `file_id`，Responses 请求里 `{\"type\":\"input_audio\",\"file_id\":\"<file_id>\"}`（无上传时退回 `audio_url`：data URL 或公网 URL，≤25 MB）；上传 ≤512 MB、单次请求总时长 ≤120 分钟；文件默认保留 7 天（`expire_at` 1–30 天）；账号 20 GB 平台存储免费额度（上传不计费），Files API 20 QPS。\n- 视频含音轨：传 `input_video` + `file_id` 时上传可加 `preprocess_configs[video][model]=<支持音频理解的模型>`；上传/预处理模型与推理模型可不同。\n\n- 图片：`input_image` 支持 `file_id`（Files API，推荐）、`image_url`（data URL 或公网 URL）；上传 ≤512 MB；`detail`（low/high/xhigh）与 `image_pixel_limit` 走 providerOptions 透传（未开）；`kimi-k3-1-pro-*` 仅支持 Base64。\n- 视频：`input_video` 支持 `file_id`、`video_url`（Base64 data URL <50 MB 且请求体 ≤64 MB，公网 URL ≤50 MB）；**Files API 上传视频时必须带 `preprocess_configs[video][model]=<视频理解模型>`**——本协议在上传 video 时自动填 `request.model`（可用 `--extra ark_preprocess_model=<model>` 覆盖），image/audio 上传不带该字段；`fps` 0.2–5（默认 1）等预处理参数可后续扩展；平台托管上传 ≤512 MB（TOS 2 GB）；保留 7 天（`expire_at` 1–30 天）。\n",
   "permissions": [
     "generation.run",
     "media.read"
@@ -48,7 +48,32 @@
           "contentType": "multipart/form-data",
           "ttl": "7d",
           "body": {
-            "purpose": "user_data"
+            "purpose": "user_data",
+            "preprocess_configs[video][model]": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "media.kind"
+                      },
+                      "video"
+                    ]
+                  },
+                  "then": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.extra.ark_preprocess_model"
+                      },
+                      {
+                        "$ref": "request.model"
+                      }
+                    ]
+                  },
+                  "else": null
+                }
+              }
+            }
           },
           "files": [
             {

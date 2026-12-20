@@ -32,7 +32,9 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline templates [--category <c>] [--json]
        vivat timeline fonts [--json]
        vivat timeline fcpxml <dir|index.tlml.html> [--out cut.fcpxml] [--json]
-       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]`
+       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]
+       vivat timeline subtitles <dir> --auto (--src <media> | --clip <id>) [--model <m>] [--language zh] [--preset name] [--track <caption track>] [--replace] [--json]
+       vivat timeline voice <dir> (--text "…" | --text-file <path>) [--voice <id>] [--speed 0.5-2] [--at <s>] [--track <audio track>] [--subtitles [--subtitle-track <id|new>] [--replace]] [--srt file.srt] [--model <m>] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -72,6 +74,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineFonts(e, args[1:])
 	case "fcpxml":
 		return timelineFcpxml(e, args[1:])
+	case "voice":
+		return timelineVoice(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage

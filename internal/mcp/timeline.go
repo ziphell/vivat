@@ -116,6 +116,10 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":
 		return timelineSRTExportMCP(path, argString(args, "track"))
+	case "voice":
+		return timelineVoiceMCP(ctx, path, args)
+	case "subtitles_auto", "auto_subtitles":
+		return timelineSubtitlesAutoMCP(ctx, path, args)
 	case "fcpxml":
 		file, _, ferr := timeline.ResolveSource(path)
 		if ferr != nil {
@@ -135,7 +139,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size})
 		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|voice|subtitles_auto)", action)}, true)
 	}
 }
 

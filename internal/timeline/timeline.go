@@ -314,7 +314,7 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			kind := "video"
 			if track.Kind == "audio" {
 				kind = "audio"
-			} else if IsStill(abs) {
+			} else if IsStill(abs) || strings.HasPrefix(assetMimeOf(clip.Src), "image/") {
 				kind = "image"
 			}
 			item := map[string]any{
@@ -435,6 +435,13 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			}
 			if ov.Src != "" {
 				item["src"] = ResolveSrc(baseDir, ov.Src)
+				if kind == "media" {
+					if IsStill(ov.Src) || strings.HasPrefix(assetMimeOf(ov.Src), "image/") {
+						item["srcType"] = "image"
+					} else {
+						item["srcType"] = "video"
+					}
+				}
 			}
 			if ov.In > 0 {
 				item["in"] = ov.In
@@ -525,4 +532,16 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 		}
 	}
 	return out
+}
+
+// assetMimeOf returns the stored MIME type for an asset:<id> source ("" otherwise).
+func assetMimeOf(src string) string {
+	id, ok := strings.CutPrefix(strings.TrimSpace(src), "asset:")
+	if !ok || id == "" {
+		return ""
+	}
+	if a, err := assets.NewStore(config.Home()).Get(id); err == nil {
+		return a.Mime
+	}
+	return ""
 }

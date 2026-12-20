@@ -47,6 +47,9 @@ type SnapshotOptions struct {
 	At           float64 // timeline seconds
 	MaxEdge      int     // cap the longest edge of the returned picture
 	Timeout      time.Duration
+	// AllowFontFallback skips missing-font / bad-font / missing-glyph errors
+	// (restricted or unknown font families are still refused).
+	AllowFontFallback bool
 }
 
 // SnapshotResult is the rendered frame.
@@ -84,6 +87,9 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		}
 	}
 	if err := doc.Validate(); err != nil {
+		return nil, err
+	}
+	if err := FontPolicyError(doc, baseDir, opts.AllowFontFallback); err != nil {
 		return nil, err
 	}
 	job := map[string]any{
@@ -143,6 +149,16 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	raw, err := page.Eval(ctx, "window.__snapshot("+string(jobJSON)+")")
 	if err != nil {
 		return nil, err
+	}
+	if errsRaw, eerr := page.Eval(ctx, "JSON.stringify(window.__vivatFontErrors || [])"); eerr == nil {
+		var fontErrs []string
+		if json.Unmarshal([]byte(errsRaw), &fontErrs) == nil {
+			for _, msg := range fontErrs {
+				if strings.TrimSpace(msg) != "" {
+					parseWarnings = append(parseWarnings, "font load failed: "+msg)
+				}
+			}
+		}
 	}
 	var answer struct {
 		OK       bool     `json:"ok"`

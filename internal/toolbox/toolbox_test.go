@@ -104,13 +104,8 @@ func TestGateDropsTimelineWithoutBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	noBrowser := Gate(all, Capabilities{Browser: false})
-	for _, tool := range noBrowser {
-		if tool.Name == "vivat_timeline" {
-			t.Fatal("timeline tool must be gated when no browser is available")
-		}
-	}
-	if len(noBrowser) != len(all)-1 {
-		t.Fatalf("gated = %d tools, want %d", len(noBrowser), len(all)-1)
+	if len(noBrowser) != len(all) {
+		t.Fatalf("no tool requires the browser globally anymore: %d vs %d", len(noBrowser), len(all))
 	}
 	withBrowser := Gate(all, Capabilities{Browser: true})
 	if len(withBrowser) != len(all) {
@@ -119,11 +114,11 @@ func TestGateDropsTimelineWithoutBrowser(t *testing.T) {
 	found := false
 	for _, tool := range all {
 		if tool.Name == "vivat_timeline" {
-			found = tool.Requires == "browser"
+			found = tool.Requires == ""
 		}
 	}
 	if !found {
-		t.Fatal("vivat_timeline must require the browser capability")
+		t.Fatal("vivat_timeline stays advertised without a browser (rendering actions check inside)")
 	}
 	if GateReason(Tool{Name: "x", Requires: "browser"}, Capabilities{Browser: false}) == "" {
 		t.Fatal("expected a gate reason without browser")

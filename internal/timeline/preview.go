@@ -2,10 +2,16 @@ package timeline
 
 import (
 	_ "embed"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
 )
 
 // Craft Agents' browser preview runtime (Apache-2.0, Copyright Craft Docs Ltd.; see NOTICE).
@@ -58,9 +64,14 @@ func PreparePreview(arg string) (*PreviewInfo, error) {
 	}
 	info := &PreviewInfo{Source: file, Runtime: runtimePath, Three: threePath}
 	page := file
-	if !strings.Contains(string(data), "timeline-runtime.js") {
+	fonts, _ := collectProjectFonts(dir)
+	text := string(data)
+	needsWrapper := len(fonts) > 0 || strings.Contains(text, "asset:") || !strings.Contains(text, "timeline-runtime.js")
+	if needsWrapper {
 		page = filepath.Join(dir, "preview.html")
-		wrapped := InjectRuntimeScript(string(data))
+		wrapped := RenderPreviewHTML(text, dir, func(id string) string {
+			return fileURL(ResolveSrc(dir, "asset:"+id)) + PreviewAssetSuffix(id)
+		})
 		if err := os.WriteFile(page, []byte(wrapped), 0o644); err != nil {
 			return nil, err
 		}
@@ -129,4 +140,132 @@ func Vocabulary() map[string]any {
 		},
 		"notPorted": []string{},
 	}
+}
+
+var assetSrcAttrRe = regexp.MustCompile(`(?i)(src\s*=\s*["'])asset:([^"']+)(["'])`)
+
+// RenderPreviewHTML prepares a preview page for the browser runtime: asset:
+// sources are rewritten through assetURL, the bundle's project font files are
+// embedded so the runtime's font fetch works under file:// and preview paths,
+// and the runtime script tag is ensured.
+func RenderPreviewHTML(html string, baseDir string, assetURL func(id string) string) string {
+	out := html
+	if assetURL != nil {
+		out = assetSrcAttrRe.ReplaceAllStringFunc(out, func(match string) string {
+			sub := assetSrcAttrRe.FindStringSubmatch(match)
+			if len(sub) != 4 {
+				return match
+			}
+			return sub[1] + assetURL(strings.TrimSpace(sub[2])) + sub[3]
+		})
+	}
+	out = InjectRuntimeScript(out)
+	if shim := previewFontShim(baseDir); shim != "" {
+		out = injectHeadTag(out, shim)
+	}
+	return out
+}
+
+func fileURL(path string) string {
+	abs, err := filepath.Abs(path)
+	if err == nil {
+		path = abs
+	}
+	p := filepath.ToSlash(path)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return "file://" + p
+}
+
+// previewFontShim embeds the project font files as base64 and shims window.fetch
+// for /fonts/<file>.ttf|otf requests, so the runtime's own font loading (which
+// uses fetch) succeeds on file:// pages and under the preview URL prefix.
+func previewFontShim(baseDir string) string {
+	fonts, files := collectProjectFonts(baseDir)
+	if len(fonts) == 0 {
+		return ""
+	}
+	embedded := map[string]string{}
+	for _, f := range fonts {
+		data, err := os.ReadFile(files[f.URLName])
+		if err != nil {
+			continue
+		}
+		embedded[f.URLName] = base64.StdEncoding.EncodeToString(data)
+	}
+	if len(embedded) == 0 {
+		return ""
+	}
+	encoded, err := json.Marshal(embedded)
+	if err != nil {
+		return ""
+	}
+	return `<script>
+window.__vivatFontFiles = ` + string(encoded) + `;
+(function () {
+  if (typeof window.fetch !== "function") return;
+  var original = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      var url = typeof input === "string" ? input : (input && input.url) || "";
+      var match = /\/fonts\/([^\/?#]+\.(?:ttf|otf))$/i.exec(url);
+      if (match && window.__vivatFontFiles && window.__vivatFontFiles[match[1]]) {
+        var bin = atob(window.__vivatFontFiles[match[1]]);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return Promise.resolve(new Response(bytes, { status: 200 }));
+      }
+    } catch (error) {}
+    return original(input, init);
+  };
+})();
+</script>
+`
+}
+
+func injectHeadTag(html, tag string) string {
+	lower := strings.ToLower(html)
+	if idx := strings.Index(lower, "<head"); idx >= 0 {
+		if end := strings.Index(lower[idx:], ">"); end >= 0 {
+			pos := idx + end + 1
+			return html[:pos] + "\n" + tag + html[pos:]
+		}
+	}
+	return tag + html
+}
+
+// PreviewAssetSuffix returns a URL fragment carrying a matching file extension
+// for an asset id (e.g. "#vivat.png"), so the preview runtime's extension-based
+// image/video classification treats extension-less asset blobs correctly. File
+// URLs ignore the fragment when loading.
+func PreviewAssetSuffix(id string) string {
+	store := assets.NewStore(config.Home())
+	asset, err := store.Get(id)
+	if err != nil {
+		return ""
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.Split(asset.Mime, ";")[0]))
+	if strings.HasPrefix(mime, "image/") {
+		ext := assets.ExtForMime(mime)
+		if ext == "" {
+			ext = ".png"
+		}
+		return "#vivat" + ext
+	}
+	if strings.HasPrefix(mime, "video/") {
+		ext := assets.ExtForMime(mime)
+		if ext == "" {
+			ext = ".mp4"
+		}
+		return "#vivat" + ext
+	}
+	if strings.HasPrefix(mime, "audio/") {
+		ext := assets.ExtForMime(mime)
+		if ext == "" {
+			ext = ".mp3"
+		}
+		return "#vivat" + ext
+	}
+	return ""
 }

@@ -385,6 +385,7 @@ func timelineStoryboard(e *env, args []string) int {
 	end := fs.Float64("end", 0, "last frame time in seconds (0 = document duration)")
 	columns := fs.Int("columns", 4, "grid columns")
 	tileWidth := fs.Int("tile-width", 320, "longest edge of each tile in pixels")
+	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	out := fs.String("out", "", "write the PNG sheet to this path")
 	timeout := fs.Duration("timeout", 60*time.Second, "per-frame render timeout")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -406,6 +407,7 @@ func timelineStoryboard(e *env, args []string) int {
 	res, err := timeline.Storyboard(context.Background(), host, timeline.StoryboardOptions{
 		DocumentPath: rest[0], Every: *every, Start: *start, End: *end,
 		Columns: *columns, TileWidth: *tileWidth, Timeout: *timeout,
+		AllowFontFallback: *allowFontFallback,
 	})
 	if err != nil {
 		if *asJSON {
@@ -477,6 +479,7 @@ func timelineExport(e *env, args []string) int {
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
 	out := fs.String("out", "", "write the exported file to this path")
 	timeout := fs.Duration("timeout", 10*time.Minute, "whole export timeout")
+	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	background := fs.Bool("background", false, "start the export in the background; use --status / --cancel")
 	statusFlag := fs.String("status", "", "show background export job(s): a job id, or all")
 	cancelFlag := fs.String("cancel", "", "cancel a background export job by id")
@@ -634,6 +637,9 @@ func timelineExport(e *env, args []string) int {
 		if *timeout > 0 {
 			forwarded = append(forwarded, "--timeout", timeout.String())
 		}
+		if *allowFontFallback {
+			forwarded = append(forwarded, "--allow-font-fallback")
+		}
 		if strings.TrimSpace(*out) != "" {
 			forwarded = append(forwarded, "--out", *out)
 		}
@@ -690,6 +696,7 @@ func timelineExport(e *env, args []string) int {
 		res, xerr := timeline.Export(context.Background(), host, timeline.ExportOptions{
 			DocumentPath: rest[0], Container: container, Settings: settings,
 			Range: exportRange, AudioOnly: audioOnlyEffective, Timeout: *timeout,
+			AllowFontFallback: *allowFontFallback,
 		})
 		if xerr != nil {
 			return fail(xerr.Error())
@@ -795,6 +802,7 @@ func timelineSnapshot(e *env, args []string) int {
 	edge := fs.String("edge", "", "with --clip: first (default) or last")
 	out := fs.String("out", "", "write the JPEG to this path")
 	maxEdge := fs.Int("max-edge", 0, "cap the longest edge of the picture")
+	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	timeout := fs.Duration("timeout", 60*time.Second, "render timeout")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
@@ -872,6 +880,7 @@ func timelineSnapshot(e *env, args []string) int {
 	defer host.Close()
 	res, err := timeline.Snapshot(context.Background(), host, timeline.SnapshotOptions{
 		DocumentPath: rest[0], At: sampleAt, MaxEdge: *maxEdge, Timeout: *timeout,
+		AllowFontFallback: *allowFontFallback,
 	})
 	if err != nil {
 		if *asJSON {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -47,6 +48,10 @@ func argFloat(args map[string]any, key string, def float64) float64 {
 	}
 	return def
 }
+
+// timelineBrowserAvailable is the browser capability check for rendering
+// actions (overridable in tests).
+var timelineBrowserAvailable = func() bool { return browser.Resolve().Found }
 
 func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
 	action := strings.ToLower(argString(args, "action"))
@@ -101,6 +106,14 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	path := argString(args, "path")
 	if path == "" {
 		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html)"}, true)
+	}
+	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || (action == "check" && argBool(args, "render"))
+	if action == "export" {
+		_, hasStatus := args["status"]
+		needsBrowser = !hasStatus && strings.TrimSpace(argString(args, "cancel")) == ""
+	}
+	if needsBrowser && !timelineBrowserAvailable() {
+		return timelineText(map[string]any{"ok": false, "error": "action " + action + " needs the system Chromium for rendering (none found — see `vivat browser status`); pure timeline actions (state, apply, check, templates, fonts, fcpxml, jianying, …) work without it"}, true)
 	}
 	switch action {
 	case "state":
@@ -551,12 +564,13 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 		exportRange = &timeline.ExportRange{From: from, To: to}
 	}
 	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
-		DocumentPath: path,
-		Container:    argString(args, "container"),
-		Settings:     settings,
-		Range:        exportRange,
-		AudioOnly:    argBool(args, "audio_only"),
-		Timeout:      10 * time.Minute,
+		DocumentPath:      path,
+		Container:         argString(args, "container"),
+		Settings:          settings,
+		Range:             exportRange,
+		AudioOnly:         argBool(args, "audio_only"),
+		Timeout:           10 * time.Minute,
+		AllowFontFallback: argBool(args, "allow_font_fallback"),
 	})
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
@@ -595,13 +609,14 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	}
 	defer host.Close()
 	res, err := timeline.Storyboard(ctx, host, timeline.StoryboardOptions{
-		DocumentPath: path,
-		Every:        argFloat(args, "every", 1),
-		Start:        argFloat(args, "start", 0),
-		End:          argFloat(args, "end", 0),
-		Columns:      argInt(args, "columns"),
-		TileWidth:    argInt(args, "tile_width"),
-		Timeout:      90 * time.Second,
+		DocumentPath:      path,
+		Every:             argFloat(args, "every", 1),
+		Start:             argFloat(args, "start", 0),
+		End:               argFloat(args, "end", 0),
+		Columns:           argInt(args, "columns"),
+		TileWidth:         argInt(args, "tile_width"),
+		Timeout:           90 * time.Second,
+		AllowFontFallback: argBool(args, "allow_font_fallback"),
 	})
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)

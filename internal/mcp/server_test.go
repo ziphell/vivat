@@ -62,10 +62,7 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		t.Fatalf("serverInfo = %v", info)
 	}
 	list := msgs[1]["result"].(map[string]any)["tools"].([]any)
-	wantCore := 5 // vivat_generate, vivat_task, vivat_asset, vivat_models, vivat_voices
-	if toolbox.DetectCapabilities().Browser {
-		wantCore = 6 // vivat_timeline is part of core when a browser resolves
-	}
+	wantCore := 6 // vivat_generate, vivat_task, vivat_asset, vivat_models, vivat_voices, vivat_timeline
 	if len(list) != wantCore {
 		t.Fatalf("tools = %d, want %d (core pack)", len(list), wantCore)
 	}

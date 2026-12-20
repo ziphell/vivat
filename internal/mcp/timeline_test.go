@@ -85,11 +85,8 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 			timelineAdvertised = true
 		}
 	}
-	if !toolbox.DetectCapabilities().Browser && timelineAdvertised {
-		t.Fatal("vivat_timeline advertised without a browser")
-	}
 	if !timelineAdvertised {
-		t.Skip("no Chromium on this machine — vivat_timeline is gated out")
+		t.Fatal("vivat_timeline must be advertised even without a browser (pure actions stay available)")
 	}
 
 	// state
@@ -224,11 +221,15 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 		t.Fatalf("unknown resource should error: %s", rres.String())
 	}
 
-	// gated server refuses the call
-	gated := NewServer(tools)
-	gated.Tools = toolbox.Gate(gated.Tools, toolbox.Capabilities{Browser: false})
-	if _, _, ok := callTimelineTool(t, gated, "vivat_timeline", map[string]any{"action": "state", "path": dir}); ok {
-		t.Fatal("gated server must not run vivat_timeline")
+	// rendering actions check the browser capability; pure actions do not
+	prevAvailable := timelineBrowserAvailable
+	timelineBrowserAvailable = func() bool { return false }
+	defer func() { timelineBrowserAvailable = prevAvailable }()
+	if _, blocks, ok := callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "state", "path": dir}); !ok {
+		t.Fatalf("pure state must work without browser: %v", blocks)
+	}
+	if _, blocks, ok := callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "snapshot", "path": dir, "at": 0}); ok || !strings.Contains(blocks[0]["text"].(string), "needs the system Chromium") {
+		t.Fatalf("snapshot without browser should fail clearly: %v", blocks)
 	}
 }
 

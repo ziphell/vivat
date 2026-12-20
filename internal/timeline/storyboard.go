@@ -30,6 +30,8 @@ type StoryboardOptions struct {
 	Columns      int     // default 4
 	TileWidth    int     // longest edge of each tile in pixels (default 320)
 	Timeout      time.Duration
+	// AllowFontFallback is passed through to each Snapshot.
+	AllowFontFallback bool
 }
 
 // StoryboardResult is a finished contact sheet plus per-frame metadata.
@@ -107,6 +109,7 @@ func Storyboard(ctx context.Context, host *render.Host, opts StoryboardOptions) 
 	for _, at := range times {
 		res, err := Snapshot(ctx, host, SnapshotOptions{
 			DocumentPath: opts.DocumentPath, Doc: doc, At: at, MaxEdge: tile, Timeout: timeout,
+			AllowFontFallback: opts.AllowFontFallback,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("frame at %vs: %w", at, err)

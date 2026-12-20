@@ -128,12 +128,15 @@ func fontLoadBootstrap(scriptSrc string, fonts []projectFontAsset) string {
 	}
 	encoded, _ := json.Marshal(names)
 	return `<script>
+window.__vivatFontErrors = [];
 (async () => {
   try {
     const names = ` + string(encoded) + `;
     await Promise.all(names.map((name) => document.fonts.load('48px ' + JSON.stringify(name), 'Hello 你好 世界')));
     await document.fonts.ready;
-  } catch (error) {}
+  } catch (error) {
+    try { window.__vivatFontErrors.push(String((error && error.message) || error)); } catch (_) {}
+  }
   const script = document.createElement('script');
   script.src = '` + scriptSrc + `';
   document.head.appendChild(script);

@@ -43,6 +43,9 @@ type ExportOptions struct {
 	Range        *ExportRange
 	AudioOnly    bool
 	Timeout      time.Duration // whole render, default 10m
+	// AllowFontFallback skips missing-font / bad-font / missing-glyph errors
+	// (restricted or unknown font families are still refused).
+	AllowFontFallback bool
 }
 
 // ExportResult is the finished media file.
@@ -202,6 +205,9 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 			return nil, fmt.Errorf("that range (%ss–%ss) covers no clips or items", trimFloat(from), trimFloat(clippedTo))
 		}
 		doc = sliced
+	}
+	if err := FontPolicyError(doc, baseDir, opts.AllowFontFallback); err != nil {
+		return nil, err
 	}
 	settings := opts.Settings
 	if strings.TrimSpace(settings.Quality) == "" {

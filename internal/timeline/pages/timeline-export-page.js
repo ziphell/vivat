@@ -35265,6 +35265,20 @@ self.onmessage = async function (event) {
   const message = event && event.data ? event.data : {};
   try {
     if (message.type === 'init') {
+      if (message.fontFamily) {
+        try {
+          let fontBytes = null;
+          for (const ext of ['.ttf', '.otf']) {
+            const res = await fetch('/fonts/' + encodeURIComponent(message.fontFamily) + ext);
+            if (res && res.ok) { fontBytes = await res.arrayBuffer(); break; }
+          }
+          if (fontBytes) {
+            const face = new FontFace(message.fontFamily, fontBytes);
+            await face.load();
+            self.fonts.add(face);
+          }
+        } catch (error) {}
+      }
       __motionAssetBase = message.assetBase || null;
       __motionSeedRandom(message.seed);
       __motionHostTime = 0;
@@ -35287,7 +35301,7 @@ self.onmessage = async function (event) {
         resolveAsset: __motionResolveAsset,
         // vivat: this render host has no project-font loader; draw with the
         // catalog stack so components that require host.fontFamily still mount.
-        fontFamily: message.fontFamily || "\\"Noto Sans SC\\", \\"PingFang SC\\", sans-serif",
+                fontFamily: message.fontFamily ? "'" + message.fontFamily + "', 'Noto Sans SC', 'PingFang SC', sans-serif" : '"Noto Sans SC", "PingFang SC", sans-serif',
         THREE: typeof THREE !== 'undefined' ? THREE : undefined,
       };
       await __motionDefinition.mount?.(host, message.params || {});
@@ -35572,7 +35586,8 @@ self.onmessage = async function (event) {
         height: this.options.height,
         params: resolveMotionParams(source.manifest, overlay.params),
         seed: overlay.seed ?? 0,
-        assetBase: source.assetBase ?? null
+        assetBase: source.assetBase ?? null,
+        fontFamily: source.manifest.fontFamily || null
       });
       return entry;
     }
@@ -35987,7 +36002,7 @@ self.onmessage = async function (event) {
           ...clip.automation?.length ? { automation: clip.automation } : {},
           ...clip.audioEffect ? { audioEffect: clip.audioEffect } : {}
         })),
-        ...job.overlays.filter((overlay) => overlay.kind === "media" && !!overlay.src && !STILL.test(overlay.src) && overlay.muted === false && (overlay.volume ?? 1) > 0).map((overlay) => ({
+        ...job.overlays.filter((overlay) => overlay.kind === "media" && !!overlay.src && !(overlay.srcType === "image" || STILL.test(overlay.src)) && overlay.muted === false && (overlay.volume ?? 1) > 0).map((overlay) => ({
           path: overlay.src,
           start: overlay.start,
           in: overlay.in ?? 0,
@@ -36277,7 +36292,7 @@ self.onmessage = async function (event) {
               if (!overlay.src)
                 return null;
               const sourceTime = (overlay.in ?? 0) + local;
-              return STILL.test(overlay.src) ? imagePicture(overlay.src) : videoPicture(overlay, overlay.src, sourceTime);
+              return (overlay.srcType === "image" || STILL.test(overlay.src)) ? imagePicture(overlay.src) : videoPicture(overlay, overlay.src, sourceTime);
             },
             ...motionOf ? { motionOf } : {}
           });

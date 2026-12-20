@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -346,6 +347,31 @@ func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 	}
 	clean := filepath.Clean("/" + rel)
 	clean = strings.TrimPrefix(clean, string(filepath.Separator))
+	slashClean := filepath.ToSlash(clean)
+	if strings.HasPrefix(slashClean, "vivat-asset/") {
+		// asset:<id> sources rewritten for the preview resolve here.
+		id := strings.TrimSpace(strings.TrimPrefix(slashClean, "vivat-asset/"))
+		if !strings.HasPrefix(id, "asset_") || strings.ContainsAny(id, "/\\") {
+			http.NotFound(w, r)
+			return
+		}
+		store := assets.NewStore(config.Home())
+		asset, gerr := store.Get(id)
+		if gerr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		data, rerr := store.Read(id)
+		if rerr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		if asset.Mime != "" {
+			w.Header().Set("Content-Type", asset.Mime)
+		}
+		http.ServeContent(w, r, id, time.Time{}, bytes.NewReader(data))
+		return
+	}
 	switch filepath.Base(clean) {
 	case timeline.RuntimeFile:
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
@@ -372,7 +398,8 @@ func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write([]byte(timeline.InjectRuntimeScript(string(data))))
+		page := timeline.RenderPreviewHTML(string(data), dir, func(id string) string { return "vivat-asset/" + id + timeline.PreviewAssetSuffix(id) })
+		_, _ = w.Write([]byte(page))
 		return
 	}
 	http.ServeFile(w, r, full)

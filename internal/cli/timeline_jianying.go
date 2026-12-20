@@ -84,6 +84,7 @@ func timelineJianying(e *env, args []string) int {
 	if !timelineHasClips(doc) {
 		return fail("this timeline has no clips to export yet")
 	}
+	fidelity := timeline.TimelineFidelity(doc)
 	draft := timeline.ToJianyingDraft(doc, timeline.JianyingOptions{
 		DraftName: strings.TrimSpace(*name), Flavor: flavor, OS: strings.ToLower(strings.TrimSpace(*osName)),
 	})
@@ -133,7 +134,7 @@ func timelineJianying(e *env, args []string) int {
 		if *asJSON {
 			payload := map[string]any{
 				"ok": true, "path": got, "flavor": string(flavor), "draftName": draftName,
-				"installed": *install, "media": draft.Media, "warnings": draft.Warnings,
+				"installed": *install, "media": draft.Media, "warnings": draft.Warnings, "fidelity": fidelity,
 			}
 			_ = writeJSON(e.out, "vivat.cli-timeline-jianying@1", payload)
 			return ExitOK
@@ -146,6 +147,7 @@ func timelineJianying(e *env, args []string) int {
 		for _, w := range draft.Warnings {
 			fmt.Fprintln(e.out, w)
 		}
+		fmt.Fprintln(e.out, timeline.FormatFidelity(fidelity))
 		return ExitOK
 	}
 
@@ -153,6 +155,7 @@ func timelineJianying(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-timeline-jianying@1", map[string]any{
 			"ok": true, "flavor": string(flavor), "draftName": draftName,
 			"content": draft.Content, "meta": draft.Meta, "media": draft.Media, "warnings": draft.Warnings,
+			"fidelity": fidelity,
 		})
 		return ExitOK
 	}
@@ -161,6 +164,7 @@ func timelineJianying(e *env, args []string) int {
 	for _, w := range draft.Warnings {
 		fmt.Fprintln(e.out, w)
 	}
+	fmt.Fprintln(e.out, timeline.FormatFidelity(fidelity))
 	return ExitOK
 }
 
@@ -213,6 +217,7 @@ func timelineJianyingOtio(e *env, args []string) int {
 		}
 		coverPath = abs
 	}
+	fidelity := timeline.TimelineFidelity(doc)
 	pkg := timeline.ToJianyingOtio(doc, timeline.JianyingOtioOptions{Name: strings.TrimSpace(*name), Cover: coverPath})
 	entries := make([]timeline.OtiozMediaEntry, 0, len(pkg.Media))
 	zipPaths := make([]string, 0, len(pkg.Media))
@@ -254,7 +259,7 @@ func timelineJianyingOtio(e *env, args []string) int {
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-jianying-otio@1", map[string]any{
 			"ok": true, "path": outPath, "name": pkg.Content["name"], "bytes": len(zipData),
-			"media": zipPaths, "warnings": pkg.Warnings,
+			"media": zipPaths, "warnings": pkg.Warnings, "fidelity": fidelity,
 		})
 		return ExitOK
 	}
@@ -262,5 +267,6 @@ func timelineJianyingOtio(e *env, args []string) int {
 	for _, w := range pkg.Warnings {
 		fmt.Fprintln(e.out, w)
 	}
+	fmt.Fprintln(e.out, timeline.FormatFidelity(fidelity))
 	return ExitOK
 }

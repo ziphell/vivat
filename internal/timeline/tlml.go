@@ -1086,7 +1086,8 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 		ov.Volume = &f
 	}
 	if v, ok := node.attrs["muted"]; ok {
-		ov.Muted = parseBoolAttr(v)
+		muted := parseBoolAttr(v)
+		ov.Muted = &muted
 	}
 	{
 		animation := map[string]any{}
@@ -1932,8 +1933,8 @@ func printOverlay(ov Overlay, trackKind string) string {
 	if ov.Volume != nil {
 		push("volume", trimFloat(*ov.Volume))
 	}
-	if ov.Muted {
-		push("muted", "true")
+	if ov.Muted != nil {
+		push("muted", fmt.Sprintf("%v", *ov.Muted))
 	}
 	if ov.Animation != nil {
 		if preset, _ := ov.Animation["preset"].(string); preset != "" {

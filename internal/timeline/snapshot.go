@@ -92,6 +92,9 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		"at":               opts.At,
 		"motionComponents": MotionSourcesFor(baseDir),
 	}
+	if fd := ProjectFontDir(baseDir); fd != "" {
+		job["fontDirectory"] = fd
+	}
 	if opts.MaxEdge > 0 {
 		job["maxEdge"] = opts.MaxEdge
 	}

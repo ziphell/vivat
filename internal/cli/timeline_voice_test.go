@@ -190,6 +190,31 @@ func TestTimelineVoiceCLI(t *testing.T) {
 		t.Fatalf("second take = %+v", second2)
 	}
 
+	// bare --srt auto-names the file beside the timeline (<clipId>.srt)
+	out.Reset()
+	errb.Reset()
+	code = run([]string{
+		"timeline", "voice", dir, "--text", "Third line",
+		"--provider", "voicer", "--model", "doubao-seed-audio-1-5-261128",
+		"--subtitles", "--srt", "--json",
+	}, &out, &errb)
+	if code != ExitOK {
+		t.Fatalf("third voice: %d %s", code, errb.String())
+	}
+	var third struct {
+		Srt    string `json:"srt"`
+		ClipID string `json:"clipId"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &third); err != nil {
+		t.Fatalf("json3: %v\n%s", err, out.String())
+	}
+	if third.ClipID != "voice-3" || third.Srt != filepath.Join(dir, "voice-3.srt") {
+		t.Fatalf("third take = %+v", third)
+	}
+	if data, err := os.ReadFile(third.Srt); err != nil || !strings.Contains(string(data), "Hello voice") {
+		t.Fatalf("auto srt file = %q (%v)", string(data), err)
+	}
+
 	// flag validation fails fast
 	out.Reset()
 	errb.Reset()

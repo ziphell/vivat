@@ -117,6 +117,7 @@ func handleTimelineApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	next = timeline.QuantizeDocument(next)
 	after := timeline.PrintTLML(next)
 	diff := timeline.DiffLines(string(before), after)
 	written := false

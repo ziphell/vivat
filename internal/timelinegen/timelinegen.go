@@ -136,7 +136,12 @@ func Voice(ctx context.Context, cfg *config.Config, path string, opts VoiceOptio
 			return nil, fmt.Errorf("no track %s in this timeline", st)
 		}
 	}
-	if opts.SrtPath != "" && !strings.HasSuffix(strings.ToLower(opts.SrtPath), ".srt") {
+	clipID := freeClipID(doc)
+	srtPath := opts.SrtPath
+	if srtPath == "auto" {
+		srtPath = filepath.Join(filepath.Dir(file), clipID+".srt")
+	}
+	if srtPath != "" && !strings.HasSuffix(strings.ToLower(srtPath), ".srt") {
 		return nil, fmt.Errorf("--srt writes SubRip — name the file .srt")
 	}
 	providerID, modelID, err := gen.ResolveTarget(cfg, protocol.CapabilityAudio, opts.Provider, opts.Model)
@@ -241,12 +246,12 @@ func Voice(ctx context.Context, cfg *config.Config, path string, opts VoiceOptio
 			}
 		}
 	}
-	if opts.SrtPath != "" {
+	if srtPath != "" {
 		if strings.TrimSpace(srtData) == "" {
-			return nil, fmt.Errorf("could not write %s: the provider returned no timing data", opts.SrtPath)
+			return nil, fmt.Errorf("could not write %s: the provider returned no timing data", srtPath)
 		}
-		if werr := os.WriteFile(opts.SrtPath, []byte(srtData), 0o644); werr != nil {
-			return nil, fmt.Errorf("could not write %s: %v", opts.SrtPath, werr)
+		if werr := os.WriteFile(srtPath, []byte(srtData), 0o644); werr != nil {
+			return nil, fmt.Errorf("could not write %s: %v", srtPath, werr)
 		}
 	}
 
@@ -258,7 +263,6 @@ func Voice(ctx context.Context, cfg *config.Config, path string, opts VoiceOptio
 		audioTrackID = freeTrackID(doc, "audio")
 		ops = append(ops, timeline.Op{"op": "add_track", "kind": "audio", "id": audioTrackID})
 	}
-	clipID := freeClipID(doc)
 	ops = append(ops, timeline.Op{
 		"op": "add_clip", "id": clipID, "trackId": audioTrackID,
 		"src": "asset:" + audioAsset.ID, "at": start, "for": duration,
@@ -295,6 +299,7 @@ func Voice(ctx context.Context, cfg *config.Config, path string, opts VoiceOptio
 	if err != nil {
 		return nil, err
 	}
+	next = timeline.QuantizeDocument(next)
 	if subtitleTrackID == "" && opts.Subtitles && len(cues) > 0 {
 		subtitleTrackID = addedCaptionTrack(doc, next)
 	}
@@ -309,7 +314,7 @@ func Voice(ctx context.Context, cfg *config.Config, path string, opts VoiceOptio
 		Path: file, Revision: next.Revision, Audio: *audioAsset, Format: format,
 		Provider: providerID, Model: modelID, TrackID: audioTrackID, ClipID: clipID,
 		Start: start, Duration: duration, End: start + duration, Voice: strings.TrimSpace(opts.Voice),
-		SubtitleTrackID: subtitleTrackID, SrtPath: opts.SrtPath, Cues: cues,
+		SubtitleTrackID: subtitleTrackID, SrtPath: srtPath, Cues: cues,
 	}, nil
 }
 
@@ -502,6 +507,7 @@ func SubtitlesAuto(ctx context.Context, cfg *config.Config, path string, opts Su
 	if err != nil {
 		return nil, err
 	}
+	next = timeline.QuantizeDocument(next)
 	if subtitleTrack == "" {
 		subtitleTrack = addedCaptionTrack(doc, next)
 	}

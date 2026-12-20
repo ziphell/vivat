@@ -152,16 +152,16 @@ func Catalog() []Tool {
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (add_track, remove_track, move_track, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, set_transform, set_opacity, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, set_settings), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
-				"action=snapshot renders one frame at `at` (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
+				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
-				"action=export renders the whole cut to mp4 / webm / mp3 (WebCodecs, stored as a video/audio asset); " +
+				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
-				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips); " +
+				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice and checks determinism); " +
 				"action=vocabulary lists the TLML names and ops; " +
 				"action=preview writes the browser runtime beside the source and returns a file:// preview URL; " +
 				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
-				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; action=components lists motion components (built-in + bundle templates/<id>); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
+				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in + bundle templates/<id>); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
 				"action=voice synthesizes text with the configured speech model (capability audio: provider/model/voice/speed/instructions/optimization provider_options), places the audio as a clip (at/track) and with subtitles=true adds the spoken timings as caption cues (subtitle_track, replace; srt writes a file); action=subtitles_auto transcribes src or clip with the configured transcription model and adds cues (language/preset/track/replace). " +
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
@@ -171,6 +171,15 @@ func Catalog() []Tool {
 				"ops":               map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision": intProp("for apply: abort unless the file is at this revision"),
 				"dry_run":           boolProp("for apply: compute the diff without writing the file"),
+				"label":             str("for apply: a short label for this batch (echoed in the reply)"),
+				"render":            boolProp("for check: draw sample frames twice and check determinism"),
+				"edge":              str("for snapshot with clip: first (default) or last frame"),
+				"width":             intProp("for export: output width in pixels (overrides the preset)"),
+				"height":            intProp("for export: output height in pixels (overrides the preset)"),
+				"fps":               map[string]any{"type": "number", "description": "for export: output frame rate (overrides the preset)"},
+				"bitrate":           map[string]any{"type": "number", "description": "for export: video bitrate in kbps (overrides the preset)"},
+				"from":              map[string]any{"type": "number", "description": "for export: range start in seconds"},
+				"to":                map[string]any{"type": "number", "description": "for export: range end in seconds (default timeline end)"},
 				"at":                map[string]any{"type": "number", "description": "for snapshot: timeline time in seconds; for voice: start in seconds"},
 				"every":             map[string]any{"type": "number", "description": "for storyboard: seconds between frames (default 1)"},
 				"start":             map[string]any{"type": "number", "description": "for storyboard: first frame time (default 0)"},
@@ -182,12 +191,12 @@ func Catalog() []Tool {
 				"quality":           map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
 				"video_bitrate":     intProp("for export: video bitrate in bits per second (overrides quality)"),
 				"audio_only":        boolProp("for export: render audio only"),
-				"srt":               str("for srt_import: SRT document text; for voice: path to write the spoken timings (.srt)"),
+				"srt":               str("for srt_import: SRT document text; for voice: path to write the spoken timings (.srt; bare srt = <clipId>.srt beside the timeline)"),
 				"srt_path":          str("for srt_import: path to an .srt file on disk"),
 				"asset":             str("for srt_import: id of an SRT asset already in the local library (asset_…)"),
 				"offset":            map[string]any{"type": "number", "description": "for srt_import: shift every cue by this many seconds (may be negative)"},
 				"replace":           boolProp("for srt_import / voice / subtitles_auto: remove existing caption overlays on the track first"),
-				"preset":            str("for srt_import / subtitles_auto: caption overlay preset (subtitle|title|neon|label)"),
+				"preset":            str("for export: delivery preset (project|vertical|vertical-lite|square|landscape); for srt_import / subtitles_auto: caption overlay preset (subtitle|title|neon|label)"),
 				"src":               str("for probe / beats: media file path"),
 				"category":          str("for templates: filter by category (subtitle|title|label|promo|utility)"),
 				"text":              str("for voice: the script to speak"),
@@ -199,7 +208,7 @@ func Catalog() []Tool {
 				"provider":          str("for voice / subtitles_auto: provider instance id"),
 				"subtitles":         boolProp("for voice: lay the spoken timings down as caption cues"),
 				"subtitle_track":    str("for voice: caption track id, or new"),
-				"clip":              str("for subtitles_auto: transcribe this clip's source and map cues onto the timeline"),
+				"clip":              str("for subtitles_auto: transcribe this clip's source and map cues onto the timeline; for snapshot: sample this clip's edge"),
 				"flavor":            str("for jianying: editor flavor — jianying (default) or capcut"),
 				"name":              str("for jianying / jianying_otio: draft or timeline name"),
 				"os":                str("for jianying: platform in the draft block — windows (default) or mac"),

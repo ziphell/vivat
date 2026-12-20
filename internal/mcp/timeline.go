@@ -127,6 +127,31 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineBeatsMCP(path, args)
 	case "check", "validate":
 		report := timeline.CheckFile(path)
+		if argBool(args, "render") {
+			host, herr := newRenderHost()
+			if herr != nil {
+				report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "no-renderer", Message: herr.Error()})
+				report.OK = false
+			} else {
+				issues, info, rerr := timeline.RunRenderCheck(ctx, host, path)
+				host.Close()
+				if rerr != nil {
+					report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "render-failed", Message: rerr.Error()})
+					report.OK = false
+				} else {
+					report.Issues = append(report.Issues, issues...)
+					report.Render = info
+					for _, issue := range issues {
+						if issue.Severity == "error" {
+							report.OK = false
+						}
+					}
+					if info != nil && !info.Deterministic {
+						report.OK = false
+					}
+				}
+			}
+		}
 		fields := map[string]any{}
 		if data, merr := json.Marshal(report); merr == nil {
 			_ = json.Unmarshal(data, &fields)
@@ -166,7 +191,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		if aerr != nil {
 			return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
 		}
-		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size})
+		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size, "fidelity": timeline.TimelineFidelity(doc)})
 		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
 		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|voice|subtitles_auto|components|jianying|jianying_otio)", action)}, true)
@@ -238,6 +263,7 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error(), "revision": doc.Revision}, true)
 	}
+	next = timeline.QuantizeDocument(next)
 	after := timeline.PrintTLML(next)
 	diff := timeline.DiffLines(string(before), after)
 	dryRun := argBool(args, "dry_run")
@@ -264,6 +290,9 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 	}
 	if len(warnings) > 0 {
 		fields["warnings"] = warnings
+	}
+	if label := strings.TrimSpace(argString(args, "label")); label != "" {
+		fields["label"] = label
 	}
 	return timelineText(fields, false)
 }
@@ -318,12 +347,50 @@ func assetLinkBlock(asset assets.Asset, ext, title string, size int) map[string]
 }
 
 func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
+	at := argFloat(args, "at", 0)
+	clipID := strings.TrimSpace(argString(args, "clip"))
+	edge := strings.ToLower(strings.TrimSpace(argString(args, "edge")))
+	if edge != "" && clipID == "" {
+		return timelineText(map[string]any{"ok": false, "error": "edge needs clip <id>"}, true)
+	}
+	if edge != "" && edge != "first" && edge != "last" {
+		return timelineText(map[string]any{"ok": false, "error": "edge must be first or last"}, true)
+	}
+	if clipID != "" {
+		if _, hasAt := args["at"]; hasAt {
+			return timelineText(map[string]any{"ok": false, "error": "use at (timeline seconds) or clip, not both"}, true)
+		}
+		doc, _, lerr := timeline.Load(path)
+		if lerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": lerr.Error()}, true)
+		}
+		var target *timeline.Clip
+		for ti := range doc.Tracks {
+			for ci := range doc.Tracks[ti].Clips {
+				if doc.Tracks[ti].Clips[ci].ID == clipID {
+					c := doc.Tracks[ti].Clips[ci]
+					target = &c
+				}
+			}
+		}
+		if target == nil {
+			return timelineText(map[string]any{"ok": false, "error": "no clip " + clipID + " in this timeline"}, true)
+		}
+		fps := doc.FPS
+		if fps <= 0 {
+			fps = 30
+		}
+		if edge == "last" {
+			at = target.At + math.Max(0, target.For-1/fps)
+		} else {
+			at = target.At
+		}
+	}
 	host, err := newRenderHost()
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
 	}
 	defer host.Close()
-	at := argFloat(args, "at", 0)
 	res, err := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
 		DocumentPath: path, At: at, MaxEdge: argInt(args, "max_edge"), Timeout: 90 * time.Second,
 	})
@@ -358,11 +425,54 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
 	}
 	defer host.Close()
+	var settings timeline.ExportSettings
+	if presetID := strings.TrimSpace(argString(args, "preset")); presetID != "" && !strings.EqualFold(presetID, "project") {
+		preset, ok := timeline.FindExportPreset(presetID)
+		if !ok {
+			ids := make([]string, 0)
+			for _, p := range timeline.ExportPresets() {
+				ids = append(ids, p.ID)
+			}
+			return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown preset %q (choose: %s)", presetID, strings.Join(ids, ", "))}, true)
+		}
+		settings = preset.Settings
+	}
+	if v := argInt(args, "width"); v > 0 {
+		settings.Width = v
+	}
+	if v := argInt(args, "height"); v > 0 {
+		settings.Height = v
+	}
+	if v := argFloat(args, "fps", 0); v > 0 {
+		settings.FPS = v
+	}
+	if v := argFloat(args, "bitrate", 0); v > 0 {
+		settings.Bitrate = int(v * 1000)
+	}
+	if v := argInt(args, "video_bitrate"); v > 0 {
+		settings.Bitrate = v
+	}
+	if q := argString(args, "quality"); q != "" {
+		settings.Quality = q
+	}
+	var exportRange *timeline.ExportRange
+	_, hasFrom := args["from"]
+	_, hasTo := args["to"]
+	if hasFrom || hasTo {
+		from := argFloat(args, "from", 0)
+		to := argFloat(args, "to", 0)
+		if !hasTo || to <= 0 {
+			if doc, _, lerr := timeline.Load(path); lerr == nil {
+				to = doc.Duration()
+			}
+		}
+		exportRange = &timeline.ExportRange{From: from, To: to}
+	}
 	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
 		DocumentPath: path,
 		Container:    argString(args, "container"),
-		Quality:      argString(args, "quality"),
-		VideoBitrate: argInt(args, "video_bitrate"),
+		Settings:     settings,
+		Range:        exportRange,
 		AudioOnly:    argBool(args, "audio_only"),
 		Timeout:      10 * time.Minute,
 	})
@@ -373,10 +483,21 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 	if aerr != nil {
 		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
 	}
-	text := jsonPayload("vivat.mcp-timeline@1", map[string]any{
+	fields := map[string]any{
 		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
 		"chunks": res.Chunks, "duration": res.Duration, "asset": asset, "path": assetFilePath(asset.ID),
-	})
+		"width": res.Width, "height": res.Height, "fps": res.FPS,
+	}
+	if res.Bitrate > 0 {
+		fields["bitrate"] = res.Bitrate
+	}
+	if res.Quality != "" {
+		fields["quality"] = res.Quality
+	}
+	if exportRange != nil {
+		fields["range"] = exportRange
+	}
+	text := jsonPayload("vivat.mcp-timeline@1", fields)
 	ext := map[string]string{"mp4": ".mp4", "webm": ".webm", "mp3": ".mp3"}[res.Container]
 	title := fmt.Sprintf("vivat export (%s, %.2fs)", res.Container, res.Duration)
 	return []map[string]any{

@@ -926,7 +926,8 @@ func opSetAudio(doc *Document, op Op) error {
 			ov.Volume = &v
 		}
 		if hasMuted {
-			ov.Muted = muted
+			m := muted
+			ov.Muted = &m
 		}
 		return nil
 	}

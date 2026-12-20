@@ -17,13 +17,47 @@ import (
 
 // timelineCheck validates a timeline source and reports issues.
 func timelineCheck(e *env, args []string) int {
-	rest, asJSON := splitJSON(args)
+	fs := newFlagSet("timeline check")
+	asJSON := fs.Bool("json", false, "JSON output")
+	renderFlag := fs.Bool("render", false, "draw sample frames twice and check determinism")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline check <dir|index.tlml.html> [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline check <dir|index.tlml.html> [--render] [--json]")
 		return ExitUsage
 	}
 	report := timeline.CheckFile(rest[0])
-	if asJSON {
+	if *renderFlag {
+		host, herr := render.New()
+		if herr != nil {
+			report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "no-renderer", Message: herr.Error()})
+			report.OK = false
+		} else {
+			defer host.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			issues, info, rerr := timeline.RunRenderCheck(ctx, host, rest[0])
+			cancel()
+			if rerr != nil {
+				report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "render-failed", Message: rerr.Error()})
+				report.OK = false
+			} else {
+				report.Issues = append(report.Issues, issues...)
+				report.Render = info
+				for _, issue := range issues {
+					if issue.Severity == "error" {
+						report.OK = false
+					}
+				}
+				if info != nil && !info.Deterministic {
+					report.OK = false
+				}
+			}
+		}
+	}
+	if *asJSON {
 		payload := map[string]any{}
 		if data, err := json.Marshal(report); err == nil {
 			_ = json.Unmarshal(data, &payload)
@@ -41,6 +75,9 @@ func timelineCheck(e *env, args []string) int {
 	fmt.Fprintf(e.out, "%s: %s (%dx%d @%vfps, revision %d, %.2fs, %d tracks, %d clips, %d items, %d markers, %d masks)\n",
 		state, report.Path, report.Width, report.Height, report.FPS, report.Revision, report.Duration,
 		report.Tracks, report.Clips, report.Items, report.Markers, report.Masks)
+	if report.Render != nil {
+		fmt.Fprintf(e.out, "render: %d frame(s) sampled, deterministic=%v\n", len(report.Render.Frames), report.Render.Deterministic)
+	}
 	for _, issue := range report.Issues {
 		fmt.Fprintf(e.out, "  %-7s %-18s %s\n", issue.Severity, issue.Code, issue.Message)
 	}
@@ -267,16 +304,57 @@ func timelineTemplates(e *env, args []string) int {
 
 // timelineFonts lists the commercial-safe project font catalog.
 func timelineFonts(e *env, args []string) int {
-	_, asJSON := splitJSON(args)
+	fs := newFlagSet("timeline fonts")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseLeadingOptionalPositionals(fs, args, 1)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	fontDirs := []string{}
+	if len(rest) == 1 {
+		_, dir, rerr := timeline.ResolveSource(rest[0])
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return ExitError
+		}
+		fontDirs = append(fontDirs, filepath.Join(filepath.Dir(dir), "fonts"), filepath.Join(dir, "fonts"))
+	}
 	fonts := timeline.SafeFonts()
-	if asJSON {
+	rows := make([]map[string]any, 0, len(fonts))
+	for _, f := range fonts {
+		installed := false
+		fontPath := ""
+		for _, d := range fontDirs {
+			for _, ext := range []string{".ttf", ".otf"} {
+				candidate := filepath.Join(d, f.ID+ext)
+				if st, serr := os.Stat(candidate); serr == nil && !st.IsDir() {
+					installed = true
+					fontPath = candidate
+				}
+			}
+		}
+		row := map[string]any{
+			"id": f.ID, "label": f.Label, "family": f.Family, "aliases": f.Aliases, "license": f.License,
+			"category": f.Category, "installed": installed,
+		}
+		if fontPath != "" {
+			row["fontPath"] = fontPath
+		}
+		rows = append(rows, row)
+	}
+	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-fonts@1", map[string]any{
-			"default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts,
+			"default": timeline.DefaultFontID(), "count": len(rows), "fonts": rows,
 		})
 		return ExitOK
 	}
-	for _, f := range fonts {
-		fmt.Fprintf(e.out, "%-18s %-10s %-22s %s\n", f.ID, f.Category, f.Family, f.Label)
+	for _, row := range rows {
+		mark := "  "
+		if row["installed"] == true {
+			mark = "✓ "
+		}
+		fmt.Fprintf(e.out, "%s%-18s %-10s %-22s %s\n", mark, row["id"], row["category"], row["family"], row["label"])
 	}
 	return ExitOK
 }
@@ -318,8 +396,9 @@ func timelineFcpxml(e *env, args []string) int {
 			return resolved
 		},
 	})
+	fidelity := timeline.TimelineFidelity(doc)
 	if *asJSON {
-		payload := map[string]any{"ok": true, "bytes": len(xml)}
+		payload := map[string]any{"ok": true, "bytes": len(xml), "fidelity": fidelity}
 		if strings.TrimSpace(*out) != "" {
 			if werr := os.WriteFile(*out, []byte(xml), 0o644); werr != nil {
 				fmt.Fprintln(e.err, werr)
@@ -338,7 +417,7 @@ func timelineFcpxml(e *env, args []string) int {
 			fmt.Fprintln(e.err, werr)
 			return ExitError
 		}
-		fmt.Fprintf(e.out, "wrote %s (%d bytes)\n", *out, len(xml))
+		fmt.Fprintf(e.out, "wrote %s (%d bytes)\n%s\n", *out, len(xml), timeline.FormatFidelity(fidelity))
 		return ExitOK
 	}
 	fmt.Fprint(e.out, xml)

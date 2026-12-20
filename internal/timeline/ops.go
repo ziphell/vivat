@@ -1080,6 +1080,13 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	if opacity, ok := opFloat(op, "opacity"); ok {
 		ov.Opacity = &opacity
 	}
+	if volume, ok := opFloat(op, "volume"); ok {
+		ov.Volume = &volume
+	}
+	if muted, ok := opBool(op, "muted"); ok {
+		m := muted
+		ov.Muted = &m
+	}
 	if style, ok := opMap(op, "style"); ok {
 		if err := ValidateTextStyle(style, "add_overlay.style"); err != nil {
 			return err
@@ -1158,6 +1165,13 @@ func opUpdateOverlay(doc *Document, op Op) error {
 	}
 	if opacity, ok := opFloat(op, "opacity"); ok {
 		ov.Opacity = &opacity
+	}
+	if volume, ok := opFloat(op, "volume"); ok {
+		ov.Volume = &volume
+	}
+	if muted, ok := opBool(op, "muted"); ok {
+		m := muted
+		ov.Muted = &m
 	}
 	if anim, err := overlayAnimationOf(op); err != nil {
 		return err

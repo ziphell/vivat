@@ -58,6 +58,7 @@ func timelineJianyingMCP(path string, args map[string]any) ([]map[string]any, bo
 		"media":     draft.Media,
 		"content":   draft.Content,
 		"meta":      draft.Meta,
+		"fidelity":  timeline.TimelineFidelity(doc),
 	}, false)
 }
 
@@ -109,7 +110,7 @@ func timelineJianyingOtioMCP(ctx context.Context, path string, args map[string]a
 	}
 	text := jsonPayload("vivat.mcp-timeline@1", map[string]any{
 		"ok": true, "name": pkg.Content["name"], "asset": asset, "path": assetFilePath(asset.ID),
-		"bytes": asset.Size, "media": zipPaths, "warnings": pkg.Warnings,
+		"bytes": asset.Size, "media": zipPaths, "warnings": pkg.Warnings, "fidelity": timeline.TimelineFidelity(doc),
 	})
 	return []map[string]any{
 		{"type": "text", "text": text},

@@ -157,7 +157,7 @@ type Overlay struct {
 	Opacity   *float64       `json:"opacity,omitempty"`
 	BlendMode string         `json:"blendMode,omitempty"`
 	Volume    *float64       `json:"volume,omitempty"`
-	Muted     bool           `json:"muted,omitempty"`
+	Muted     *bool          `json:"muted,omitempty"`
 	Animation map[string]any `json:"animation,omitempty"` // {preset, inDuration?, outDuration?}
 	Frame     map[string]any `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
 
@@ -301,6 +301,13 @@ func ResolveSrc(baseDir, src string) string {
 // RenderClips projects the document into the painter's clip list.
 func (d *Document) RenderClips(baseDir string) []map[string]any {
 	out := make([]map[string]any, 0)
+	anySolo := false
+	for i := range d.Tracks {
+		if d.Tracks[i].Solo {
+			anySolo = true
+			break
+		}
+	}
 	for trackIndex, track := range d.Tracks {
 		for _, clip := range track.Clips {
 			abs := ResolveSrc(baseDir, clip.Src)
@@ -318,6 +325,27 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 				"kind":     kind,
 				"track":    trackIndex,
 				"hidden":   track.Hidden,
+			}
+			audible := !track.Muted && (!anySolo || track.Solo)
+			if clip.Volume != nil {
+				item["volume"] = *clip.Volume
+			}
+			if clip.Muted || !audible {
+				item["muted"] = true
+			}
+			if clip.Fade != nil {
+				if clip.Fade.FadeIn > 0 {
+					item["fadeIn"] = clip.Fade.FadeIn
+				}
+				if clip.Fade.FadeOut > 0 {
+					item["fadeOut"] = clip.Fade.FadeOut
+				}
+			}
+			if len(clip.Automation) > 0 {
+				item["automation"] = clip.Automation
+			}
+			if clip.AudioEffect != nil {
+				item["audioEffect"] = clip.AudioEffect
 			}
 			if clip.Transform != nil {
 				item["transform"] = clip.Transform
@@ -438,8 +466,8 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			if ov.Volume != nil {
 				item["volume"] = *ov.Volume
 			}
-			if ov.Muted {
-				item["muted"] = true
+			if ov.Muted != nil {
+				item["muted"] = *ov.Muted
 			}
 			if ov.Animation != nil {
 				item["animation"] = ov.Animation

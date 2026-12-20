@@ -34,7 +34,17 @@ func timelineVoice(e *env, args []string) int {
 	asJSON := fs.Bool("json", false, "JSON output")
 	var opts stringList
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
-	rest, err := parseWithLeadingPositional(fs, args)
+	// `--srt` may be given bare (auto-name beside the timeline): rewrite it to
+	// `--srt=auto` when no path follows.
+	processed := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--srt" && (i+1 >= len(args) || strings.HasPrefix(args[i+1], "-")) {
+			processed = append(processed, "--srt=auto")
+			continue
+		}
+		processed = append(processed, args[i])
+	}
+	rest, err := parseWithLeadingPositional(fs, processed)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -82,7 +92,7 @@ func timelineVoice(e *env, args []string) int {
 		fmt.Fprintln(e.err, "--subtitle-track needs --subtitles")
 		return ExitUsage
 	}
-	if strings.TrimSpace(*srtPath) != "" && !strings.HasSuffix(strings.ToLower(*srtPath), ".srt") {
+	if sp := strings.TrimSpace(*srtPath); sp != "" && sp != "auto" && !strings.HasSuffix(strings.ToLower(sp), ".srt") {
 		fmt.Fprintln(e.err, "--srt writes SubRip — name the file .srt")
 		return ExitUsage
 	}

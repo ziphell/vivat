@@ -25,13 +25,22 @@ var exportPageBundle []byte
 // MaxExportBytes bounds the muxed output a page may write.
 const MaxExportBytes = 8 << 30
 
+// ExportRange limits a render to [From, To] seconds of the timeline, placed
+// from 0 in the output file.
+type ExportRange struct {
+	From float64 `json:"from"`
+	To   float64 `json:"to"`
+}
+
 // ExportOptions selects what to render.
 type ExportOptions struct {
 	DocumentPath string
 	Doc          *Document
 	Container    string // mp4 (default) | webm | mp3
-	Quality      string // low | medium | high | very-high
-	VideoBitrate int    // bits per second (overrides quality when set)
+	Quality      string // low | medium | high | very-high (legacy shorthand for Settings.Quality)
+	VideoBitrate int    // bits per second (legacy shorthand for Settings.Bitrate)
+	Settings     ExportSettings
+	Range        *ExportRange
 	AudioOnly    bool
 	Timeout      time.Duration // whole render, default 10m
 }
@@ -45,6 +54,11 @@ type ExportResult struct {
 	Chunks    int
 	Duration  float64
 	Warnings  []string
+	Width     int     `json:"width,omitempty"`
+	Height    int     `json:"height,omitempty"`
+	FPS       float64 `json:"fps,omitempty"`
+	Bitrate   int     `json:"bitrate,omitempty"`
+	Quality   string  `json:"quality,omitempty"`
 }
 
 var exportMimes = map[string]string{
@@ -157,32 +171,68 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if err := doc.Validate(); err != nil {
 		return nil, err
 	}
-	if doc.Duration() <= 0 {
+	total := doc.Duration()
+	if total <= 0 {
 		return nil, errors.New("timeline has no duration to export")
 	}
-	fps := doc.FPS
-	if fps <= 0 {
-		fps = 30
+	if opts.Range != nil {
+		from, to := opts.Range.From, opts.Range.To
+		if !(from >= 0) || !(from < to) {
+			return nil, errors.New("an export range needs 0 <= from < to (seconds)")
+		}
+		if from >= total {
+			return nil, fmt.Errorf("--from %vs is past the end of this timeline (%ss)", trimFloat(from), trimFloat(total))
+		}
+		clippedTo := to
+		if clippedTo > total {
+			clippedTo = total
+		}
+		sliced := SliceDocument(doc, from, clippedTo)
+		hasContent := false
+		for _, tr := range sliced.Tracks {
+			if len(tr.Clips) > 0 || len(tr.Overlays) > 0 {
+				hasContent = true
+				break
+			}
+		}
+		if !hasContent {
+			return nil, fmt.Errorf("that range (%ss–%ss) covers no clips or items", trimFloat(from), trimFloat(clippedTo))
+		}
+		doc = sliced
 	}
+	settings := opts.Settings
+	if strings.TrimSpace(settings.Quality) == "" {
+		settings.Quality = opts.Quality
+	}
+	if settings.Bitrate == 0 {
+		settings.Bitrate = opts.VideoBitrate
+	}
+	settings.Quality = strings.ToLower(strings.TrimSpace(settings.Quality))
+	if settings.Quality != "" {
+		switch settings.Quality {
+		case "low", "medium", "high", "very-high":
+		default:
+			return nil, fmt.Errorf("unknown quality %q (low|medium|high|very-high)", settings.Quality)
+		}
+	}
+	resolved := ResolveExportSettings(doc, settings)
 	job := map[string]any{
 		"clips":            doc.RenderClips(baseDir),
 		"overlays":         doc.RenderOverlays(baseDir),
-		"width":            doc.Width,
-		"height":           doc.Height,
-		"fps":              fps,
+		"width":            resolved.Width,
+		"height":           resolved.Height,
+		"fps":              resolved.FPS,
 		"container":        container,
 		"motionComponents": MotionSourcesFor(baseDir),
 	}
-	if q := strings.ToLower(strings.TrimSpace(opts.Quality)); q != "" {
-		switch q {
-		case "low", "medium", "high", "very-high":
-			job["quality"] = q
-		default:
-			return nil, fmt.Errorf("unknown quality %q (low|medium|high|very-high)", q)
-		}
+	if fd := ProjectFontDir(baseDir); fd != "" {
+		job["fontDirectory"] = fd
 	}
-	if opts.VideoBitrate > 0 {
-		job["videoBitrate"] = opts.VideoBitrate
+	if resolved.Quality != "" {
+		job["quality"] = resolved.Quality
+	}
+	if resolved.Bitrate > 0 {
+		job["videoBitrate"] = resolved.Bitrate
 	}
 	if opts.AudioOnly || container == "mp3" {
 		job["audioOnly"] = true
@@ -285,6 +335,11 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		Bytes:     len(out),
 		Chunks:    chunks,
 		Duration:  doc.Duration(),
+		Width:     resolved.Width,
+		Height:    resolved.Height,
+		FPS:       resolved.FPS,
+		Bitrate:   resolved.Bitrate,
+		Quality:   resolved.Quality,
 	}, nil
 }
 

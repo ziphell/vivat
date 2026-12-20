@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,13 +21,13 @@ import (
 
 const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
        vivat timeline state <dir|index.tlml.html> [--json]
-       vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
-       vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]
+       vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
+       vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
-       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
-       vivat timeline check <dir|index.tlml.html> [--json]
+       vivat timeline check <dir|index.tlml.html> [--render] [--json]
        vivat timeline vocabulary [--json]
        vivat timeline preview <dir|index.tlml.html> [--json]
        vivat timeline probe <file> [--json]
@@ -55,7 +58,7 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineStoryboard(e, args[1:])
 	case "export", "render":
 		return timelineExport(e, args[1:])
-	case "snapshot", "shot":
+	case "snapshot", "shot", "poster":
 		return timelineSnapshot(e, args[1:])
 	case "srt", "subtitle":
 		return timelineSRT(e, args[1:])
@@ -230,6 +233,7 @@ func timelineApply(e *env, args []string) int {
 	fs := newFlagSet("timeline apply")
 	opsFlag := fs.String("ops", "", "operations as JSON: an array, {\\\"ops\\\":[...]}, a single op object, or @file")
 	expected := fs.Int("expected-revision", -1, "abort unless the file is at this revision")
+	label := fs.String("label", "", "a short label for this batch (echoed in the reply)")
 	dryRun := fs.Bool("dry-run", false, "print the diff without writing the file")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
@@ -318,6 +322,9 @@ func timelineApply(e *env, args []string) int {
 	applyOpts, closeHost := timeline.ApplyServices(filepath.Dir(file))
 	defer closeHost()
 	next, notes, err := timeline.ApplyWithOptions(doc, ops, applyOpts)
+	if err == nil {
+		next = timeline.QuantizeDocument(next)
+	}
 	if err != nil {
 		msg := err.Error()
 		if *asJSON {
@@ -351,6 +358,9 @@ func timelineApply(e *env, args []string) int {
 		}
 		if diff != "" {
 			payload["diff"] = diff
+		}
+		if strings.TrimSpace(*label) != "" {
+			payload["label"] = strings.TrimSpace(*label)
 		}
 		_ = writeJSON(e.out, "vivat.cli-timeline-apply@1", payload)
 		return ExitOK
@@ -458,9 +468,16 @@ func timelineStoryboard(e *env, args []string) int {
 
 func timelineExport(e *env, args []string) int {
 	fs := newFlagSet("timeline export")
-	container := fs.String("container", "mp4", "output container: mp4 | webm | mp3")
+	containerFlag := fs.String("container", "", "output container: mp4 | webm | mp3 (default: from --out extension, else mp4)")
 	quality := fs.String("quality", "", "encoding quality: low | medium | high | very-high")
 	videoBitrate := fs.Int("video-bitrate", 0, "video bitrate in bits per second (overrides quality)")
+	presetFlag := fs.String("preset", "project", "delivery preset id, or a comma list for several files: project | vertical | vertical-lite | square | landscape")
+	width := fs.Int("width", 0, "output width in pixels (overrides the preset)")
+	height := fs.Int("height", 0, "output height in pixels (overrides the preset)")
+	fps := fs.Float64("fps", 0, "output frame rate (overrides the preset)")
+	bitrate := fs.Float64("bitrate", 0, "video bitrate in kbps (overrides the preset)")
+	from := fs.Float64("from", 0, "range export: start time in seconds")
+	to := fs.Float64("to", 0, "range export: end time in seconds (default: timeline end)")
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
 	out := fs.String("out", "", "write the exported file to this path")
 	timeout := fs.Duration("timeout", 10*time.Minute, "whole export timeout")
@@ -471,59 +488,222 @@ func timelineExport(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--json]")
 		return ExitUsage
+	}
+	usageErr := func(msg string) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, msg)
+		}
+		return ExitUsage
+	}
+	fail := func(msg string) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, "export failed:", msg)
+		}
+		return ExitError
+	}
+	flagSet := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { flagSet[f.Name] = true })
+	container := strings.ToLower(strings.TrimSpace(*containerFlag))
+	if container == "" {
+		ext := strings.ToLower(filepath.Ext(strings.TrimSpace(*out)))
+		switch ext {
+		case ".webm":
+			container = "webm"
+		case ".mp3":
+			container = "mp3"
+		default:
+			container = "mp4"
+		}
+	}
+	if container != "mp4" && container != "webm" && container != "mp3" {
+		return usageErr("--container must be mp4, webm or mp3")
+	}
+	audioOnlyEffective := *audioOnly || container == "mp3"
+	if audioOnlyEffective && container == "webm" {
+		container = "mp4"
+	}
+	presetIDs := []string{}
+	for _, raw := range strings.Split(*presetFlag, ",") {
+		if id := strings.ToLower(strings.TrimSpace(raw)); id != "" {
+			presetIDs = append(presetIDs, id)
+		}
+	}
+	if len(presetIDs) == 0 {
+		presetIDs = []string{"project"}
+	}
+	presets := make([]timeline.ExportPreset, 0, len(presetIDs))
+	for _, id := range presetIDs {
+		preset, ok := timeline.FindExportPreset(id)
+		if !ok {
+			ids := make([]string, 0)
+			for _, p := range timeline.ExportPresets() {
+				ids = append(ids, p.ID)
+			}
+			return usageErr(fmt.Sprintf("unknown --preset %s. Choose one of: %s.", id, strings.Join(ids, ", ")))
+		}
+		presets = append(presets, preset)
+	}
+	if audioOnlyEffective && len(presets) > 1 {
+		return usageErr("an audio-only render is one file — pass one --preset")
+	}
+	if len(presets) > 1 && strings.TrimSpace(*out) != "" {
+		return usageErr("--out names one file; pass one --preset, or drop --out to get one file per preset")
+	}
+	if flagSet["width"] && *width < 2 {
+		return usageErr("--width must be at least 2 pixels")
+	}
+	if flagSet["height"] && *height < 2 {
+		return usageErr("--height must be at least 2 pixels")
+	}
+	if flagSet["fps"] && (*fps < 1 || *fps > 240) {
+		return usageErr("--fps must be between 1 and 240")
+	}
+	if flagSet["bitrate"] && *bitrate <= 0 {
+		return usageErr("--bitrate is in kbps and must be positive")
+	}
+	q := strings.ToLower(strings.TrimSpace(*quality))
+	if q != "" && q != "low" && q != "medium" && q != "high" && q != "very-high" {
+		return usageErr("--quality must be low, medium, high or very-high")
+	}
+	var exportRange *timeline.ExportRange
+	if flagSet["from"] || flagSet["to"] {
+		rangeFrom := *from
+		rangeTo := *to
+		if !flagSet["to"] {
+			if doc, _, lerr := timeline.Load(rest[0]); lerr == nil {
+				rangeTo = doc.Duration()
+			}
+		}
+		if rangeFrom < 0 || !(rangeTo > rangeFrom) {
+			return usageErr("an export range needs 0 <= --from < --to (seconds)")
+		}
+		exportRange = &timeline.ExportRange{From: rangeFrom, To: rangeTo}
 	}
 	host, err := render.New()
 	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
+		return fail(err.Error())
 	}
 	defer host.Close()
-	res, err := timeline.Export(context.Background(), host, timeline.ExportOptions{
-		DocumentPath: rest[0], Container: *container, Quality: *quality,
-		VideoBitrate: *videoBitrate, AudioOnly: *audioOnly, Timeout: *timeout,
-	})
-	if err != nil {
-		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": false, "error": err.Error()})
-		} else {
-			fmt.Fprintln(e.err, "export failed:", err)
-		}
-		return ExitError
+	type exportOutput struct {
+		Preset string                 `json:"preset"`
+		Result *timeline.ExportResult `json:"result,omitempty"`
+		Asset  assets.Asset           `json:"asset"`
+		Out    string                 `json:"out,omitempty"`
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render", JobID: ""})
-	if aerr != nil {
-		fmt.Fprintln(e.err, aerr)
-		return ExitError
-	}
-	if *out != "" {
-		if werr := os.WriteFile(*out, res.Data, 0o644); werr != nil {
-			fmt.Fprintln(e.err, werr)
-			return ExitError
+	outputs := make([]exportOutput, 0, len(presets))
+	for _, preset := range presets {
+		settings := preset.Settings
+		if flagSet["width"] {
+			settings.Width = *width
 		}
+		if flagSet["height"] {
+			settings.Height = *height
+		}
+		if flagSet["fps"] {
+			settings.FPS = *fps
+		}
+		if flagSet["bitrate"] {
+			settings.Bitrate = int(math.Round(*bitrate * 1000))
+		}
+		if *videoBitrate > 0 {
+			settings.Bitrate = *videoBitrate
+		}
+		if q != "" {
+			settings.Quality = q
+		}
+		res, xerr := timeline.Export(context.Background(), host, timeline.ExportOptions{
+			DocumentPath: rest[0], Container: container, Settings: settings,
+			Range: exportRange, AudioOnly: audioOnlyEffective, Timeout: *timeout,
+		})
+		if xerr != nil {
+			return fail(xerr.Error())
+		}
+		asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render", JobID: ""})
+		if aerr != nil {
+			return fail(aerr.Error())
+		}
+		outPath := ""
+		if strings.TrimSpace(*out) != "" {
+			if werr := os.WriteFile(*out, res.Data, 0o644); werr != nil {
+				return fail(werr.Error())
+			}
+			outPath = *out
+		}
+		outputs = append(outputs, exportOutput{Preset: preset.ID, Result: res, Asset: asset, Out: outPath})
 	}
 	if *asJSON {
-		payload := map[string]any{
-			"ok":        true,
-			"container": res.Container,
-			"mime":      res.Mime,
-			"bytes":     res.Bytes,
-			"chunks":    res.Chunks,
-			"duration":  res.Duration,
-			"asset":     asset,
-			"out":       *out,
+		if len(outputs) == 1 {
+			o := outputs[0]
+			payload := map[string]any{
+				"ok":        true,
+				"preset":    o.Preset,
+				"container": o.Result.Container,
+				"mime":      o.Result.Mime,
+				"bytes":     o.Result.Bytes,
+				"chunks":    o.Result.Chunks,
+				"duration":  o.Result.Duration,
+				"width":     o.Result.Width,
+				"height":    o.Result.Height,
+				"fps":       o.Result.FPS,
+				"asset":     o.Asset,
+				"out":       o.Out,
+			}
+			if o.Result.Bitrate > 0 {
+				payload["bitrate"] = o.Result.Bitrate
+			}
+			if o.Result.Quality != "" {
+				payload["quality"] = o.Result.Quality
+			}
+			if exportRange != nil {
+				payload["range"] = exportRange
+			}
+			_ = writeJSON(e.out, "vivat.cli-timeline-export@1", payload)
+			return ExitOK
 		}
-		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", payload)
+		list := make([]any, 0, len(outputs))
+		for _, o := range outputs {
+			entry := map[string]any{
+				"preset": o.Preset, "container": o.Result.Container, "mime": o.Result.Mime,
+				"bytes": o.Result.Bytes, "chunks": o.Result.Chunks, "duration": o.Result.Duration,
+				"width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
+				"asset": o.Asset, "out": o.Out,
+			}
+			if o.Result.Bitrate > 0 {
+				entry["bitrate"] = o.Result.Bitrate
+			}
+			list = append(list, entry)
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": true, "outputs": list})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "export: %s %s (%d bytes, %d chunks) → asset %s\n", res.Container, res.Mime, res.Bytes, res.Chunks, asset.ID)
+	for _, o := range outputs {
+		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → asset %s\n",
+			o.Preset, o.Result.Container, o.Result.Mime, o.Result.Bytes, o.Result.Chunks, o.Result.Width, o.Result.Height, trimFloatCLI(o.Result.FPS), o.Asset.ID)
+		if o.Out != "" {
+			fmt.Fprintf(e.out, "  out: %s\n", o.Out)
+		}
+	}
 	return ExitOK
+}
+
+func trimFloatCLI(v float64) string {
+	if v == math.Trunc(v) {
+		return fmt.Sprintf("%.0f", v)
+	}
+	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
 func timelineSnapshot(e *env, args []string) int {
 	fs := newFlagSet("timeline snapshot")
 	at := fs.Float64("at", 0, "timeline time in seconds")
+	clipFlag := fs.String("clip", "", "sample this clip's first or last frame")
+	edge := fs.String("edge", "", "with --clip: first (default) or last")
 	out := fs.String("out", "", "write the JPEG to this path")
 	maxEdge := fs.Int("max-edge", 0, "cap the longest edge of the picture")
 	timeout := fs.Duration("timeout", 60*time.Second, "render timeout")
@@ -534,8 +714,66 @@ func timelineSnapshot(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <dir|index.tlml.html> --at <seconds> [--out frame.jpg] [--max-edge N] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]")
 		return ExitUsage
+	}
+	failUsage := func(msg string) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-snapshot@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, msg)
+		}
+		return ExitUsage
+	}
+	edgeChoice := strings.ToLower(strings.TrimSpace(*edge))
+	if edgeChoice != "" && strings.TrimSpace(*clipFlag) == "" {
+		return failUsage("--edge needs --clip <id>")
+	}
+	if edgeChoice != "" && edgeChoice != "first" && edgeChoice != "last" {
+		return failUsage("--edge must be first or last")
+	}
+	atSet := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "at" {
+			atSet = true
+		}
+	})
+	if strings.TrimSpace(*clipFlag) != "" && atSet {
+		return failUsage("use --at (timeline seconds) or --clip, not both")
+	}
+	sampleAt := *at
+	if clipID := strings.TrimSpace(*clipFlag); clipID != "" {
+		doc, _, lerr := timeline.Load(rest[0])
+		if lerr != nil {
+			fmt.Fprintln(e.err, lerr)
+			return ExitError
+		}
+		var target *timeline.Clip
+		for ti := range doc.Tracks {
+			for ci := range doc.Tracks[ti].Clips {
+				if doc.Tracks[ti].Clips[ci].ID == clipID {
+					c := doc.Tracks[ti].Clips[ci]
+					target = &c
+				}
+			}
+		}
+		if target == nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-timeline-snapshot@1", map[string]any{"ok": false, "error": "no clip " + clipID + " in this timeline"})
+			} else {
+				fmt.Fprintf(e.err, "no clip %s in this timeline\n", clipID)
+			}
+			return ExitError
+		}
+		fps := doc.FPS
+		if fps <= 0 {
+			fps = 30
+		}
+		if edgeChoice == "last" {
+			sampleAt = target.At + math.Max(0, target.For-1/fps)
+		} else {
+			sampleAt = target.At
+		}
 	}
 	host, err := render.New()
 	if err != nil {
@@ -544,7 +782,7 @@ func timelineSnapshot(e *env, args []string) int {
 	}
 	defer host.Close()
 	res, err := timeline.Snapshot(context.Background(), host, timeline.SnapshotOptions{
-		DocumentPath: rest[0], At: *at, MaxEdge: *maxEdge, Timeout: *timeout,
+		DocumentPath: rest[0], At: sampleAt, MaxEdge: *maxEdge, Timeout: *timeout,
 	})
 	if err != nil {
 		if *asJSON {

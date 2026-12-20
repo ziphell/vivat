@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -17,20 +18,21 @@ type CheckIssue struct {
 
 // CheckReport is the answer of `vivat timeline check`.
 type CheckReport struct {
-	OK       bool         `json:"ok"`
-	Path     string       `json:"path"`
-	Name     string       `json:"name,omitempty"`
-	Revision int          `json:"revision"`
-	Width    int          `json:"width"`
-	Height   int          `json:"height"`
-	FPS      float64      `json:"fps"`
-	Duration float64      `json:"duration"`
-	Tracks   int          `json:"tracks"`
-	Clips    int          `json:"clips"`
-	Items    int          `json:"items"`
-	Markers  int          `json:"markers"`
-	Masks    int          `json:"masks"`
-	Issues   []CheckIssue `json:"issues"`
+	OK       bool             `json:"ok"`
+	Path     string           `json:"path"`
+	Name     string           `json:"name,omitempty"`
+	Revision int              `json:"revision"`
+	Width    int              `json:"width"`
+	Height   int              `json:"height"`
+	FPS      float64          `json:"fps"`
+	Duration float64          `json:"duration"`
+	Tracks   int              `json:"tracks"`
+	Clips    int              `json:"clips"`
+	Items    int              `json:"items"`
+	Markers  int              `json:"markers"`
+	Masks    int              `json:"masks"`
+	Issues   []CheckIssue     `json:"issues"`
+	Render   *CheckRenderInfo `json:"render,omitempty"`
 }
 
 // CheckFile validates a timeline source file: TLML parse issues, overlapping
@@ -114,11 +116,35 @@ func CheckFile(arg string) *CheckReport {
 			addIssue("error", "bad-font-family", where+": "+ProjectFontError(raw))
 		}
 	}
+	type fontCheck struct{ fontID, text, where string }
+	fontChecks := make([]fontCheck, 0)
 	for ti, track := range doc.Tracks {
 		where := fmt.Sprintf("track %d (%s)", ti, track.ID)
 		checkFont(where, track.Style)
 		for _, ov := range track.Overlays {
-			checkFont(fmt.Sprintf("overlay %s", ov.ID), ov.Style)
+			ovWhere := fmt.Sprintf("overlay %s", ov.ID)
+			checkFont(ovWhere, ov.Style)
+			if !track.Hidden && (ov.Kind == "text" || ov.Kind == "caption") && strings.TrimSpace(ov.Text) != "" {
+				merged := map[string]any{}
+				for k, v := range track.Style {
+					merged[k] = v
+				}
+				for k, v := range ov.Style {
+					merged[k] = v
+				}
+				rawFamily := strings.TrimSpace(jyString(merged, "fontFamily"))
+				if IsRestrictedFontFamily(rawFamily) {
+					// already reported as restricted-font
+				} else {
+					fontID := DefaultFontID()
+					if rawFamily != "" {
+						fontID = ProjectFontIDOf(rawFamily)
+					}
+					if fontID != "" {
+						fontChecks = append(fontChecks, fontCheck{fontID: fontID, text: ov.Text, where: ovWhere + ".style.fontFamily"})
+					}
+				}
+			}
 			switch ov.Kind {
 			case "motion":
 				if track.Kind != "graphics" {
@@ -154,7 +180,97 @@ func CheckFile(arg string) *CheckReport {
 			}
 		}
 	}
+	// Static font validation: every rendered text overlay needs its project font
+	// file and a glyph for every visible character.
+	if len(fontChecks) > 0 {
+		fontDir := filepath.Join(filepath.Dir(dir), "fonts")
+		localFontDir := filepath.Join(dir, "fonts")
+		fontsEnabled := false
+		for _, d := range []string{fontDir, localFontDir} {
+			if st, serr := os.Stat(d); serr == nil && st.IsDir() {
+				fontsEnabled = true
+			}
+		}
+		if !fontsEnabled {
+			// No project fonts directory: this deployment draws with the fallback
+			// font stack, so font files / glyph coverage are not enforced.
+			fontChecks = nil
+		}
+	}
+	if len(fontChecks) > 0 {
+		fontDir := filepath.Join(filepath.Dir(dir), "fonts")
+		localFontDir := filepath.Join(dir, "fonts")
+		type fontGroup struct {
+			id      string
+			entries []fontCheck
+		}
+		groups := make([]*fontGroup, 0)
+		groupByID := map[string]*fontGroup{}
+		for _, entry := range fontChecks {
+			g := groupByID[entry.fontID]
+			if g == nil {
+				g = &fontGroup{id: entry.fontID}
+				groupByID[entry.fontID] = g
+				groups = append(groups, g)
+			}
+			g.entries = append(g.entries, entry)
+		}
+		for _, group := range groups {
+			var data []byte
+			fontPath := ""
+			for _, d := range []string{fontDir, localFontDir} {
+				for _, ext := range []string{".ttf", ".otf"} {
+					candidate := filepath.Join(d, group.id+ext)
+					raw, rerr := os.ReadFile(candidate)
+					if rerr != nil {
+						if os.IsNotExist(rerr) {
+							continue
+						}
+						addIssue("error", "bad-font", fmt.Sprintf("fonts/%s: Project font %q at %s could not be read: %v", group.id, group.id, candidate, rerr))
+						continue
+					}
+					data = raw
+					fontPath = candidate
+					break
+				}
+				if data != nil {
+					break
+				}
+			}
+			if data == nil {
+				if !hasIssueCode(report, "bad-font", "fonts/"+group.id) {
+					addIssue("error", "missing-font", fmt.Sprintf("fonts/%s: Project font %q is missing: expected %s (or .otf)", group.id, group.id, filepath.Join(fontDir, group.id+".ttf")))
+				}
+				continue
+			}
+			coverage, cerr := ReadFontCoverage(data)
+			if cerr != nil {
+				addIssue("error", "bad-font", fmt.Sprintf("fonts/%s: Project font %q at %s could not be read: %v", group.id, group.id, fontPath, cerr))
+				continue
+			}
+			for _, entry := range group.entries {
+				missing := MissingTextCodePoints(coverage, entry.text)
+				if len(missing) == 0 {
+					continue
+				}
+				preview := entry.text
+				if runes := []rune(preview); len(runes) > 24 {
+					preview = string(runes[:24]) + "…"
+				}
+				addIssue("error", "missing-glyph", fmt.Sprintf("%s: Project font %q has no glyph for %s in %q", entry.where, group.id, DescribeMissingGlyphs(missing), preview))
+			}
+		}
+	}
 	return report
+}
+
+func hasIssueCode(report *CheckReport, code, prefix string) bool {
+	for _, issue := range report.Issues {
+		if issue.Code == code && strings.HasPrefix(issue.Message, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // motionParamDefs maps a component manifest's parameter keys to their definitions.

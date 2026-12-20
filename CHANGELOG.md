@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `volcengine-ark-responses` (Doubao multimodal understanding) now uploads audio too:
+  `upload.kinds = image/video/audio` → `POST /api/v3/files` (`purpose=user_data`) →
+  Responses content `{"type":"input_audio","file_id":"…"}`; without an upload it falls back
+  to `{"type":"input_audio","audio_url":…}` (data URL / public URL ≤ 25 MB). Per the Ark
+  audio-understanding doc: upload ≤ 512 MB, ≤ 120 min audio per request, files kept 7 days
+  by default (`expire_at` 1–30 days), account-level 20 GB free platform storage, Files API
+  20 QPS; video with audio uses `input_video.file_id` (optionally with
+  `preprocess_configs[video][model]` for an audio-capable model). e2e test with fake Ark.
+
 - Reference images accept dashboard asset ids directly: `gen.ResolveMediaRef` takes either
   `asset:<id>` or the bare `asset_<hex>` id shown in the WebUI/`vivat asset list`
   (non-hex `asset_*` strings still fall through to a file path). The WebUI Generate form

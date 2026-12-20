@@ -232,6 +232,9 @@ type Metadata struct {
 	Installable             bool             `json:"installable"`
 	Execution               string           `json:"-"`
 	RequiresPublicMediaURLs bool             `json:"-"`
+	// MediaTransports holds per-kind transport defaults declared by the
+	// manifest (see DefaultMediaTransport).
+	MediaTransports map[string]string `json:"-"`
 	// Upload declares the protocol's native upload step (Files API / asset
 	// library): kinds it applies to and how to call it. See transport.go.
 	Upload *ManifestUpload `json:"-"`
@@ -418,27 +421,31 @@ type ManifestPaymentResponse struct {
 }
 
 type ManifestProvider struct {
-	ID                      string                 `json:"id"`
-	Label                   string                 `json:"label"`
-	Kind                    ProviderKind           `json:"kind,omitempty"`
-	Capabilities            []Capability           `json:"capabilities"`
-	Scopes                  []Surface              `json:"scopes"`
-	BaseURL                 string                 `json:"baseUrl,omitempty"`
-	RequiresPublicMediaURLs bool                   `json:"requiresPublicMediaUrls,omitempty"`
-	DetachedPolling         bool                   `json:"detachedPolling,omitempty"`
-	IdempotentCreate        bool                   `json:"idempotentCreate,omitempty"`
-	Auth                    ManifestAuth           `json:"auth,omitempty"`
-	Parameters              []Parameter            `json:"parameters,omitempty"`
-	ImageParameters         []ImageParameter       `json:"imageParameters,omitempty"`
-	Validations             []ManifestValidation   `json:"validations,omitempty"`
-	Create                  ManifestOperation      `json:"create"`
-	Upload                  *ManifestUpload        `json:"upload,omitempty"`
-	Agent                   *ManifestOperation     `json:"agent,omitempty"`
-	Poll                    *ManifestOperation     `json:"poll,omitempty"`
-	Cancel                  *ManifestOperation     `json:"cancel,omitempty"`
-	Result                  *ManifestOperation     `json:"result,omitempty"`
-	Response                ManifestResponse       `json:"response"`
-	AgentResponse           *ManifestAgentResponse `json:"agentResponse,omitempty"`
+	ID                      string       `json:"id"`
+	Label                   string       `json:"label"`
+	Kind                    ProviderKind `json:"kind,omitempty"`
+	Capabilities            []Capability `json:"capabilities"`
+	Scopes                  []Surface    `json:"scopes"`
+	BaseURL                 string       `json:"baseUrl,omitempty"`
+	RequiresPublicMediaURLs bool         `json:"requiresPublicMediaUrls,omitempty"`
+	// MediaTransports overrides the default transport per media kind (e.g.
+	// {"video": "url"} when only video must be a public URL while audio and
+	// images may stay inline).
+	MediaTransports  map[string]string      `json:"mediaTransports,omitempty"`
+	DetachedPolling  bool                   `json:"detachedPolling,omitempty"`
+	IdempotentCreate bool                   `json:"idempotentCreate,omitempty"`
+	Auth             ManifestAuth           `json:"auth,omitempty"`
+	Parameters       []Parameter            `json:"parameters,omitempty"`
+	ImageParameters  []ImageParameter       `json:"imageParameters,omitempty"`
+	Validations      []ManifestValidation   `json:"validations,omitempty"`
+	Create           ManifestOperation      `json:"create"`
+	Upload           *ManifestUpload        `json:"upload,omitempty"`
+	Agent            *ManifestOperation     `json:"agent,omitempty"`
+	Poll             *ManifestOperation     `json:"poll,omitempty"`
+	Cancel           *ManifestOperation     `json:"cancel,omitempty"`
+	Result           *ManifestOperation     `json:"result,omitempty"`
+	Response         ManifestResponse       `json:"response"`
+	AgentResponse    *ManifestAgentResponse `json:"agentResponse,omitempty"`
 }
 
 type ManifestAuth struct {

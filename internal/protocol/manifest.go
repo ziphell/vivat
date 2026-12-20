@@ -412,6 +412,11 @@ func ValidateManifest(manifest Manifest) error {
 				return fmt.Errorf("provider %q validation %d requires assert and message", provider.ID, ruleIndex)
 			}
 		}
+		for kind, raw := range provider.MediaTransports {
+			if _, err := NormalizeMediaTransport(raw); err != nil {
+				return fmt.Errorf("provider %q mediaTransports.%s: %w", provider.ID, kind, err)
+			}
+		}
 	}
 	return validatePaymentProviderContributions(manifest)
 }
@@ -528,6 +533,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	}
 	manifest.Metadata.Auth = provider.Auth
 	manifest.Metadata.RequiresPublicMediaURLs = provider.RequiresPublicMediaURLs
+	manifest.Metadata.MediaTransports = provider.MediaTransports
 	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
 	manifest.Metadata.IdempotentCreate = provider.IdempotentCreate

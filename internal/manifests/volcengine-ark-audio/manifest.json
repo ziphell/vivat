@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "vivat",
   "description": "火山方舟 Seed Audio 1.5（doubao-seed-audio-1-5-261128）：提示词驱动的语音/对白/音效/音乐生成（T2A/TA2A/TI2A），支持参考音频、预置音色与参考图片。",
-  "documentation": "# 火山方舟 Seed Audio 1.5（音频/音乐生成）\n\n火山方舟 Seed Audio 1.5（`doubao-seed-audio-1-5-261128`）的提示词驱动音频生成协议（capability: audio）。\n一个提示词 = 一段音频：提示词里同时写台词、说话人、语气、音乐、音效与环境声；**模型不会自己编台词**。\n可以生成旁白/对白/有声书、纯音乐、音效或混合混音。\n\n- 创建：`POST /api/v3/contents/generations`（同步，返回音频 URL，24 小时有效；vivat 会立刻下载入库）。\n- 鉴权：`Authorization: Bearer <ARK_API_KEY>`。\n- 任务形态（由传入参数决定，一次调用只能一种）：\n  - T2A：只传 `--prompt`（纯音乐 / 旁白 / 场景音）。\n  - TA2A：`--prompt` + `--audio-ref`（参考音频，2–30 秒 wav/mp3，≤15MB，最多 6 段且总时长 ≤180 秒，提示词里按顺序 `@音频1`… 引用）或预置音色 `--opt volcengine-ark-audio.voice=<voice_id>`（自动变成 `speaker://<voice_id>`，算 `@音频1`）。\n  - TI2A：`--prompt` + `--ref`（1 张参考图 ≤10MB，按图里人物的音色说话）；**参考图片不能和参考音频/音色混用**。\n  - 自定义音色（Files API `purpose=voice` 注册得到的 `file://<FILE_ID>`）：`--opt volcengine-ark-audio.voice_url=file://<FILE_ID>`。\n- 参数（`--opt volcengine-ark-audio.<key>=<value>`）：\n  - `output_format`：`mp3`（默认）| `wav`（线上还支持 pcm/ogg_opus）；\n  - `sample_rate`：8000 / 16000 / 24000 / 32000 / 44100 / 48000；\n  - `speech_rate`（语速）：-50…100（0 为原速）；\n  - `loudness_rate`（音量）：-50…100；\n  - `pitch_rate`（音高）：-12…12（半音）。\n- 限制：提示词 ≤ 10000 字符；单条音频 ≤ 6 分钟；`watermark` 固定 false。\n- 提示词写法：把要说的每一句都写进提示词（别写字段名/模型名）；多角色用 `@音频N` 绑定参考声；纯音乐不需要台词，写清乐器、风格、结构与时长（例：“纯音乐，无人声。温暖舒缓的背景音乐：开头钢琴独奏……时长约 15 秒。”）。\n\n\n- `--opt volcengine-ark-audio.include=[\"subtitles.srt\"]`（默认 `[\"subtitles.srt\"]`）：额外返回的产物。\n  `subtitles.srt` 会随生成结果返回句级 SRT（`content.subtitles[]`，24h URL），vivat 下载为 `application/x-subrip` 字幕资产；\n  也可传 `subtitles.jsonl` 等，或 `[]` 关闭字幕请求。纯音乐/无语音时上游可能不返回字幕。\n",
+  "documentation": "# 火山方舟 Seed Audio 1.5（音频/音乐生成）\n\n火山方舟 Seed Audio 1.5（`doubao-seed-audio-1-5-261128`）的提示词驱动音频生成协议（capability: audio）。\n一个提示词 = 一段音频：提示词里同时写台词、说话人、语气、音乐、音效与环境声；**模型不会自己编台词**。\n可以生成旁白/对白/有声书、纯音乐、音效或混合混音。\n\n- 创建：`POST /api/v3/contents/generations`（同步，返回音频 URL，24 小时有效；vivat 会立刻下载入库）。\n- 鉴权：`Authorization: Bearer <ARK_API_KEY>`。\n- 任务形态（由传入参数决定，一次调用只能一种）：\n  - T2A：只传 `--prompt`（纯音乐 / 旁白 / 场景音）。\n  - TA2A：`--prompt` + `--audio-ref`（参考音频，2–30 秒 wav/mp3，≤15MB，最多 6 段且总时长 ≤180 秒，提示词里按顺序 `@音频1`… 引用）或预置音色 `--opt volcengine-ark-audio.voice=<voice_id>`（自动变成 `speaker://<voice_id>`，算 `@音频1`）。\n  - TI2A：`--prompt` + `--ref`（1 张参考图 ≤10MB，按图里人物的音色说话）；**参考图片不能和参考音频/音色混用**。\n  - 自定义音色（Files API `purpose=voice` 注册得到的 `file://<FILE_ID>`）：`--opt volcengine-ark-audio.voice_url=file://<FILE_ID>`。\n- 多模态参考生音频：文本 + 参考音频（0–6 段，含预置音色 `speaker://` / `file://`，合计 ≤180 秒）+ 可选 1 段参考视频（`--video-ref`，`role: reference_video`，mp4/mov 4–360 秒 ≤200MB HTTP URL，vivat 会把本地/资产视频物化到对象存储）或 1 张参考图片（与音频/视频互斥）。\n  - 输入组合：文本 / 文本+音频 / 文本+图片 / 文本+视频 / 文本+音频+视频。\n  - 参考视频会带来视频产物：`include` 默认自动变为 `[\"video_url\",\"subtitles.srt\"]`，`content.video_url` 下载为 video 资产（视频格式同输入）。\n- 参数（`--opt volcengine-ark-audio.<key>=<value>`）：\n  - `output_format`：`mp3`（默认）| `wav`（线上还支持 pcm/ogg_opus）；\n  - `sample_rate`：8000 / 16000 / 24000 / 32000 / 44100 / 48000；\n  - `speech_rate`（语速）：-50…100（0 为原速）；\n  - `loudness_rate`（音量）：-50…100；\n  - `pitch_rate`（音高）：-12…12（半音）。\n- 限制：提示词 ≤ 10000 字符；单条音频 ≤ 6 分钟；`watermark` 固定 false。\n- 提示词写法：把要说的每一句都写进提示词（别写字段名/模型名）；多角色用 `@音频N` 绑定参考声；纯音乐不需要台词，写清乐器、风格、结构与时长（例：“纯音乐，无人声。温暖舒缓的背景音乐：开头钢琴独奏……时长约 15 秒。”）。\n\n\n- `--opt volcengine-ark-audio.include=[\"subtitles.srt\"]`（默认 `[\"subtitles.srt\"]`；带参考视频时默认 `[\"video_url\",\"subtitles.srt\"]`）：额外返回的产物。\n  `subtitles.srt` 会随生成结果返回句级 SRT（`content.subtitles[]`，24h URL），vivat 下载为 `application/x-subrip` 字幕资产；\n  也可传 `subtitles.jsonl` 等，或 `[]` 关闭字幕请求。纯音乐/无语音时上游可能不返回字幕。\n",
   "permissions": [
     "generation.run",
     "media.read"
@@ -62,6 +62,13 @@
             "required": false,
             "mapping": "content[type=audio_url,role=reference_audio]",
             "description": "参考音频（wav/mp3，2–30 秒/段，≤15MB，与音色合计 ≤6 段、总时长 ≤180 秒），提示词里按顺序 @音频1… 引用。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "content[type=video_url,role=reference_video]",
+            "description": "参考视频（多模态参考生音频；mp4/mov，360p–1080p，4–360 秒，宽高比 0.4–2.5，12–60fps；HTTP URL ≤200MB / TOS ≤1GB）。本地/资产视频会物化到对象存储；与参考图片互斥，可与参考音频同传。"
           },
           {
             "name": "images",
@@ -138,6 +145,19 @@
           },
           {
             "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "Seed Audio 最多支持 1 段参考视频"
+          },
+          {
+            "assert": {
               "$or": [
                 {
                   "$eq": [
@@ -162,6 +182,16 @@
                       ]
                     },
                     {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
                       "$not": {
                         "$ref": "request.providerOptions.volcengine-ark-audio.voice"
                       }
@@ -175,7 +205,46 @@
                 }
               ]
             },
-            "message": "Seed Audio 的参考图片不能与参考音频或音色（voice/voice_url）同时传入"
+            "message": "Seed Audio 的参考图片不能与参考视频、参考音频或音色（voice/voice_url）同时传入"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$in": [
+                    {
+                      "$first": {
+                        "$split": [
+                          {
+                            "$ref": "request.videos.0.value"
+                          },
+                          ":"
+                        ]
+                      }
+                    },
+                    [
+                      "http",
+                      "https",
+                      "tos"
+                    ]
+                  ]
+                },
+                {
+                  "$ref": "request.dryRun"
+                }
+              ]
+            },
+            "message": "Seed Audio 参考视频地址必须是公网 HTTP(S) URL 或 TOS URI（本地视频/资产按 mediaTransports.video=url 自动物化到对象存储）"
           }
         ],
         "create": {
@@ -262,6 +331,25 @@
                   "$map": {
                     "from": {
                       "$sortByOrder": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    "as": "media",
+                    "in": {
+                      "type": "video_url",
+                      "video_url": {
+                        "url": {
+                          "$ref": "media.value"
+                        }
+                      },
+                      "role": "reference_video"
+                    }
+                  }
+                },
+                {
+                  "$map": {
+                    "from": {
+                      "$sortByOrder": {
                         "$ref": "request.images"
                       }
                     },
@@ -335,9 +423,27 @@
                 "then": {
                   "$ref": "request.providerOptions.volcengine-ark-audio.include"
                 },
-                "else": [
-                  "subtitles.srt"
-                ]
+                "else": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    "then": [
+                      "video_url",
+                      "subtitles.srt"
+                    ],
+                    "else": [
+                      "subtitles.srt"
+                    ]
+                  }
+                }
               }
             }
           }
@@ -393,7 +499,13 @@
                 "role": "translated"
               }
             }
+          },
+          "videos": {
+            "$ref": "response.content.video_url"
           }
+        },
+        "mediaTransports": {
+          "video": "url"
         }
       }
     ]

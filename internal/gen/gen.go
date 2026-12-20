@@ -48,9 +48,13 @@ type Request struct {
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
 	DryRun          bool
-	PollInterval    time.Duration
-	Timeout         time.Duration
-	Progress        func(string)
+	// TranscriptFormat selects the artifacts stored for a transcription
+	// result: "" / "both" (text asset + SRT asset, default), "text" (plain
+	// text asset only) or "srt" (SRT asset only).
+	TranscriptFormat string
+	PollInterval     time.Duration
+	Timeout          time.Duration
+	Progress         func(string)
 }
 
 // Plan is the dry-run description of the request that would be sent.
@@ -286,8 +290,30 @@ func withKind(items []protocol.MediaReference, kind string) []protocol.MediaRefe
 	return out
 }
 
+// normalizeTranscriptFormat validates Request.TranscriptFormat for the
+// transcription capability: "" means both artifacts.
+func normalizeTranscriptFormat(capability protocol.Capability, raw string) (string, error) {
+	if capability != protocol.CapabilityTranscription {
+		return "", nil
+	}
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "both", "all":
+		return "both", nil
+	case "text", "txt", "plain", "transcript":
+		return "text", nil
+	case "srt", "subtitle", "subtitles":
+		return "srt", nil
+	default:
+		return "", fmt.Errorf("unsupported transcript format %q (use both | text | srt)", raw)
+	}
+}
+
 // Run executes the request (or just plans it when DryRun is set).
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
+	transcriptFormat, err := normalizeTranscriptFormat(req.Capability, req.TranscriptFormat)
+	if err != nil {
+		return nil, err
+	}
 	p, err := providerFromConfig(cfg, req.ProviderID)
 	if err != nil {
 		return nil, err
@@ -529,13 +555,23 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 				cues = append(cues, subtitles.Cue{StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text})
 			}
 			transcriptText = subtitles.PlainText(cues)
-			if srt := subtitles.FormatSRT(cues); srt != "" {
-				asset, err := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
+			if transcriptFormat != "srt" && transcriptText != "" {
+				asset, err := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
 				if err != nil {
 					finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
 					return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
 				}
 				stored = append(stored, asset)
+			}
+			if transcriptFormat != "text" {
+				if srt := subtitles.FormatSRT(cues); srt != "" {
+					asset, err := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
+					if err != nil {
+						finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+						return &Result{Job: &job, Assets: stored, Status: protocol.StatusFailed}, err
+					}
+					stored = append(stored, asset)
+				}
 			}
 		}
 	}

@@ -77,6 +77,15 @@ func (m Metadata) DefaultMediaTransport(kind string) string {
 	if m.SupportsUpload(kind) {
 		return MediaTransportUpload
 	}
+	// A manifest may pin the transport for one kind (e.g. video=url when the
+	// provider only accepts public video URLs but takes audio/images inline).
+	if raw := strings.TrimSpace(m.MediaTransports[strings.ToLower(strings.TrimSpace(kind))]); raw != "" {
+		if value, err := NormalizeMediaTransport(raw); err == nil && value != "" {
+			if value != MediaTransportUpload || m.SupportsUpload(kind) {
+				return value
+			}
+		}
+	}
 	if m.RequiresPublicMediaURLs {
 		return MediaTransportURL
 	}

@@ -193,7 +193,7 @@ func TestGenTranscriptionSRTFlag(t *testing.T) {
 	if payload.Transcription == nil || payload.Transcription.Language != "zh" || len(payload.Transcription.Segments) != 2 || payload.Transcription.Segments[1].EndMs != 3250 {
 		t.Fatalf("transcription = %+v", payload.Transcription)
 	}
-	if len(payload.Assets) != 1 || payload.Assets[0].Mime != assets.MimeSRT || payload.Assets[0].MediaType != "text" {
+	if len(payload.Assets) != 2 || payload.Assets[0].Mime != "text/plain; charset=utf-8" || payload.Assets[1].Mime != assets.MimeSRT || payload.Assets[1].MediaType != "text" {
 		t.Fatalf("assets = %+v", payload.Assets)
 	}
 	data, err := os.ReadFile(srtPath)
@@ -214,5 +214,44 @@ func TestGenTranscriptionSRTFlag(t *testing.T) {
 	}
 	if text := out.String(); !strings.Contains(text, "第一句") || !strings.Contains(text, "srt: "+srtPath2) || !strings.Contains(text, assets.MimeSRT) {
 		t.Fatalf("text output = %s", text)
+	}
+
+	// --format text: only the plain text asset; --format srt: only the SRT asset.
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"gen", "transcription", "--provider", "asr", "--model", "whisper-1", "--audio-ref", wav, "--format", "text", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("format text: %d %s", code, errb.String())
+	}
+	var textOnly struct {
+		Assets []struct {
+			Mime string `json:"mime"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &textOnly); err != nil {
+		t.Fatalf("json: %v\n%s", err, out.String())
+	}
+	if len(textOnly.Assets) != 1 || textOnly.Assets[0].Mime != "text/plain; charset=utf-8" {
+		t.Fatalf("format text assets = %+v", textOnly.Assets)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"gen", "transcription", "--provider", "asr", "--model", "whisper-1", "--audio-ref", wav, "--format", "srt", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("format srt: %d %s", code, errb.String())
+	}
+	var srtOnly struct {
+		Assets []struct {
+			Mime string `json:"mime"`
+		} `json:"assets"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &srtOnly); err != nil {
+		t.Fatalf("json: %v\n%s", err, out.String())
+	}
+	if len(srtOnly.Assets) != 1 || srtOnly.Assets[0].Mime != assets.MimeSRT {
+		t.Fatalf("format srt assets = %+v", srtOnly.Assets)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"gen", "transcription", "--provider", "asr", "--model", "whisper-1", "--audio-ref", wav, "--format", "bogus"}, &out, &errb); code != ExitError || !strings.Contains(errb.String(), "unsupported transcript format") {
+		t.Fatalf("bad format: code=%d err=%s", code, errb.String())
 	}
 }

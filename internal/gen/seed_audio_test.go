@@ -71,7 +71,7 @@ func TestSeedAudioGenerate(t *testing.T) {
 	// Reference image cannot be mixed with reference audio / voice.
 	bad := req
 	bad.Images = []protocol.MediaReference{{Kind: "image", MIMEType: "image/png", Name: "ref.png", DataURL: EncodeDataURL("image/png", pngBytes)}}
-	if _, err := Run(context.Background(), cfg, bad); err == nil || !strings.Contains(err.Error(), "参考图片不能与参考音频") {
+	if _, err := Run(context.Background(), cfg, bad); err == nil || !strings.Contains(err.Error(), "参考图片不能与参考视频、参考音频") {
 		t.Fatalf("mixed image+audio err = %v", err)
 	}
 	if calls != 0 {

@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Seed Audio 1.5 参考视频生音频 (multimodal reference with video) in `volcengine-ark-audio`:
+  `--video-ref` → `content` entry `{type: video_url, role: reference_video}` (text + audio + video
+  allowed; image refs are mutually exclusive with audio/video refs; max 1 video, HTTP(S)/TOS URL
+  only). New manifest field `mediaTransports` (`{"video":"url"}`) pins per-kind transport defaults,
+  so only the video is materialized to object storage while audio/images stay inline; with a
+  reference video the default `include` becomes `["video_url","subtitles.srt"]` and
+  `content.video_url` is stored as a video asset (input video with the generated audio) next to
+  the audio and SRT assets. Validations: ≤1 video, URL scheme (dry-run aware), image exclusivity.
+  Tests: `internal/gen/seed_audio_video_test.go`.
+- ASR output formats: `gen.Request.TranscriptFormat` / CLI `--format both|text|srt` (alias
+  `--transcript-format`) / MCP `transcript_format` / `/api/generate` `transcript_format`.
+  `both` (default) stores a `text/plain; charset=utf-8` text asset **and** an
+  `application/x-subrip` SRT asset; `text` only the text asset; `srt` only the SRT asset.
+  Tests updated in `internal/gen/transcription_test.go`, `internal/cli/timeline_srt_test.go`.
+
 - TTS / Seed Audio subtitle outputs stored as SRT assets:
   - Seed Audio 1.5 generate (`volcengine-ark-audio`): sends `include: ["subtitles.srt"]` by default
     (override/disable via `--opt volcengine-ark-audio.include=[…]` / `[]`) and maps

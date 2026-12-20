@@ -61,6 +61,9 @@ func cmdGen(e *env, args []string) int {
 	watermark := fs.Bool("watermark", false, "request watermark (where supported)")
 	dryRun := fs.Bool("dry-run", false, "print the outgoing request plan and exit")
 	srtOut := fs.String("srt", "", "write a transcription result as an SRT file to this path")
+	transcriptFormat := ""
+	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
+	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
@@ -135,27 +138,28 @@ func cmdGen(e *env, args []string) int {
 		return ExitError
 	}
 	result, err := gen.Run(context.Background(), cfg, gen.Request{
-		Capability:      capability,
-		ProviderID:      providerID,
-		Model:           modelID,
-		Prompt:          text,
-		Instructions:    strings.TrimSpace(*system),
-		Images:          imageRefs,
-		Videos:          videoRefList,
-		Audios:          audioRefList,
-		Subtitles:       subtitleRefList,
-		AspectRatio:     strings.TrimSpace(*aspectRatio),
-		Resolution:      strings.TrimSpace(*resolution),
-		Quality:         strings.TrimSpace(*quality),
-		Duration:        *duration,
-		ImageCount:      *count,
-		GenerateAudio:   *generateAudio,
-		Watermark:       *watermark,
-		ProviderOptions: providerOptions,
-		Extra:           extra,
-		DryRun:          *dryRun,
-		PollInterval:    *pollInterval,
-		Timeout:         *timeout,
+		Capability:       capability,
+		ProviderID:       providerID,
+		Model:            modelID,
+		Prompt:           text,
+		Instructions:     strings.TrimSpace(*system),
+		Images:           imageRefs,
+		Videos:           videoRefList,
+		Audios:           audioRefList,
+		Subtitles:        subtitleRefList,
+		AspectRatio:      strings.TrimSpace(*aspectRatio),
+		Resolution:       strings.TrimSpace(*resolution),
+		Quality:          strings.TrimSpace(*quality),
+		Duration:         *duration,
+		ImageCount:       *count,
+		GenerateAudio:    *generateAudio,
+		Watermark:        *watermark,
+		ProviderOptions:  providerOptions,
+		Extra:            extra,
+		DryRun:           *dryRun,
+		TranscriptFormat: transcriptFormat,
+		PollInterval:     *pollInterval,
+		Timeout:          *timeout,
 	})
 	if err != nil {
 		if *asJSON {

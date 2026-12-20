@@ -71,10 +71,17 @@ func TestTranscriptionStoresSRTAsset(t *testing.T) {
 	if res.Text != "大家好\n欢迎" {
 		t.Fatalf("text = %q", res.Text)
 	}
-	if len(res.Assets) != 1 {
+	if len(res.Assets) != 2 {
 		t.Fatalf("assets = %+v", res.Assets)
 	}
-	srtAsset := res.Assets[0]
+	// default transcript_format=both: plain text asset first, then the SRT asset
+	textAsset, srtAsset := res.Assets[0], res.Assets[1]
+	if textAsset.Mime != "text/plain; charset=utf-8" || textAsset.MediaType != "text" {
+		t.Fatalf("text asset = %+v", textAsset)
+	}
+	if plain, err := assets.NewStore(config.Home()).Read(textAsset.ID); err != nil || string(plain) != "大家好\n欢迎" {
+		t.Fatalf("text asset content = %q, %v", plain, err)
+	}
 	if srtAsset.Mime != assets.MimeSRT || srtAsset.MediaType != "text" {
 		t.Fatalf("srt asset = %+v", srtAsset)
 	}
@@ -86,7 +93,7 @@ func TestTranscriptionStoresSRTAsset(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("srt asset =\n%q\nwant\n%q", data, want)
 	}
-	if res.Job == nil || len(res.Job.Assets) != 1 || res.Job.Assets[0] != srtAsset.ID {
+	if res.Job == nil || len(res.Job.Assets) != 2 || res.Job.Assets[0] != textAsset.ID || res.Job.Assets[1] != srtAsset.ID {
 		t.Fatalf("job = %+v", res.Job)
 	}
 	// The SRT asset is readable directly as an asset (kind text, .srt extension).

@@ -149,7 +149,12 @@ music generation too; «--audio-ref» takes reference audio (2–30 s wav/mp3, �
 cited as «@音频1»…), «--ref» takes one reference image (TI2A, cannot mix with audio/voice),
 «--opt volcengine-ark-audio.voice=<voice_id>» pins a preset speaker («speaker://…»), and
 «--opt volcengine-ark-audio.{output_format,sample_rate,speech_rate,loudness_rate,pitch_rate}» set
-format/rate (mp3 default, wav; prompt ≤ 10000 chars, clip ≤ 6 min). Audio separation is
+format/rate (mp3 default, wav; prompt ≤ 10000 chars, clip ≤ 6 min). Seed Audio 1.5 also covers 参考视频生音频
+(«--video-ref <file|asset:<id>|URL>» → content role «reference_video»; a local/asset video is materialized to an
+object-storage URL because only video must be a public URL while audio/images stay inline — the protocol
+manifest declares «mediaTransports.video=url»); with a reference video the default «include» becomes
+«["video_url","subtitles.srt"]» so the returned video (input video with the generated audio) and the SRT are
+stored as assets. Reference image is mutually exclusive with audio/video refs; text + audio + video is allowed. Audio separation is
 «volcengine-ark-audio-separate»: one «--audio-ref» recording → up to 6 tracks (speaker/sfx/bgm).
 Plain TTS is «doubao-voice-tts-2-0» / «-2-0-async» (resource seed-tts-2.0, voice in «extra.audioVoice») and
 «doubao-voice-tts-3-0» (doubao-seed-tts-3.0, same «extra.audioVoice» → path {voice_id}); preset voice ids come from
@@ -164,8 +169,10 @@ doubao-voice-tts-2-0-async timestamps and minimax-tts subtitle_enable.
 
 Transcription and subtitles: «vivat gen transcription --audio-ref <audio|asset:<id>>» (openai-transcription /
 whisper-cpp-transcription / volcengine-transcription / minimax-transcription) returns the timed segments
-in «transcription», plain text in «text», and stores the transcript as an SRT asset
-(«application/x-subrip», mediaType text; «--srt file.srt» also writes it locally). SRT ↔ timeline:
+in «transcription», plain text in «text», and by default («--format both») stores two assets: the transcript as
+«text/plain; charset=utf-8» and as an SRT asset («application/x-subrip», mediaType text; «--srt file.srt» also
+writes the SRT locally). «--format text» stores only the text asset, «--format srt» only the SRT asset
+(MCP: «transcript_format»). SRT ↔ timeline:
 «vivat timeline srt import <cut> <file.srt|asset:<id>|-> [--offset seconds] [--replace] [--preset subtitle]
 [--expected-revision N] [--dry-run]» adds caption overlays (ids «cue_N», flattened to one line, revision +1,
 same diff/guard as apply) and «vivat timeline srt export <cut> [--out file.srt]» writes the caption track

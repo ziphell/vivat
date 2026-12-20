@@ -10,13 +10,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
-	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
 func capabilityForGenKind(kind string) (protocol.Capability, bool) {
@@ -65,6 +66,9 @@ func cmdGen(e *env, args []string) int {
 	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
+	background := fs.Bool("background", false, "start the generation in the background and return the job id immediately (use `vivat task wait <id>` or `vivat task show <id>`)")
+	jobIDFlag := fs.String("job-id", "", "")
+	requestFile := fs.String("request-file", "", "")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout, e.g. 10m")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
@@ -86,6 +90,17 @@ func cmdGen(e *env, args []string) int {
 	if len(fs.Args()) > 0 {
 		fmt.Fprintf(e.err, "unexpected positional arguments: %s\n", strings.Join(fs.Args(), " "))
 		return ExitUsage
+	}
+	if *background && *dryRun {
+		fmt.Fprintln(e.err, "--dry-run cannot be combined with --background")
+		return ExitUsage
+	}
+	if *background && *jobIDFlag != "" {
+		fmt.Fprintln(e.err, "--background and --job-id are internal combinations that cannot be used together")
+		return ExitUsage
+	}
+	if strings.TrimSpace(*requestFile) != "" {
+		return runGenFromRequestFile(e, capability, *requestFile, *jobIDFlag, *asJSON, *srtOut)
 	}
 	text := strings.TrimSpace(*prompt)
 	if strings.TrimSpace(*promptFile) != "" {
@@ -137,7 +152,7 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	result, err := gen.Run(context.Background(), cfg, gen.Request{
+	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
 		Model:            modelID,
@@ -160,101 +175,33 @@ func cmdGen(e *env, args []string) int {
 		TranscriptFormat: transcriptFormat,
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
-	})
-	if err != nil {
-		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": err.Error(), "job": resultJob(result)})
-		} else {
-			fmt.Fprintln(e.err, "error:", err)
-		}
-		return ExitError
+		JobID:            *jobIDFlag,
 	}
-	if *dryRun {
-		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-gen-plan@1", map[string]any{"plan": result.Plan})
-			return ExitOK
+	if *background {
+		if *jobIDFlag != "" {
+			fmt.Fprintln(e.err, "--background and --job-id are internal combinations that cannot be used together")
+			return ExitUsage
 		}
-		fmt.Fprintf(e.out, "plan: %s %s\n", result.Plan.Method, result.Plan.URL)
-		fmt.Fprintf(e.out, "provider=%s protocol=%s model=%s capability=%s\n",
-			result.Plan.Provider, result.Plan.Protocol, result.Plan.Model, result.Plan.Capability)
-		if len(result.Plan.MediaTransports) > 0 {
-			parts := make([]string, 0, len(result.Plan.MediaTransports))
-			for _, kind := range protocol.MediaKinds {
-				if t, ok := result.Plan.MediaTransports[kind]; ok {
-					parts = append(parts, kind+"="+t)
-				}
-			}
-			fmt.Fprintf(e.out, "mediaTransports: %s\n", strings.Join(parts, " "))
+		protocolID := cfg.Providers[providerID].Protocol
+		if protocolID == "" {
+			protocolID = providerID
 		}
-		for _, note := range result.Plan.Notes {
-			fmt.Fprintf(e.out, "note: %s\n", note)
+		spec := genbg.Spec{
+			Capability: string(capability), Protocol: protocolID,
+			Provider: providerID, Model: modelID,
+			Prompt: text, Instructions: strings.TrimSpace(*system),
+			ImageRefs: []string(refs), VideoRefs: []string(videoRefs),
+			AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
+			AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
+			Duration: req.Duration, Count: req.ImageCount,
+			GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+			ProviderOptions: providerOptions, Extra: extra,
+			TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
+			TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
 		}
-		if body, err := json.MarshalIndent(result.Plan.Body, "  ", "  "); err == nil {
-			fmt.Fprintf(e.out, "  body: %s\n", string(body))
-		}
-		return ExitOK
+		return startBackgroundGen(e, req, spec, *asJSON)
 	}
-	if *srtOut != "" {
-		var writeErr error
-		if result.Transcription == nil {
-			writeErr = fmt.Errorf("--srt: this result has no transcription")
-		} else {
-			cues := make([]subtitles.Cue, 0, len(result.Transcription.Segments))
-			for _, seg := range result.Transcription.Segments {
-				cues = append(cues, subtitles.Cue{StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text})
-			}
-			srt := subtitles.FormatSRT(cues)
-			if srt == "" {
-				writeErr = fmt.Errorf("--srt: the transcription has no timed segments to write")
-			} else {
-				writeErr = os.WriteFile(*srtOut, []byte(srt), 0o644)
-			}
-		}
-		if writeErr != nil {
-			fmt.Fprintln(e.err, writeErr)
-			return ExitError
-		}
-	}
-	if *asJSON {
-		payload := map[string]any{
-			"status": string(result.Status),
-			"job":    result.Job,
-			"assets": result.Assets,
-		}
-		if result.Text != "" {
-			payload["text"] = result.Text
-		}
-		if result.Reasoning != "" {
-			payload["reasoning"] = result.Reasoning
-		}
-		if result.Transcription != nil {
-			payload["transcription"] = result.Transcription
-		}
-		if *srtOut != "" {
-			payload["srt"] = *srtOut
-		}
-		if len(result.Usage) > 0 {
-			payload["usage"] = result.Usage
-		}
-		_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
-		return ExitOK
-	}
-	if result.Text != "" {
-		fmt.Fprintln(e.out, result.Text)
-	}
-	if result.Job != nil {
-		fmt.Fprintf(e.out, "job %s: %s\n", result.Job.ID, result.Status)
-	}
-	for _, a := range result.Assets {
-		fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
-	}
-	if *srtOut != "" {
-		fmt.Fprintf(e.out, "srt: %s\n", *srtOut)
-	}
-	if len(result.Assets) > 0 {
-		fmt.Fprintf(e.out, "next: vivat asset get %s --out <file>\n", result.Assets[0].ID)
-	}
-	return ExitOK
+	return runGenAndPrint(e, cfg, req, *asJSON, *srtOut)
 }
 
 func resultJob(r *gen.Result) *jobs.Job {
@@ -373,6 +320,68 @@ func cmdTask(e *env, args []string) int {
 			fmt.Fprintf(e.out, "resume:     vivat task resume %s\n", job.ID)
 		}
 		return ExitOK
+	case "wait":
+		fs := newFlagSet("task wait")
+		timeout := fs.Duration("timeout", 15*time.Minute, "give up after this long (0 = wait forever)")
+		pollInterval := fs.Duration("poll-interval", time.Second, "how often to check the job record")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitUsage
+		}
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat task wait <job id> [--timeout 15m] [--poll-interval 1s] [--json]")
+			return ExitUsage
+		}
+		if *pollInterval <= 0 {
+			*pollInterval = time.Second
+		}
+		var deadline time.Time
+		if *timeout > 0 {
+			deadline = time.Now().Add(*timeout)
+		}
+		emit := func(ok bool, format string, payload map[string]any, textMsg string, code int) int {
+			if *asJSON {
+				_ = writeJSON(e.out, format, payload)
+			} else if textMsg != "" {
+				if ok {
+					fmt.Fprintln(e.out, textMsg)
+				} else {
+					fmt.Fprintln(e.err, textMsg)
+				}
+			}
+			return code
+		}
+		for {
+			job, lerr := store.Load(rest[0])
+			if lerr != nil {
+				return emit(false, "vivat.cli-task-wait@1", map[string]any{"ok": false, "error": lerr.Error()}, lerr.Error(), ExitError)
+			}
+			switch job.Status {
+			case jobs.StatusSucceeded:
+				msg := fmt.Sprintf("task %s: succeeded", job.ID)
+				for _, id := range job.Assets {
+					msg += "\n  " + id
+				}
+				return emit(true, "vivat.cli-task-wait@1", map[string]any{"ok": true, "status": job.Status, "task": job}, msg, ExitOK)
+			case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
+				detail := job.Error
+				if detail == "" {
+					detail = job.Status
+				}
+				msg := fmt.Sprintf("task %s: %s — %s", job.ID, job.Status, detail)
+				if job.Status == jobs.StatusInterrupted {
+					msg += fmt.Sprintf("\nresume: vivat task resume %s", job.ID)
+				}
+				return emit(false, "vivat.cli-task-wait@1", map[string]any{"ok": false, "status": job.Status, "error": detail, "task": job}, msg, ExitError)
+			}
+			if !deadline.IsZero() && !time.Now().Before(deadline) {
+				msg := fmt.Sprintf("task %s is still %s after %s — it was not cancelled; check `vivat task show %s` or keep waiting", job.ID, job.Status, timeout.String(), job.ID)
+				return emit(false, "vivat.cli-task-wait@1", map[string]any{"ok": false, "timedOut": true, "status": job.Status, "error": "timed out waiting for the job", "task": job}, msg, ExitTimeout)
+			}
+			time.Sleep(*pollInterval)
+		}
 	case "resume":
 		fs := newFlagSet("task resume")
 		pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")

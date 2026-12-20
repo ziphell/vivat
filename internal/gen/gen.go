@@ -56,6 +56,8 @@ type Request struct {
 	PollInterval     time.Duration
 	Timeout          time.Duration
 	Progress         func(string)
+	// JobID lets a launcher (background helper) pre-assign the job record id.
+	JobID string
 }
 
 // Plan is the dry-run description of the request that would be sent.
@@ -471,8 +473,12 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	home := config.Home()
 	jobStore := jobs.NewStore(home)
 	assetStore := assets.NewStore(home)
+	jobID := strings.TrimSpace(req.JobID)
+	if jobID == "" {
+		jobID = jobs.NewID()
+	}
 	job := jobs.Job{
-		ID:          jobs.NewID(),
+		ID:          jobID,
 		Kind:        "generate",
 		Capability:  string(req.Capability),
 		Status:      jobs.StatusRunning,

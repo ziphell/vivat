@@ -54,8 +54,10 @@ vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> 
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en   # Seed Audio 1.5 video dubbing (auto translate + dub)
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref asset:<video> --srt-ref asset:<srt> --opt volcengine-ark-video-dubbing.target_language=ja   # dub by a target-language SRT (SRT materialized to an OSS URL)
 
+vivat gen video --prompt "a cat" --background --json   # local sync→async wrapper: detached helper → job id immediately (avoid client call timeouts)
 vivat task list --json                         # generation jobs (status, stage, assets)
 vivat task show job_<id> --json                # stage / remoteTaskId / error; a dead running job reads interrupted
+vivat task wait job_<id> [--timeout 15m] --json  # block until succeeded (exit 0) / failed|canceled|interrupted (exit 1) / timeout (exit 5, job keeps running)
 vivat task resume job_<id> --json              # continue polling the recorded remote task (never re-creates it)
 vivat task cancel job_<id>                     # cancel the remote task (best effort) + mark canceled
 vivat asset list --json                        # local asset library
@@ -251,7 +253,8 @@ status running / succeeded / failed / canceled / interrupted (a running job whos
 reads interrupted); failures keep the error message and any partially stored assets. «vivat task
 resume <id>» continues polling that remote task (same task id, no new create) and stores its
 result; «vivat task cancel <id>» asks the provider to cancel when the protocol supports it and
-marks the job canceled. MCP: «vivat_task» actions list / show / resume / cancel.
+marks the job canceled. MCP: «vivat_task» actions list / show / wait / resume / cancel.
+Background and wait wrappers: «vivat gen … --background [--json]» (and MCP «vivat_generate» background=true) reserves the job id, writes a request spec and launches a detached helper («gen <capability> --request-file … --job-id … --json») so the caller gets the running job id immediately instead of blocking (avoids third-party client / agent call timeouts). «vivat task wait <id> [--timeout 15m] [--poll-interval 1s] [--json]» (MCP «vivat_task» action=wait) blocks until the job is terminal: exit 0 succeeded, exit 1 failed/canceled/interrupted, exit 5 timeout (the job keeps running; nothing is cancelled). This is a local wrapper only: upstream-async protocols stay resumable (task resume); upstream-sync protocols are held by the helper's HTTP request and cannot be resumed if the helper dies (re-run; the provider may still have done the work). Background and dry-run cannot be combined.
 «vivat asset url <asset_<id>> [--json]» (MCP «vivat_asset {action:"url", id}») uploads the asset blob on
 demand to the configured object storage — content-addressed, extension preserved (<sha>.srt /
 <sha>.txt / …), governed by storage.oss.objectTtl, re-uploaded after expiry, «vivat storage gc»

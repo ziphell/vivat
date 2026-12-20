@@ -66,7 +66,12 @@
         <label>Model <input name="model" placeholder="e.g. seedream-5-lite or ark-main/seedream-5-lite" /></label>
       </div>
       <label>Prompt <textarea name="prompt" rows="3"></textarea></label>
-      <label>Image refs (one per line: path | URL | asset:&lt;id&gt;) <textarea name="image_refs" rows="2"></textarea></label>
+      <label>Image refs (one per line: path | URL | asset:&lt;id&gt; — or pick an asset below) <textarea name="image_refs" rows="2"></textarea></label>
+      <div class="row" style="margin:-4px 0 10px">
+        <select id="genAssetPick" style="min-width:260px"><option value="">pick an image asset…</option></select>
+        <button type="button" id="genAssetAdd">+ add as image ref</button>
+        <span id="genAssetHint" class="muted">Adds <code>asset:&lt;id&gt;</code> to the image refs list</span>
+      </div>
       <div class="row">
         <label>Aspect ratio <input name="aspect_ratio" placeholder="16:9" /></label>
         <label>Resolution <input name="resolution" placeholder="2K" /></label>
@@ -222,8 +227,37 @@ async function loadAssets() {
     grid.innerHTML = '';
     (data.assets || []).forEach((a) => grid.appendChild(assetCard(a)));
     if (!(data.assets || []).length) grid.textContent = 'no assets yet';
+    fillGenAssetPick(data.assets || []);
   } catch (e) { grid.textContent = 'error: ' + e.message; }
 }
+function fillGenAssetPick(assets) {
+  const sel = $('#genAssetPick');
+  if (!sel) return;
+  const cur = sel.value;
+  const imgs = (assets || []).filter((a) => a.mediaType === 'image');
+  sel.innerHTML = '';
+  const none = document.createElement('option');
+  none.value = '';
+  none.textContent = imgs.length ? 'pick an image asset… (' + imgs.length + ')' : 'no image assets yet';
+  sel.appendChild(none);
+  imgs.forEach((a) => {
+    const o = document.createElement('option');
+    o.value = a.id;
+    o.textContent = a.id + ' · ' + (a.mime || '') + ' · ' + a.size + ' B';
+    sel.appendChild(o);
+  });
+  if (cur && imgs.some((a) => a.id === cur)) sel.value = cur;
+}
+$('#genAssetAdd').addEventListener('click', () => {
+  const id = $('#genAssetPick').value;
+  if (!id) { $('#genAssetHint').textContent = 'pick an asset first'; return; }
+  const ta = document.querySelector('#genForm textarea[name="image_refs"]');
+  const lines = ta.value.split('\n').map((x) => x.trim()).filter(Boolean);
+  const ref = 'asset:' + id;
+  if (!lines.includes(ref)) lines.push(ref);
+  ta.value = lines.join('\n');
+  $('#genAssetHint').textContent = 'added ' + ref;
+});
 async function loadTasks() {
   try {
     const data = await api('/api/tasks');

@@ -32,7 +32,9 @@ func ResolveMediaRefs(values []string, kind string) ([]protocol.MediaReference, 
 }
 
 // ResolveMediaRef resolves one reference:
-//   - "asset:<id>" loads the asset from the local store and inlines it as a data URL
+//   - "asset:<id>" — or the bare id shown in the dashboard / asset list
+//     ("asset_ab12cd34ef56") — loads the asset from the local store and
+//     inlines it as a data URL
 //   - http(s)://... passes through as a URL
 //   - anything else is a local file path, inlined as a data URL
 func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
@@ -40,39 +42,9 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 	if value == "" {
 		return protocol.MediaReference{}, fmt.Errorf("empty %s reference", kind)
 	}
-	if strings.HasPrefix(value, "asset:") {
+	if strings.HasPrefix(value, "asset:") || isBareAssetID(value) {
 		id := strings.TrimPrefix(value, "asset:")
-		store := assets.NewStore(config.Home())
-		data, err := store.Read(id)
-		if err != nil {
-			return protocol.MediaReference{}, err
-		}
-		asset, err := store.Get(id)
-		if err != nil {
-			return protocol.MediaReference{}, err
-		}
-		mimeType := asset.Mime
-		if mimeType == "" {
-			mimeType = http.DetectContentType(data)
-		}
-		name := id
-		if ext := assets.ExtForMime(mimeType); ext != "" {
-			name += ext
-		}
-		meta := map[string]any{}
-		if asset.Sha256 != "" {
-			meta[protocol.MediaContentSHA256Key] = asset.Sha256
-		} else {
-			sum := sha256.Sum256(data)
-			meta[protocol.MediaContentSHA256Key] = hex.EncodeToString(sum[:])
-		}
-		return protocol.MediaReference{
-			Kind:     kind,
-			MIMEType: mimeType,
-			Name:     name,
-			DataURL:  EncodeDataURL(mimeType, data),
-			Metadata: meta,
-		}, nil
+		return resolveAssetRef(id, kind)
 	}
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
 		return protocol.MediaReference{Kind: kind, URL: value}, nil
@@ -104,4 +76,56 @@ func EncodeDataURL(mimeType string, data []byte) string {
 		mimeType = http.DetectContentType(data)
 	}
 	return "data:" + mimeType + ";base64," + base64.StdEncoding.EncodeToString(data)
+}
+
+// isBareAssetID reports whether value is an asset id as printed in the
+// dashboard and `vivat asset list` ("asset_" followed by hex characters).
+func isBareAssetID(value string) bool {
+	if !strings.HasPrefix(value, "asset_") {
+		return false
+	}
+	rest := value[len("asset_"):]
+	if rest == "" {
+		return false
+	}
+	for _, r := range rest {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f' || r >= 'A' && r <= 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
+	store := assets.NewStore(config.Home())
+	data, err := store.Read(id)
+	if err != nil {
+		return protocol.MediaReference{}, err
+	}
+	asset, err := store.Get(id)
+	if err != nil {
+		return protocol.MediaReference{}, err
+	}
+	mimeType := asset.Mime
+	if mimeType == "" {
+		mimeType = http.DetectContentType(data)
+	}
+	name := id
+	if ext := assets.ExtForMime(mimeType); ext != "" {
+		name += ext
+	}
+	meta := map[string]any{}
+	if asset.Sha256 != "" {
+		meta[protocol.MediaContentSHA256Key] = asset.Sha256
+	} else {
+		sum := sha256.Sum256(data)
+		meta[protocol.MediaContentSHA256Key] = hex.EncodeToString(sum[:])
+	}
+	return protocol.MediaReference{
+		Kind:     kind,
+		MIMEType: mimeType,
+		Name:     name,
+		DataURL:  EncodeDataURL(mimeType, data),
+		Metadata: meta,
+	}, nil
 }

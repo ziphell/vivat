@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Reference images accept dashboard asset ids directly: `gen.ResolveMediaRef` takes either
+  `asset:<id>` or the bare `asset_<hex>` id shown in the WebUI/`vivat asset list`
+  (non-hex `asset_*` strings still fall through to a file path). The WebUI Generate form
+  gains an asset picker (image assets from `/api/assets`) with "+ add as image ref", which
+  appends `asset:<id>` to the image refs list — no need to type ids by hand.
+
 - `vivat gen text` (atomic text/chat/understanding generation) + MCP/WebUI/API parity:
   `gen.Request.Instructions`, `gen.Result.Text`/`Reasoning` (populated from the protocol
   result), CLI `vivat gen text [--provider --model --prompt --prompt-file --system --ref

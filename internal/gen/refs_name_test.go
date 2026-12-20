@@ -25,4 +25,13 @@ func TestAssetMediaRefNameCarriesExtension(t *testing.T) {
 	if !strings.HasPrefix(ref.DataURL, "data:image/png;base64,") {
 		t.Fatalf("data URL = %q", ref.DataURL[:30])
 	}
+	// the bare id shown in the dashboard / asset list is accepted too
+	bare, err := ResolveMediaRef(asset.ID, "image")
+	if err != nil || bare.Name != asset.ID+".png" || bare.DataURL != ref.DataURL || bare.Metadata["contentSha256"] != ref.Metadata["contentSha256"] {
+		t.Fatalf("bare asset id ref = %+v (%v)", bare, err)
+	}
+	// something that merely starts with asset_ but is not a hex id falls through to a path
+	if _, err := ResolveMediaRef("asset_not-an-id.png", "image"); err == nil {
+		t.Fatal("non-hex asset_* string should be treated as a file path and fail")
+	}
 }

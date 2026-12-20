@@ -32,7 +32,7 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 cmd/vivat/               CLI entry point
 internal/cli/            command dispatch, JSON envelopes, doctor, protocol inspection
 internal/config/         ~/.vivat/config.json (+ VIVAT_HOME)
-internal/manifests/      embedded protocol manifests (119 plugins)
+internal/manifests/      embedded protocol manifests (120 plugins)
 internal/protocol/       manifest-driven protocol engine (expression eval, adapter, validation, response mapping)
 internal/storage/        object storage backends (aliyun / tencent / qiniu / volcengine TOS / S3)
 internal/providercatalog/  provider/model catalog seed + pricing helpers
@@ -55,6 +55,16 @@ make fmt-check
 Requires Go 1.25+. Test fixtures under `plugin-packages/` are generated from
 `internal/manifests/` by `scripts/gen-plugin-fixtures.py` and committed so a
 plain `go test ./...` works on a fresh clone.
+
+## Design decisions
+
+Architecture decisions are recorded in [docs/decisions/](docs/decisions/):
+
+- [0001 — v1 scope](docs/decisions/0001-v1-scope.md)
+- [0002 — The local asset library is the authority](docs/decisions/0002-local-assets-are-authoritative.md)
+- [0003 — Reference media transport: protocol declaration + provider override](docs/decisions/0003-reference-media-transport.md)
+- [0004 — Remote upload ids cached per tenant (credential fingerprint)](docs/decisions/0004-remote-upload-cache-scope.md)
+- [0005 — High-level understanding: Responses session + bounded media loop (planned)](docs/decisions/0005-understand-subagent-responses-session.md)
 
 ## Provenance
 

@@ -73,7 +73,7 @@ func TestApplySplitTrimMoveRemove(t *testing.T) {
 		{"op": "move_clip", "id": right.ID, "at": 3},
 		{"op": "set_transform", "id": "hook", "x": 0.1, "rotate": 15, "border-radius": 0.05},
 		{"op": "set_opacity", "id": "hook", "opacity": 0.5},
-		{"op": "set_speed", "id": "hook", "speed": 2},
+		{"op": "set_speed", "id": "hook", "speed": 2, "ripple": false},
 		{"op": "set_transition", "id": "hook", "kind": "dip-black", "duration": 0.3},
 	})
 	if err != nil {
@@ -118,7 +118,7 @@ func TestApplyOverlays(t *testing.T) {
 	next, notes, err := Apply(doc, []Op{
 		{"op": "add_overlay", "kind": "text", "text": "Title Card", "at": 0.0, "for": 1.5, "preset": "title", "box": map[string]any{"x": 0.1, "y": 0.1, "w": 0.8, "h": 0.2}, "style": map[string]any{"color": "#ffcc00", "fontSize": 64}},
 		{"op": "add_overlay", "text": "Subtitle line", "at": 1, "for": 2},
-		{"op": "update_overlay", "id": "ov-2", "text": "Subtitle updated", "style": map[string]any{"bold": true}},
+		{"op": "update_overlay", "id": "ov-3", "text": "Subtitle updated", "style": map[string]any{"bold": true}},
 	})
 	if err != nil {
 		t.Fatal(err)

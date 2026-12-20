@@ -6,6 +6,7 @@ package timeline
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,39 +18,120 @@ import (
 
 // Document is a timeline source document (index.tlml.html): composition settings + tracks.
 type Document struct {
-	Version  int     `json:"version,omitempty"`
-	Width    int     `json:"width"`
-	Height   int     `json:"height"`
-	FPS      float64 `json:"fps,omitempty"`
-	Revision int     `json:"revision,omitempty"`
-	Tracks   []Track `json:"tracks"`
+	Version  int      `json:"version,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Width    int      `json:"width"`
+	Height   int      `json:"height"`
+	FPS      float64  `json:"fps,omitempty"`
+	Revision int      `json:"revision,omitempty"`
+	Cover    string   `json:"cover,omitempty"`
+	Tracks   []Track  `json:"tracks"`
+	Markers  []Marker `json:"markers,omitempty"`
+	Masks    []Mask   `json:"masks,omitempty"`
 }
 
 // Track is a lane of clips (media tracks) or overlays (caption/text/graphics).
 type Track struct {
-	Kind     string    `json:"kind"` // video | audio | image | caption | text | graphics
-	Name     string    `json:"name,omitempty"`
-	Hidden   bool      `json:"hidden,omitempty"`
-	Clips    []Clip    `json:"clips,omitempty"`
-	Overlays []Overlay `json:"overlays,omitempty"`
+	ID       string         `json:"id,omitempty"`
+	Kind     string         `json:"kind"` // video | audio | image | caption | text | graphics
+	Name     string         `json:"name,omitempty"`
+	Language string         `json:"language,omitempty"`
+	Style    map[string]any `json:"style,omitempty"`
+	Muted    bool           `json:"muted,omitempty"`
+	Solo     bool           `json:"solo,omitempty"`
+	Locked   bool           `json:"locked,omitempty"`
+	Hidden   bool           `json:"hidden,omitempty"`
+	Clips    []Clip         `json:"clips,omitempty"`
+	Overlays []Overlay      `json:"overlays,omitempty"`
 }
 
 // Clip is one piece of media on a track.
 type Clip struct {
-	ID         string           `json:"id,omitempty"`
-	Src        string           `json:"src"` // relative to the timeline file, absolute, or asset:<id>
-	At         float64          `json:"at"`  // timeline seconds
-	In         float64          `json:"in,omitempty"`
-	For        float64          `json:"for"` // duration in seconds
-	Speed      float64          `json:"speed,omitempty"`
-	Opacity    *float64         `json:"opacity,omitempty"`
-	Transform  map[string]any   `json:"transform,omitempty"`
-	Freeze     bool             `json:"freeze,omitempty"`
-	BlendMode  string           `json:"blendMode,omitempty"`
-	Crop       map[string]any   `json:"crop,omitempty"`
-	Effect     map[string]any   `json:"effect,omitempty"`
-	Transition map[string]any   `json:"transition,omitempty"`
-	Keyframes  []map[string]any `json:"keyframes,omitempty"`
+	ID          string           `json:"id,omitempty"`
+	Src         string           `json:"src"` // relative to the timeline file, absolute, or asset:<id>
+	Takes       []string         `json:"takes,omitempty"`
+	Markers     []ClipMarker     `json:"markers,omitempty"`
+	BlendMode   string           `json:"blendMode,omitempty"`
+	Generation  map[string]any   `json:"generation,omitempty"`
+	At          float64          `json:"at"` // timeline seconds
+	In          float64          `json:"in,omitempty"`
+	For         float64          `json:"for"` // duration in seconds
+	Speed       float64          `json:"speed,omitempty"`
+	Freeze      bool             `json:"freeze,omitempty"`
+	Volume      *float64         `json:"volume,omitempty"`
+	Muted       bool             `json:"muted,omitempty"`
+	Fade        *Fade            `json:"fade,omitempty"`
+	Automation  []VolumePoint    `json:"automation,omitempty"`
+	Ducking     *DuckingSettings `json:"ducking,omitempty"`
+	Transform   map[string]any   `json:"transform,omitempty"`
+	Crop        map[string]any   `json:"crop,omitempty"`
+	Opacity     *float64         `json:"opacity,omitempty"`
+	Effect      map[string]any   `json:"effect,omitempty"`
+	AudioEffect map[string]any   `json:"audioEffect,omitempty"`
+	Transition  map[string]any   `json:"transition,omitempty"`
+	Keyframes   []map[string]any `json:"keyframes,omitempty"`
+}
+
+// ClipMarker is a note pinned to a moment of a clip's source time.
+type ClipMarker struct {
+	ID       string  `json:"id"`
+	Time     float64 `json:"time"`
+	Duration float64 `json:"duration,omitempty"`
+	Name     string  `json:"name,omitempty"`
+	Comment  string  `json:"comment,omitempty"`
+	Color    string  `json:"color,omitempty"`
+}
+
+// Fade is the sound fade-in / fade-out of a clip (seconds from each edge).
+type Fade struct {
+	FadeIn  float64 `json:"fadeIn"`
+	FadeOut float64 `json:"fadeOut"`
+}
+
+// VolumePoint is one point of a clip's volume automation (clip-local seconds).
+type VolumePoint struct {
+	Time  float64 `json:"time"`
+	Value float64 `json:"value"`
+}
+
+// DuckingSettings records the settings a ducking envelope was baked from.
+type DuckingSettings struct {
+	SourceTrackID string  `json:"sourceTrackId"`
+	Threshold     float64 `json:"threshold"`
+	Reduction     float64 `json:"reduction"`
+	Attack        float64 `json:"attack"`
+	Release       float64 `json:"release"`
+	HoldTime      float64 `json:"holdTime"`
+}
+
+// Marker is a named point on the timeline (timeline seconds).
+type Marker struct {
+	ID   string  `json:"id"`
+	At   float64 `json:"at"`
+	Name string  `json:"name,omitempty"`
+}
+
+// MaskPoint is a polygon vertex, normalized inside the mask bounds.
+type MaskPoint struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+// Mask is a shape mask over one clip's painted picture (composition fractions).
+type Mask struct {
+	ID        string           `json:"id"`
+	ClipID    string           `json:"clipId"`
+	Shape     string           `json:"shape"` // rectangle | ellipse | polygon
+	X         float64          `json:"x"`
+	Y         float64          `json:"y"`
+	W         float64          `json:"w"`
+	H         float64          `json:"h"`
+	Points    []MaskPoint      `json:"points,omitempty"`
+	Feather   float64          `json:"feather,omitempty"`
+	Expansion float64          `json:"expansion,omitempty"`
+	Inverted  bool             `json:"inverted,omitempty"`
+	Opacity   float64          `json:"opacity"`
+	Keyframes []map[string]any `json:"keyframes,omitempty"` // {time,x,y,width,height,opacity?,easing?}
 }
 
 // Box is an overlay rectangle in composition fractions.
@@ -62,17 +144,21 @@ type Box struct {
 
 // Overlay is a caption, title or other item overlay.
 type Overlay struct {
-	ID      string         `json:"id,omitempty"`
-	Kind    string         `json:"kind"` // caption | text | media
-	Text    string         `json:"text,omitempty"`
-	Src     string         `json:"src,omitempty"`
-	At      float64        `json:"at"`
-	For     float64        `json:"for"`
-	In      float64        `json:"in,omitempty"`
-	Box     *Box           `json:"box,omitempty"`
-	Preset  string         `json:"preset,omitempty"`
-	Style   map[string]any `json:"style,omitempty"`
-	Opacity *float64       `json:"opacity,omitempty"`
+	ID        string         `json:"id,omitempty"`
+	Kind      string         `json:"kind"` // caption | text | media
+	Text      string         `json:"text,omitempty"`
+	Src       string         `json:"src,omitempty"`
+	At        float64        `json:"at"`
+	For       float64        `json:"for"`
+	In        float64        `json:"in,omitempty"`
+	Box       *Box           `json:"box,omitempty"`
+	Preset    string         `json:"preset,omitempty"`
+	Style     map[string]any `json:"style,omitempty"`
+	Opacity   *float64       `json:"opacity,omitempty"`
+	BlendMode string         `json:"blendMode,omitempty"`
+	Volume    *float64       `json:"volume,omitempty"`
+	Muted     bool           `json:"muted,omitempty"`
+	Animation map[string]any `json:"animation,omitempty"` // {preset, inDuration?, outDuration?}
 }
 
 // ResolveSource resolves a timeline source argument: a directory holding
@@ -116,6 +202,28 @@ func Load(arg string) (*Document, []string, error) {
 		return nil, warnings, fmt.Errorf("%s: %w", file, err)
 	}
 	return doc, warnings, nil
+}
+
+// MasksForClip returns the masks attached to one clip, in document order.
+func (d *Document) MasksForClip(clipID string) []Mask {
+	if clipID == "" {
+		return nil
+	}
+	var out []Mask
+	for _, m := range d.Masks {
+		if m.ClipID == clipID {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// ClipSpeed returns the clip's effective playback speed (default 1, clamped 0.1..100).
+func ClipSpeed(c *Clip) float64 {
+	if c == nil || c.Speed <= 0 {
+		return 1
+	}
+	return math.Min(100, math.Max(0.1, c.Speed))
 }
 
 // Validate checks the basic document contract.
@@ -223,6 +331,27 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			if len(clip.Keyframes) > 0 {
 				item["keyframes"] = clip.Keyframes
 			}
+			if masks := d.MasksForClip(clip.ID); len(masks) > 0 {
+				rendered := make([]map[string]any, 0, len(masks))
+				for _, m := range masks {
+					entry := map[string]any{
+						"id": m.ID, "clipId": m.ClipID, "shape": m.Shape, "x": m.X, "y": m.Y, "width": m.W, "height": m.H,
+						"feather": m.Feather, "expansion": m.Expansion, "inverted": m.Inverted, "opacity": m.Opacity,
+					}
+					if len(m.Points) > 0 {
+						pts := make([]map[string]any, 0, len(m.Points))
+						for _, p := range m.Points {
+							pts = append(pts, map[string]any{"x": p.X, "y": p.Y})
+						}
+						entry["points"] = pts
+					}
+					if len(m.Keyframes) > 0 {
+						entry["keyframes"] = m.Keyframes
+					}
+					rendered = append(rendered, entry)
+				}
+				item["masks"] = rendered
+			}
 			out = append(out, item)
 		}
 	}
@@ -273,11 +402,32 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			if ov.Preset != "" {
 				item["preset"] = ov.Preset
 			}
-			if ov.Style != nil {
-				item["style"] = ov.Style
+			style := map[string]any{}
+			if track.Style != nil {
+				for k, v := range track.Style {
+					style[k] = v
+				}
+			}
+			for k, v := range ov.Style {
+				style[k] = v
+			}
+			if len(style) > 0 {
+				item["style"] = style
 			}
 			if ov.Opacity != nil {
 				item["opacity"] = *ov.Opacity
+			}
+			if ov.BlendMode != "" {
+				item["blendMode"] = ov.BlendMode
+			}
+			if ov.Volume != nil {
+				item["volume"] = *ov.Volume
+			}
+			if ov.Muted {
+				item["muted"] = true
+			}
+			if ov.Animation != nil {
+				item["animation"] = ov.Animation
 			}
 			out = append(out, item)
 		}

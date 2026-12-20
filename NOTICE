@@ -9,7 +9,10 @@ This product includes software and design derived from other projects:
      snapshot page bundle (unmodified build artifact).
    - internal/timeline/pages/timeline-export-page.js: the timeline export page
      bundle (WebCodecs + muxer, unmodified build artifact).
-   - The timeline tool surface design (snapshot/storyboard/check UI contract).
+   - internal/timeline/pages/timeline-runtime.js and timeline-three.js: the
+     browser preview runtime bundles (unmodified build artifacts).
+   - The timeline tool surface design (snapshot/storyboard/check UI contract and
+     the TLML source grammar / op names ported from Craft's timeline tool).
 
 2. open-ai-canvas (影策), Copyright (c) 2026 ddcat and Open AI Canvas
    contributors, licensed under the MIT License.

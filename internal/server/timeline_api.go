@@ -1,11 +1,13 @@
 package server
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -25,6 +27,9 @@ func (s *Server) timelineRoutes() {
 	m.HandleFunc("/api/timeline/snapshot", handleTimelineSnapshot)
 	m.HandleFunc("/api/timeline/storyboard", handleTimelineStoryboard)
 	m.HandleFunc("/api/timeline/export", handleTimelineExport)
+	m.HandleFunc("/api/timeline/preview", handleTimelinePreviewInfo)
+	m.HandleFunc("/api/timeline/preview/", handleTimelinePreviewFile)
+	m.HandleFunc("/api/timeline/check", handleTimelineCheck)
 }
 
 type timelineStateResponse struct {
@@ -282,3 +287,105 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = errors.New
+
+// encodePreviewDir makes an opaque, URL-safe token for a timeline directory.
+func encodePreviewDir(dir string) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(dir))
+}
+
+func decodePreviewDir(token string) (string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
+// handleTimelinePreviewInfo answers GET /api/timeline/preview?path=<dir> with a
+// same-origin preview URL the WebUI can open in an iframe.
+func handleTimelinePreviewInfo(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	file, dir, err := timeline.ResolveSource(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, _, err := timeline.Load(file); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		absDir = dir
+	}
+	url := "/api/timeline/preview/" + encodePreviewDir(absDir) + "/" + filepath.Base(file)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "source": file, "url": url})
+}
+
+// handleTimelinePreviewFile serves a timeline bundle (source, media, runtime)
+// under /api/timeline/preview/<token>/<relative path>. Relative media URLs in
+// the runtime resolve under the same prefix, so the page plays in an iframe.
+func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/timeline/preview/")
+	token, rel, ok := strings.Cut(rest, "/")
+	if !ok || token == "" || rel == "" {
+		http.NotFound(w, r)
+		return
+	}
+	dir, err := decodePreviewDir(token)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	clean := filepath.Clean("/" + rel)
+	clean = strings.TrimPrefix(clean, string(filepath.Separator))
+	switch filepath.Base(clean) {
+	case timeline.RuntimeFile:
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(timeline.RuntimeJS())
+		return
+	case "timeline-three.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(timeline.ThreeRuntimeJS())
+		return
+	}
+	full := filepath.Join(dir, filepath.FromSlash(clean))
+	relCheck, rerr := filepath.Rel(dir, full)
+	if rerr != nil || strings.HasPrefix(relCheck, "..") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if strings.HasSuffix(strings.ToLower(full), ".tlml.html") {
+		data, rerr := os.ReadFile(full)
+		if rerr != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(timeline.InjectRuntimeScript(string(data))))
+		return
+	}
+	http.ServeFile(w, r, full)
+}
+
+// handleTimelineCheck answers GET /api/timeline/check?path=<dir>.
+func handleTimelineCheck(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "path is required")
+		return
+	}
+	report := timeline.CheckFile(path)
+	payload := map[string]any{}
+	if data, err := json.Marshal(report); err == nil {
+		_ = json.Unmarshal(data, &payload)
+	}
+	writeJSON(w, http.StatusOK, payload)
+}

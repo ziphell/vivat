@@ -145,6 +145,82 @@ func applyOne(doc *Document, name string, op Op, notes *[]string) error {
 		return opRemoveOverlay(doc, op)
 	case "set_settings":
 		return opSetSettings(doc, op)
+	case "cut_at":
+		return opCutAt(doc, op)
+	case "ripple_delete":
+		return opRippleDelete(doc, op)
+	case "close_gap":
+		return opCloseGap(doc, op)
+	case "remove_gaps":
+		return opRemoveGaps(doc, op)
+	case "freeze_frame":
+		return opFreezeFrame(doc, op)
+	case "set_crop":
+		return opSetCrop(doc, op)
+	case "set_blend_mode":
+		return opSetBlendMode(doc, op)
+	case "set_effect":
+		return opSetEffect(doc, op)
+	case "set_keyframes":
+		return opSetKeyframes(doc, op)
+	case "clear_keyframes":
+		return opClearKeyframes(doc, op)
+	case "set_mask":
+		return opSetMask(doc, op)
+	case "clear_mask":
+		return opClearMask(doc, op)
+	case "set_audio":
+		return opSetAudio(doc, op)
+	case "set_fade":
+		return opSetFade(doc, op)
+	case "set_automation":
+		return opSetAutomation(doc, op)
+	case "clear_ducking":
+		return opClearDucking(doc, op)
+	case "set_audio_effect":
+		return opSetAudioEffect(doc, op)
+	case "set_track_audio":
+		return opSetTrackAudio(doc, op)
+	case "set_track":
+		return opSetTrack(doc, op)
+	case "rename":
+		return opRename(doc, op)
+	case "add_marker":
+		return opAddMarker(doc, op)
+	case "rename_marker":
+		return opRenameMarker(doc, op)
+	case "remove_marker":
+		return opRemoveMarker(doc, op)
+	case "move_overlay":
+		return opMoveOverlay(doc, op)
+	case "add_subtitles":
+		return opAddSubtitles(doc, op)
+	case "clear_subtitles":
+		return opClearSubtitles(doc, op)
+	case "shift_subtitles":
+		return opShiftSubtitles(doc, op)
+	case "replace_subtitle_text":
+		return opReplaceSubtitleText(doc, op)
+	case "dedupe_subtitles":
+		return opDedupeSubtitles(doc, op)
+	case "style_subtitles":
+		return opStyleSubtitles(doc, op)
+	case "add_clip_take":
+		return opAddClipTake(doc, op)
+	case "set_clip_take":
+		return opSetClipTake(doc, op)
+	case "remove_clip_take":
+		return opRemoveClipTake(doc, op)
+	case "set_generation":
+		return opSetGeneration(doc, op)
+	case "add_clip_marker":
+		return opAddClipMarker(doc, op)
+	case "update_clip_marker":
+		return opUpdateClipMarker(doc, op)
+	case "remove_clip_marker":
+		return opRemoveClipMarker(doc, op)
+	case "apply_ducking", "cut_on_beats", "auto_edit", "detach_audio", "set_clip_animation", "set_overlay_frame":
+		return fmt.Errorf("op %q needs an audio decoder / arrangement engine that is not ported yet", name)
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
@@ -167,6 +243,39 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 	if hidden, ok := opBool(op, "hidden"); ok {
 		track.Hidden = hidden
 	}
+	if lang, ok := opString(op, "language"); ok {
+		track.Language = lang
+	} else if lang, ok := opString(op, "lang"); ok {
+		track.Language = lang
+	}
+	if style, ok := opMap(op, "style"); ok {
+		track.Style = style
+	}
+	used := map[string]bool{}
+	for _, t := range doc.Tracks {
+		used[t.ID] = true
+	}
+	if id, ok := opString(op, "id"); ok {
+		if used[id] {
+			return fmt.Errorf("track id %q is already in use", id)
+		}
+		track.ID = id
+	} else {
+		n := 0
+		for _, t := range doc.Tracks {
+			if t.Kind == kind {
+				n++
+			}
+		}
+		for {
+			n++
+			id := fmt.Sprintf("%s-%d", kind, n)
+			if !used[id] {
+				track.ID = id
+				break
+			}
+		}
+	}
 	index := len(doc.Tracks)
 	if at, ok := opInt(op, "at"); ok {
 		if at < 0 || at > len(doc.Tracks) {
@@ -184,9 +293,29 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 }
 
 func opRemoveTrack(doc *Document, op Op) error {
+	if trackID := opTrackID(op); trackID != "" {
+		ti, err := trackIndexByID(doc, trackID)
+		if err != nil {
+			return err
+		}
+		if doc.Tracks[ti].Kind == "video" {
+			videos := 0
+			for _, t := range doc.Tracks {
+				if t.Kind == "video" {
+					videos++
+				}
+			}
+			if videos == 1 {
+				return fmt.Errorf("track %s is this timeline's only video track — add another video track before removing it", trackID)
+			}
+		}
+		doc.Tracks = append(doc.Tracks[:ti], doc.Tracks[ti+1:]...)
+		pruneMasks(doc)
+		return nil
+	}
 	index, ok := opInt(op, "index")
 	if !ok {
-		return errors.New("index is required")
+		return errors.New("index or trackId is required")
 	}
 	if index < 0 || index >= len(doc.Tracks) {
 		return fmt.Errorf("index %d is out of range (0..%d)", index, len(doc.Tracks)-1)
@@ -196,6 +325,31 @@ func opRemoveTrack(doc *Document, op Op) error {
 }
 
 func opMoveTrack(doc *Document, op Op) error {
+	if trackID := opTrackID(op); trackID != "" {
+		from, err := trackIndexByID(doc, trackID)
+		if err != nil {
+			return err
+		}
+		to, ok := opInt(op, "index")
+		if !ok {
+			to, ok = opInt(op, "to")
+		}
+		if !ok {
+			return errors.New("move_track needs an index (0-based, in the track stack)")
+		}
+		if to < 0 {
+			to = 0
+		}
+		if to > len(doc.Tracks)-1 {
+			to = len(doc.Tracks) - 1
+		}
+		t := doc.Tracks[from]
+		doc.Tracks = append(doc.Tracks[:from], doc.Tracks[from+1:]...)
+		doc.Tracks = append(doc.Tracks, Track{})
+		copy(doc.Tracks[to+1:], doc.Tracks[to:])
+		doc.Tracks[to] = t
+		return nil
+	}
 	from, ok := opInt(op, "from")
 	if !ok {
 		return errors.New("from is required")
@@ -273,12 +427,18 @@ func opAddClip(doc *Document, op Op, notes *[]string) error {
 	if !ok {
 		return errors.New("src is required")
 	}
-	dur, ok := opFloat(op, "for")
+	dur, ok := opFloatAlias(op, "for", "duration")
 	if !ok || dur <= 0 {
 		return errors.New("for (duration) is required and must be > 0")
 	}
 	trackIndex := -1
-	if ti, ok := opInt(op, "track"); ok {
+	if trackID := opExplicitTrackID(op); trackID != "" {
+		ti, terr := trackIndexByID(doc, trackID)
+		if terr != nil {
+			return terr
+		}
+		trackIndex = ti
+	} else if ti, ok := opInt(op, "track"); ok {
 		if ti < 0 || ti >= len(doc.Tracks) {
 			return fmt.Errorf("track %d is out of range (0..%d)", ti, len(doc.Tracks)-1)
 		}
@@ -295,7 +455,29 @@ func opAddClip(doc *Document, op Op, notes *[]string) error {
 		return fmt.Errorf("track %d is %q; clips go on video/audio tracks", trackIndex, track.Kind)
 	}
 	clip := Clip{Src: src, For: dur}
-	if at, ok := opFloat(op, "at"); ok {
+	if vol, ok := opFloat(op, "volume"); ok {
+		v := vol
+		clip.Volume = &v
+	}
+	if muted, ok := opBool(op, "muted"); ok && muted {
+		clip.Muted = true
+	}
+	{
+		var fadeIn, fadeOut float64
+		anyFade := false
+		if v, ok := opFloat(op, "fadeIn"); ok && v > 0 {
+			fadeIn = v
+			anyFade = true
+		}
+		if v, ok := opFloat(op, "fadeOut"); ok && v > 0 {
+			fadeOut = v
+			anyFade = true
+		}
+		if anyFade {
+			clip.Fade = &Fade{FadeIn: fadeIn, FadeOut: fadeOut}
+		}
+	}
+	if at, ok := opFloatAlias(op, "at", "start"); ok {
 		clip.At = at
 	} else if at, ok := opString(op, "at"); ok {
 		if t, err := parseTimeValue(at, doc.FPS); err == nil {
@@ -400,7 +582,7 @@ func opMoveClip(doc *Document, op Op) error {
 	if err != nil {
 		return err
 	}
-	at, ok := opFloat(op, "at")
+	at, ok := opFloatAlias(op, "at", "start")
 	if !ok {
 		if s, ok := opString(op, "at"); ok {
 			t, err := parseTimeValue(s, doc.FPS)
@@ -429,6 +611,32 @@ func opTrimClip(doc *Document, op Op) error {
 		return err
 	}
 	clip := &doc.Tracks[ti].Clips[ci]
+	if _, hasHead := opFloat(op, "head"); hasHead {
+		head, _ := opFloat(op, "head")
+		tail, _ := opFloat(op, "tail")
+		if head < 0 || tail < 0 {
+			return errors.New("trim_clip.head/tail must be >= 0")
+		}
+		room := math.Max(0, clip.For-minClip)
+		head = math.Min(room, head)
+		tail = math.Min(room-head, tail)
+		if head > 0 || tail > 0 {
+			clip.At += head
+			if !clip.Freeze {
+				clip.In += head * ClipSpeed(clip)
+			}
+			clip.For = math.Max(minClip, clip.For-head-tail)
+		}
+		return nil
+	}
+	if _, hasTail := opFloat(op, "tail"); hasTail {
+		tail, _ := opFloat(op, "tail")
+		if tail < 0 {
+			return errors.New("trim_clip.tail must be >= 0")
+		}
+		clip.For = math.Max(minClip, clip.For-tail)
+		return nil
+	}
 	changed := false
 	if at, ok := opFloat(op, "at"); ok {
 		if at < 0 {
@@ -444,7 +652,7 @@ func opTrimClip(doc *Document, op Op) error {
 		clip.In = in
 		changed = true
 	}
-	if dur, ok := opFloat(op, "for"); ok {
+	if dur, ok := opFloatAlias(op, "for", "duration"); ok {
 		if dur <= 0 {
 			return errors.New("for must be > 0")
 		}
@@ -452,7 +660,7 @@ func opTrimClip(doc *Document, op Op) error {
 		changed = true
 	}
 	if !changed {
-		return errors.New("trim_clip needs at least one of at / in / for")
+		return errors.New("trim_clip needs at least one of at / in / for / duration / head / tail")
 	}
 	return nil
 }
@@ -618,7 +826,36 @@ func opSetSpeed(doc *Document, op Op) error {
 	if !ok || v <= 0 {
 		return errors.New("speed is required and must be > 0")
 	}
-	doc.Tracks[ti].Clips[ci].Speed = v
+	track := &doc.Tracks[ti]
+	clip := &track.Clips[ci]
+	if clip.Freeze {
+		return fmt.Errorf("%s is a held frame — change its duration with trim_clip, not its speed", id)
+	}
+	next := math.Min(100, math.Max(0.1, v))
+	previous := ClipSpeed(clip)
+	if next == previous {
+		return nil
+	}
+	duration := math.Max(minClip, clip.For*previous/next)
+	shift := duration - clip.For
+	after := clip.At + clip.For
+	ripple := true
+	if r, ok := opBool(op, "ripple"); ok {
+		ripple = r
+	}
+	clip.For = duration
+	if next == 1 {
+		clip.Speed = 0
+	} else {
+		clip.Speed = next
+	}
+	if ripple && shift != 0 {
+		for i := range track.Clips {
+			if i != ci && track.Clips[i].At >= after {
+				track.Clips[i].At = math.Max(0, track.Clips[i].At+shift)
+			}
+		}
+	}
 	return nil
 }
 
@@ -663,7 +900,53 @@ func opClearTransition(doc *Document, op Op) error {
 }
 
 func opAddOverlay(doc *Document, op Op, notes *[]string) error {
+	if nested, ok := op["overlay"].(map[string]any); ok {
+		merged := Op{}
+		for k, v := range op {
+			switch k {
+			case "op", "overlay":
+			default:
+				merged[k] = v
+			}
+		}
+		for k, v := range nested {
+			merged[k] = v
+		}
+		if _, ok := merged["at"]; !ok {
+			if v, ok := merged["start"]; ok {
+				merged["at"] = v
+			}
+		}
+		if _, ok := merged["for"]; !ok {
+			if v, ok := merged["duration"]; ok {
+				merged["for"] = v
+			}
+		}
+		if s, ok := opString(merged, "trackId"); ok {
+			if ti, err := trackIndexByID(doc, s); err == nil {
+				merged["track"] = ti
+			}
+		}
+		op = merged
+	}
+	if _, has := op["track"]; !has {
+		if trackID := opExplicitTrackID(op); trackID != "" {
+			if ti, err := trackIndexByID(doc, trackID); err == nil {
+				op["track"] = ti
+			} else {
+				return err
+			}
+		}
+	}
 	kind, _ := opString(op, "kind")
+	if kind == "" {
+		// Craft: a preset "subtitle" without kind is a caption; a src is media.
+		if preset, ok := opString(op, "preset"); ok && preset == "subtitle" {
+			kind = "caption"
+		} else if _, ok := opString(op, "src"); ok {
+			kind = "media"
+		}
+	}
 	if kind == "" {
 		kind = "caption"
 	}
@@ -832,7 +1115,7 @@ func opSetSettings(doc *Document, op Op) error {
 		doc.Height = h
 		changed = true
 	}
-	if fps, ok := opFloat(op, "fps"); ok {
+	if fps, ok := opFloatAlias(op, "fps", "frameRate"); ok {
 		if fps <= 0 || fps > 240 {
 			return errors.New("fps must be within 1..240")
 		}

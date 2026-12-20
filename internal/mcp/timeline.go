@@ -47,6 +47,14 @@ func argFloat(args map[string]any, key string, def float64) float64 {
 
 func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
 	action := strings.ToLower(argString(args, "action"))
+	if action == "vocabulary" || action == "vocab" {
+		fields := map[string]any{}
+		if data, err := json.Marshal(timeline.Vocabulary()); err == nil {
+			_ = json.Unmarshal(data, &fields)
+		}
+		fields["ok"] = true
+		return timelineText(fields, false)
+	}
 	path := argString(args, "path")
 	if path == "" {
 		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html)"}, true)
@@ -62,12 +70,25 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineStoryboardMCP(ctx, path, args)
 	case "export":
 		return timelineExportMCP(ctx, path, args)
+	case "check", "validate":
+		report := timeline.CheckFile(path)
+		fields := map[string]any{}
+		if data, merr := json.Marshal(report); merr == nil {
+			_ = json.Unmarshal(data, &fields)
+		}
+		return timelineText(fields, !report.OK)
+	case "preview":
+		info, perr := timeline.PreparePreview(path)
+		if perr != nil {
+			return timelineText(map[string]any{"ok": false, "error": perr.Error()}, true)
+		}
+		return timelineText(map[string]any{"ok": true, "source": info.Source, "runtime": info.Runtime, "three": info.Three, "url": info.URL, "page": info.Page}, false)
 	case "srt_import", "srt_add":
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":
 		return timelineSRTExportMCP(path)
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview)", action)}, true)
 	}
 }
 

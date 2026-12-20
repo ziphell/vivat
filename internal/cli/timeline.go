@@ -23,7 +23,10 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
        vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--quality high] [--video-bitrate N] [--audio-only] [--out film.mp4] [--timeout 10m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
-       vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]`
+       vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
+       vivat timeline check <dir|index.tlml.html> [--json]
+       vivat timeline vocabulary [--json]
+       vivat timeline preview <dir|index.tlml.html> [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -45,6 +48,12 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineSnapshot(e, args[1:])
 	case "srt", "subtitle", "subtitles":
 		return timelineSRT(e, args[1:])
+	case "check", "validate":
+		return timelineCheck(e, args[1:])
+	case "vocabulary", "vocab":
+		return timelineVocabulary(e, args[1:])
+	case "preview":
+		return timelinePreview(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage

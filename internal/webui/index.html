@@ -104,58 +104,16 @@
   </section>
 
   <section id="tab-timeline">
-    <h2>Timeline</h2>
+    <h2>Timeline preview</h2>
     <div class="row">
       <label style="flex:1;min-width:280px;max-width:none">Timeline path (directory holding <code>index.tlml.html</code>, or the file itself)
         <input id="tlPath" placeholder="C:\path\to\cut    or    ./cut/index.tlml.html" />
       </label>
-      <button id="tlLoad" class="primary" style="align-self:end;margin-bottom:10px">Load</button>
+      <button id="tlLoad" class="primary" style="align-self:end;margin-bottom:10px">Preview</button>
       <span id="tlState" class="muted" style="align-self:end;margin-bottom:10px"></span>
     </div>
-    <pre id="tlSummary">no timeline loaded</pre>
-
-    <h3>Frame preview</h3>
-    <div class="row">
-      <input id="tlAt" type="range" min="0" max="1" step="0.0333" value="0" style="flex:1;min-width:240px" />
-      <input id="tlAtNum" type="number" min="0" step="0.05" value="0" style="width:90px" />
-      <button id="tlShot">Snapshot</button>
-      <span id="tlShotState" class="muted"></span>
-    </div>
-    <img id="tlFrame" class="preview-img" alt="" hidden />
-    <div id="tlShotWarn" class="muted"></div>
-
-    <h3>Storyboard</h3>
-    <div class="row">
-      <label style="max-width:120px">Every (s) <input id="tlEvery" type="number" min="0.05" step="0.1" value="1" /></label>
-      <label style="max-width:100px">Columns <input id="tlCols" type="number" min="1" max="8" value="4" /></label>
-      <label style="max-width:130px">Tile width <input id="tlTile" type="number" min="64" step="16" value="320" /></label>
-      <button id="tlBoard" style="align-self:end;margin-bottom:10px">Storyboard</button>
-      <span id="tlBoardState" class="muted" style="align-self:end;margin-bottom:10px"></span>
-    </div>
-    <img id="tlSheet" class="preview-img" alt="" hidden />
-
-    <h3>Edit (ops JSON)</h3>
-    <textarea id="tlOps" rows="5" placeholder='[{"op":"add_overlay","text":"Hello","at":0,"for":2,"preset":"subtitle"}]'></textarea>
-    <div class="row" style="margin-top:8px">
-      <button id="tlDry">Dry run</button>
-      <button id="tlApply" class="primary">Apply</button>
-      <span id="tlApplyState" class="muted"></span>
-    </div>
-    <pre id="tlDiff">—</pre>
-
-    <h3>Export</h3>
-    <div class="row">
-      <label style="max-width:130px">Container <select id="tlContainer"><option>mp4</option><option>webm</option><option>mp3</option></select></label>
-      <label style="max-width:150px">Quality
-        <select id="tlQuality"><option value="">default</option><option>low</option><option>medium</option><option>high</option><option>very-high</option></select>
-      </label>
-      <label style="align-self:end;margin-bottom:10px"><span class="row"><input id="tlAudioOnly" type="checkbox" style="width:auto" /> audio only</span></label>
-      <button id="tlExport" class="primary" style="align-self:end;margin-bottom:10px">Export</button>
-      <span id="tlExportState" class="muted" style="align-self:end;margin-bottom:10px"></span>
-    </div>
-    <div id="tlExportOut"></div>
-    <pre id="tlExportJson">—</pre>
-    <p class="muted">CLI equivalents: <code>vivat timeline state &lt;dir&gt; --json</code> · <code>apply --ops … --expected-revision N</code> · <code>snapshot --at S</code> · <code>storyboard --every N</code> · <code>export --out film.mp4</code></p>
+    <iframe id="tlPreview" style="width:100%;height:72vh;border:1px solid #e2e2e2;border-radius:10px;background:#000;margin-top:12px" hidden></iframe>
+    <p class="muted">The preview plays the timeline with the browser runtime. CLI: <code>vivat timeline preview &lt;dir&gt;</code> · <code>check</code> · <code>state/apply/snapshot/storyboard/export/srt</code>.</p>
   </section>
 
   <section id="tab-config">
@@ -316,97 +274,22 @@ $('#genForm').addEventListener('submit', async (ev) => {
   } catch (e) { $('#genState').textContent = ''; $('#genResult').textContent = 'error: ' + e.message; }
 });
 
-// --- timeline page
-let tlState = null;
+// --- timeline preview (the frontend only plays the timeline)
 const tlPath = () => $('#tlPath').value.trim();
-const tlText = (sel, t) => { $(sel).textContent = t; };
-
-async function tlLoad() {
+async function tlPreview() {
   const path = tlPath();
-  if (!path) { tlText('#tlState', 'enter a timeline path'); return; }
-  tlText('#tlState', 'loading…');
+  if (!path) { $('#tlState').textContent = 'enter a timeline path'; return; }
+  $('#tlState').textContent = 'loading…';
   try {
-    const s = await api('/api/timeline/state?path=' + encodeURIComponent(path));
-    tlState = s;
-    tlText('#tlState', '');
-    $('#tlSummary').textContent = JSON.stringify(s, null, 2);
-    const range = $('#tlAt'), num = $('#tlAtNum');
-    const dur = Math.max(Number(s.duration) || 0, 0.001);
-    range.max = dur; range.step = 1 / (s.fps || 30); num.max = dur;
-    if (Number(range.value) > dur) { range.value = 0; num.value = 0; }
+    const r = await api('/api/timeline/preview?path=' + encodeURIComponent(path));
+    const frame = $('#tlPreview');
+    frame.src = r.url; frame.hidden = false;
+    $('#tlState').textContent = '';
     try { localStorage.setItem('vivat.timelinePath', path); } catch {}
-  } catch (e) { tlState = null; tlText('#tlState', 'error: ' + e.message); }
+  } catch (e) { $('#tlState').textContent = 'error: ' + e.message; }
 }
-async function tlSnapshot() {
-  if (!tlPath()) return;
-  const at = Number($('#tlAtNum').value) || 0;
-  tlText('#tlShotState', 'rendering…');
-  try {
-    const r = await post('/api/timeline/snapshot', { path: tlPath(), at });
-    const img = $('#tlFrame'); img.src = assetURL(r.asset); img.hidden = false;
-    tlText('#tlShotState', 'at ' + Number(r.at).toFixed(2) + 's · ' + r.width + '×' + r.height + ' · ' + r.asset.id);
-    tlText('#tlShotWarn', (r.warnings || []).join(' · '));
-  } catch (e) { tlText('#tlShotState', 'error: ' + e.message); }
-}
-async function tlBoard() {
-  if (!tlPath()) return;
-  tlText('#tlBoardState', 'rendering…');
-  try {
-    const r = await post('/api/timeline/storyboard', {
-      path: tlPath(),
-      every: Number($('#tlEvery').value) || 1,
-      columns: Number($('#tlCols').value) || 4,
-      tile_width: Number($('#tlTile').value) || 320,
-    });
-    const img = $('#tlSheet'); img.src = assetURL(r.asset); img.hidden = false;
-    tlText('#tlBoardState', r.frames + ' frames · ' + r.width + '×' + r.height + ' · ' + r.asset.id);
-  } catch (e) { tlText('#tlBoardState', 'error: ' + e.message); }
-}
-async function tlApply(dry) {
-  const raw = $('#tlOps').value.trim();
-  if (!tlPath() || !raw) { tlText('#tlApplyState', 'enter a path and ops JSON'); return; }
-  let ops; try { ops = JSON.parse(raw); } catch (e) { tlText('#tlApplyState', 'ops JSON: ' + e.message); return; }
-  if (!Array.isArray(ops)) ops = [ops];
-  const body = { path: tlPath(), ops, dry_run: dry };
-  if (tlState && typeof tlState.revision === 'number') body.expected_revision = tlState.revision;
-  tlText('#tlApplyState', dry ? 'checking…' : 'applying…');
-  try {
-    const r = await post('/api/timeline/apply', body);
-    tlText('#tlApplyState', (dry ? 'dry-run' : (r.written ? 'applied' : 'no write')) + ' · rev ' + r.previousRevision + ' → ' + r.revision + (r.notes && r.notes.length ? ' · ' + r.notes.join('; ') : ''));
-    $('#tlDiff').textContent = r.diff || '(no change)';
-    if (!dry) { tlLoad(); loadAssets(); loadTasks(); }
-  } catch (e) { tlText('#tlApplyState', 'error: ' + e.message); }
-}
-async function tlExport() {
-  if (!tlPath()) return;
-  tlText('#tlExportState', 'exporting… (longer cuts take a while)');
-  $('#tlExportJson').textContent = '—';
-  try {
-    const body = { path: tlPath(), container: $('#tlContainer').value, quality: $('#tlQuality').value, audio_only: $('#tlAudioOnly').checked };
-    const r = await post('/api/timeline/export', body);
-    tlText('#tlExportState', r.container + ' · ' + r.bytes + ' B · ' + Number(r.duration).toFixed(2) + 's · ' + r.asset.id);
-    $('#tlExportJson').textContent = JSON.stringify(r, null, 2);
-    const out = $('#tlExportOut'); out.innerHTML = '';
-    const src = assetURL(r.asset);
-    if (String(r.mime).startsWith('video/')) {
-      const v = document.createElement('video'); v.controls = true; v.src = src; v.className = 'preview-img'; out.appendChild(v);
-    } else if (String(r.mime).startsWith('audio/')) {
-      const a = document.createElement('audio'); a.controls = true; a.src = src; out.appendChild(a);
-    }
-    const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.textContent = 'open ' + r.asset.id; out.appendChild(a);
-    loadAssets();
-  } catch (e) { tlText('#tlExportState', 'error: ' + e.message); }
-}
-$('#tlLoad').addEventListener('click', tlLoad);
-$('#tlShot').addEventListener('click', tlSnapshot);
-$('#tlBoard').addEventListener('click', tlBoard);
-$('#tlDry').addEventListener('click', () => tlApply(true));
-$('#tlApply').addEventListener('click', () => tlApply(false));
-$('#tlExport').addEventListener('click', tlExport);
-$('#tlAt').addEventListener('input', (e) => { $('#tlAtNum').value = (Number(e.target.value) || 0).toFixed(2); });
-$('#tlAt').addEventListener('change', tlSnapshot);
-$('#tlAtNum').addEventListener('change', (e) => { $('#tlAt').value = Number(e.target.value) || 0; });
-try { const saved = localStorage.getItem('vivat.timelinePath'); if (saved) $('#tlPath').value = saved; } catch {}
+$('#tlLoad').addEventListener('click', tlPreview);
+try { const saved = localStorage.getItem('vivat.timelinePath'); if (saved) { $('#tlPath').value = saved; } } catch {}
 
 loadStatus(); loadAssets(); loadTasks(); loadConfig();
 </script>

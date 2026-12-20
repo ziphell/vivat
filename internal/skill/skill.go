@@ -71,6 +71,9 @@ vivat timeline export cut --out film.mp4                   # mp4 / webm / mp3 �
 vivat timeline srt import cut subs.srt --offset 0.5        # SRT → caption cues (preset=subtitle; burned into snapshot/export)
 vivat timeline srt import cut asset:asset_<id> --replace   # replace existing caption cues from an SRT asset
 vivat timeline srt export cut --out subs.srt               # caption track → SRT (stdout without --out)
+vivat timeline check cut --json                             # validate: parse issues / overlapping clips & items / missing mask clips
+vivat timeline vocabulary --json                            # TLML names + op list
+vivat timeline preview cut                                  # write timeline-runtime.js beside the source → playable file:// page
 «««
 
 The timeline is rendered by the system Chromium (WebCodecs). If no browser resolves,
@@ -94,8 +97,9 @@ WebUI pages and how they use the asset library:
   the library) with **«+ add as image ref»**, which appends «asset:<id>» to the list — so a
   picture uploaded on the Assets page (or produced by an earlier generation) is used as a
   reference without typing ids by hand. «dry run» previews the plan.
-- **Tasks** — generation jobs. **Timeline** — load a timeline directory, scrub + snapshot,
-  storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
+- **Tasks** — generation jobs. **Timeline** — preview only: enter a timeline path and the page plays it
+  in an iframe with the browser runtime («/api/timeline/preview»); editing, check, snapshot and export
+  are CLI / MCP / «/api/timeline/*».
 
 Every WebUI action is the same API the CLI uses («/api/assets», «/api/generate»,
 «/api/timeline/*»), so anything visible in the dashboard is scriptable.
@@ -139,7 +143,7 @@ vivat mcp --list-tools              # what would be exposed
 «««
 
 MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models», «vivat_voices», «vivat_timeline» (core;
-«vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state»,
+«vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state», «check», «vocabulary», «preview»,
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
@@ -223,7 +227,7 @@ MCP «resources/read» on «vivat://assets/<id>» returns only metadata + the lo
 2. **Image-to-video**: «vivat gen video --image-ref asset:<id> --prompt "…"».
    **Text / understanding**: «vivat gen text --provider <p> --model <m> --prompt "…" [--ref asset:<id>] [--system "…"] --json» — the model output comes back in «text» (and «reasoning» where the protocol returns it) and is also stored as a text asset; multimodal-looking protocols (Gemini generateContent, Ark Responses, Qwen native, Kimi/DeepSeek/MiniMax chat) take image/video refs as «--ref»/«--video-ref».
 3. **Reuse / inspect**: «vivat asset show asset_<id> --json», «vivat task show <job>».
-4. **Edit a timeline**: «vivat timeline state <dir> --json» → «vivat timeline apply <dir> --ops '[…]' --expected-revision N --dry-run» → apply for real → «vivat timeline snapshot <dir> --at <s>» (or «storyboard») to check the frame. Always pass «--expected-revision» and re-read «state» on a revision conflict. Timeline ops: add_track / remove_track / move_track, add_clip / move_clip / trim_clip / split_clip / remove_clip / duplicate_clip, set_transform / set_opacity / set_speed / set_transition / clear_transition, add_overlay / update_overlay / remove_overlay, set_settings.
+4. **Edit a timeline**: «vivat timeline state <dir> --json» → «vivat timeline apply <dir> --ops '[…]' --expected-revision N --dry-run» → apply for real → «vivat timeline check <dir>» → «vivat timeline snapshot <dir> --at <s>» (or «storyboard») to check the frame → «vivat timeline preview <dir>» plays it in a browser. Always pass «--expected-revision» and re-read «state» on a revision conflict. Timeline ops (Craft timeline_tool surface, ported): tracks «add_track» (kind, name, language, style) / «remove_track» / «move_track» (trackId, index) / «set_track» (name, language, style, locked, hidden, muted, solo) / «set_track_audio»; clips «add_clip» (src, start, duration, in, trackId, volume, muted, fadeIn, fadeOut) / «move_clip» (start) / «trim_clip» (head, tail | in, duration) / «split_clip» / «remove_clip» / «duplicate_clip» / «cut_at» (times[]) / «ripple_delete» / «close_gap» / «remove_gaps» / «freeze_frame» (at, duration, ripple) / «set_speed» (ripple default true); picture «set_transform» / «set_opacity» / «set_crop» (x,y,w,h | clear) / «set_blend_mode» / «set_effect» (preset, brightness, contrast, saturation, hue, blur, regions[], clearRegions) / «set_keyframes» / «clear_keyframes» / «set_mask» (clip, shape rectangle|ellipse|polygon, x,y,w,h, feather, expansion, inverted, opacity, points, keyframes) / «clear_mask»; sound «set_audio» (volume, muted; clip or media overlay) / «set_fade» (fadeIn, fadeOut) / «set_automation» (points[{time,value}]) / «set_audio_effect» (highpass, bass, mid, treble, compress, normalize, denoise, clear) / «clear_ducking»; text «add_overlay» (flat fields or nested overlay{kind,start,duration,…}; preset subtitle without kind → caption) / «update_overlay» / «remove_overlay» / «move_overlay» (trackId) / subtitle batches «add_subtitles» (srt | path | cues[{start,end,text}], trackId, preset, style, box, opacity, replace) / «clear_subtitles» / «shift_subtitles» (by, from, to, trackId) / «replace_subtitle_text» (find, replace, matchCase, wholeWords) / «dedupe_subtitles» (window) / «style_subtitles» (style, preset, range); transitions «set_transition» / «clear_transition»; «add_clip_take» / «set_clip_take» / «remove_clip_take» / «set_generation» / «add_clip_marker» / «update_clip_marker» / «remove_clip_marker»; «add_marker» (time, name) / «rename_marker» / «remove_marker» / «rename» / «set_settings». Time is seconds; durations accept for/duration and positions at/start. TLML also carries fade/volume/muted/blend/crop/effect/audio-effect/automation/ducking/takes/clip-markers/generation/keyframes/masks/markers, and «<title>» + «timeline-runtime.js» so the file previews as-is. Not ported yet: auto_edit, cut_on_beats, apply_ducking (need audio analysis), detach_audio, set_clip_animation, set_overlay_frame, motion/shape items. Frontend (WebUI Timeline) is preview-only.
 
 ## Pitfalls
 

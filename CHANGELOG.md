@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+- Timeline agent tool surface ported from Craft's `timeline_tool` (frontend is preview-only):
+  - TLML model/parser/printer now covers the Craft vocabulary: track id/lang/muted/solo/locked/
+    hidden/style, clip volume/muted/fade/blend/crop/effect(+regions)/audio-effect/automation/
+    ducking/takes/clip-markers/generation, `motion`/`shape` items are rejected as not ported;
+    document `<title>`, `<marker>`, `<mask>` (+points, mask-keyframes) and the `timeline-runtime.js`
+    script tag; auto ids for tracks/clips/items; PrintTLML is Craft-compatible.
+  - New ops: cut_at, ripple_delete, close_gap, remove_gaps, freeze_frame, set_crop,
+    set_blend_mode, set_effect, set_keyframes, clear_keyframes, set_mask, clear_mask, set_audio,
+    set_fade, set_automation, clear_ducking, set_audio_effect, set_track_audio, set_track,
+    rename, add_marker, rename_marker, remove_marker, move_overlay, add_subtitles,
+    clear_subtitles, shift_subtitles, replace_subtitle_text, dedupe_subtitles, style_subtitles,
+    add_clip_take, set_clip_take, remove_clip_take, set_generation, add_clip_marker,
+    update_clip_marker, remove_clip_marker. Craft field names accepted (duration/start/trackId,
+    trim head/tail, nested overlay{}, set_speed ripple default true).
+  - Commands: `vivat timeline check [--json]`, `vivat timeline vocabulary [--json]`,
+    `vivat timeline preview [--json]` (copies the Craft preview runtime bundles
+    timeline-runtime.js + timeline-three.js beside the source; wrapper preview.html for
+    sources without the script tag). MCP actions check / vocabulary / preview.
+  - Snapshot/export bridge passes masks + overlay blend/volume/muted/animation + track style so
+    the Craft compositor renders the new fields; storyboard/snapshot/export unchanged otherwise.
+  - WebUI Timeline tab is preview-only: path → `/api/timeline/preview` (same-origin iframe);
+    `/api/timeline/preview/<token>/<file>` serves the bundle (runtime injected, runtime/three
+    embedded, Range via ServeFile) and `/api/timeline/check`.
+  - Not ported yet: auto_edit / cut_on_beats / apply_ducking (need an audio decoder),
+    detach_audio, set_clip_animation, set_overlay_frame, text templates, fonts catalog, beats,
+    probe, voice, subtitles --auto, fcpxml, jianying/otio, motion components.
+  - tests: internal/timeline/ops_extra_test.go, internal/cli/timeline_tools_test.go,
+    internal/server/timeline_tools_test.go; NOTICE updated.
+
 - Seed Audio 1.5 参考视频生音频 (multimodal reference with video) in `volcengine-ark-audio`:
   `--video-ref` → `content` entry `{type: video_url, role: reference_video}` (text + audio + video
   allowed; image refs are mutually exclusive with audio/video refs; max 1 video, HTTP(S)/TOS URL

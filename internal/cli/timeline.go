@@ -29,7 +29,7 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
        vivat timeline check <dir|index.tlml.html> [--render] [--json]
        vivat timeline vocabulary [--json]
-       vivat timeline preview <dir|index.tlml.html> [--json]
+       vivat timeline preview <dir|index.tlml.html> [--port N] [--background] [--ttl 1h] [--json]
        vivat timeline probe <file> [--json]
        vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]
        vivat timeline templates [--category <c>] [--json]

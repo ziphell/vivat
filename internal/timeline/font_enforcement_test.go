@@ -8,8 +8,11 @@ import (
 	"image/color"
 	"image/jpeg"
 	"image/png"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -139,49 +142,81 @@ func TestRenderPreviewHTMLAssetsAndFonts(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fontsDir, "noto-sans-sc.ttf"), []byte("fake-font"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	info, err := PreparePreview(cut)
+	srv, err := StartPreviewServer(cut)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Page == "" || !strings.HasSuffix(info.URL, "/preview.html") {
-		t.Fatalf("preview info = %+v (asset/font timeline needs a rewritten preview page)", info)
+	defer srv.Close()
+	if !strings.HasPrefix(srv.URL, "http://127.0.0.1:") || !strings.HasSuffix(srv.URL, "/index.tlml.html") {
+		t.Fatalf("preview info = %+v", srv.PreviewInfo)
 	}
-	data, err := os.ReadFile(info.Page)
+	if _, err := os.Stat(filepath.Join(cut, RuntimeFile)); !os.IsNotExist(err) {
+		t.Fatalf("preview must not write the runtime beside the timeline: %v", err)
+	}
+	resp, err := http.Get(srv.URL)
 	if err != nil {
 		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		t.Fatalf("preview page status = %d: %s", resp.StatusCode, data)
 	}
 	page := string(data)
 	if strings.Contains(page, "asset:") {
 		t.Fatalf("asset: reference not rewritten:\n%s", page)
 	}
-	if !strings.Contains(page, "file:///") || !strings.Contains(page, filepath.ToSlash("blobs")) {
-		t.Fatalf("rewritten asset URL missing (want file URL of the blob):\n%s", page)
+	if !strings.Contains(page, `src="vivat-asset/`+asset.ID+`#vivat.mp4"`) {
+		t.Fatalf("rewritten asset URL missing (want vivat-asset/<id>#vivat.mp4):\n%s", page)
 	}
-	if !strings.Contains(page, "__vivatFontFiles") || !strings.Contains(page, "noto-sans-sc.ttf") || !strings.Contains(page, "window.fetch") {
-		t.Fatalf("font shim missing:\n%s", page)
+	if strings.Contains(page, "__vivatFontFiles") {
+		t.Fatalf("HTTP preview should load fonts from /fonts/, not embed them:\n%s", page)
 	}
-	blob, _ := store.BlobPath(asset.ID)
-	absBlob, _ := filepath.Abs(blob)
-	if !strings.Contains(page, fileURL(absBlob)) {
-		t.Fatalf("expected %s in page:\n%s", fileURL(absBlob), page)
+	fontResp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(srv.Port) + "/fonts/noto-sans-sc.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fontData, _ := io.ReadAll(fontResp.Body)
+	fontResp.Body.Close()
+	if fontResp.StatusCode != 200 || string(fontData) != "fake-font" {
+		t.Fatalf("font endpoint = %d %q", fontResp.StatusCode, fontData)
+	}
+	assetResp, err := http.Get("http://127.0.0.1:" + strconv.Itoa(srv.Port) + "/vivat-asset/" + asset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetData, _ := io.ReadAll(assetResp.Body)
+	assetResp.Body.Close()
+	if assetResp.StatusCode != 200 || !bytes.Equal(assetData, video) {
+		t.Fatalf("asset endpoint = %d (%d bytes)", assetResp.StatusCode, len(assetData))
 	}
 	// WebUI style rewrite: relative vivat-asset path
 	webPage := RenderPreviewHTML(src, cut, func(id string) string { return "vivat-asset/" + id })
 	if !strings.Contains(webPage, `src="vivat-asset/`+asset.ID+`"`) {
 		t.Fatalf("web preview rewrite missing:\n%s", webPage)
 	}
-	// no fonts/assets → PreparePreview keeps returning the source file
+	// no fonts/assets: legacy source without runtime tag is wrapped by the server
 	plainDir := t.TempDir()
-	plain := `<!doctype html><meta charset="utf-8"><script type="text/tlml" id="timeline-source"><timeline width="320" height="180"><track kind="video"><clip src="a.png" for="1s"/></track></timeline></script><script src="timeline-runtime.js"></script>`
+	plain := `<!doctype html><meta charset="utf-8"><script type="text/tlml" id="timeline-source"><timeline width="320" height="180"><track kind="video"><clip src="a.png" for="1s"/></track></timeline></script>`
 	if err := os.WriteFile(filepath.Join(plainDir, DefaultSourceFile), []byte(plain), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	plainInfo, err := PreparePreview(plainDir)
+	plainSrv, err := StartPreviewServer(plainDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if plainInfo.Page != "" || !strings.HasSuffix(plainInfo.URL, "/index.tlml.html") {
-		t.Fatalf("plain preview info = %+v", plainInfo)
+	defer plainSrv.Close()
+	if !strings.HasSuffix(plainSrv.URL, "/index.tlml.html") {
+		t.Fatalf("plain preview info = %+v", plainSrv.PreviewInfo)
+	}
+	plainResp, err := http.Get(plainSrv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plainBody, _ := io.ReadAll(plainResp.Body)
+	plainResp.Body.Close()
+	if plainResp.StatusCode != 200 || !strings.Contains(string(plainBody), `<script src="timeline-runtime.js"></script>`) {
+		t.Fatalf("legacy preview page = %d %s", plainResp.StatusCode, plainBody)
 	}
 }
 
@@ -212,13 +247,12 @@ func TestPreviewFileWithAssetPlays(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cut, DefaultSourceFile), []byte(src), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	info, err := PreparePreview(cut)
+	srv, err := StartPreviewServer(cut)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Page == "" {
-		t.Fatalf("asset timeline must get a rewritten preview page: %+v", info)
-	}
+	defer srv.Close()
+	info := srv.PreviewInfo
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	sess, err := host.Session(ctx)
@@ -237,7 +271,7 @@ func TestPreviewFileWithAssetPlays(t *testing.T) {
 		t.Fatalf("preview runtime did not become ready: %v", err)
 	}
 	// give the first frame a moment, then screenshot and sample the canvas centre
-	// (getImageData is unavailable because a file:// image taints the canvas)
+	// (screenshot sampling checks the rendered canvas pixels)
 	time.Sleep(300 * time.Millisecond)
 	rectRaw, err := page.Eval(ctx, "(() => { const c = document.querySelector('canvas'); if (!c) return ''; const r = c.getBoundingClientRect(); return JSON.stringify({ x: r.x, y: r.y, w: r.width, h: r.height }); })()")
 	if err != nil || strings.Trim(rectRaw, `"`) == "" {
@@ -274,7 +308,7 @@ func TestPreviewFileWithAssetPlays(t *testing.T) {
 	py := int((rect.Y + rect.H/2) * scaleY)
 	r, g, b, _ := img.At(px, py).RGBA()
 	if r>>8 < 0xC0 || g>>8 > 0x40 || b>>8 > 0x40 {
-		t.Fatalf("canvas centre (%d,%d) = %02x%02x%02x, want the red asset drawn from the file:// preview", px, py, r>>8, g>>8, b>>8)
+		t.Fatalf("canvas centre (%d,%d) = %02x%02x%02x, want the red asset drawn from the HTTP preview", px, py, r>>8, g>>8, b>>8)
 	}
 }
 

@@ -103,31 +103,6 @@ func timelineVocabulary(e *env, args []string) int {
 	return ExitOK
 }
 
-// timelinePreview validates a timeline and places the browser runtime beside it.
-func timelinePreview(e *env, args []string) int {
-	rest, asJSON := splitJSON(args)
-	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline preview <dir|index.tlml.html> [--json]")
-		return ExitUsage
-	}
-	info, err := timeline.PreparePreview(rest[0])
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-timeline-preview@1", map[string]any{
-			"ok": true, "source": info.Source, "runtime": info.Runtime, "three": info.Three, "url": info.URL, "page": info.Page,
-		})
-		return ExitOK
-	}
-	fmt.Fprintln(e.out, "Timeline preview — open this in a browser:")
-	fmt.Fprintf(e.out, "  %s\n", info.URL)
-	fmt.Fprintf(e.out, "Runtime written: %s\n", info.Runtime)
-	fmt.Fprintln(e.out, "Add #t=12.5 to open at that second. The page compiles the source and plays it with timeline-runtime.js.")
-	return ExitOK
-}
-
 // timelineProbe reads media container metadata (duration, size, fps, codec, sound).
 func timelineProbe(e *env, args []string) int {
 	rest, asJSON := splitJSON(args)

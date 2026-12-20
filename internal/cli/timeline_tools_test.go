@@ -3,9 +3,12 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"math"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -74,29 +77,54 @@ func TestTimelineToolsCLI(t *testing.T) {
 		t.Fatalf("vocabulary text: %d %s", code, out.String())
 	}
 
-	// preview
+	// preview: HTTP server (background helper in tests so the command returns)
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	t.Setenv("VIVAT_TEST_HELPER", "1")
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"timeline", "preview", dir, "--json"}, &out, &errb); code != ExitOK {
+	if code := run([]string{"timeline", "preview", dir, "--background", "--ttl", "1m", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("preview: %d %s", code, errb.String())
 	}
 	var prev struct {
-		Format  string `json:"format"`
-		OK      bool   `json:"ok"`
-		URL     string `json:"url"`
-		Runtime string `json:"runtime"`
+		Format string `json:"format"`
+		OK     bool   `json:"ok"`
+		URL    string `json:"url"`
+		PID    int    `json:"pid"`
+		Port   int    `json:"port"`
 	}
 	if err := json.Unmarshal(out.Bytes(), &prev); err != nil {
 		t.Fatalf("preview json: %v\n%s", err, out.String())
 	}
-	if prev.Format != "vivat.cli-timeline-preview@1" || !prev.OK || !strings.HasSuffix(prev.URL, "/index.tlml.html") {
+	if prev.Format != "vivat.cli-timeline-preview@1" || !prev.OK || !strings.HasPrefix(prev.URL, "http://127.0.0.1:") || !strings.HasSuffix(prev.URL, "/index.tlml.html") {
 		t.Fatalf("preview = %+v", prev)
 	}
-	if st, err := os.Stat(prev.Runtime); err != nil || st.Size() < 1000 {
-		t.Fatalf("runtime file: %v", err)
+	if prev.PID > 0 {
+		t.Cleanup(func() {
+			if p, err := os.FindProcess(prev.PID); err == nil {
+				_ = p.Kill()
+			}
+		})
 	}
-	if st, err := os.Stat(filepath.Join(dir, "timeline-three.js")); err != nil || st.Size() < 1000 {
-		t.Fatalf("three runtime file: %v", err)
+	resp, err := http.Get(prev.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "timeline-runtime.js") {
+		t.Fatalf("preview page = %d %s", resp.StatusCode, body)
+	}
+	runtimeResp, ferr := http.Get("http://127.0.0.1:" + strconv.Itoa(prev.Port) + "/timeline-runtime.js")
+	if ferr != nil {
+		t.Fatal(ferr)
+	}
+	runtimeBody, _ := io.ReadAll(runtimeResp.Body)
+	runtimeResp.Body.Close()
+	if runtimeResp.StatusCode != 200 || len(runtimeBody) < 1000 {
+		t.Fatalf("runtime endpoint = %d (%d bytes)", runtimeResp.StatusCode, len(runtimeBody))
+	}
+	if _, err := os.Stat(filepath.Join(dir, "timeline-runtime.js")); !os.IsNotExist(err) {
+		t.Fatalf("preview must not write runtime files beside the timeline: %v", err)
 	}
 }
 

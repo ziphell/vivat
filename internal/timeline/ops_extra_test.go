@@ -1,6 +1,8 @@
 package timeline
 
 import (
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -424,19 +426,26 @@ func TestCheckAndPreview(t *testing.T) {
 		t.Fatalf("mask report = %+v", rep3)
 	}
 
-	// preview: runtime copied beside source; old source without the script tag gets a wrapper page
-	info, err := PreparePreview(dir)
+	// preview: served over loopback HTTP; runtime and assets are served by the Go server
+	info, err := StartPreviewServer(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{RuntimeFile, "timeline-three.js"} {
-		st, err := os.Stat(filepath.Join(dir, name))
-		if err != nil || st.Size() < 1000 {
-			t.Fatalf("runtime %s missing: %v", name, err)
-		}
-	}
-	if !strings.HasSuffix(info.URL, "/index.tlml.html") || info.Page != "" {
+	defer info.Close()
+	if !strings.HasPrefix(info.URL, "http://127.0.0.1:") || !strings.HasSuffix(info.URL, "/index.tlml.html") {
 		t.Fatalf("preview info = %+v", info)
+	}
+	if _, err := os.Stat(filepath.Join(dir, RuntimeFile)); !os.IsNotExist(err) {
+		t.Fatalf("preview must not write runtime files beside the source: %v", err)
+	}
+	resp, err := http.Get(info.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "timeline-runtime.js") {
+		t.Fatalf("preview page = %d %s", resp.StatusCode, body)
 	}
 	legacyDir := t.TempDir()
 	legacy := filepath.Join(legacyDir, DefaultSourceFile)
@@ -444,16 +453,22 @@ func TestCheckAndPreview(t *testing.T) {
 <script type="text/tlml" id="timeline-source"><timeline width="10" height="10"><track kind="video"><clip src="a.png" for="1s"/></track></timeline></script>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	old, err := PreparePreview(legacyDir)
+	old, err := StartPreviewServer(legacyDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasSuffix(old.URL, "/preview.html") || old.Page == "" {
+	defer old.Close()
+	if !strings.HasSuffix(old.URL, "/index.tlml.html") {
 		t.Fatalf("legacy preview info = %+v", old)
 	}
-	wrapped, err := os.ReadFile(old.Page)
-	if err != nil || !strings.Contains(string(wrapped), `<script src="timeline-runtime.js"></script>`) {
-		t.Fatalf("wrapper = %s (%v)", wrapped, err)
+	oldResp, err := http.Get(old.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, _ := io.ReadAll(oldResp.Body)
+	oldResp.Body.Close()
+	if oldResp.StatusCode != 200 || !strings.Contains(string(wrapped), `<script src="timeline-runtime.js"></script>`) {
+		t.Fatalf("legacy preview page = %d %s", oldResp.StatusCode, wrapped)
 	}
 }
 

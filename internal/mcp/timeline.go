@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -173,11 +174,11 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineText(fields, !report.OK)
 	case "preview":
-		info, perr := timeline.PreparePreview(path)
+		srv, perr := startMCPPreviewServer(path)
 		if perr != nil {
 			return timelineText(map[string]any{"ok": false, "error": perr.Error()}, true)
 		}
-		return timelineText(map[string]any{"ok": true, "source": info.Source, "runtime": info.Runtime, "three": info.Three, "url": info.URL, "page": info.Page}, false)
+		return timelineText(map[string]any{"ok": true, "source": srv.Source, "dir": srv.Dir, "url": srv.URL, "port": srv.Port}, false)
 	case "srt_import", "srt_add":
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":
@@ -832,4 +833,27 @@ func timelineBeatsMCP(path string, args map[string]any) ([]map[string]any, bool)
 	}
 	fields["ok"] = true
 	return timelineText(fields, false)
+}
+
+var (
+	previewServersMu sync.Mutex
+	previewServers   = map[string]*timeline.PreviewServer{}
+)
+
+// startMCPPreviewServer starts (or reuses) a loopback HTTP preview server for
+// a timeline dir inside this MCP server process. The server lives as long as
+// the MCP process; a new preview request for the same source replaces the old
+// one.
+func startMCPPreviewServer(arg string) (*timeline.PreviewServer, error) {
+	srv, err := timeline.StartPreviewServer(arg)
+	if err != nil {
+		return nil, err
+	}
+	previewServersMu.Lock()
+	defer previewServersMu.Unlock()
+	if old := previewServers[srv.Source]; old != nil {
+		_ = old.Close()
+	}
+	previewServers[srv.Source] = srv
+	return srv, nil
 }

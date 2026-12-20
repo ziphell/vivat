@@ -7,6 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -118,6 +121,17 @@ func (h *Host) RenderHTML(ctx context.Context, opts ShotOptions) ([]byte, error)
 	if _, statErr := os.Stat(abs); statErr != nil {
 		return nil, fmt.Errorf("html file: %w", statErr)
 	}
+	// Serve the page (and its sibling assets) over loopback HTTP instead of
+	// loading file://: localhost is a secure context and same-origin fetches,
+	// modules and media work without file:// restrictions.
+	ln, lerr := net.Listen("tcp", "127.0.0.1:0")
+	if lerr != nil {
+		return nil, fmt.Errorf("start render page server: %w", lerr)
+	}
+	srv := &http.Server{Handler: http.FileServer(http.Dir(filepath.Dir(abs)))}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+	pageURL := "http://" + ln.Addr().String() + "/" + url.PathEscape(filepath.Base(abs))
 	sess, err := h.ensure(ctx)
 	if err != nil {
 		return nil, err
@@ -130,7 +144,7 @@ func (h *Host) RenderHTML(ctx context.Context, opts ShotOptions) ([]byte, error)
 	if err := page.SetViewport(ctx, opts.Width, opts.Height); err != nil {
 		return nil, err
 	}
-	if err := page.Navigate(ctx, browser.FileURL(abs)); err != nil {
+	if err := page.Navigate(ctx, pageURL); err != nil {
 		return nil, err
 	}
 	if err := page.WaitReady(ctx); err != nil {

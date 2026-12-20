@@ -6,11 +6,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -421,13 +421,22 @@ func Smoke(ctx context.Context, browserPath string, timeout time.Duration) (*Cap
 		return nil, err
 	}
 	defer page.Close()
-	// WebCodecs requires a secure context; about:blank is not one. Load a local
-	// file:// probe page (file URLs are potentially trustworthy in Chromium).
-	probePath := filepath.Join(sess.UserDataDir(), "probe.html")
-	if err := os.WriteFile(probePath, []byte("<!doctype html><meta charset=\"utf-8\"><title>vivat probe</title>"), 0o600); err != nil {
+	// WebCodecs requires a secure context; about:blank is not one. Loopback
+	// HTTP (127.0.0.1) is a secure context in Chromium, so serve the probe page
+	// from a short-lived local server instead of loading file://.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		return nil, err
 	}
-	if err := page.Navigate(ctx, FileURL(probePath)); err != nil {
+	probeMux := http.NewServeMux()
+	probeMux.HandleFunc("/probe.html", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte("<!doctype html><meta charset=\"utf-8\"><title>vivat probe</title>"))
+	})
+	probeSrv := &http.Server{Handler: probeMux}
+	go func() { _ = probeSrv.Serve(ln) }()
+	defer probeSrv.Close()
+	if err := page.Navigate(ctx, "http://"+ln.Addr().String()+"/probe.html"); err != nil {
 		return nil, err
 	}
 	if err := page.WaitReady(ctx); err != nil {
@@ -442,13 +451,4 @@ func Smoke(ctx context.Context, browserPath string, timeout time.Duration) (*Cap
 		return nil, fmt.Errorf("decode probe result: %w (%s)", err, raw)
 	}
 	return &caps, nil
-}
-
-// FileURL converts an absolute path to a file:// URL (Windows drive paths too).
-func FileURL(abs string) string {
-	p := filepath.ToSlash(abs)
-	if strings.HasPrefix(p, "/") {
-		return "file://" + p
-	}
-	return "file:///" + p
 }

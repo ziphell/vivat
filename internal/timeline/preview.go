@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -27,62 +26,6 @@ func RuntimeJS() []byte { return timelineRuntimeJS }
 
 // ThreeRuntimeJS returns the optional Three.js runtime script.
 func ThreeRuntimeJS() []byte { return timelineThreeJS }
-
-// PreviewInfo is the answer of PreparePreview.
-type PreviewInfo struct {
-	Source  string `json:"source"`
-	Runtime string `json:"runtime"`
-	Three   string `json:"three,omitempty"`
-	URL     string `json:"url"`
-	Page    string `json:"page,omitempty"` // wrapper page when the source has no runtime script tag
-}
-
-// PreparePreview validates a timeline source and places the browser runtime
-// beside it, so opening the source file plays the timeline. When the source
-// HTML has no <script src="timeline-runtime.js"> tag yet (older vivat code or
-// a hand-written file), a small preview.html wrapper beside it loads the
-// runtime and embeds the same source block; that wrapper is the returned URL.
-func PreparePreview(arg string) (*PreviewInfo, error) {
-	file, dir, err := ResolveSource(arg)
-	if err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	if _, _, err := ParseTLML(string(data)); err != nil {
-		return nil, err
-	}
-	runtimePath := filepath.Join(dir, RuntimeFile)
-	if err := os.WriteFile(runtimePath, timelineRuntimeJS, 0o644); err != nil {
-		return nil, err
-	}
-	threePath := filepath.Join(dir, "timeline-three.js")
-	if err := os.WriteFile(threePath, timelineThreeJS, 0o644); err != nil {
-		return nil, err
-	}
-	info := &PreviewInfo{Source: file, Runtime: runtimePath, Three: threePath}
-	page := file
-	fonts, _ := collectProjectFonts(dir)
-	text := string(data)
-	needsWrapper := len(fonts) > 0 || strings.Contains(text, "asset:") || !strings.Contains(text, "timeline-runtime.js")
-	if needsWrapper {
-		page = filepath.Join(dir, "preview.html")
-		wrapped := RenderPreviewHTML(text, dir, func(id string) string {
-			return fileURL(ResolveSrc(dir, "asset:"+id)) + PreviewAssetSuffix(id)
-		})
-		if err := os.WriteFile(page, []byte(wrapped), 0o644); err != nil {
-			return nil, err
-		}
-		info.Page = page
-	}
-	if abs, aerr := filepath.Abs(page); aerr == nil {
-		page = abs
-	}
-	info.URL = "file:///" + strings.TrimPrefix(filepath.ToSlash(page), "/")
-	return info, nil
-}
 
 // InjectRuntimeScript makes sure the HTML loads timeline-runtime.js.
 func InjectRuntimeScript(html string) string {
@@ -146,9 +89,17 @@ var assetSrcAttrRe = regexp.MustCompile(`(?i)(src\s*=\s*["'])asset:([^"']+)(["']
 
 // RenderPreviewHTML prepares a preview page for the browser runtime: asset:
 // sources are rewritten through assetURL, the bundle's project font files are
-// embedded so the runtime's font fetch works under file:// and preview paths,
+// embedded so the runtime's font fetch works under the WebUI preview prefix,
 // and the runtime script tag is ensured.
 func RenderPreviewHTML(html string, baseDir string, assetURL func(id string) string) string {
+	return renderPreviewHTML(html, baseDir, assetURL, true)
+}
+
+// renderPreviewHTML builds the preview page. embedFonts embeds project font
+// files and shims fetch for preview mounts whose /fonts/ path is not the origin
+// root (WebUI preview); the dedicated preview HTTP server serves /fonts/
+// directly and leaves them out.
+func renderPreviewHTML(html string, baseDir string, assetURL func(id string) string, embedFonts bool) string {
 	out := html
 	if assetURL != nil {
 		out = assetSrcAttrRe.ReplaceAllStringFunc(out, func(match string) string {
@@ -160,27 +111,17 @@ func RenderPreviewHTML(html string, baseDir string, assetURL func(id string) str
 		})
 	}
 	out = InjectRuntimeScript(out)
-	if shim := previewFontShim(baseDir); shim != "" {
-		out = injectHeadTag(out, shim)
+	if embedFonts {
+		if shim := previewFontShim(baseDir); shim != "" {
+			out = injectHeadTag(out, shim)
+		}
 	}
 	return out
 }
 
-func fileURL(path string) string {
-	abs, err := filepath.Abs(path)
-	if err == nil {
-		path = abs
-	}
-	p := filepath.ToSlash(path)
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
-	}
-	return "file://" + p
-}
-
 // previewFontShim embeds the project font files as base64 and shims window.fetch
 // for /fonts/<file>.ttf|otf requests, so the runtime's own font loading (which
-// uses fetch) succeeds on file:// pages and under the preview URL prefix.
+// uses fetch) succeeds under the WebUI preview URL prefix.
 func previewFontShim(baseDir string) string {
 	fonts, files := collectProjectFonts(baseDir)
 	if len(fonts) == 0 {
@@ -238,7 +179,7 @@ func injectHeadTag(html, tag string) string {
 // PreviewAssetSuffix returns a URL fragment carrying a matching file extension
 // for an asset id (e.g. "#vivat.png"), so the preview runtime's extension-based
 // image/video classification treats extension-less asset blobs correctly. File
-// URLs ignore the fragment when loading.
+// HTTP URLs ignore the fragment when loading.
 func PreviewAssetSuffix(id string) string {
 	store := assets.NewStore(config.Home())
 	asset, err := store.Get(id)

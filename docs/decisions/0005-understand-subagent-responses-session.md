@@ -30,10 +30,11 @@ decide what to inspect next.
 Responses-API passthrough (forwarding `previous_response_id`, `store`, `tools`, raw
 `input` items, `output[]` items and upstream error objects) was considered and rejected:
 
-- **vivat is not a gateway.** It exposes its own normalized contract: inputs are text +
-  `asset:<id>` references (never URLs), outputs are text / reasoning / assets / usage,
-  errors are vivat's error envelope. A passthrough field would be a second, drifting
-  schema — another description of the upstream API to maintain.
+- **vivat is not a gateway on its surface** (gateway engineering may be borrowed inside
+  the implementation — see below). It exposes its own normalized contract: inputs are
+  text + `asset:<id>` references (never URLs), outputs are text / reasoning / assets /
+  usage, errors are vivat's error envelope. A passthrough field would be a second,
+  drifting schema — another description of the upstream API to maintain.
 - **The input side is already vivat's own Files API.** Every media reference is
   materialized by vivat (upload cache, Gemini Files flow, DashScope temp storage …).
   There is no `image_url` / `file_id` / `video_url` in vivat's input vocabulary, so
@@ -48,6 +49,22 @@ Responses-API passthrough (forwarding `previous_response_id`, `store`, `tools`, 
 Therefore upstream Responses features are **not** part of vivat's surface. Every
 protocol — including Responses-shaped ones (OpenAI Responses, `volcengine-ark-responses`)
 — is treated as a target protocol that vivat *converts to* each turn.
+
+### Gateway techniques are borrowed internally, never exposed as the tool surface
+
+vivat may borrow gateway engineering *inside* the implementation: a canonical internal
+request/response model with per-protocol converters, a response store with
+`previous_response_id`-style continuation (vivat's own ids), credential-scoped caches,
+prefix stability for provider prompt caching, normalized errors, retries and budget
+limits. An upstream state feature (e.g. Responses `store` / `previous_response_id`) may
+only ever be used as an opaque, disposable optimisation: canonical history stays local,
+so dropping the upstream state loses nothing. It never appears in vivat's contract.
+
+The surface exposed to agents — CLI subcommands, MCP tools, `/api/*` — is always
+vivat's own vocabulary: inputs are text + `asset:<id>` references, outputs are
+`text` / `reasoning` / `assets` / `usage`, the only state handle is vivat's own
+`response_id`, and errors are vivat's error envelope. No upstream schema, ids, output
+items, tool definitions or error bodies cross that boundary.
 
 ## Decision
 

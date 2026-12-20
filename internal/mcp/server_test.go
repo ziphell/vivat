@@ -62,9 +62,9 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		t.Fatalf("serverInfo = %v", info)
 	}
 	list := msgs[1]["result"].(map[string]any)["tools"].([]any)
-	wantCore := 4
+	wantCore := 5 // vivat_generate, vivat_task, vivat_asset, vivat_models, vivat_voices
 	if toolbox.DetectCapabilities().Browser {
-		wantCore = 5 // vivat_timeline is part of core when a browser resolves
+		wantCore = 6 // vivat_timeline is part of core when a browser resolves
 	}
 	if len(list) != wantCore {
 		t.Fatalf("tools = %d, want %d (core pack)", len(list), wantCore)
@@ -74,7 +74,7 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		name := item.(map[string]any)["name"].(string)
 		seen[name] = true
 	}
-	for _, want := range []string{"vivat_generate", "vivat_task", "vivat_asset", "vivat_models"} {
+	for _, want := range []string{"vivat_generate", "vivat_task", "vivat_asset", "vivat_models", "vivat_voices"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %q in %v", want, seen)
 		}
@@ -248,5 +248,18 @@ func TestFilterContentBlocksDropsBinary(t *testing.T) {
 	}
 	if len(filterContentBlocks(nil)) != 0 {
 		t.Fatal("nil input should yield an empty slice")
+	}
+}
+
+func TestVoicesTool(t *testing.T) {
+	text, isErr := callTool(t, []string{"core"}, "vivat_voices", map[string]any{"family": "tts-3.0", "search": "团子"})
+	if isErr || !strings.Contains(text, `"vivat.mcp-voices@1"`) || !strings.Contains(text, "multi_female_tuanzi_v3_uranus_bigtts") {
+		t.Fatalf("voices = %s", text)
+	}
+	if strings.Contains(text, "zh_female_vv_uranus_bigtts") {
+		t.Fatalf("family filter leaked tts-2.0 voices: %s", text)
+	}
+	if text, isErr = callTool(t, []string{"core"}, "vivat_voices", map[string]any{"family": "nope"}); !isErr || !strings.Contains(text, "unknown voice family") {
+		t.Fatalf("unknown family = %s (isErr=%v)", text, isErr)
 	}
 }

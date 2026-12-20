@@ -74,6 +74,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdStorage(e, args[1:])
 	case "models":
 		return cmdModels(e, args[1:])
+	case "voices", "voice":
+		return cmdVoices(e, args[1:])
 	case "gen":
 		return cmdGen(e, args[1:])
 	case "task":
@@ -111,6 +113,7 @@ Core commands:
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--json]      List models available on configured providers
+  voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding)
   task list|show <id>       Inspect generation jobs
   asset list|show|get|add   Inspect the local asset library or import a local file (asset add <file>)

@@ -16,6 +16,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/voices"
 )
 
 // BuildHandlers returns the tool handlers for the fixed tool catalog.
@@ -25,6 +26,7 @@ func BuildHandlers() map[string]Handler {
 		"vivat_task":     handleTask,
 		"vivat_asset":    handleAsset,
 		"vivat_models":   handleModels,
+		"vivat_voices":   handleVoices,
 		"vivat_config":   handleConfig,
 		"vivat_doctor":   handleDoctor,
 	}
@@ -607,4 +609,12 @@ func dedupeList(values []string) []string {
 		out = append(out, v)
 	}
 	return out
+}
+
+func handleVoices(_ context.Context, args map[string]any) (string, bool) {
+	families, err := voices.Filter(argString(args, "family"), argString(args, "search"))
+	if err != nil {
+		return jsonPayload("vivat.mcp-voices@1", map[string]any{"error": err.Error()}), true
+	}
+	return jsonPayload("vivat.mcp-voices@1", map[string]any{"families": families}), false
 }

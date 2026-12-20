@@ -106,6 +106,18 @@ func Catalog() []Tool {
 			}),
 		},
 		{
+			Name:  "vivat_voices",
+			Pack:  "models",
+			Title: "List preset voices",
+			Description: "List embedded Doubao preset voice ids: tts-3.0 (doubao-seed-tts-3.0, pass as extra.audioVoice) and " +
+				"tts-2.0 (seed-tts-2.0, extra.audioVoice; also the Seed Audio 1.5 speaker:// presets for providerOptions voice). " +
+				"Filter by family and a case-insensitive substring over id, name, scene, language and tags. Cloned/custom voice ids also work and are not listed.",
+			InputSchema: schema(object{
+				"family": str("voice family: tts-2.0 | tts-3.0 (aliases: 2.0, 3.0, seed-audio-1.5); omit for both"),
+				"search": str("case-insensitive substring over id, name, hint, scene, language, tags"),
+			}),
+		},
+		{
 			Name:         "vivat_config",
 			Pack:         "config",
 			Title:        "Configure providers",
@@ -175,7 +187,7 @@ var corePacks = map[string][]string{
 	"generate": {"vivat_generate"},
 	"tasks":    {"vivat_task"},
 	"assets":   {"vivat_asset"},
-	"models":   {"vivat_models"},
+	"models":   {"vivat_models", "vivat_voices"},
 	"config":   {"vivat_config"},
 	"timeline": {"vivat_timeline"},
 	"doctor":   {"vivat_doctor"},

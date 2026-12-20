@@ -38,6 +38,7 @@ vivat status                                   # what is configured
 vivat provider add ark-main --protocol volcengine-ark-video --key-env ARK_API_KEY --model seedream-5-lite
 vivat provider test ark-main                   # protocol / credential / baseUrl checks
 vivat models list --json                       # configured models: <provider>/<model>
+vivat voices list --family tts-3.0 --search 中文   # preset Doubao voice ids (aliases: 2.0, 3.0, seed-audio-1.5; --json)
 
 vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --json
 vivat gen video --model ark-main/seedance-2.5 --prompt "..." --image-ref asset:<id> --dry-run
@@ -46,6 +47,8 @@ vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref
 vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --prompt "纯音乐，无人声。温暖舒缓的钢琴背景音乐…时长约 15 秒"   # Seed Audio 1.5: speech / dialogue / sfx / music
 vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --opt volcengine-ark-audio.voice=zh_female_vv_uranus_bigtts --prompt "…@音频1…"   # reference audio / preset voice
 vivat gen audio --provider sep --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --prompt "从原音频分出两条音轨：①…；②…"   # audio separation (volcengine-ark-audio-separate)
+vivat gen audio --provider dou2 --model seed-tts-2.0 --prompt "你好" --extra audioVoice=zh_female_vv_uranus_bigtts   # Doubao TTS 2.0 (doubao-voice-tts-2-0)
+vivat gen audio --provider dou3 --model doubao-seed-tts-3.0 --prompt "你好" --extra audioVoice=multi_female_tuanzi_v3_uranus_bigtts   # Doubao TTS 3.0 (doubao-voice-tts-3-0)
 
 vivat task list --json                         # generation jobs
 vivat asset list --json                        # local asset library
@@ -127,7 +130,7 @@ vivat mcp --pack all                # expose every tool (adds config, doctor)
 vivat mcp --list-tools              # what would be exposed
 «««
 
-MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models», «vivat_timeline» (core;
+MCP tools: «vivat_generate», «vivat_task», «vivat_asset», «vivat_models», «vivat_voices», «vivat_timeline» (core;
 «vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state»,
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
@@ -140,6 +143,10 @@ cited as «@音频1»…), «--ref» takes one reference image (TI2A, cannot mix
 «--opt volcengine-ark-audio.{output_format,sample_rate,speech_rate,loudness_rate,pitch_rate}» set
 format/rate (mp3 default, wav; prompt ≤ 10000 chars, clip ≤ 6 min). Audio separation is
 «volcengine-ark-audio-separate»: one «--audio-ref» recording → up to 6 tracks (speaker/sfx/bgm).
+Plain TTS is «doubao-voice-tts-2-0» / «-2-0-async» (resource seed-tts-2.0, voice in «extra.audioVoice») and
+«doubao-voice-tts-3-0» (doubao-seed-tts-3.0, same «extra.audioVoice» → path {voice_id}); preset voice ids come from
+«vivat voices list --family tts-2.0|tts-3.0» (2.0: 466 incl. the Seed Audio 1.5 speaker:// presets; 3.0: 69
+«multi_*_v3_uranus_bigtts»), MCP tool «vivat_voices» does the same. Cloned/custom voice ids also work and are not listed.
 
 «vivat_timeline» «snapshot» / «storyboard» / «export» answer with
 a text JSON block (carries «asset» and «path») plus a «resource_link» content block whose

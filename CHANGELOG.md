@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Doubao TTS preset voice catalogs embedded and browsable (`internal/voices`, `vivat voices`,
+  MCP `vivat_voices`): **tts-2.0** — 466 voices (seed-tts-2.0; also the Seed Audio 1.5
+  `speaker://<id>` presets; includes the `ICL_uranus_*_tob` set), **tts-3.0** — 69 voices
+  (`multi_*_v3_uranus_bigtts`, with scene/language/capabilities/tags). `vivat voices [list]
+  [--family tts-2.0|tts-3.0] [--search <text>] [--json]` (`families` for a summary; aliases
+  2.0, 3.0, seed-tts-2.0, seed-tts-3.0, seed-audio-1.5), MCP tool `vivat_voices`
+  {family, search} in the models pack. Protocols still accept any voice id
+  (`--extra audioVoice=<id>`): cloned/custom voices are not in the tables.
 - Inline media budget preflight (`internal/gen/preflight.go`): before any upload or send,
   references whose resolved transport is inline are summed (base64 data-URL length per kind);
   more than 16 MB fails locally with a breakdown and a hint (native-upload protocol or

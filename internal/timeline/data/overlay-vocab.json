@@ -1,0 +1,98 @@
+{
+  "animations": {
+    "fade": {
+      "label": "淡入"
+    },
+    "slide-left": {
+      "label": "左滑入"
+    },
+    "slide-right": {
+      "label": "右滑入"
+    },
+    "slide-up": {
+      "label": "上滑入"
+    },
+    "slide-down": {
+      "label": "下滑入"
+    },
+    "scale": {
+      "label": "缩放"
+    },
+    "typewriter": {
+      "label": "打字机"
+    }
+  },
+  "presets": {
+    "subtitle": {
+      "label": "字幕",
+      "box": {
+        "x": 0.08,
+        "y": 0.78,
+        "w": 0.84,
+        "h": 0.16
+      },
+      "style": {
+        "fontSize": 46,
+        "color": "#ffffff",
+        "align": "center",
+        "backgroundColor": "rgba(0, 0, 0, 0.45)",
+        "lineHeight": 1.3
+      }
+    },
+    "title": {
+      "label": "标题",
+      "box": {
+        "x": 0.1,
+        "y": 0.36,
+        "w": 0.8,
+        "h": 0.28
+      },
+      "style": {
+        "fontSize": 96,
+        "color": "#ffffff",
+        "align": "center",
+        "bold": true,
+        "strokeColor": "#000000",
+        "strokeWidth": 4,
+        "lineHeight": 1.15
+      }
+    },
+    "neon": {
+      "label": "花字",
+      "box": {
+        "x": 0.1,
+        "y": 0.4,
+        "w": 0.8,
+        "h": 0.2
+      },
+      "style": {
+        "fontSize": 84,
+        "color": "#7df9ff",
+        "align": "center",
+        "bold": true,
+        "strokeColor": "#0a2a3a",
+        "strokeWidth": 3,
+        "shadowColor": "#38f6ff",
+        "shadowBlur": 24,
+        "lineHeight": 1.15
+      }
+    },
+    "label": {
+      "label": "标签",
+      "box": {
+        "x": 0.06,
+        "y": 0.08,
+        "w": 0.4,
+        "h": 0.08
+      },
+      "style": {
+        "fontSize": 36,
+        "color": "#111111",
+        "align": "center",
+        "bold": true,
+        "backgroundColor": "#ffe066",
+        "lineHeight": 1.2
+      }
+    }
+  }
+}

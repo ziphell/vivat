@@ -108,7 +108,7 @@ Core commands:
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
   mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
-  timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats <dir>   Edit a TLML timeline (index.tlml.html), render/export, subtitles, validate, preview, probe/beats
+  timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|subtitles <dir>   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML
   storage status|gc [--dry-run]   Inspect the object-storage cache (materialized reference media) and expire objects past objectTtl
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser

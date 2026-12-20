@@ -1,0 +1,154 @@
+{
+  "defaultFontId": "noto-sans-sc",
+  "fonts": [
+    {
+      "id": "noto-sans-sc",
+      "label": "思源黑体",
+      "family": "Noto Sans SC",
+      "aliases": [
+        "思源黑体",
+        "Source Han Sans SC",
+        "Noto Sans CJK SC"
+      ],
+      "license": "OFL-1.1",
+      "category": "sans"
+    },
+    {
+      "id": "alibaba-puhuiti",
+      "label": "阿里巴巴普惠体",
+      "family": "Alibaba PuHuiTi 3.0",
+      "aliases": [
+        "阿里巴巴普惠体",
+        "Alibaba PuHuiTi",
+        "Alibaba PuHuiTi 2.0",
+        "Alibaba PuHuiTi 3.0"
+      ],
+      "license": "Alibaba PuHuiTi License (free commercial use)",
+      "category": "sans"
+    },
+    {
+      "id": "noto-serif-sc",
+      "label": "思源宋体",
+      "family": "Noto Serif SC",
+      "aliases": [
+        "思源宋体",
+        "Source Han Serif SC",
+        "Noto Serif CJK SC"
+      ],
+      "license": "OFL-1.1",
+      "category": "serif"
+    },
+    {
+      "id": "smiley-sans",
+      "label": "得意黑",
+      "family": "Smiley Sans",
+      "aliases": [
+        "得意黑"
+      ],
+      "license": "OFL-1.1",
+      "category": "display"
+    },
+    {
+      "id": "lxgw-wenkai",
+      "label": "霞鹜文楷",
+      "family": "LXGW WenKai",
+      "aliases": [
+        "霞鹜文楷"
+      ],
+      "license": "OFL-1.1",
+      "category": "serif"
+    },
+    {
+      "id": "sarasa-gothic",
+      "label": "更纱黑体",
+      "family": "Sarasa Gothic SC",
+      "aliases": [
+        "更纱黑体",
+        "Sarasa Gothic"
+      ],
+      "license": "OFL-1.1",
+      "category": "sans"
+    },
+    {
+      "id": "zcool-kuaile",
+      "label": "站酷快乐体",
+      "family": "ZCOOL KuaiLe",
+      "aliases": [
+        "站酷快乐体"
+      ],
+      "license": "OFL-1.1",
+      "category": "display"
+    },
+    {
+      "id": "zcool-qingke",
+      "label": "站酷庆科黄油体",
+      "family": "ZCOOL QingKe HuangYou",
+      "aliases": [
+        "站酷庆科黄油体"
+      ],
+      "license": "OFL-1.1",
+      "category": "display"
+    },
+    {
+      "id": "zcool-xiaowei",
+      "label": "站酷小薇",
+      "family": "ZCOOL XiaoWei",
+      "aliases": [
+        "站酷小薇"
+      ],
+      "license": "OFL-1.1",
+      "category": "serif"
+    },
+    {
+      "id": "ma-shan-zheng",
+      "label": "马善政毛笔楷书",
+      "family": "Ma Shan Zheng",
+      "aliases": [
+        "马善政毛笔楷书"
+      ],
+      "license": "OFL-1.1",
+      "category": "hand"
+    },
+    {
+      "id": "zhi-mang-xing",
+      "label": "志莽行书",
+      "family": "Zhi Mang Xing",
+      "aliases": [
+        "志莽行书"
+      ],
+      "license": "OFL-1.1",
+      "category": "hand"
+    },
+    {
+      "id": "long-cang",
+      "label": "龙藏体",
+      "family": "Long Cang",
+      "aliases": [
+        "龙藏体"
+      ],
+      "license": "OFL-1.1",
+      "category": "hand"
+    },
+    {
+      "id": "jetbrains-mono",
+      "label": "JetBrains Mono",
+      "family": "JetBrains Mono",
+      "aliases": [
+        "JetBrains Mono",
+        "JetBrainsMono"
+      ],
+      "license": "OFL-1.1",
+      "category": "mono"
+    },
+    {
+      "id": "noto-sans-mono",
+      "label": "Noto Sans Mono",
+      "family": "Noto Sans Mono",
+      "aliases": [
+        "Noto Sans Mono"
+      ],
+      "license": "OFL-1.1",
+      "category": "mono"
+    }
+  ]
+}

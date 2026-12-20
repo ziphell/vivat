@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -226,5 +227,118 @@ func timelineBeats(e *env, args []string) int {
 		}
 		fmt.Fprintln(e.out, "downbeats:", strings.Join(parts, " "))
 	}
+	return ExitOK
+}
+
+// timelineTemplates lists the text template catalog (花字/字幕 looks).
+func timelineTemplates(e *env, args []string) int {
+	fs := newFlagSet("timeline templates")
+	category := fs.String("category", "", "filter by category (subtitle|title|label|promo|utility)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	all := timeline.Templates()
+	list := make([]timeline.TextTemplate, 0, len(all))
+	for _, tpl := range all {
+		if *category != "" && tpl.Category != *category {
+			continue
+		}
+		list = append(list, tpl)
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-timeline-templates@1", map[string]any{
+			"categories": timeline.TemplateCategories(), "count": len(list), "templates": list,
+		})
+		return ExitOK
+	}
+	for _, tpl := range list {
+		line := fmt.Sprintf("%-16s %-10s %s", tpl.ID, tpl.Category, tpl.Label)
+		if tpl.When != "" {
+			line += " — " + tpl.When
+		}
+		fmt.Fprintln(e.out, line)
+	}
+	return ExitOK
+}
+
+// timelineFonts lists the commercial-safe project font catalog.
+func timelineFonts(e *env, args []string) int {
+	_, asJSON := splitJSON(args)
+	fonts := timeline.SafeFonts()
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-timeline-fonts@1", map[string]any{
+			"default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts,
+		})
+		return ExitOK
+	}
+	for _, f := range fonts {
+		fmt.Fprintf(e.out, "%-18s %-10s %-22s %s\n", f.ID, f.Category, f.Family, f.Label)
+	}
+	return ExitOK
+}
+
+// timelineFcpxml exports the cut as FCPXML 1.9 (Final Cut Pro / Resolve / Premiere).
+func timelineFcpxml(e *env, args []string) int {
+	fs := newFlagSet("timeline fcpxml")
+	out := fs.String("out", "", "write the FCPXML to this path (default: print to stdout)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline fcpxml <dir|index.tlml.html> [--out cut.fcpxml] [--json]")
+		return ExitUsage
+	}
+	file, _, rerr := timeline.ResolveSource(rest[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return ExitError
+	}
+	doc, warnings, lerr := timeline.Load(rest[0])
+	if lerr != nil {
+		fmt.Fprintln(e.err, lerr)
+		return ExitError
+	}
+	for _, w := range warnings {
+		fmt.Fprintln(e.err, "warning:", w)
+	}
+	dir := filepath.Dir(file)
+	xml := timeline.ToFcpxml(doc, timeline.FcpxmlOptions{
+		FileFor: func(src string) string {
+			resolved := timeline.ResolveSrc(dir, src)
+			if abs, aerr := filepath.Abs(resolved); aerr == nil {
+				return abs
+			}
+			return resolved
+		},
+	})
+	if *asJSON {
+		payload := map[string]any{"ok": true, "bytes": len(xml)}
+		if strings.TrimSpace(*out) != "" {
+			if werr := os.WriteFile(*out, []byte(xml), 0o644); werr != nil {
+				fmt.Fprintln(e.err, werr)
+				return ExitError
+			}
+			payload["out"] = *out
+			payload["written"] = true
+		} else {
+			payload["fcpxml"] = xml
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-fcpxml@1", payload)
+		return ExitOK
+	}
+	if strings.TrimSpace(*out) != "" {
+		if werr := os.WriteFile(*out, []byte(xml), 0o644); werr != nil {
+			fmt.Fprintln(e.err, werr)
+			return ExitError
+		}
+		fmt.Fprintf(e.out, "wrote %s (%d bytes)\n", *out, len(xml))
+		return ExitOK
+	}
+	fmt.Fprint(e.out, xml)
 	return ExitOK
 }

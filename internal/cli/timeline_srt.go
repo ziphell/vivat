@@ -148,6 +148,7 @@ func timelineSRTImport(e *env, args []string) int {
 func timelineSRTExport(e *env, args []string) int {
 	fs := newFlagSet("timeline srt export")
 	out := fs.String("out", "", "write the SRT to this path (default: print to stdout)")
+	trackID := fs.String("track", "", "export only this caption track (default: every caption track)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -165,6 +166,26 @@ func timelineSRTExport(e *env, args []string) int {
 	}
 	for _, w := range warnings {
 		fmt.Fprintln(e.err, "warning:", w)
+	}
+	if *trackID != "" {
+		filtered := *doc
+		filtered.Tracks = nil
+		found := false
+		for _, tr := range doc.Tracks {
+			if tr.ID == *trackID {
+				if tr.Kind != "caption" {
+					fmt.Fprintf(e.err, "track %s is a %s track; subtitles need a caption track\n", *trackID, tr.Kind)
+					return ExitError
+				}
+				filtered.Tracks = append(filtered.Tracks, tr)
+				found = true
+			}
+		}
+		if !found {
+			fmt.Fprintf(e.err, "no track %s in this timeline\n", *trackID)
+			return ExitError
+		}
+		doc = &filtered
 	}
 	cues := timeline.ExportCues(doc)
 	srt := subtitles.FormatSRT(cues)

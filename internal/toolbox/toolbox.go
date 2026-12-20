@@ -160,11 +160,12 @@ func Catalog() []Tool {
 				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips); " +
 				"action=vocabulary lists the TLML names and ops; " +
 				"action=preview writes the browser runtime beside the source and returns a file:// preview URL; " +
-				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip). " +
+				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
+				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track. " +
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats"}, "description": "what to do"},
+				"action":            map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml"}, "description": "what to do"},
 				"path":              str("timeline directory (containing index.tlml.html) or path to the source file"),
 				"ops":               map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision": intProp("for apply: abort unless the file is at this revision"),
@@ -187,6 +188,8 @@ func Catalog() []Tool {
 				"replace":           boolProp("for srt_import: remove existing caption overlays before importing"),
 				"preset":            str("for srt_import: caption overlay preset (default subtitle)"),
 				"src":               str("for probe / beats: media file path"),
+				"category":          str("for templates: filter by category (subtitle|title|label|promo|utility)"),
+				"track":             str("for srt_export: export only this caption track"),
 			}, "action", "path"),
 		},
 		{

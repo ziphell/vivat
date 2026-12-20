@@ -108,8 +108,8 @@ func Vocabulary() map[string]any {
 		"blendModes":       sortedKeys(blendModes),
 		"effectPresets":    sortedKeys(effectPresets),
 		"keyframeEasings":  sortedKeys(easingNames),
-		"textPresets":      sortedKeys(textPresets),
-		"textAnimations":   sortedKeys(textAnimations),
+		"textPresets":      OverlayPresetNames(),
+		"textAnimations":   OverlayAnimationNames(),
 		"clipMarkerColors": sortedKeys(clipMarkerColors),
 		"duckingPresets":   []string{"subtle", "moderate", "aggressive", "podcast"},
 		"ops": []string{
@@ -125,8 +125,8 @@ func Vocabulary() map[string]any {
 			"add_overlay", "update_overlay", "remove_overlay", "move_overlay",
 			"add_subtitles", "clear_subtitles", "shift_subtitles", "replace_subtitle_text", "dedupe_subtitles", "style_subtitles",
 			"add_marker", "rename_marker", "remove_marker", "rename", "set_settings",
-			"auto_edit", "cut_on_beats", "apply_ducking", "detach_audio", "set_clip_animation", "set_overlay_frame",
+			"auto_edit", "cut_on_beats", "apply_ducking", "detach_audio", "set_clip_animation", "set_overlay_animation", "set_overlay_frame",
 		},
-		"notPorted": []string{"<motion>/<shape> items", "text templates", "fonts catalog", "voice", "subtitles --auto", "fcpxml", "jianying / jianying-otio", "motion components"},
+		"notPorted": []string{"<motion>/<shape> items and motion components", "voice", "subtitles --auto", "jianying / jianying-otio"},
 	}
 }

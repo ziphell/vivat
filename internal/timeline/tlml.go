@@ -212,13 +212,19 @@ var clipMarkerColors = map[string]bool{
 	"blue": true, "purple": true, "pink": true, "magenta": true, "black": true, "white": true,
 }
 
-var textAnimations = map[string]bool{
-	"fade": true, "slide-left": true, "slide-right": true, "slide-up": true, "slide-down": true,
-	"zoom-in": true, "zoom-out": true, "wipe-up": true, "none": true,
+// Text animation / preset names come from the embedded Craft catalog (data.go).
+func isTextAnimationName(value string) bool {
+	for _, name := range OverlayAnimationNames() {
+		if name == value {
+			return true
+		}
+	}
+	return false
 }
 
-var textPresets = map[string]bool{
-	"subtitle": true, "title": true, "heading": true, "lower-third": true, "caption": true, "quote": true, "cta": true, "label": true,
+func isTextPresetName(value string) bool {
+	_, ok := OverlayPresetDefinition(value)
+	return ok
 }
 
 var transitionKinds = map[string]bool{
@@ -1035,7 +1041,7 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 	}
 	if v, ok := node.attrs["preset"]; ok && strings.TrimSpace(v) != "" {
 		preset := strings.TrimSpace(v)
-		if !textPresets[preset] {
+		if !isTextPresetName(preset) {
 			return ov, fmt.Errorf("unknown preset %q on <%s>", preset, node.name)
 		}
 		ov.Preset = preset
@@ -1063,7 +1069,7 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 	{
 		animation := map[string]any{}
 		if v, ok := node.attrs["animation"]; ok && strings.TrimSpace(v) != "" {
-			if !textAnimations[v] {
+			if !isTextAnimationName(v) {
 				return ov, fmt.Errorf("unknown animation %q on <%s>", v, node.name)
 			}
 			animation["preset"] = v

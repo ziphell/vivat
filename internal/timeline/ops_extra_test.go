@@ -263,7 +263,7 @@ func TestNewTrackMarkerAndSubtitleOps(t *testing.T) {
 		Op{"op": "add_marker", "time": 1.5, "name": "cue"},
 		Op{"op": "add_marker", "at": 0.5},
 		Op{"op": "add_subtitles", "trackId": "caption-2", "srt": "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n2\n00:00:03,000 --> 00:00:04,000\nWorld\n\n", "style": map[string]any{"fontSize": 32}},
-		Op{"op": "style_subtitles", "trackId": "caption-2", "preset": "caption", "style": map[string]any{"color": "#ffcc00"}},
+		Op{"op": "style_subtitles", "trackId": "caption-2", "preset": "neon", "style": map[string]any{"color": "#ffcc00"}},
 		Op{"op": "shift_subtitles", "trackId": "caption-2", "by": 0.5, "from": 3.0},
 		Op{"op": "replace_subtitle_text", "trackId": "caption-2", "find": "world", "replace": "Vivat", "matchCase": false},
 		Op{"op": "dedupe_subtitles", "trackId": "caption-2", "window": 0.02},
@@ -288,7 +288,7 @@ func TestNewTrackMarkerAndSubtitleOps(t *testing.T) {
 		t.Fatalf("caption-2 = %+v", en)
 	}
 	first, second := en.Overlays[0], en.Overlays[1]
-	if first.Text != "Hello" || first.At != 1 || first.For != 1.5 || first.Preset != "caption" || toFloat(first.Style["fontSize"]) != 32 || first.Style["color"] != "#ffcc00" {
+	if first.Text != "Hello" || first.At != 1 || first.For != 1.5 || first.Preset != "neon" || toFloat(first.Style["fontSize"]) != 32 || first.Style["color"] != "#ffcc00" {
 		t.Fatalf("first cue = %+v", first)
 	}
 	if second.Text != "Vivat" || second.At != 3.5 || second.For != 1 {

@@ -55,6 +55,21 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		fields["ok"] = true
 		return timelineText(fields, false)
 	}
+	if action == "templates" {
+		category := argString(args, "category")
+		list := make([]timeline.TextTemplate, 0)
+		for _, tpl := range timeline.Templates() {
+			if category != "" && tpl.Category != category {
+				continue
+			}
+			list = append(list, tpl)
+		}
+		return timelineText(map[string]any{"ok": true, "categories": timeline.TemplateCategories(), "count": len(list), "templates": list}, false)
+	}
+	if action == "fonts" {
+		fonts := timeline.SafeFonts()
+		return timelineText(map[string]any{"ok": true, "default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts}, false)
+	}
 	path := argString(args, "path")
 	if path == "" {
 		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html)"}, true)
@@ -100,9 +115,27 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	case "srt_import", "srt_add":
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":
-		return timelineSRTExportMCP(path)
+		return timelineSRTExportMCP(path, argString(args, "track"))
+	case "fcpxml":
+		file, _, ferr := timeline.ResolveSource(path)
+		if ferr != nil {
+			return timelineText(map[string]any{"ok": false, "error": ferr.Error()}, true)
+		}
+		doc, _, lerr := timeline.Load(path)
+		if lerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": lerr.Error()}, true)
+		}
+		dir := filepath.Dir(file)
+		asset, aerr := assets.NewStore(config.Home()).PutBytes([]byte(timeline.ToFcpxml(doc, timeline.FcpxmlOptions{
+			FileFor: func(src string) string { return timeline.ResolveSrc(dir, src) },
+		})), "application/xml", assets.Source{Kind: "export"})
+		if aerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
+		}
+		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size})
+		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml)", action)}, true)
 	}
 }
 
@@ -454,10 +487,28 @@ func timelineSRTImportMCP(path string, args map[string]any) ([]map[string]any, b
 	return timelineText(fields, false)
 }
 
-func timelineSRTExportMCP(path string) ([]map[string]any, bool) {
+func timelineSRTExportMCP(path string, trackID string) ([]map[string]any, bool) {
 	doc, warnings, err := timeline.Load(path)
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	if trackID != "" {
+		filtered := *doc
+		filtered.Tracks = nil
+		found := false
+		for _, tr := range doc.Tracks {
+			if tr.ID == trackID {
+				if tr.Kind != "caption" {
+					return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("track %s is a %s track; subtitles need a caption track", trackID, tr.Kind)}, true)
+				}
+				filtered.Tracks = append(filtered.Tracks, tr)
+				found = true
+			}
+		}
+		if !found {
+			return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("no track %s in this timeline", trackID)}, true)
+		}
+		doc = &filtered
 	}
 	cues := timeline.ExportCues(doc)
 	srt := subtitles.FormatSRT(cues)

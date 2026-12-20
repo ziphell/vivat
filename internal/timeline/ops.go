@@ -246,6 +246,8 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 		return opSetClipAnimation(doc, op)
 	case "set_overlay_frame":
 		return opSetOverlayFrame(doc, op)
+	case "set_overlay_animation":
+		return opSetOverlayAnimation(doc, op)
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
@@ -274,6 +276,9 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 		track.Language = lang
 	}
 	if style, ok := opMap(op, "style"); ok {
+		if err := ValidateTextStyle(style, "add_track.style"); err != nil {
+			return err
+		}
 		track.Style = style
 	}
 	used := map[string]bool{}
@@ -984,6 +989,39 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 			}
 		}
 	}
+	if templateID, ok := opString(op, "template"); ok && templateID != "" {
+		tpl, exists := TemplateByID(templateID)
+		if !exists {
+			return fmt.Errorf("unknown text template %s", templateID)
+		}
+		op["kind"] = "text"
+		if _, has := opString(op, "text"); !has {
+			op["text"] = tpl.Sample
+		}
+		if _, has := op["box"]; !has {
+			op["box"] = map[string]any{"x": tpl.Box.X, "y": tpl.Box.Y, "w": tpl.Box.W, "h": tpl.Box.H}
+		}
+		if _, has := opString(op, "preset"); !has && tpl.Preset != "" {
+			op["preset"] = tpl.Preset
+		}
+		style := map[string]any{}
+		for k, v := range tpl.Style {
+			style[k] = v
+		}
+		if m, has := opMap(op, "style"); has {
+			for k, v := range m {
+				style[k] = v
+			}
+		}
+		op["style"] = style
+		if _, has := op["animation"]; !has && tpl.Animation != nil {
+			anim := map[string]any{}
+			for k, v := range tpl.Animation {
+				anim[k] = v
+			}
+			op["animation"] = anim
+		}
+	}
 	kind, _ := opString(op, "kind")
 	if kind == "" {
 		// Craft: a preset "subtitle" without kind is a caption; a src is media.
@@ -1033,7 +1071,15 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 		ov.Opacity = &opacity
 	}
 	if style, ok := opMap(op, "style"); ok {
+		if err := ValidateTextStyle(style, "add_overlay.style"); err != nil {
+			return err
+		}
 		ov.Style = style
+	}
+	if anim, err := overlayAnimationOf(op); err != nil {
+		return err
+	} else if anim != nil {
+		ov.Animation = anim
 	}
 	if box, ok := opMap(op, "box"); ok {
 		b := &Box{X: 0, Y: 0, W: 0, H: 0}
@@ -1103,13 +1149,25 @@ func opUpdateOverlay(doc *Document, op Op) error {
 	if opacity, ok := opFloat(op, "opacity"); ok {
 		ov.Opacity = &opacity
 	}
+	if anim, err := overlayAnimationOf(op); err != nil {
+		return err
+	} else if opBoolTrue(op, "clearAnimation") {
+		ov.Animation = nil
+	} else if anim != nil {
+		ov.Animation = anim
+	}
 	if style, ok := opMap(op, "style"); ok {
-		if ov.Style == nil {
-			ov.Style = map[string]any{}
+		merged := map[string]any{}
+		for k, v := range ov.Style {
+			merged[k] = v
 		}
 		for k, v := range style {
-			ov.Style[k] = v
+			merged[k] = v
 		}
+		if err := ValidateTextStyle(merged, "update_overlay.style"); err != nil {
+			return err
+		}
+		ov.Style = merged
 	}
 	if box, ok := opMap(op, "box"); ok {
 		if ov.Box == nil {
@@ -1171,5 +1229,67 @@ func opSetSettings(doc *Document, op Op) error {
 	if !changed {
 		return errors.New("set_settings needs at least one of width / height / fps")
 	}
+	return nil
+}
+
+func opBoolTrue(op Op, key string) bool {
+	v, ok := opBool(op, key)
+	return ok && v
+}
+
+// overlayAnimationOf reads an overlay animation object: {"preset": "fade",
+// "inDuration": 0.5, "outDuration": 0.3}. Only those three fields are stored.
+func overlayAnimationOf(op Op) (map[string]any, error) {
+	m, ok := opMap(op, "animation")
+	if !ok {
+		return nil, nil
+	}
+	out := map[string]any{"preset": "fade"}
+	if preset, ok := opString(m, "preset"); ok && preset != "" {
+		if !isTextAnimationName(preset) {
+			return nil, fmt.Errorf("unknown animation %q", preset)
+		}
+		out["preset"] = preset
+	}
+	for _, key := range []string{"inDuration", "outDuration"} {
+		if v, exists := m[key]; exists {
+			n, ok := toNumber(v)
+			if !ok || n < 0 {
+				return nil, fmt.Errorf("animation.%s must be a number >= 0", key)
+			}
+			out[key] = n
+		}
+	}
+	return out, nil
+}
+
+func opSetOverlayAnimation(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, oi, err := findOverlay(doc, id)
+	if err != nil {
+		return err
+	}
+	if opBoolTrue(op, "clear") {
+		doc.Tracks[ti].Overlays[oi].Animation = nil
+		return nil
+	}
+	anim, err := overlayAnimationOf(op)
+	if err != nil {
+		return err
+	}
+	if anim == nil {
+		if preset, has := opString(op, "preset"); has {
+			if !isTextAnimationName(preset) {
+				return fmt.Errorf("unknown animation %q", preset)
+			}
+			anim = map[string]any{"preset": preset}
+		} else {
+			return errors.New("set_overlay_animation needs an animation object, preset or clear")
+		}
+	}
+	doc.Tracks[ti].Overlays[oi].Animation = anim
 	return nil
 }

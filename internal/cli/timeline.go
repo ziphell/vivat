@@ -28,7 +28,11 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline vocabulary [--json]
        vivat timeline preview <dir|index.tlml.html> [--json]
        vivat timeline probe <file> [--json]
-       vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]`
+       vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]
+       vivat timeline templates [--category <c>] [--json]
+       vivat timeline fonts [--json]
+       vivat timeline fcpxml <dir|index.tlml.html> [--out cut.fcpxml] [--json]
+       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]`
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -48,8 +52,10 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineExport(e, args[1:])
 	case "snapshot", "shot":
 		return timelineSnapshot(e, args[1:])
-	case "srt", "subtitle", "subtitles":
+	case "srt", "subtitle":
 		return timelineSRT(e, args[1:])
+	case "subtitles":
+		return timelineSRTExport(e, args[1:])
 	case "check", "validate":
 		return timelineCheck(e, args[1:])
 	case "vocabulary", "vocab":
@@ -60,6 +66,12 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineProbe(e, args[1:])
 	case "beats":
 		return timelineBeats(e, args[1:])
+	case "templates", "template":
+		return timelineTemplates(e, args[1:])
+	case "fonts", "font":
+		return timelineFonts(e, args[1:])
+	case "fcpxml":
+		return timelineFcpxml(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
 		return ExitUsage

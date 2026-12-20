@@ -1127,6 +1127,9 @@ func opSetTrack(doc *Document, op Op) error {
 			for k, val := range m {
 				merged[k] = val
 			}
+			if err := ValidateTextStyle(merged, "set_track.style"); err != nil {
+				return err
+			}
 			if len(merged) > 0 {
 				track.Style = merged
 			} else {
@@ -1402,8 +1405,13 @@ func opAddSubtitles(doc *Document, op Op) error {
 	if len(cues) == 0 {
 		return errors.New("add_subtitles needs srt text, a path to an .srt file, or cues[{start,end,text}] — and found no cues")
 	}
-	if template, ok := opString(op, "template"); ok && template != "" {
-		return fmt.Errorf("unknown text template %s (templates are not ported yet)", template)
+	var tpl *TextTemplate
+	if templateID, ok := opString(op, "template"); ok && templateID != "" {
+		found, exists := TemplateByID(templateID)
+		if !exists {
+			return fmt.Errorf("unknown text template %s", templateID)
+		}
+		tpl = &found
 	}
 	trackID, err := subtitleTrackByName(doc, op, true)
 	if err != nil {
@@ -1425,19 +1433,47 @@ func opAddSubtitles(doc *Document, op Op) error {
 		track.Overlays = kept
 	}
 	preset := DefaultCaptionPreset
+	if tpl != nil && tpl.Preset != "" {
+		preset = tpl.Preset
+	}
 	if p, ok := opString(op, "preset"); ok {
-		if !textPresets[p] {
+		if !isTextPresetName(p) {
 			return fmt.Errorf("unknown preset %q", p)
 		}
 		preset = p
 	}
 	var style map[string]any
+	if tpl != nil {
+		style = map[string]any{}
+		for k, v := range tpl.Style {
+			style[k] = v
+		}
+	}
 	if m, ok := opMap(op, "style"); ok {
-		style = m
+		if style == nil {
+			style = map[string]any{}
+		}
+		for k, v := range m {
+			style[k] = v
+		}
+	}
+	if err := ValidateTextStyle(style, "add_subtitles.style"); err != nil {
+		return err
 	}
 	var box *Box
+	if tpl != nil {
+		b := tpl.Box
+		box = &b
+	}
 	if m, ok := opMap(op, "box"); ok {
 		box = &Box{X: floatOr(m["x"], 0), Y: floatOr(m["y"], 0), W: floatOr(m["w"], 1), H: floatOr(m["h"], 1)}
+	}
+	var animation map[string]any
+	if tpl != nil && tpl.Animation != nil {
+		animation = copyAnyMap(tpl.Animation)
+	}
+	if m, ok := opMap(op, "animation"); ok {
+		animation = copyAnyMap(m)
 	}
 	var opacity *float64
 	if v, ok := opFloat(op, "opacity"); ok {
@@ -1454,11 +1490,10 @@ func opAddSubtitles(doc *Document, op Op) error {
 	for _, c := range cues {
 		ov := Overlay{Kind: "caption", Text: c.Text, At: c.Start, For: math.Max(minClip, c.End-c.Start), Preset: preset}
 		if style != nil {
-			cp := map[string]any{}
-			for k, v := range style {
-				cp[k] = v
-			}
-			ov.Style = cp
+			ov.Style = copyAnyMap(style)
+		}
+		if animation != nil {
+			ov.Animation = copyAnyMap(animation)
 		}
 		if box != nil {
 			b := *box
@@ -1676,9 +1711,12 @@ func opStyleSubtitles(doc *Document, op Op) error {
 	if !ok {
 		return errors.New("style_subtitles needs a style object")
 	}
+	if err := ValidateTextStyle(style, "style_subtitles.style"); err != nil {
+		return err
+	}
 	preset := ""
 	if p, ok := opString(op, "preset"); ok {
-		if !textPresets[p] {
+		if !isTextPresetName(p) {
 			return fmt.Errorf("unknown subtitle preset %q", p)
 		}
 		preset = p
@@ -1998,4 +2036,12 @@ func opRemoveClipMarker(doc *Document, op Op) error {
 	}
 	clip.Markers = kept
 	return nil
+}
+
+func copyAnyMap(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }

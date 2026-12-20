@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 )
 
 // CheckIssue is one problem found by CheckFile.
@@ -97,6 +98,26 @@ func CheckFile(arg string) *CheckReport {
 	for _, m := range doc.Masks {
 		if !clipIDs[m.ClipID] {
 			addIssue("error", "mask-clip-missing", fmt.Sprintf("mask %s points at clip %s, which does not exist", m.ID, m.ClipID))
+		}
+	}
+	checkFont := func(where string, style map[string]any) {
+		raw, _ := style["fontFamily"].(string)
+		if strings.TrimSpace(raw) == "" {
+			return
+		}
+		if IsRestrictedFontFamily(raw) {
+			addIssue("error", "restricted-font", where+": "+RestrictedFontError(raw))
+			return
+		}
+		if ProjectFontIDOf(raw) == "" {
+			addIssue("error", "bad-font-family", where+": "+ProjectFontError(raw))
+		}
+	}
+	for ti, track := range doc.Tracks {
+		checkFont(fmt.Sprintf("track %d (%s)", ti, track.ID), track.Style)
+		for oi, ov := range track.Overlays {
+			checkFont(fmt.Sprintf("overlay %s", ov.ID), ov.Style)
+			_ = oi
 		}
 	}
 	return report

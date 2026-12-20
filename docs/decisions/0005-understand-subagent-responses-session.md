@@ -1,6 +1,11 @@
-# 0005 — High-level understanding carries a Responses session and a bounded media-inspection loop
+# 0005 — High-level understanding: vivat's own session layer + a bounded media-inspection loop
 
 Status: **planned** (todo, 2026-12-20) — design agreed, not implemented yet.
+
+Revision: 2026-12-20 — the earlier draft proposed passing upstream Responses API schema
+(`previous_response_id`, `store`, `tools`, output items) through for OpenAI/Ark Responses
+protocols. That is rejected: vivat is **not a gateway**, and it does not expose URL
+inputs. See "Why no upstream passthrough" below.
 
 ## Context
 
@@ -20,51 +25,73 @@ So the understanding subagent needs to **hold the conversation context itself** 
 main agent keeps a short session id, not the media — and it needs a *little* agency to
 decide what to inspect next.
 
+## Why no upstream passthrough
+
+Responses-API passthrough (forwarding `previous_response_id`, `store`, `tools`, raw
+`input` items, `output[]` items and upstream error objects) was considered and rejected:
+
+- **vivat is not a gateway.** It exposes its own normalized contract: inputs are text +
+  `asset:<id>` references (never URLs), outputs are text / reasoning / assets / usage,
+  errors are vivat's error envelope. A passthrough field would be a second, drifting
+  schema — another description of the upstream API to maintain.
+- **The input side is already vivat's own Files API.** Every media reference is
+  materialized by vivat (upload cache, Gemini Files flow, DashScope temp storage …).
+  There is no `image_url` / `file_id` / `video_url` in vivat's input vocabulary, so
+  forwarding upstream input items cannot apply.
+- **Errors cannot be passed through** — they are normalized (HTTP status → vivat error
+  code/message). A passthrough that promises upstream semantics on input but cannot
+  faithfully return upstream errors is not a contract.
+- **Server-side tool calls** (`web_search`, `code_interpreter`, …) produce output items
+  vivat's result shape does not carry; exposing the tools would promise something the
+  output cannot return.
+
+Therefore upstream Responses features are **not** part of vivat's surface. Every
+protocol — including Responses-shaped ones (OpenAI Responses, `volcengine-ark-responses`)
+— is treated as a target protocol that vivat *converts to* each turn.
+
 ## Decision
 
 Two layers, both opt-in and scoped to high-level understanding tools. Atomic tools
 (`vivat gen text`, `vivat gen image|video|audio|transcription`, `vivat timeline …`)
 stay **stateless**.
 
-### 1. Session layer — Responses semantics (`internal/responses`)
+### 1. Session layer — vivat's own response records
 
-Every turn is a response record: `resp_…`, parent, provider/model/protocol, **media
-handles** (`asset:<id>` plus the resolved `file.uri` / `file_id` / `oss://` /
-`cachedContent`), `items` (input_text, input_image, function_call,
-function_call_output, reasoning, output), usage, timestamps, tenant scope. Records
-store references only — never bytes.
+Every turn is a response record owned by vivat: `resp_…`, parent, provider / model /
+protocol, **media handles** (`asset:<id>` plus the resolved `file.uri` / `file_id` /
+`oss://` / `cachedContent`), canonical `items` (text, media references, function call,
+function result — in vivat's normalized shape), normalized usage, timestamps, tenant
+scope. Records store references only — never bytes.
 
-- **Upstream speaks Responses** (OpenAI `openai-response`, `volcengine-ark-responses`):
-  pass `previous_response_id` / `store` through. The provider replays history,
-  reasoning items and server-side tool-call items (`web_search_call`, …). Locally we
-  only keep the `resp_… ↔ provider response id` mapping and the media handles.
-- **Upstream does not speak Responses** (DeepSeek / Kimi / Qwen / MiniMax chat,
-  Claude Messages, Gemini generateContent): the local record reconstructs the history
-  each turn and converts it to the protocol's message format. Media handles come from
-  `uploadcache` (ADR 0004), so the same `file.uri` / `file_id` is reused and the request
-  prefix stays stable (prefix-cache hits). Long Gemini contexts may additionally use
-  `cachedContent`.
-- TTLs follow the upstream media handles (Gemini Files 48 h, Ark 7 d). Scopes are
+- **Canonical history is always local.** Each turn vivat rebuilds the request from its
+  own canonical history and converts it to the target protocol's message/tool format
+  (chat-completions messages, Claude messages, Gemini contents, OpenAI/Ark Responses
+  `input` arrays). Upstream `previous_response_id` / `store` are *not* relied on; the
+  local record is the source of truth, so any protocol can continue any session and
+  state can never drift from what vivat recorded.
+- **Media never re-uploaded across turns.** Media references resolve through
+  `uploadcache` (ADR 0004): the same `file.uri` / `file_id` / `oss://` is reused while it
+  is fresh, so the request prefix stays stable and provider-side automatic prefix
+  caching can hit. Long Gemini contexts may additionally use `cachedContent`.
+- **TTLs follow the upstream media handles** (Gemini Files 48 h, Ark 7 d). Scopes are
   tenant-isolated by credential fingerprint (ADR 0004): rotating a key starts a fresh
-  scope and handles are re-materialized. Missing/expired `previous_response_id` is a
-  clear error, never a silent context drop. `store: false` returns no id.
-- Surfaces: `vivat gen text --previous-response-id resp_… [--store]` and
-  `vivat responses list|show|rm`; the JSON envelope returns `response_id` and (when the
-  upstream provides one) `providerResponseId` plus opaque `outputItems`; MCP
-  `vivat_generate` accepts and returns the same.
-- Prerequisite fixes: `openai-response` must pass through `previous_response_id`,
-  `store`, `include`, `reasoning`, `prompt_cache_key`, `truncation`, built-in `tools`
-  (not only `function`), and return `id` / `status` / full `output[]` items / usage;
-  `volcengine-ark-responses` gets `previous_response_id` / `store` / `caching`
-  passthrough and the response `id`.
+  scope and handles are re-materialized. A missing/expired `previous_response_id` is a
+  clear error, never a silent context drop. `--no-store` returns no id.
+- **Errors are normalized** like every other vivat call (HTTP error / protocol error →
+  vivat error envelope, stable exit codes). Upstream error objects never surface.
+- Surfaces: `vivat gen text --previous-response-id resp_… [--no-store]` and
+  `vivat responses list|show|rm`; JSON envelopes return `response_id` (vivat's own;
+  upstream response ids are never exposed) plus the usual `text` / `reasoning` / `usage` /
+  `assets`; MCP `vivat_generate` accepts and returns the same.
 
 ### 2. High-level tool — `vivat understand` (+ MCP `vivat_understand`)
 
 Input: `asset:<id>` (video / audio / image) + prompt. Output: text + `response_id` (+
-any assets produced along the way). A follow-up passes
-`--previous-response-id resp_…` and does **not** resend the media.
+any assets produced along the way). A follow-up passes `--previous-response-id resp_…`
+and does **not** resend the media.
 
-Inside, a bounded Responses function-calling loop with a fixed, cheap, local toolset:
+Inside, a bounded tool loop over vivat's own call shape (not upstream Responses
+function calling): the model is offered a small, fixed, local toolset —
 
 | tool | what it does |
 |---|---|
@@ -72,11 +99,13 @@ Inside, a bounded Responses function-calling loop with a fixed, cheap, local too
 | `storyboard(every, columns)` | contact sheet of the video |
 | `transcribe()` | speech-to-text of the audio track |
 
-The VL model decides what to look at; vivat executes locally and returns the result
-as a tool output (only the subagent's model ever sees the frames). The loop stops at
-the final answer, a step budget (about 4–6 rounds) or an error. Every call and
-observation is recorded in the session so the next question can refer to "that frame
-from second 3".
+vivat translates the tool definitions and the model's tool-call / tool-result items to
+each protocol's function-calling format (chat `tools` + `tool_calls`, Gemini
+`functionDeclarations` + `functionCall`/`functionResponse`, Responses `function_call` /
+`function_call_output`), executes the tools locally, feeds results back (as assets the
+VL model can view in its next request), and stops at the final answer, a step budget
+(about 4–6 rounds) or an error. Every call and observation is recorded in the session so
+the next question can refer to "that frame from second 3".
 
 The MCP tool is capability-gated on the browser (frame tools need Chromium, like
 `vivat_timeline`); the main agent always receives text and references only — ADR 0002
@@ -88,28 +117,32 @@ stands.
   tools, no autonomy beyond inspecting the given asset.
 - The main agent stays the brain: it decides when to ask, what to ask next, and what to
   do with the answer.
-- State is opt-in, disposable and reference-only (no media bytes on disk in the store);
-  deleting `$VIVAT_HOME/responses/` loses conversation history, not assets.
-- Server-side tool calls (web search, code interpreter) happen inside the upstream
-  provider behind a Responses passthrough; vivat does not execute them and preserves
-  their output items verbatim.
+- State is opt-in, disposable and reference-only (no media bytes in the store); deleting
+  `$VIVAT_HOME/responses/` loses conversation history, not assets.
+- No upstream schema passthrough: no `previous_response_id` / `store` / server-side
+  `tools` / raw `output[]` items / upstream errors in vivat's contract; protocol
+  differences are converted by vivat.
 
 ## Phases
 
-1. Session layer: `internal/responses` store, `gen text --previous-response-id/--store`,
-   native passthrough fields for `openai-response` and `volcengine-ark-responses`,
-   `response_id` in CLI/MCP/API envelopes, e2e tests with fake upstreams.
+1. Session layer: `internal/responses` store (vivat's own records), `gen text
+   --previous-response-id / --no-store`, canonical history → protocol conversion for
+   every text protocol (including Responses-shaped ones), `response_id` in CLI / MCP /
+   API envelopes, e2e tests with fake upstreams (multi-turn rebuilt from local history;
+   media handles reused through `uploadcache`).
 2. `vivat understand` single-turn wrapper: media pre-analysis (duration, storyboard,
    transcript) + model answer, returns text + `response_id`.
-3. Bounded function-call loop (`snapshot` / `storyboard` / `transcribe` executors) and
-   the MCP `vivat_understand` tool (packs, browser gating), with continuation tests.
+3. Bounded tool loop (`snapshot` / `storyboard` / `transcribe` executors + protocol
+   function-calling conversion) and the MCP `vivat_understand` tool (packs, browser
+   gating), with continuation tests.
 
 ## Acceptance
 
-- `vivat gen text` accepts `--previous-response-id`, returns `response_id`; native
-  Responses upstreams receive `previous_response_id`/`store` and their output items are
-  preserved; non-Responses upstreams rebuild history locally and reuse media handles
-  without re-uploading.
+- `vivat gen text` accepts `--previous-response-id`, returns vivat's own `response_id`;
+  the next turn is rebuilt from local canonical history and converted to the target
+  protocol (no upstream `previous_response_id` / `store` / raw items are required or
+  surfaced); media handles are reused through `uploadcache` without re-uploading.
+- Upstream errors are normalized to vivat's error envelope.
 - `vivat understand` answers questions about an asset, may call the local media tools
   within budget, returns text + `response_id`; a follow-up with the id does not resend
   the media; MCP returns text + references only (no image/bytes blocks).

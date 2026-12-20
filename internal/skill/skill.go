@@ -25,7 +25,7 @@ Version: %s
 
 ## Core rules
 
-- **Assets are the currency.** Every generated result is stored locally and returned as «asset_<sha…>». Pass assets to later calls as «asset:<id>» — never paste URLs, base64 blobs, or file bytes into prompts or tool arguments.
+- **Assets are the currency.** Every generated result is stored locally and returned as «asset_<sha…>». Pass assets to later calls as «asset:<id>» — never paste URLs, base64 blobs, or file bytes into prompts or tool arguments. The bare id printed by the dashboard / «vivat asset list» («asset_ab12cd34ef56») is accepted too, wherever a reference is expected: CLI «--ref» / «--video-ref» / «--audio-ref», MCP «image_refs» / «video_refs» / «audio_refs», WebUI image refs, timeline clip «src».
 - **Import local files with «vivat asset add <file>»** (content-addressed, same bytes → same id; the WebUI Assets page and «POST /api/assets» do the same).
 - **Model identity is «<provider>/<model>»** (e.g. «ark-main/seedream-5-lite»). A bare model name only works when unambiguous.
 - **Secrets stay out of arguments.** Prefer «--key-env <VAR>» (or MCP «key_env») over a literal key; vivat never echoes keys.
@@ -68,6 +68,23 @@ It prints a WebUI URL carrying «?token=…»; «/api/*» (except «/api/health�
 (token file: «$VIVAT_HOME/serve-token»; override with «--token» / «VIVAT_SERVE_TOKEN»;
 «--no-auth» disables it). Cross-origin browser requests and non-loopback «Host» headers
 are refused.
+
+WebUI pages and how they use the asset library:
+
+- **Overview** — daemon status. **Config** — redacted config + tool catalog.
+- **Assets** — browse the library and **upload files** (file picker → «POST /api/assets»,
+  multipart bytes from the browser or JSON «{"path": …}» for a file on this machine; content
+  addressed and deduplicated).
+- **Generate** — the form's image refs accept a path, a URL, «asset:<id>» or a bare
+  «asset_<id>». Below the image refs there is an **image asset picker** (image assets from
+  the library) with **«+ add as image ref»**, which appends «asset:<id>» to the list — so a
+  picture uploaded on the Assets page (or produced by an earlier generation) is used as a
+  reference without typing ids by hand. «dry run» previews the plan.
+- **Tasks** — generation jobs. **Timeline** — load a timeline directory, scrub + snapshot,
+  storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
+
+Every WebUI action is the same API the CLI uses («/api/assets», «/api/generate»,
+«/api/timeline/*»), so anything visible in the dashboard is scriptable.
 
 **Reference media transport.** Each media kind (image / video / audio) reaches a provider one of three ways:
 «upload» — the protocol declares a native Files API / asset library (its manifest has an

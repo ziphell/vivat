@@ -26,6 +26,14 @@ vivat pack       capability packs (tool subset + skills + model defaults)
 
 v1 is **local-first and single-user (BYOK)**: providers are direct API keys, assets live in `~/.vivat`, object storage is optional.
 
+### WebUI (`vivat serve`)
+
+Overview · Generate · Assets · Tasks · Timeline · Config — every page calls the same `/api/*` the CLI uses.
+
+- **Assets**: browse the content-addressed library and upload files (browser file picker → `POST /api/assets`, or a local path via JSON).
+- **Generate**: prompt/model form with **dry run**; the image refs list accepts a local path, a URL, `asset:<id>` or the bare `asset_<id>` shown on asset cards, and an **image asset picker** ("+ add as image ref") appends `asset:<id>` for you.
+- **Timeline**: load a timeline directory, scrub + snapshot, storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
+
 ## Repository layout
 
 ```

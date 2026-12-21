@@ -14,7 +14,7 @@ Creators and coding agents work with a growing list of media providers — Volce
 
 vivat's position: **the CLI is the interface, and the local asset library is the authority.**
 
-- **One manifest per API.** `internal/manifests` holds 123 protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code.
+- **One manifest per API.** `internal/manifests` holds 123 bundled protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code. Third-party agents can extend protocols at runtime: `vivat plugin init|validate|pack|add` creates a `.yingce-plugin` and installs it under `$VIVAT_HOME/plugins`, which is scanned on every command (no vivat upgrade needed).
 - **Local-first, BYOK.** Provider keys live in `~/.vivat/config.json`; there is no vivat account and no relay. Object storage (Aliyun OSS / Tencent COS / Qiniu / Volcengine TOS / S3) is optional — only used when a protocol needs a public URL or you call `vivat asset url`.
 - **Everything is an asset.** Inputs and outputs are content-addressed under `~/.vivat` and referenced by id; background jobs remember their remote task id and can be resumed after a restart.
 - **Agent-native.** Every command speaks `--json` with stable exit codes. `vivat mcp` serves 8 fixed tools over stdio; `vivat skill install` drops a SKILL.md into your agent.
@@ -23,7 +23,7 @@ vivat's position: **the CLI is the interface, and the local asset library is the
 
 The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
 
-> **Status: preview (`0.1.0-dev.x`)** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, MCP and WebUI are in. The preview is published on the `next` channel (npm `vivat-cli@next` or the installers below); `stable` follows at 0.1.0. Deferred items (WebUI NLE, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
+> **Status: `0.1.1`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, MCP and WebUI are in. Deferred items (WebUI NLE, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
 
 ```bash
 vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite
@@ -31,6 +31,12 @@ vivat models list
 vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --json
 vivat task list
 vivat asset get asset_… --out out.png
+
+# extend protocols at runtime (no upgrade): scaffold -> validate -> pack -> add
+vivat plugin init my-provider --capability text
+vivat plugin validate my-provider
+vivat plugin pack my-provider --out my-provider.yingce-plugin
+vivat plugin add my-provider.yingce-plugin
 ```
 
 ## Product shape
@@ -52,7 +58,7 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 
 | Area | Commands |
 | --- | --- |
-| Providers & protocols | `provider add/list/show/test/remove`, `protocol list/show`, `models list`, `voices` |
+| Providers & protocols | `provider add/list/show/test/remove`, `protocol list/show`, `plugin init/validate/pack/add/list/remove/dir`, `models list`, `voices` |
 | Generate | `gen image\|video\|audio\|transcription\|text` (+ video dubbing via `--video-ref` / `--srt-ref`; `--background` returns a job id), `task list/show/wait/resume/cancel` |
 | Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/sheet/audio/beats` |
 | Local media | `image info/resize/thumbnail/crop/rotate/convert` |

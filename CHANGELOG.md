@@ -1,7 +1,25 @@
-# Changelog
+## 0.1.1 (2026-12-21)
 
-## Unreleased
-
+- Runtime protocol plugins + CLI authoring:
+  - `internal/manifests` now merges bundled manifests with `$VIVAT_HOME/plugins` on
+    every lookup: `<id>/manifest.json` directories and loose `.yingce-plugin` packages /
+    `.json` manifests are scanned; a runtime plugin with the same id overrides a bundled
+    one, and unreadable entries report per-plugin errors in `protocol list` / `plugin list`
+    / doctor. All consumers (provider add/test, gen, MCP, server protocol catalog,
+    `DefaultBaseURL`) see runtime plugins automatically.
+  - New `vivat plugin` CLI: `init` (scaffold text/image/video/audio declarative manifest +
+    README + docs), `validate` (package / manifest / source dir; validates package structure,
+    manifest schema and declarative provider loading; `--json`), `pack` (build
+    `.yingce-plugin` zip), `add`/`import` (validate and install into `$VIVAT_HOME/plugins`,
+    rejecting `host:`/non-declarative backends), `list`, `remove`, `dir`.
+  - Manifest providers now decode host-side metadata fields `referenceInputs` and
+    `audioOperations`; `vivat protocol show` surfaces them (alongside `source` on show/list).
+  - `--provider <p> --model <vendor>/<model>` no longer splits `--model` on `/`; without
+    `--provider`, a leading segment only names a provider when it is configured, otherwise
+    the full string is matched against configured model lists (MaaS-style namespaced ids).
+  - Verified `.yingce-plugin` compatibility with 影策/open-ai-canvas packages (same
+    `yingce.plugin/v2` container and declarative provider shape; `$max` is supported by the
+    expression evaluator).
 - CLI distribution + self-update on vivat-ai.com (ADR 0007):
   - `internal/update`: channel manifests (`update/<channel>.json`), semver compare with
     prereleases, size + SHA-256 verified download, atomic in-place replace (Windows renames

@@ -112,6 +112,12 @@ func LoadAdapter(protocolID string, capability protocol.Capability) (protocol.Ad
 	}
 	var lastErr error
 	for _, m := range list {
+		if m.Error != "" {
+			if m.ID == protocolID {
+				return nil, fmt.Errorf("protocol %q failed to load: %s", protocolID, m.Error)
+			}
+			continue
+		}
 		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
 		if err != nil {
 			if m.ID == protocolID {
@@ -171,14 +177,16 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 			modelFlag = strings.TrimSpace(alias)
 		}
 	}
-	if strings.Contains(modelFlag, "/") {
+	// When --provider is explicit, --model is the provider's model id verbatim;
+	// gateway model ids commonly contain "/" (e.g. "volcengine/doubao-seed-1-6").
+	// Without --provider, a leading "<id>/" names a provider only when that
+	// provider is configured; otherwise the whole string is tried as a model id.
+	if providerFlag == "" && strings.Contains(modelFlag, "/") {
 		parts := strings.SplitN(modelFlag, "/", 2)
-		if providerFlag == "" {
+		if _, ok := cfg.Providers[parts[0]]; ok {
 			providerFlag = parts[0]
-		} else if providerFlag != parts[0] {
-			return "", "", fmt.Errorf("model %q names provider %q but --provider is %q", modelFlag, parts[0], providerFlag)
+			modelFlag = parts[1]
 		}
-		modelFlag = parts[1]
 	}
 	if providerFlag == "" {
 		if def := strings.TrimSpace(cfg.Models.Defaults[string(capability)]); def != "" {

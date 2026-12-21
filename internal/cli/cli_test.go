@@ -35,6 +35,7 @@ func TestVersionJSON(t *testing.T) {
 }
 
 func TestProtocolListJSON(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
 	var out, errb bytes.Buffer
 	if code := run([]string{"protocol", "list", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
@@ -66,6 +67,7 @@ func TestProtocolListJSON(t *testing.T) {
 }
 
 func TestProtocolShowJSON(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
 	var out, errb bytes.Buffer
 	if code := run([]string{"protocol", "show", "wenew-h3-video", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())

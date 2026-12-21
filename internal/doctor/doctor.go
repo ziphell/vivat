@@ -89,6 +89,10 @@ func loadManifests() (plugins, providers, failures int) {
 	}
 	for _, m := range list {
 		plugins++
+		if m.Error != "" {
+			failures++
+			continue
+		}
 		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
 		if err != nil {
 			failures++

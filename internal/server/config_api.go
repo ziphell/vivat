@@ -513,6 +513,12 @@ func handleProtocols(w http.ResponseWriter, r *http.Request) {
 	items := make([]protocolSummary, 0, len(list))
 	for _, m := range list {
 		item := protocolSummary{ID: m.ID, Status: "ok"}
+		if m.Error != "" {
+			item.Status = "error"
+			item.Error = m.Error
+			items = append(items, item)
+			continue
+		}
 		adapters, lerr := protocol.LoadInstalledProviders(m.Data, nil)
 		if lerr != nil {
 			item.Status = "error"

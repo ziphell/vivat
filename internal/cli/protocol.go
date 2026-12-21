@@ -20,6 +20,7 @@ type protocolItem struct {
 	Providers         []string `json:"providers,omitempty"`
 	Status            string   `json:"status"`
 	Error             string   `json:"error,omitempty"`
+	Source            string   `json:"source,omitempty"`
 }
 
 // loadBundledProtocols parses every embedded manifest into its adapters.
@@ -30,7 +31,14 @@ func loadBundledProtocols() (items []protocolItem, totalProviders int, failures 
 	}
 	items = make([]protocolItem, 0, len(list))
 	for _, m := range list {
-		item := protocolItem{ID: m.ID, Status: "ok"}
+		item := protocolItem{ID: m.ID, Status: "ok", Source: m.Source}
+		if m.Error != "" {
+			item.Status = "error"
+			item.Error = m.Error
+			failures++
+			items = append(items, item)
+			continue
+		}
 		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
 		if err != nil {
 			item.Status = "error"
@@ -131,9 +139,16 @@ func protocolShow(e *env, id string, asJSON bool) int {
 			break
 		}
 	}
+	if found != nil && found.Error != "" {
+		fmt.Fprintf(e.err, "protocol %q failed to load: %s\n", id, found.Error)
+		return ExitError
+	}
 	if found == nil {
 		// fall back to matching a provider id inside the manifests
 		for i := range list {
+			if list[i].Error != "" {
+				continue
+			}
 			adapters, err := protocol.LoadInstalledProviders(list[i].Data, nil)
 			if err != nil {
 				continue
@@ -168,6 +183,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		UploadKinds        []string                  `json:"uploadKinds,omitempty"`
 		MediaTransports    map[string]string         `json:"mediaTransports,omitempty"`
 		Kind               string                    `json:"kind,omitempty"`
+		ReferenceInputs    []string                  `json:"referenceInputs,omitempty"`
+		AudioOperations    []string                  `json:"audioOperations,omitempty"`
 		Parameters         []protocol.Parameter      `json:"parameters,omitempty"`
 		ImageParameters    []protocol.ImageParameter `json:"imageParameters,omitempty"`
 		DocumentationBytes int                       `json:"documentationBytes"`
@@ -185,6 +202,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 			UploadKinds:        md.UploadKinds(),
 			MediaTransports:    md.DefaultMediaTransports(),
 			Kind:               string(md.Kind),
+			ReferenceInputs:    md.ReferenceInputs,
+			AudioOperations:    md.AudioOperations,
 			Parameters:         md.Parameters,
 			ImageParameters:    md.ImageParameters,
 			DocumentationBytes: len(md.Documentation),
@@ -193,6 +212,7 @@ func protocolShow(e *env, id string, asJSON bool) int {
 	if asJSON {
 		if err := writeJSON(e.out, "vivat.cli-protocol-show@1", map[string]any{
 			"id":        found.ID,
+			"source":    found.Source,
 			"providers": views,
 		}); err != nil {
 			fmt.Fprintln(e.err, err)
@@ -206,6 +226,12 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		fmt.Fprintf(e.out, "  requiresPublicUrl: %v\n", v.RequiresPublicURL)
 		if len(v.UploadKinds) > 0 {
 			fmt.Fprintf(e.out, "  uploadKinds (native Files API / asset library): %s\n", strings.Join(v.UploadKinds, ","))
+		}
+		if len(v.ReferenceInputs) > 0 {
+			fmt.Fprintf(e.out, "  referenceInputs: %s\n", strings.Join(v.ReferenceInputs, ","))
+		}
+		if len(v.AudioOperations) > 0 {
+			fmt.Fprintf(e.out, "  audioOperations: %s\n", strings.Join(v.AudioOperations, ","))
 		}
 		if len(v.MediaTransports) > 0 {
 			parts := make([]string, 0, len(v.MediaTransports))

@@ -82,7 +82,7 @@ func TestStreamedJSONAudioCreateResultRejectsBusinessError(t *testing.T) {
 }
 
 func TestDoubaoSeedAudioCreateUsesTextPromptWithoutResourceHeader(t *testing.T) {
-	manifest, err := os.ReadFile("../../plugin-packages/doubao-streaming-tts/manifest.json")
+	manifest, err := os.ReadFile("../../plugin-packages/doubao-seed-audio-1-0/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,13 +101,16 @@ func TestDoubaoSeedAudioCreateUsesTextPromptWithoutResourceHeader(t *testing.T) 
 		t.Fatalf("seed-audio create must not send a TTS resource header: %#v", spec.Headers)
 	}
 	body := spec.Body.(map[string]any)
-	if body["model"] != "seed-audio-1.0" || body["text_prompt"] != "你好" || body["audio_mode"] != "tts" || body["references"] != nil {
+	if body["model"] != "seed-audio-1.0" || body["text_prompt"] != "你好" || body["references"] != nil {
 		t.Fatalf("text-only body = %#v", body)
+	}
+	if _, ok := body["audio_mode"]; ok {
+		t.Fatalf("seed-audio create must not send audio_mode: %#v", body)
 	}
 }
 
 func TestDoubaoSeedAudioCreateSendsReferenceAudioAndImage(t *testing.T) {
-	manifest, err := os.ReadFile("../../plugin-packages/doubao-streaming-tts/manifest.json")
+	manifest, err := os.ReadFile("../../plugin-packages/doubao-seed-audio-1-0/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,8 +435,8 @@ func TestStreamedJSONLTTSErrorEventFails(t *testing.T) {
 	}
 }
 
-func TestDoubaoSeedAudioMapsModeAndReferenceCount(t *testing.T) {
-	manifest, err := os.ReadFile("../../plugin-packages/doubao-streaming-tts/manifest.json")
+func TestDoubaoSeedAudioMapsReferenceCountWithoutAudioMode(t *testing.T) {
+	manifest, err := os.ReadFile("../../plugin-packages/doubao-seed-audio-1-0/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,8 +454,8 @@ func TestDoubaoSeedAudioMapsModeAndReferenceCount(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := spec.Body.(map[string]any)
-	if body["audio_mode"] != "unified_edit" {
-		t.Fatalf("audio_mode = %#v", body["audio_mode"])
+	if _, ok := body["audio_mode"]; ok {
+		t.Fatalf("seed-audio create must not send audio_mode: %#v", body)
 	}
 	references, ok := body["references"].([]any)
 	if !ok || len(references) != 1 || references[0].(map[string]any)["audio_data"] != "YXVkaW8=" {

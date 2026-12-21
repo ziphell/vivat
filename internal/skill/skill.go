@@ -27,7 +27,7 @@ Version: %s
 
 - **Assets are the currency.** Every generated result is stored locally and returned as «asset_<sha…>». Pass assets to later calls as «asset:<id>» — never paste URLs, base64 blobs, or file bytes into prompts or tool arguments. The bare id printed by the dashboard / «vivat asset list» («asset_ab12cd34ef56») is accepted too, wherever a reference is expected: CLI «--ref» / «--video-ref» / «--audio-ref», MCP «image_refs» / «video_refs» / «audio_refs», WebUI image refs, timeline clip «src».
 - **Import local files with «vivat asset add <file>»** (content-addressed, same bytes → same id; the WebUI Assets page and «POST /api/assets» do the same).
-- **Model identity is «<provider>/<model>»** (e.g. «ark-main/seedream-5-lite»). A bare model name only works when unambiguous.
+- **Model identity is «<provider>/<model>»** (e.g. «ark-main/seedream-5-lite»). With an explicit «--provider», «--model» is the provider's model id verbatim (slashes allowed, e.g. gateway ids like «volcengine/doubao-seed-1-6»). A bare model name only works when unambiguous.
 - **Secrets stay out of arguments.** Prefer «--key-env <VAR>» (or MCP «key_env») over a literal key; vivat never echoes keys.
 - **Dry-run first when guessing.** «vivat gen … --dry-run» prints the planned request (URL, summarized body) without sending anything.
 
@@ -37,6 +37,9 @@ Version: %s
 vivat status                                   # what is configured
 vivat provider add ark-main --protocol volcengine-ark-video --key-env ARK_API_KEY --model seedream-5-lite
 vivat provider test ark-main                   # protocol / credential / baseUrl checks
+vivat plugin init my-provider --capability text  # scaffold a declarative protocol plugin source
+vivat plugin validate my-provider && vivat plugin pack my-provider --out my-provider.yingce-plugin
+vivat plugin add my-provider.yingce-plugin     # installs to $VIVAT_HOME/plugins (auto-loaded; no upgrade)
 vivat models list --json                       # configured models: <provider>/<model>
 vivat voices list --family tts-3.0 --search 中文   # preset Doubao voice ids (aliases: 2.0, 3.0, seed-audio-1.5; --json)
 

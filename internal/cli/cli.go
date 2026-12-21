@@ -56,6 +56,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdSkill(e, args[1:])
 	case "protocol":
 		return cmdProtocol(e, args[1:])
+	case "plugin":
+		return cmdPlugin(e, args[1:])
 	case "provider":
 		return cmdProvider(e, args[1:])
 	case "config":
@@ -117,7 +119,8 @@ Core commands:
   init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider
   config show|get|set|path  Inspect or edit the redacted local config
   skill print|install       Print/install the vivat SKILL.md for coding agents
-  protocol list|show <id>   Inspect bundled generation protocols
+  protocol list|show <id>   Inspect generation protocols (bundled + $VIVAT_HOME/plugins)
+  plugin list|add|remove    Manage runtime protocol plugins (add a .yingce-plugin or manifest.json; auto-loaded from $VIVAT_HOME/plugins)
   provider add|list|show|test|remove   Configure BYOK providers ("channels")
   config show [--json]      Show the redacted local config
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)

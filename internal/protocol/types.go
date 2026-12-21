@@ -235,6 +235,10 @@ type Metadata struct {
 	// MediaTransports holds per-kind transport defaults declared by the
 	// manifest (see DefaultMediaTransport).
 	MediaTransports map[string]string `json:"-"`
+	// ReferenceInputs / AudioOperations are provider capability metadata
+	// declared by the manifest and surfaced by protocol inspection.
+	ReferenceInputs []string `json:"referenceInputs,omitempty"`
+	AudioOperations []string `json:"audioOperations,omitempty"`
 	// Upload declares the protocol's native upload step (Files API / asset
 	// library): kinds it applies to and how to call it. See transport.go.
 	Upload *ManifestUpload `json:"-"`
@@ -431,7 +435,13 @@ type ManifestProvider struct {
 	// MediaTransports overrides the default transport per media kind (e.g.
 	// {"video": "url"} when only video must be a public URL while audio and
 	// images may stay inline).
-	MediaTransports  map[string]string      `json:"mediaTransports,omitempty"`
+	MediaTransports map[string]string `json:"mediaTransports,omitempty"`
+	// ReferenceInputs lists the reference media kinds the protocol can actually
+	// send (image / video / audio). Host-side capability metadata only.
+	ReferenceInputs []string `json:"referenceInputs,omitempty"`
+	// AudioOperations lists audio-specific operations the protocol supports
+	// (separate / dubbing / reference_video). Host-side capability metadata only.
+	AudioOperations  []string               `json:"audioOperations,omitempty"`
 	DetachedPolling  bool                   `json:"detachedPolling,omitempty"`
 	IdempotentCreate bool                   `json:"idempotentCreate,omitempty"`
 	Auth             ManifestAuth           `json:"auth,omitempty"`

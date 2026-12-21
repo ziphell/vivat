@@ -634,6 +634,9 @@ func mcpProtocolExists(id string) bool {
 		if m.ID == id {
 			return true
 		}
+		if m.Error != "" {
+			continue
+		}
 		var shape struct {
 			Contributes struct {
 				Providers []providerShape `json:"providers"`

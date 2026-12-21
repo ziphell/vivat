@@ -1,5 +1,5 @@
 {
-  "name": "@ziphell/vivat",
+  "name": "vivat-cli",
   "version": "0.1.0-dev",
   "description": "vivat — agent-native multimodal generation, asset library, timeline editing and MCP server (single Go binary + system Chromium)",
   "license": "MIT",

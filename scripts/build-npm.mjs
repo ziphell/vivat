@@ -81,8 +81,9 @@ for (const entry of fs.readdirSync(dist)) {
 const platformTemplate = fs.readFileSync(path.join(root, 'npm', 'platform.package.json'), 'utf8');
 
 for (const t of targets) {
+  const dirName = `vivat-${t.platform}`;
   const pkgName = `vivat-${t.platform}`;
-  const outDir = path.join(dist, pkgName);
+  const outDir = path.join(dist, dirName);
   const binDir = path.join(outDir, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
   const outBin = path.join(binDir, t.exe);
@@ -152,13 +153,13 @@ if (fs.existsSync(readme)) {
   fs.copyFileSync(readme, path.join(mainOut, 'README.md'));
 }
 
-const names = targets.map((t) => `vivat-${t.platform}`);
+const names = targets.map((t) => ({ dir: `vivat-${t.platform}`, pkg: `vivat-${t.platform}` }));
 console.log(`\nbuilt npm packages in ${path.relative(root, dist)} (version ${version}):`);
-console.log(`  platform: ${names.join(', ')}`);
-console.log(`  main:     vivat`);
+console.log(`  platform: ${names.map((n) => n.pkg).join(', ')}`);
+console.log(`  main:     vivat-cli`);
 console.log('\nPublish (platform packages first, then main; use --tag next for prereleases):');
-for (const name of names) {
-  console.log(`  (cd ${path.relative(root, path.join(dist, name))} && npm publish --access public --tag ${publishTag})`);
+for (const n of names) {
+  console.log(`  (cd ${path.relative(root, path.join(dist, n.dir))} && npm publish --access public --tag ${publishTag})`);
 }
 console.log(`  (cd ${path.relative(root, mainOut)} && npm publish --access public --tag ${publishTag})`);
 console.log('\nSee npm/README.md for the full checklist.');

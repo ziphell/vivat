@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- MCP: removed the unused resources surface — `initialize` now advertises only `tools`, and
+  `resources/list` / `resources/read` (`vivat://assets/<id>`) are gone. Asset metadata/paths stay
+  available through `vivat_asset` and `resource_link` (`file://`) content blocks in tool results.
+
 - Timeline tool surface, second batch (completes the Craft timeline_tool ops):
   - `internal/timeline/probe.go`: Go container probe — mp4/mov (mvhd/tkhd/mdhd/hdlr/stsd/stts:
     duration, width, height, fps, frame count, codec, audio), webm/mkv (EBML Info/Tracks),

@@ -269,7 +269,7 @@ that path to tools that read files, or pass «asset:<id>» back to vivat command
 Snapshot and storyboard are the same: text + «resource_link»; their pictures live at
 the linked file — vivat never returns image or file bytes (no «image» blocks, no
 base64) over MCP. To look at a frame, open the linked path with your own image tool.
-MCP «resources/read» on «vivat://assets/<id>» returns only metadata + the local path.
+Asset metadata/paths are available through «vivat_asset» (show / list / url); MCP exposes tools only (no resources surface).
 
 ## Progressive disclosure
 

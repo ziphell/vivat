@@ -61,6 +61,13 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 	if info["name"] != "vivat" {
 		t.Fatalf("serverInfo = %v", info)
 	}
+	caps := init["capabilities"].(map[string]any)
+	if _, ok := caps["tools"]; !ok {
+		t.Fatalf("capabilities missing tools: %v", caps)
+	}
+	if _, ok := caps["resources"]; ok {
+		t.Fatalf("capabilities must not advertise resources: %v", caps)
+	}
 	list := msgs[1]["result"].(map[string]any)["tools"].([]any)
 	wantCore := 6 // vivat_generate, vivat_task, vivat_asset, vivat_models, vivat_voices, vivat_timeline
 	if len(list) != wantCore {

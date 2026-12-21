@@ -10,7 +10,7 @@ func TestMarkdownBackticksAreBalanced(t *testing.T) {
 	if strings.ContainsAny(md, "«»") {
 		t.Fatal("rendered SKILL.md still contains the template's «/» placeholders")
 	}
-	for _, want := range []string{"`vivat_generate`", "`vivat_timeline`", "`--no-auth`", "`vivat serve`", "vivat://assets/<id>"} {
+	for _, want := range []string{"`vivat_generate`", "`vivat_timeline`", "`--no-auth`", "`vivat serve`"} {
 		if !strings.Contains(md, want) {
 			t.Fatalf("rendered SKILL.md lacks %s", want)
 		}

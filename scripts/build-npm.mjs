@@ -67,8 +67,16 @@ try {
 }
 const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 const dist = path.join(root, 'npm', 'dist');
-fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
+// Best-effort clean: a terminal whose cwd is inside one of these folders blocks
+// deleting it on Windows; skip busy entries instead of failing the build.
+for (const entry of fs.readdirSync(dist)) {
+  try {
+    fs.rmSync(path.join(dist, entry), { recursive: true, force: true });
+  } catch (err) {
+    console.warn(`warning: could not remove ${entry} (${err.code || err.message}); continuing`);
+  }
+}
 
 const platformTemplate = fs.readFileSync(path.join(root, 'npm', 'platform.package.json'), 'utf8');
 

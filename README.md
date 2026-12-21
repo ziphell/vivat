@@ -1,8 +1,6 @@
 <p align="center">
-  <img src="site/public/brand/logo-mark.svg" width="96" height="96" alt="vivat logo">
+  <img src="site/public/brand/logo-lockup.svg" width="300" alt="vivat">
 </p>
-
-<h1 align="center">vivat</h1>
 
 <p align="center"><strong>vivat</strong> is the AI video agent CLI — generate, understand and edit media from the terminal, or from an agent through MCP.</p>
 

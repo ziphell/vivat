@@ -4,7 +4,7 @@
 // package whose bin shim resolves the installed platform package.
 //
 // Usage:
-//   node scripts/build-npm.mjs [--version 0.1.0] [--only win32-x64,linux-x64] [--skip-build]
+//   node scripts/build-npm.mjs [--version 0.1.0] [--only win32-x64,linux-x64] [--partial-main] [--skip-build]
 //
 // Output: npm/dist/vivat-<platform>/ and npm/dist/vivat/
 // Publish platform packages first, then the main package (see the printed
@@ -41,6 +41,7 @@ const only = argValue('--only', '')
   .map((s) => s.trim())
   .filter(Boolean);
 const skipBuild = args.includes('--skip-build');
+const partialMain = args.includes('--partial-main');
 const prerelease = version.includes('-');
 const publishTag = prerelease ? 'next' : 'latest';
 
@@ -125,8 +126,16 @@ fs.copyFileSync(path.join(mainSrc, 'bin', 'vivat.js'), path.join(mainOut, 'bin',
 fs.chmodSync(path.join(mainOut, 'bin', 'vivat.js'), 0o755);
 const mainPkg = JSON.parse(fs.readFileSync(path.join(mainSrc, 'package.json'), 'utf8'));
 mainPkg.version = version;
+const builtNames = new Set(targets.map((t) => `vivat-${t.platform}`));
 for (const key of Object.keys(mainPkg.optionalDependencies || {})) {
+  if (partialMain && !builtNames.has(key)) {
+    delete mainPkg.optionalDependencies[key];
+    continue;
+  }
   mainPkg.optionalDependencies[key] = version;
+}
+if (partialMain) {
+  console.log(`partial main package: optionalDependencies limited to ${[...builtNames].join(', ')}`);
 }
 fs.writeFileSync(path.join(mainOut, 'package.json'), JSON.stringify(mainPkg, null, 2) + '\n');
 // README shown on the npm page.

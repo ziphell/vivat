@@ -34,6 +34,23 @@ ldflags so `vivat version --json` reports the published version.
 > tarball. The bundled workflow (`.github/workflows/publish-npm.yml`) runs on
 > `ubuntu-latest`.
 
+### Windows-only preview from Windows
+
+A Windows machine can build and publish the Windows platform packages by itself
+(the `.exe` needs no POSIX executable bit). Use a distinct preview version and
+`--partial-main` so the main package only declares the built Windows platform
+packages (later a full release with all six platforms should use a new version):
+
+```bash
+node scripts/build-npm.mjs --only win32-x64,win32-arm64 --partial-main --version 0.1.0-win-preview.1
+npm login
+(cd npm/dist/vivat-win32-x64 && npm publish --access public --tag next)
+(cd npm/dist/vivat-win32-arm64 && npm publish --access public --tag next)
+(cd npm/dist/vivat && npm publish --access public --tag next)
+```
+
+Install the preview on Windows with `npm install -g vivat@next`.
+
 ## Publish
 
 ```bash

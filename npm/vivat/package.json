@@ -1,0 +1,35 @@
+{
+  "name": "vivat",
+  "version": "0.1.0-dev",
+  "description": "vivat — agent-native multimodal generation, asset library, timeline editing and MCP server (single Go binary + system Chromium)",
+  "license": "MIT",
+  "bin": {
+    "vivat": "bin/vivat.js"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "vivat-win32-x64": "0.1.0-dev",
+    "vivat-win32-arm64": "0.1.0-dev",
+    "vivat-linux-x64": "0.1.0-dev",
+    "vivat-linux-arm64": "0.1.0-dev",
+    "vivat-darwin-x64": "0.1.0-dev",
+    "vivat-darwin-arm64": "0.1.0-dev"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ziphell/vivat.git"
+  },
+  "keywords": [
+    "ai",
+    "video",
+    "mcp",
+    "cli",
+    "timeline"
+  ]
+}

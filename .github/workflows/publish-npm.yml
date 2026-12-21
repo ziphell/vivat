@@ -1,0 +1,56 @@
+name: Publish npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "npm version (semver, e.g. 0.1.0 or 0.1.0-dev)"
+        required: true
+        default: "0.1.0-dev"
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25.x"
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            V="${{ inputs.version }}"
+          else
+            V="${GITHUB_REF_NAME#v}"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - name: Build npm packages
+        env:
+          GOTOOLCHAIN: local
+        run: node scripts/build-npm.mjs --version "${{ steps.ver.outputs.version }}"
+      - name: Publish platform packages then main
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -e
+          TAG="latest"
+          case "$VERSION" in *-*) TAG="next" ;; esac
+          for d in npm/dist/vivat-*; do
+            case "$(basename "$d")" in vivat) continue ;; esac
+            echo "publishing $(basename "$d")@$VERSION ($TAG)"
+            (cd "$d" && npm publish --access public --tag "$TAG")
+          done
+          echo "publishing vivat@$VERSION ($TAG)"
+          (cd npm/dist/vivat && npm publish --access public --tag "$TAG")

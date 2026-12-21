@@ -7,7 +7,7 @@ LDFLAGS  := -s -w \
 	-X github.com/vivat-ai/vivat/internal/version.Commit=$(COMMIT) \
 	-X github.com/vivat-ai/vivat/internal/version.Date=$(DATE)
 
-.PHONY: build test vet fmt fmt-check fixtures tidy clean
+.PHONY: build test vet fmt fmt-check fixtures tidy clean npm-build
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/vivat
@@ -27,6 +27,9 @@ fmt-check:
 # Regenerate the test fixtures under plugin-packages/ from internal/manifests/.
 fixtures:
 	python3 scripts/gen-plugin-fixtures.py
+
+npm-build:
+	node scripts/build-npm.mjs
 
 tidy:
 	go mod tidy

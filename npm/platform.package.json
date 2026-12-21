@@ -1,0 +1,19 @@
+{
+  "name": "__PLATFORM__",
+  "version": "__VERSION__",
+  "description": "vivat native binary for __PLATFORM__",
+  "license": "MIT",
+  "os": [
+    "__OS__"
+  ],
+  "cpu": [
+    "__CPU__"
+  ],
+  "files": [
+    "bin/"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ziphell/vivat.git"
+  }
+}

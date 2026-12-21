@@ -7,6 +7,9 @@
 *.so
 *.dylib
 
+# npm build output
+/npm/dist/
+
 # local data
 /.vivat/
 /.local/

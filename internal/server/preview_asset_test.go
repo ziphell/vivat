@@ -56,10 +56,19 @@ func TestTimelinePreviewServesAssetsAndFonts(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(page, `src="vivat-asset/`+asset.ID+`#vivat.mp4"`) || strings.Contains(page, "asset:"+asset.ID) {
 		t.Fatalf("preview page not rewritten (asset: must become vivat-asset): %d\n%s", rec.Code, page)
 	}
-	if !strings.Contains(page, "__vivatFontFiles") || !strings.Contains(page, "noto-sans-sc.ttf") || !strings.Contains(page, `src="timeline-runtime.js"`) {
-		t.Fatalf("preview page missing font shim/runtime:\n%s", page)
+	if strings.Contains(page, "__vivatFontFiles") || !strings.Contains(page, `src="timeline-runtime.js"`) {
+		t.Fatalf("preview page should not embed fonts and must load the runtime:\n%s", page)
+	}
+	if !strings.Contains(info.URL, "/bundle/index.tlml.html") {
+		t.Fatalf("preview url should mount the bundle under bundle/: %s", info.URL)
 	}
 	prefix := strings.TrimSuffix(info.URL, "/index.tlml.html")
+	tokenRoot := strings.TrimSuffix(prefix, "/bundle")
+	fontRec := httptest.NewRecorder()
+	srv.ServeHTTP(fontRec, httptest.NewRequest(http.MethodGet, tokenRoot+"/fonts/noto-sans-sc.ttf", nil))
+	if fontRec.Code != 200 || fontRec.Body.String() != "fake-font-bytes" || fontRec.Header().Get("Content-Type") != "font/ttf" {
+		t.Fatalf("font route = %d %q %q", fontRec.Code, fontRec.Header().Get("Content-Type"), fontRec.Body.String())
+	}
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, prefix+"/vivat-asset/"+asset.ID, nil))
 	if rec.Code != 200 || rec.Body.String() != string(video) || rec.Header().Get("Content-Type") != "video/mp4" {

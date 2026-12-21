@@ -2,9 +2,6 @@ package timeline
 
 import (
 	_ "embed"
-	"encoding/base64"
-	"encoding/json"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -88,18 +85,10 @@ func Vocabulary() map[string]any {
 var assetSrcAttrRe = regexp.MustCompile(`(?i)(src\s*=\s*["'])asset:([^"']+)(["'])`)
 
 // RenderPreviewHTML prepares a preview page for the browser runtime: asset:
-// sources are rewritten through assetURL, the bundle's project font files are
-// embedded so the runtime's font fetch works under the WebUI preview prefix,
-// and the runtime script tag is ensured.
+// sources are rewritten through assetURL and the runtime script tag is ensured.
+// Project fonts are served over HTTP by the preview handler (/fonts/), never
+// embedded into the page.
 func RenderPreviewHTML(html string, baseDir string, assetURL func(id string) string) string {
-	return renderPreviewHTML(html, baseDir, assetURL, true)
-}
-
-// renderPreviewHTML builds the preview page. embedFonts embeds project font
-// files and shims fetch for preview mounts whose /fonts/ path is not the origin
-// root (WebUI preview); the dedicated preview HTTP server serves /fonts/
-// directly and leaves them out.
-func renderPreviewHTML(html string, baseDir string, assetURL func(id string) string, embedFonts bool) string {
 	out := html
 	if assetURL != nil {
 		out = assetSrcAttrRe.ReplaceAllStringFunc(out, func(match string) string {
@@ -110,70 +99,7 @@ func renderPreviewHTML(html string, baseDir string, assetURL func(id string) str
 			return sub[1] + assetURL(strings.TrimSpace(sub[2])) + sub[3]
 		})
 	}
-	out = InjectRuntimeScript(out)
-	if embedFonts {
-		if shim := previewFontShim(baseDir); shim != "" {
-			out = injectHeadTag(out, shim)
-		}
-	}
-	return out
-}
-
-// previewFontShim embeds the project font files as base64 and shims window.fetch
-// for /fonts/<file>.ttf|otf requests, so the runtime's own font loading (which
-// uses fetch) succeeds under the WebUI preview URL prefix.
-func previewFontShim(baseDir string) string {
-	fonts, files := collectProjectFonts(baseDir)
-	if len(fonts) == 0 {
-		return ""
-	}
-	embedded := map[string]string{}
-	for _, f := range fonts {
-		data, err := os.ReadFile(files[f.URLName])
-		if err != nil {
-			continue
-		}
-		embedded[f.URLName] = base64.StdEncoding.EncodeToString(data)
-	}
-	if len(embedded) == 0 {
-		return ""
-	}
-	encoded, err := json.Marshal(embedded)
-	if err != nil {
-		return ""
-	}
-	return `<script>
-window.__vivatFontFiles = ` + string(encoded) + `;
-(function () {
-  if (typeof window.fetch !== "function") return;
-  var original = window.fetch.bind(window);
-  window.fetch = function (input, init) {
-    try {
-      var url = typeof input === "string" ? input : (input && input.url) || "";
-      var match = /\/fonts\/([^\/?#]+\.(?:ttf|otf))$/i.exec(url);
-      if (match && window.__vivatFontFiles && window.__vivatFontFiles[match[1]]) {
-        var bin = atob(window.__vivatFontFiles[match[1]]);
-        var bytes = new Uint8Array(bin.length);
-        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        return Promise.resolve(new Response(bytes, { status: 200 }));
-      }
-    } catch (error) {}
-    return original(input, init);
-  };
-})();
-</script>
-`
-}
-
-func injectHeadTag(html, tag string) string {
-	lower := strings.ToLower(html)
-	if idx := strings.Index(lower, "<head"); idx >= 0 {
-		if end := strings.Index(lower[idx:], ">"); end >= 0 {
-			pos := idx + end + 1
-			return html[:pos] + "\n" + tag + html[pos:]
-		}
-	}
-	return tag + html
+	return InjectRuntimeScript(out)
 }
 
 // PreviewAssetSuffix returns a URL fragment carrying a matching file extension

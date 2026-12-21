@@ -102,18 +102,54 @@ func ResolvePreviewSource(arg string) (source, dir string, err error) {
 }
 
 // PreviewHandler serves a timeline bundle rooted at dir. The source file is
-// rendered when its file name, "/" or DefaultSourceFile is requested.
+// rendered when its file name, "/", DefaultSourceFile or any *.tlml.html is
+// requested; assets, runtime scripts, project fonts, templates and local media
+// are served same-origin.
 func PreviewHandler(dir, filename string) http.Handler {
 	dir = filepath.Clean(dir)
-	_, fontFiles := collectProjectFonts(dir)
-	sourcePath := filepath.Join(dir, filename)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rel := strings.TrimPrefix(r.URL.Path, "/")
+		ServePreviewResource(w, r, dir, filename, rel)
+	})
+}
+
+// ServePreviewResource serves one preview resource at rel (slash-separated,
+// relative to the timeline bundle root) for the timeline dir. It is the single
+// implementation shared by the dedicated loopback preview server and the WebUI
+// /api/timeline/preview route.
+func ServePreviewResource(w http.ResponseWriter, r *http.Request, dir, filename, rel string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	dir = filepath.Clean(dir)
 	if strings.TrimSpace(filename) == "" {
 		filename = DefaultSourceFile
-		sourcePath = filepath.Join(dir, DefaultSourceFile)
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/vivat-asset/", func(w http.ResponseWriter, r *http.Request) {
-		id := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, "/vivat-asset/"))
+	rel = strings.TrimPrefix(rel, "/")
+	relSlash := filepath.ToSlash(rel)
+	if strings.HasPrefix(relSlash, "fonts/") {
+		name := strings.TrimPrefix(relSlash, "fonts/")
+		if strings.ContainsAny(name, "/\\") || name == "" {
+			http.NotFound(w, r)
+			return
+		}
+		_, fontFiles := collectProjectFonts(dir)
+		path, ok := fontFiles[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(strings.ToLower(name), ".otf") {
+			w.Header().Set("Content-Type", "font/otf")
+		} else {
+			w.Header().Set("Content-Type", "font/ttf")
+		}
+		http.ServeFile(w, r, path)
+		return
+	}
+	if strings.HasPrefix(relSlash, "vivat-asset/") {
+		id := strings.TrimSpace(strings.TrimPrefix(relSlash, "vivat-asset/"))
 		if !strings.HasPrefix(id, "asset_") || strings.ContainsAny(id, "/\\") {
 			http.NotFound(w, r)
 			return
@@ -133,67 +169,50 @@ func PreviewHandler(dir, filename string) http.Handler {
 			w.Header().Set("Content-Type", asset.Mime)
 		}
 		http.ServeContent(w, r, id, time.Time{}, bytes.NewReader(data))
-	})
-	mux.HandleFunc("/timeline-runtime.js", func(w http.ResponseWriter, _ *http.Request) {
+		return
+	}
+	switch relSlash {
+	case RuntimeFile:
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(RuntimeJS())
-	})
-	mux.HandleFunc("/timeline-three.js", func(w http.ResponseWriter, _ *http.Request) {
+		return
+	case "timeline-three.js":
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(ThreeRuntimeJS())
-	})
-	mux.HandleFunc("/fonts/", func(w http.ResponseWriter, r *http.Request) {
-		name := strings.TrimPrefix(r.URL.Path, "/fonts/")
-		if strings.ContainsAny(name, "/\\") {
+		return
+	}
+	sourcePage := relSlash == "" || relSlash == filename || relSlash == DefaultSourceFile || strings.HasSuffix(strings.ToLower(relSlash), ".tlml.html")
+	target := relSlash
+	if sourcePage && (target == "" || target == filename) && !strings.HasSuffix(strings.ToLower(target), ".tlml.html") {
+		target = filename
+	}
+	target = filepath.FromSlash(target)
+	full := filepath.Join(dir, target)
+	relCheck, rerr := filepath.Rel(dir, full)
+	if rerr != nil || strings.HasPrefix(relCheck, "..") || filepath.IsAbs(relCheck) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if sourcePage {
+		data, err := os.ReadFile(full)
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		path, ok := fontFiles[name]
-		if !ok {
-			http.NotFound(w, r)
-			return
-		}
-		if strings.HasSuffix(strings.ToLower(name), ".otf") {
-			w.Header().Set("Content-Type", "font/otf")
-		} else {
-			w.Header().Set("Content-Type", "font/ttf")
-		}
-		http.ServeFile(w, r, path)
-	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		rel := strings.TrimPrefix(r.URL.Path, "/")
-		if rel == "" || rel == filename || rel == DefaultSourceFile {
-			data, err := os.ReadFile(sourcePath)
-			if err != nil {
-				http.NotFound(w, r)
-				return
-			}
-			page := renderPreviewHTML(string(data), dir, func(id string) string {
-				return "vivat-asset/" + id + PreviewAssetSuffix(id)
-			}, false)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			_, _ = w.Write([]byte(page))
-			return
-		}
-		full := filepath.Join(dir, filepath.FromSlash(rel))
-		relCheck, rerr := filepath.Rel(dir, full)
-		if rerr != nil || strings.HasPrefix(relCheck, "..") || filepath.IsAbs(relCheck) {
-			http.Error(w, "forbidden", http.StatusForbidden)
-			return
-		}
-		st, serr := os.Stat(full)
-		if serr != nil || st.IsDir() {
-			http.NotFound(w, r)
-			return
-		}
-		http.ServeFile(w, r, full)
-	})
-	return mux
+		page := RenderPreviewHTML(string(data), dir, func(id string) string {
+			return "vivat-asset/" + id + PreviewAssetSuffix(id)
+		})
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write([]byte(page))
+		return
+	}
+	st, serr := os.Stat(full)
+	if serr != nil || st.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeFile(w, r, full)
 }

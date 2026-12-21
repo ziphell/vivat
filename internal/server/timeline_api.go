@@ -1,12 +1,12 @@
 package server
 
 import (
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -326,13 +326,16 @@ func handleTimelinePreviewInfo(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		absDir = dir
 	}
-	url := "/api/timeline/preview/" + encodePreviewDir(absDir) + "/" + filepath.Base(file)
+	url := "/api/timeline/preview/" + encodePreviewDir(absDir) + "/bundle/" + url.PathEscape(filepath.Base(file))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "source": file, "url": url})
 }
 
-// handleTimelinePreviewFile serves a timeline bundle (source, media, runtime)
-// under /api/timeline/preview/<token>/<relative path>. Relative media URLs in
-// the runtime resolve under the same prefix, so the page plays in an iframe.
+// handleTimelinePreviewFile serves a timeline bundle under
+// /api/timeline/preview/<token>/bundle/<relative path> (source, media, runtime,
+// assets, templates) and project fonts under /api/timeline/preview/<token>/fonts/.
+// The extra bundle/ segment keeps the runtime's ../fonts/ resolution inside the
+// token prefix. Resource serving/rendering is shared with the CLI/MCP preview
+// server (timeline.ServePreviewResource).
 func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/timeline/preview/")
 	token, rel, ok := strings.Cut(rest, "/")
@@ -345,64 +348,14 @@ func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	clean := filepath.Clean("/" + rel)
-	clean = strings.TrimPrefix(clean, string(filepath.Separator))
-	slashClean := filepath.ToSlash(clean)
-	if strings.HasPrefix(slashClean, "vivat-asset/") {
-		// asset:<id> sources rewritten for the preview resolve here.
-		id := strings.TrimSpace(strings.TrimPrefix(slashClean, "vivat-asset/"))
-		if !strings.HasPrefix(id, "asset_") || strings.ContainsAny(id, "/\\") {
-			http.NotFound(w, r)
-			return
-		}
-		store := assets.NewStore(config.Home())
-		asset, gerr := store.Get(id)
-		if gerr != nil {
-			http.NotFound(w, r)
-			return
-		}
-		data, rerr := store.Read(id)
-		if rerr != nil {
-			http.NotFound(w, r)
-			return
-		}
-		if asset.Mime != "" {
-			w.Header().Set("Content-Type", asset.Mime)
-		}
-		http.ServeContent(w, r, id, time.Time{}, bytes.NewReader(data))
-		return
+	rel = strings.TrimPrefix(rel, "/")
+	switch {
+	case strings.HasPrefix(rel, "fonts/"):
+		// project fonts live one level above the bundle/ mount (runtime ../fonts/)
+	case strings.HasPrefix(rel, "bundle/"):
+		rel = strings.TrimPrefix(rel, "bundle/")
 	}
-	switch filepath.Base(clean) {
-	case timeline.RuntimeFile:
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(timeline.RuntimeJS())
-		return
-	case "timeline-three.js":
-		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_, _ = w.Write(timeline.ThreeRuntimeJS())
-		return
-	}
-	full := filepath.Join(dir, filepath.FromSlash(clean))
-	relCheck, rerr := filepath.Rel(dir, full)
-	if rerr != nil || strings.HasPrefix(relCheck, "..") {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-	if strings.HasSuffix(strings.ToLower(full), ".tlml.html") {
-		data, rerr := os.ReadFile(full)
-		if rerr != nil {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		page := timeline.RenderPreviewHTML(string(data), dir, func(id string) string { return "vivat-asset/" + id + timeline.PreviewAssetSuffix(id) })
-		_, _ = w.Write([]byte(page))
-		return
-	}
-	http.ServeFile(w, r, full)
+	timeline.ServePreviewResource(w, r, dir, "", rel)
 }
 
 // handleTimelineCheck answers GET /api/timeline/check?path=<dir>.

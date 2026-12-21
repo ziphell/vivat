@@ -23,3 +23,8 @@ Thumbs.db
 # node/web (later milestones)
 /web/node_modules/
 /web/dist/
+
+# cli release dist + site project
+/dist/
+/site/node_modules/
+/site/.cloudflare/

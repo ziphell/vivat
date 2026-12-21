@@ -44,6 +44,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	case "version", "-v", "--version":
 		return cmdVersion(e, args[1:])
+	case "update":
+		return cmdUpdate(e, args[1:])
 	case "doctor":
 		return cmdDoctor(e, args[1:])
 	case "status":
@@ -109,6 +111,7 @@ Usage:
 
 Core commands:
   version [--json]          Print version information
+  update [--check]          Self-update from dl.vivat-ai.com (--channel stable|next, --json)
   doctor [--json]           Check the local environment and report problems
   status [--json]           Summary of version, config, providers, assets, tasks
   init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider

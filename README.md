@@ -35,12 +35,29 @@ Overview · Generate · Assets · Tasks · Timeline · Config — every page cal
 - **Timeline**: load a timeline directory, scrub + snapshot, storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
 - **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames); `vivat asset url <srt asset>` materializes an asset to a fetchable object-storage URL (e.g. an SRT link for a video dubbing / translation API).
 
-### Install via npm
+### Install
 
 ```bash
+# npm
 npm install -g vivat-cli          # stable
-npm install -g vivat-cli@next     # prerelease (e.g. 0.1.0-win-preview.1)
+npm install -g vivat-cli@next     # prerelease (e.g. 0.1.0-dev.1)
+
+# one-line installers (binaries + update manifest served from dl.vivat-ai.com)
+curl -fsSL https://vivat-ai.com/install.sh | sh          # macOS / Linux -> ~/.local/bin
+irm https://vivat-ai.com/install.ps1 | iex               # Windows -> %LOCALAPPDATA%\Programs\vivat
+
+# self-update
+vivat update --check     # report current vs the channel manifest
+vivat update             # download, verify SHA-256, replace the running binary
 ```
+
+Release binaries and the channel manifests (`update/stable.json`, `update/next.json`) live at
+`https://dl.vivat-ai.com` (R2 bucket behind the `vivat-ai.com` zone); `vivat update` defaults to
+the `next` channel on prerelease builds and `stable` on releases (`--channel` / `VIVAT_UPDATE_CHANNEL`
+to override). See [docs/decisions/0007-cli-distribution-and-self-update.md](docs/decisions/0007-cli-distribution-and-self-update.md).
+
+The landing page lives in [site/](site/README.md) (Cloudflare Worker static assets, deployed with
+`cd site && cf deploy ./public`); publish a release with `node scripts/publish-cli.mjs --version <semver>`.
 
 The `vivat-cli` npm package is a tiny Node shim that resolves the Go binary from a
 platform package (`vivat-<os>-<arch>`) installed as an optional dependency — no

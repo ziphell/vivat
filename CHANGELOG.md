@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- CLI distribution + self-update on vivat-ai.com (ADR 0007):
+  - `internal/update`: channel manifests (`update/<channel>.json`), semver compare with
+    prereleases, size + SHA-256 verified download, atomic in-place replace (Windows renames
+    the running exe aside first); `internal/cli/update.go` adds `vivat update [--check]
+    [--channel stable|next] [--base-url URL] [--json]` (format `vivat.cli-update@1`, exit 6
+    when the channel manifest or platform build is missing).
+  - `scripts/publish-cli.mjs`: cross-compile 6 targets, upload binaries to the R2 bucket
+    `vivat-releases` behind `dl.vivat-ai.com` via `cf r2 objects put`, write + upload the
+    channel manifest; GitHub Actions workflow `publish-cli.yml` (tag `v*` / manual).
+  - `site/`: hypit-style landing page for `vivat-ai.com` (Worker `vivat-site` static
+    assets, `cf deploy ./public`), self-hosted fonts, `/install.sh` + `/install.ps1`
+    one-line installers.
+  - First preview published: `0.1.0-dev.1` on the `next` channel (6 platforms).
+
 - Remaining creative-tool gaps:
   - `vivat_asset` MCP gains `action=add` (import one or more local files, streamed and content-deduplicated).
   - `vivat_models` (CLI/MCP) exposes resolved `inputCaps` for text models; WebUI Config gains a

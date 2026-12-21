@@ -95,6 +95,24 @@ func TestCreativeToolsCLI(t *testing.T) {
 		t.Fatalf("image resize = %s (%v)", out.String(), err)
 	}
 
+	// models list exposes resolved input capabilities
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"models", "list", "--json"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), `"inputCaps"`) {
+		t.Fatalf("models list: %d %s %s", code, out.String(), errb.String())
+	}
+	// multi-image understand via --image flags
+	img2 := filepath.Join(dir, "second.png")
+	writeCreativePNG(t, img2, 10, 10)
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"understand", "--image", "asset:" + asset.ID, "--image", img2, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("multi-image understand: %d %s %s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), `looked at 2 images`) || !strings.Contains(out.String(), `"refs"`) {
+		t.Fatalf("multi-image understand = %s", out.String())
+	}
+
 	// recording probe returns metadata + understand route menu
 	out.Reset()
 	errb.Reset()
@@ -129,6 +147,34 @@ func TestCreativeToolsCLI(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"count": 1`) {
 		t.Fatalf("recording frames = %s", out.String())
+	}
+
+	// ask: text file attachment + thread follow-up
+	notePath := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(notePath, []byte("alpha\nbeta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"ask", "summarize notes", "--file", notePath, "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("ask: %d %s %s", code, out.String(), errb.String())
+	}
+	var askRes struct {
+		OK     bool   `json:"ok"`
+		Text   string `json:"text"`
+		Facts  string `json:"facts"`
+		Thread string `json:"thread"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &askRes); err != nil || !askRes.OK || askRes.Text == "" || !strings.Contains(askRes.Facts, "read 1 file") || askRes.Thread == "" {
+		t.Fatalf("ask = %s (%v)", out.String(), err)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"ask", "--thread", askRes.Thread, "more details", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("ask follow-up: %d %s %s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), `"parentThread":"`+askRes.Thread+`"`) && !strings.Contains(out.String(), `"parentThread": "`+askRes.Thread+`"`) {
+		t.Fatalf("ask follow-up = %s", out.String())
 	}
 
 	// understand image -> route frames, facts, thread; then thread follow-up

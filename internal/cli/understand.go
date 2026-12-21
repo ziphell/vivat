@@ -41,6 +41,8 @@ func cmdUnderstand(e *env, args []string) int {
 	framesFlag := fs.String("frames", "auto", "frames to read: auto | 0-12 | off")
 	audio := fs.Bool("audio", true, "use the soundtrack (false ignores audio)")
 	maxEdge := fs.Int("max-edge", 768, "cap sampled frame size")
+	var images stringList
+	fs.Var(&images, "image", "image reference for multi-image understanding (repeatable; max = model maxImages)")
 	provider := fs.String("provider", "", "vision/text provider (default: models.defaults.text / provider defaults)")
 	model := fs.String("model", "", "vision/text model id or <provider>/<model>")
 	asrProvider := fs.String("asr-provider", "", "transcription provider (default: models.defaults.transcription)")
@@ -70,8 +72,12 @@ func cmdUnderstand(e *env, args []string) int {
 		return ExitUsage
 	}
 	ref := ""
+	var refs []string
 	p := strings.TrimSpace(*prompt)
 	if strings.TrimSpace(*thread) != "" {
+		for _, im := range images {
+			refs = append(refs, im)
+		}
 		if len(rest) > 0 && p == "" {
 			p = strings.Join(rest, " ")
 		}
@@ -79,15 +85,28 @@ func cmdUnderstand(e *env, args []string) int {
 			fmt.Fprintln(e.err, "usage: vivat understand --thread <handle> \"<question>\" [--json]")
 			return ExitUsage
 		}
+	} else if len(images) > 0 {
+		refs = append(refs, []string(images)...)
+		if p == "" && len(rest) > 0 {
+			p = strings.Join(rest, " ")
+		}
 	} else {
 		if len(rest) < 1 {
 			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
+			fmt.Fprintln(e.err, "       vivat understand --image a.png --image b.png [--prompt \"...\"] [--json]")
 			return ExitUsage
 		}
-		ref = rest[0]
+		refs = []string{rest[0]}
 		if p == "" && len(rest) > 1 {
 			p = strings.Join(rest[1:], " ")
 		}
+	}
+	if len(refs) == 1 {
+		ref = refs[0]
+		refs = nil
+	} else if len(refs) == 0 && strings.TrimSpace(*thread) == "" {
+		fmt.Fprintln(e.err, "media is required")
+		return ExitUsage
 	}
 	cfg, cerr := config.Load()
 	if cerr != nil {
@@ -95,7 +114,7 @@ func cmdUnderstand(e *env, args []string) int {
 		return ExitError
 	}
 	res, uerr := understand.Run(context.Background(), cfg, understand.Options{
-		Ref: ref, Prompt: p, Instructions: *system, Thread: strings.TrimSpace(*thread),
+		Ref: ref, Refs: refs, Prompt: p, Instructions: *system, Thread: strings.TrimSpace(*thread),
 		Mode: *mode, Sampling: *sampling, FPS: *fps, From: *from, To: *to,
 		Frames: frames, FramesSet: framesSet, NoAudio: !*audio, MaxEdge: *maxEdge,
 		Provider: *provider, Model: *model, ASRProvider: *asrProvider, ASRModel: *asrModel,
@@ -131,6 +150,9 @@ func cmdUnderstand(e *env, args []string) int {
 		}
 		if res.AssetID != "" {
 			payload["assetId"] = res.AssetID
+		}
+		if len(res.Refs) > 0 {
+			payload["refs"] = res.Refs
 		}
 		if res.Thread != "" {
 			payload["thread"] = res.Thread

@@ -77,6 +77,17 @@ func TestCreativeToolsMCP(t *testing.T) {
 		t.Fatalf("image thumbnail = %s", text)
 	}
 
+	// vivat_asset add imports local files (dedup by content)
+	text, isErr = handleAsset(ctx, map[string]any{"action": "add", "path": imgPath})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, asset.ID) {
+		t.Fatalf("asset add = %s", text)
+	}
+	// models list exposes resolved input capabilities for text models
+	text, isErr = handleModels(ctx, map[string]any{})
+	if isErr || !strings.Contains(text, `"inputCaps"`) || !strings.Contains(text, `"image"`) {
+		t.Fatalf("models inputCaps = %s", text)
+	}
+
 	// vivat_recording probe (routes) + frames image
 	text, isErr = handleRecording(ctx, map[string]any{"action": "probe", "media": ref})
 	if isErr || !strings.Contains(text, `"mediaType":"image"`) || !strings.Contains(text, `"routes"`) || !strings.Contains(text, `"mode":"frames"`) {
@@ -112,6 +123,40 @@ func TestCreativeToolsMCP(t *testing.T) {
 	// incompatible explicit mode
 	if text, isErr := handleUnderstand(ctx, map[string]any{"media": ref, "mode": "audio"}); !isErr || !strings.Contains(text, "images only support frames") {
 		t.Fatalf("incompatible mode = %s", text)
+	}
+
+	// vivat_ask: text file attachment + thread follow-up
+	notePath := filepath.Join(dir, "notes.txt")
+	if err := os.WriteFile(notePath, []byte("alpha\nbeta\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = handleAsk(ctx, map[string]any{
+		"prompt": "summarize",
+		"files":  []any{map[string]any{"path": notePath, "start_line": 1, "end_line": 1}},
+	})
+	if isErr || !strings.Contains(text, `"text":"mcp analysis"`) || !strings.Contains(text, `"thread":"llm-`) || !strings.Contains(text, "read 1 file") {
+		t.Fatalf("ask = %s", text)
+	}
+	var askFirst struct {
+		Thread string `json:"thread"`
+	}
+	if err := json.Unmarshal([]byte(text), &askFirst); err != nil || askFirst.Thread == "" {
+		t.Fatalf("ask json: %v", err)
+	}
+	text, isErr = handleAsk(ctx, map[string]any{"thread": askFirst.Thread, "prompt": "follow up"})
+	if isErr || !strings.Contains(text, `"parentThread":"`+askFirst.Thread+`"`) {
+		t.Fatalf("ask follow-up = %s", text)
+	}
+
+	// multi-image understand via media array
+	img2Path := filepath.Join(dir, "second.png")
+	_, err = store.PutBytes(writeMCPCreativePNG(t, img2Path, 12, 12), "image/png", assets.Source{Kind: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = handleUnderstand(ctx, map[string]any{"media": []any{ref, img2Path}})
+	if isErr || !strings.Contains(text, `"route":"frames"`) || !strings.Contains(text, `"refs"`) || !strings.Contains(text, `looked at 2 images`) {
+		t.Fatalf("multi-image understand = %s", text)
 	}
 
 	// timeline create action

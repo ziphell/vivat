@@ -69,7 +69,7 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		t.Fatalf("capabilities must not advertise resources: %v", caps)
 	}
 	list := msgs[1]["result"].(map[string]any)["tools"].([]any)
-	wantCore := 9 // generate, understand, recording, image, task, asset, models, voices, timeline
+	wantCore := 10 // generate, understand, ask, recording, image, task, asset, models, voices, timeline
 	if len(list) != wantCore {
 		t.Fatalf("tools = %d, want %d (core pack)", len(list), wantCore)
 	}
@@ -78,7 +78,7 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		name := item.(map[string]any)["name"].(string)
 		seen[name] = true
 	}
-	for _, want := range []string{"vivat_generate", "vivat_understand", "vivat_recording", "vivat_image", "vivat_task", "vivat_asset", "vivat_models", "vivat_voices"} {
+	for _, want := range []string{"vivat_generate", "vivat_understand", "vivat_ask", "vivat_recording", "vivat_image", "vivat_task", "vivat_asset", "vivat_models", "vivat_voices"} {
 		if !seen[want] {
 			t.Fatalf("missing tool %q in %v", want, seen)
 		}

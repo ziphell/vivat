@@ -1,11 +1,14 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +21,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
@@ -246,12 +250,25 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		_ = store.Save(placeholder)
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": lerr.Error(), "job": placeholder}), true
 	}
-	placeholder.PID = pid
-	placeholder.UpdatedAt = time.Now().UTC()
-	_ = store.Save(placeholder)
+	if cur, lerr := store.Load(jobID); lerr == nil && cur.PID == 0 {
+		cur.PID = pid
+		cur.UpdatedAt = time.Now().UTC()
+		_ = store.Save(cur)
+		placeholder = cur
+	} else if lerr == nil {
+		placeholder = cur
+	} else {
+		placeholder.PID = pid
+		placeholder.UpdatedAt = time.Now().UTC()
+		_ = store.Save(placeholder)
+	}
 	if argBool(args, "background") {
+		status := placeholder.Status
+		if status == "" {
+			status = jobs.StatusRunning
+		}
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{
-			"ok": true, "background": true, "status": jobs.StatusRunning, "job": placeholder, "log": logPath,
+			"ok": true, "background": true, "status": status, "job": placeholder, "log": logPath,
 		}), false
 	}
 
@@ -340,6 +357,8 @@ func generateResultFields(result *gen.Result) map[string]any {
 func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 	store := jobs.NewStore(config.Home())
 	switch argString(args, "action") {
+	case "add":
+		return handleAssetAdd(args)
 	case "list":
 		list, err := store.List()
 		if err != nil {
@@ -451,6 +470,8 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 	store := assets.NewStore(config.Home())
 	switch argString(args, "action") {
+	case "add":
+		return handleAssetAdd(args)
 	case "list":
 		list, err := store.List()
 		if err != nil {
@@ -501,17 +522,18 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			"objectTtl": ttlText, "provider": up.Setting.Provider, "bucket": up.Setting.Bucket, "pathPrefix": up.Setting.PathPrefix,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show|url)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|show|url)", argString(args, "action"))}), true
 	}
 }
 
 type mcpModelView struct {
-	ID                string   `json:"id"`
-	Provider          string   `json:"provider"`
-	Model             string   `json:"model"`
-	Protocol          string   `json:"protocol"`
-	Capabilities      []string `json:"capabilities,omitempty"`
-	RequiresPublicURL bool     `json:"requiresPublicUrl"`
+	ID                string          `json:"id"`
+	Provider          string          `json:"provider"`
+	Model             string          `json:"model"`
+	Protocol          string          `json:"protocol"`
+	Capabilities      []string        `json:"capabilities,omitempty"`
+	RequiresPublicURL bool            `json:"requiresPublicUrl"`
+	InputCaps         *modelcaps.Caps `json:"inputCaps,omitempty"`
 }
 
 func handleModels(_ context.Context, args map[string]any) (string, bool) {
@@ -571,10 +593,18 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 					continue
 				}
 			}
-			entries = append(entries, mcpModelView{
+			view := mcpModelView{
 				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
-			})
+			}
+			for _, c := range pi.caps {
+				if c == protocol.CapabilityText {
+					mc := modelcaps.Resolve(cfg, id, m, proto)
+					view.InputCaps = &mc
+					break
+				}
+			}
+			entries = append(entries, view)
 		}
 	}
 	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries}), false
@@ -860,4 +890,58 @@ func handleVoices(_ context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-voices@1", map[string]any{"error": err.Error()}), true
 	}
 	return jsonPayload("vivat.mcp-voices@1", map[string]any{"families": families}), false
+}
+
+// handleAssetAdd imports one or more local files into the content-addressed
+// asset library (same streamed import as `vivat asset add`).
+func handleAssetAdd(args map[string]any) (string, bool) {
+	paths := make([]string, 0, 4)
+	if p := argString(args, "path"); p != "" {
+		paths = append(paths, p)
+	}
+	if list := argStringSlice(args, "paths"); len(list) > 0 {
+		paths = append(paths, list...)
+	}
+	if len(paths) == 0 {
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": "path or paths is required for action add"}), true
+	}
+	mimeOverride := argString(args, "mime")
+	store := assets.NewStore(config.Home())
+	imported := make([]assets.Asset, 0, len(paths))
+	for _, raw := range paths {
+		path := strings.TrimSpace(raw)
+		if path == "" {
+			continue
+		}
+		abs := path
+		if a, aerr := filepath.Abs(path); aerr == nil {
+			abs = a
+		}
+		f, err := os.Open(abs)
+		if err != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": err.Error()}), true
+		}
+		if info, serr := f.Stat(); serr == nil && info.IsDir() {
+			_ = f.Close()
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": fmt.Sprintf("%s is a directory, not a file", abs)}), true
+		}
+		head := make([]byte, 512)
+		n, _ := io.ReadFull(f, head)
+		head = head[:n]
+		mimeType := assets.GuessMime(mimeOverride, head, abs)
+		asset, perr := store.PutReader(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(abs)})
+		_ = f.Close()
+		if perr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": perr.Error()}), true
+		}
+		imported = append(imported, asset)
+	}
+	if len(imported) == 0 {
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": "no files were imported"}), true
+	}
+	payload := map[string]any{"ok": true, "action": "add", "count": len(imported), "assets": imported}
+	if len(imported) == 1 {
+		payload["asset"] = imported[0]
+	}
+	return jsonPayload("vivat.mcp-asset@1", payload), false
 }

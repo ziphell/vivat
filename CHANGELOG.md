@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Remaining creative-tool gaps:
+  - `vivat_asset` MCP gains `action=add` (import one or more local files, streamed and content-deduplicated).
+  - `vivat_models` (CLI/MCP) exposes resolved `inputCaps` for text models; WebUI Config gains a
+    `models.capabilities` JSON editor (merged with existing models aliases/defaults on save).
+  - `vivat_understand` accepts multiple images (CLI repeatable `--image`, MCP `media` array /
+    `images`), up to the model's `maxImages`; mixed media is refused; facts say `looked at N images`.
+  - Shared `internal/llmthread` immutable thread store (Craft llm-thread style) used by understand and
+    the new `vivat_ask` (CLI + MCP, call_llm equivalent): cloud subtask over text files (optional
+    1-based line ranges) and images, attachments replayed in thread history, system prompt and
+    provider/model fixed per thread, branching via parentId, `llm-…` handles.
+  - Fix background generation helper race: the parent only stamps the PID on an untouched placeholder
+    instead of overwriting a job already written by the helper.
+
 - High-level creative tool surface (cloud-only, no local models, no masking):
   - `vivat_understand` (CLI/MCP): Craft-style route selection over facts + declared model
     capabilities (`models.capabilities.<provider>/<model>` inputs/maxImages/audioMaxBytes/audioMaxMs):

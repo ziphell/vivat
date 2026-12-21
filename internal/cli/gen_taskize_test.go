@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -104,7 +105,8 @@ func TestGenDefaultTaskizedWithHelper(t *testing.T) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("background job did not finish: %+v (%v)", bgJob, err)
+			logData, _ := os.ReadFile(filepath.Join(config.Home(), "tmp", "gen-"+bg.Job.ID+".log"))
+			t.Fatalf("background job did not finish: %+v (%v) log=%s", bgJob, err, string(logData))
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

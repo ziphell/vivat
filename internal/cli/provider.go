@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -358,12 +359,13 @@ func providerRemove(e *env, args []string) int {
 }
 
 type modelView struct {
-	ID                string   `json:"id"`
-	Provider          string   `json:"provider"`
-	Model             string   `json:"model"`
-	Protocol          string   `json:"protocol"`
-	Capabilities      []string `json:"capabilities,omitempty"`
-	RequiresPublicURL bool     `json:"requiresPublicUrl"`
+	ID                string          `json:"id"`
+	Provider          string          `json:"provider"`
+	Model             string          `json:"model"`
+	Protocol          string          `json:"protocol"`
+	Capabilities      []string        `json:"capabilities,omitempty"`
+	RequiresPublicURL bool            `json:"requiresPublicUrl"`
+	InputCaps         *modelcaps.Caps `json:"inputCaps,omitempty"`
 }
 
 func cmdModels(e *env, args []string) int {
@@ -424,14 +426,19 @@ func cmdModels(e *env, args []string) int {
 				if reqCap != "" && !sliceHasCap(pi.caps, reqCap) {
 					continue
 				}
-				entries = append(entries, modelView{
+				view := modelView{
 					ID:                id + "/" + m,
 					Provider:          id,
 					Model:             m,
 					Protocol:          proto,
 					Capabilities:      capStrings(pi.caps),
 					RequiresPublicURL: pi.publicURL,
-				})
+				}
+				if sliceHasCap(pi.caps, protocol.CapabilityText) {
+					caps := modelcaps.Resolve(cfg, id, m, proto)
+					view.InputCaps = &caps
+				}
+				entries = append(entries, view)
 			}
 		}
 		sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
@@ -444,7 +451,11 @@ func cmdModels(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, en := range entries {
-			fmt.Fprintf(e.out, "%-40s %-26s %s\n", en.ID, strings.Join(en.Capabilities, ","), en.Protocol)
+			line := fmt.Sprintf("%-40s %-26s %s", en.ID, strings.Join(en.Capabilities, ","), en.Protocol)
+			if en.InputCaps != nil {
+				line += "  inputs=" + strings.Join(en.InputCaps.Inputs, ",")
+			}
+			fmt.Fprintln(e.out, line)
 		}
 		return ExitOK
 	default:

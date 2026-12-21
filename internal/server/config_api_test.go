@@ -41,7 +41,7 @@ func TestConfigAPIProviderCRUD(t *testing.T) {
 
 	// the embedded WebUI ships the editable config forms
 	rec := doJSON(t, srv, http.MethodGet, "/", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `id="provForm"`) || !strings.Contains(rec.Body.String(), `id="cfgForm"`) {
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `id="provForm"`) || !strings.Contains(rec.Body.String(), `id="cfgForm"`) || !strings.Contains(rec.Body.String(), `name="modelsCapabilities"`) {
 		t.Fatalf("webui config forms missing: %d", rec.Code)
 	}
 	// protocol catalog for the provider form
@@ -172,6 +172,23 @@ func TestConfigAPISettingsMergePreservesSecrets(t *testing.T) {
 	if cfg.Auxiliary["text"].APIKey != "aux-secret" {
 		t.Fatalf("aux = %+v", cfg.Auxiliary)
 	}
+	// model input capabilities are editable through the config API
+	rec = doJSON(t, srv, http.MethodPut, "/api/config", map[string]any{
+		"models": map[string]any{
+			"defaults": map[string]string{"text": "p/m"},
+			"capabilities": map[string]any{
+				"p/m": map[string]any{"inputs": []string{"text", "image", "audio"}, "audioMaxBytes": 1000000, "audioMaxMs": 600000},
+			},
+		},
+	})
+	if rec.Code != 200 {
+		t.Fatalf("models config = %d %s", rec.Code, rec.Body.String())
+	}
+	cfg, _ = config.Load()
+	if cfg.Models.Capabilities["p/m"].AudioMaxBytes != 1000000 || len(cfg.Models.Capabilities["p/m"].Inputs) != 3 {
+		t.Fatalf("models caps = %+v", cfg.Models.Capabilities)
+	}
+
 	// auxiliary update with blank key preserves secret
 	rec = doJSON(t, srv, http.MethodPut, "/api/config", map[string]any{
 		"auxiliary": map[string]any{"text": map[string]any{"model": "m2", "apiKey": ""}},

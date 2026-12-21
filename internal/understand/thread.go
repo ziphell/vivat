@@ -1,37 +1,19 @@
 package understand
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/llmthread"
 )
 
-func threadsRoot() string { return filepath.Join(config.Home(), "threads") }
-
-func preparedDir() string { return filepath.Join(threadsRoot(), "prepared") }
-
-func writeJSONAtomic(path string, v any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
-}
+func preparedDir() string { return llmthread.PreparedDir() }
 
 type preparedFrame struct {
 	AtMs    int64  `json:"atMs"`
@@ -45,6 +27,7 @@ type prepared struct {
 	Version         int             `json:"version"`
 	Key             string          `json:"key"`
 	Ref             string          `json:"ref"`
+	Refs            []string        `json:"refs,omitempty"`
 	AssetID         string          `json:"assetId,omitempty"`
 	MediaType       string          `json:"mediaType"`
 	HasPicture      bool            `json:"hasPicture"`
@@ -81,7 +64,6 @@ func loadPrepared(key string) *prepared {
 	if json.Unmarshal(data, &p) != nil || p.Version != 1 || p.Key != key {
 		return nil
 	}
-	// Validate referenced assets still exist.
 	store := assets.NewStore(config.Home())
 	for _, f := range p.Frames {
 		if _, err := store.Get(f.AssetID); err != nil {
@@ -98,73 +80,17 @@ func loadPrepared(key string) *prepared {
 
 func savePrepared(p *prepared) error {
 	p.Version = 1
-	p.CreatedAt = time.Now().Unix()
-	return writeJSONAtomic(filepath.Join(preparedDir(), p.Key+".json"), p)
+	if p.CreatedAt == 0 {
+		p.CreatedAt = time.Now().Unix()
+	}
+	return llmthread.WriteJSONAtomic(filepath.Join(preparedDir(), p.Key+".json"), p)
 }
 
-// threadTurn is one exchange in a thread.
-type threadTurn struct {
-	Question string `json:"question"`
-	Answer   string `json:"answer"`
-}
-
-// threadManifest is one immutable answer node. Continuing from a handle
-// creates a new node whose ParentID points at the old one, so branching from
-// an earlier answer leaves other branches untouched.
-type threadManifest struct {
-	Version      int          `json:"version"`
-	ID           string       `json:"id"`
-	ParentID     string       `json:"parentId,omitempty"`
-	CreatedAt    int64        `json:"createdAt"`
-	Ref          string       `json:"ref"`
-	PreparedKey  string       `json:"preparedKey"`
-	Route        string       `json:"route"`
-	Provider     string       `json:"provider,omitempty"`
-	Model        string       `json:"model,omitempty"`
-	Instructions string       `json:"instructions,omitempty"`
-	History      []threadTurn `json:"history"`
-}
-
-func newThreadID() string {
-	buf := make([]byte, 4)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("uth-%x", time.Now().UnixNano()&0xffffffff)
-	}
-	return "uth-" + hex.EncodeToString(buf)
-}
-
-func validThreadID(id string) bool {
-	if len(id) < 3 || len(id) > 64 {
-		return false
-	}
-	for _, r := range id {
-		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			continue
-		}
-		return false
-	}
-	return true
-}
-
-func threadPath(id string) string { return filepath.Join(threadsRoot(), id, "thread.json") }
-
-func loadThread(id string) (*threadManifest, error) {
-	if !validThreadID(id) {
-		return nil, fmt.Errorf("thread %q is not a valid handle", id)
-	}
-	data, err := os.ReadFile(threadPath(id))
-	if err != nil {
-		return nil, fmt.Errorf("thread %q is no longer available (it was never saved, or was removed); start a new call with media", id)
-	}
-	var m threadManifest
-	if err := json.Unmarshal(data, &m); err != nil || m.Version != 1 || m.ID != id {
-		return nil, fmt.Errorf("thread %q can no longer be read (its saved conversation is damaged); start a new call with media", id)
-	}
-	return &m, nil
-}
-
-func saveThread(m *threadManifest) error {
-	m.Version = 1
-	m.CreatedAt = time.Now().Unix()
-	return writeJSONAtomic(threadPath(m.ID), m)
+// understandThreadData is the understand-specific payload stored in a generic
+// llmthread node's Data field.
+type understandThreadData struct {
+	Ref         string   `json:"ref"`
+	Refs        []string `json:"refs,omitempty"`
+	PreparedKey string   `json:"preparedKey"`
+	Route       string   `json:"route"`
 }

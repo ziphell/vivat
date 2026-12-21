@@ -86,15 +86,45 @@ func parseFramesArg(args map[string]any) (int, bool, error) {
 	}
 }
 
-func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
-	ref := argString(args, "media")
-	if ref == "" {
-		ref = argString(args, "ref")
+func mediaRefsFromArgs(args map[string]any) []string {
+	out := make([]string, 0, 4)
+	collect := func(raw any) {
+		switch v := raw.(type) {
+		case string:
+			if s := strings.TrimSpace(v); s != "" {
+				out = append(out, s)
+			}
+		case []any:
+			for _, item := range v {
+				if s, ok := item.(string); ok && strings.TrimSpace(s) != "" {
+					out = append(out, strings.TrimSpace(s))
+				}
+			}
+		case []string:
+			for _, s := range v {
+				if s = strings.TrimSpace(s); s != "" {
+					out = append(out, s)
+				}
+			}
+		}
 	}
+	collect(args["media"])
+	collect(args["refs"])
+	collect(args["images"])
+	if len(out) == 0 {
+		if r := argString(args, "ref"); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
+	refs := mediaRefsFromArgs(args)
 	thread := argString(args, "thread")
 	prompt := argString(args, "prompt")
-	if thread == "" && ref == "" {
-		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": "media (asset:<id> or local path) is required unless thread is given"}), true
+	if thread == "" && len(refs) == 0 {
+		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": "media (asset:<id>, local path, or array of images) is required unless thread is given"}), true
 	}
 	if thread != "" && prompt == "" {
 		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": "prompt is required for a thread follow-up"}), true
@@ -111,8 +141,15 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": err.Error()}), true
 	}
+	optRef, optRefs := "", []string(nil)
+	if len(refs) == 1 {
+		optRef = refs[0]
+	} else if len(refs) > 1 {
+		optRefs = refs
+	}
 	res, uerr := understand.Run(ctx, cfg, understand.Options{
-		Ref:          ref,
+		Ref:          optRef,
+		Refs:         optRefs,
 		Prompt:       prompt,
 		Instructions: argString(args, "instructions"),
 		Thread:       thread,
@@ -139,6 +176,9 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 		payload["facts"] = res.Facts
 		if res.AssetID != "" {
 			payload["assetId"] = res.AssetID
+		}
+		if len(res.Refs) > 0 {
+			payload["refs"] = res.Refs
 		}
 		if res.Provider != "" {
 			payload["provider"] = res.Provider

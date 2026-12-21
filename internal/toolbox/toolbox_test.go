@@ -41,7 +41,7 @@ func TestResolveCoreAndAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(core) != 9 {
+	if len(core) != 10 {
 		t.Fatalf("core tools = %d (%v)", len(core), names(core))
 	}
 	for _, tool := range core {

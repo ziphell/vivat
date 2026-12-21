@@ -272,9 +272,21 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		}
 		return ExitError
 	}
-	placeholder.PID = pid
-	placeholder.UpdatedAt = time.Now().UTC()
-	_ = store.Save(placeholder)
+	// The helper may already have written its own job record (running with its
+	// own PID, or even a terminal state) before this write-back. Only stamp the
+	// PID on our untouched placeholder; never clobber a newer record.
+	if cur, lerr := store.Load(jobID); lerr == nil && cur.PID == 0 {
+		cur.PID = pid
+		cur.UpdatedAt = time.Now().UTC()
+		_ = store.Save(cur)
+		placeholder = cur
+	} else if lerr == nil {
+		placeholder = cur
+	} else {
+		placeholder.PID = pid
+		placeholder.UpdatedAt = time.Now().UTC()
+		_ = store.Save(placeholder)
+	}
 	if background {
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{

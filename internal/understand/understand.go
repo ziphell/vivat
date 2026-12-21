@@ -19,6 +19,7 @@ package understand
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -31,6 +32,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/mediaref"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
@@ -60,8 +62,9 @@ const (
 
 // Options configures one understanding call.
 type Options struct {
-	Ref          string // media reference: asset:<id>, bare asset id, or local path (omit on thread follow-up)
-	Prompt       string // question/task (required on a thread follow-up)
+	Ref          string   // media reference: asset:<id>, bare asset id, or local path (omit on thread follow-up)
+	Refs         []string // multiple image references (1..maxImages, images only); alternate to Ref
+	Prompt       string   // question/task (required on a thread follow-up)
 	Instructions string
 	Thread       string // earlier answer handle to continue / branch from
 	Mode         string // auto | frames-audio | audio | frames | transcript | transcript-frames
@@ -92,6 +95,7 @@ type RouteOption struct {
 // Result is the outcome of one understanding call.
 type Result struct {
 	Ref              string                 `json:"ref"`
+	Refs             []string               `json:"refs,omitempty"`
 	AssetID          string                 `json:"assetId,omitempty"`
 	MediaType        string                 `json:"mediaType"`
 	Route            string                 `json:"route"`
@@ -297,21 +301,61 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if strings.TrimSpace(opts.Thread) != "" {
 		return runThread(ctx, cfg, opts, progress)
 	}
-	if strings.TrimSpace(opts.Ref) == "" {
+	var err error
+	refs := make([]string, 0, 1+len(opts.Refs))
+	if r := strings.TrimSpace(opts.Ref); r != "" {
+		refs = append(refs, r)
+	}
+	for _, r := range opts.Refs {
+		if r = strings.TrimSpace(r); r != "" {
+			refs = append(refs, r)
+		}
+	}
+	if len(refs) == 0 {
 		return nil, fmt.Errorf("media reference is required (asset:<id> or a local path)")
 	}
-	local, err := mediaref.Resolve(opts.Ref)
-	if err != nil {
-		return nil, err
+	locals := make([]mediaref.Local, 0, len(refs))
+	probes := make([]*recording.Probe, 0, len(refs))
+	mediaTypes := make([]string, 0, len(refs))
+	allImages := true
+	for _, r := range refs {
+		loc, lerr := mediaref.Resolve(r)
+		if lerr != nil {
+			return nil, lerr
+		}
+		isImage := strings.HasPrefix(strings.ToLower(loc.Mime), "image/") || loc.MediaType == "image"
+		if len(refs) > 1 && !isImage {
+			mt := loc.MediaType
+			if mt == "" {
+				mt = loc.Mime
+			}
+			return nil, fmt.Errorf("multiple inputs only support images; video or audio is one per call (got %s for %s)", mt, r)
+		}
+		var pr *recording.Probe
+		if isImage {
+			pr = &recording.Probe{Ref: loc.Ref, AssetID: loc.AssetID, Path: loc.Path, Mime: loc.Mime, MediaType: "image"}
+		} else {
+			var perr error
+			pr, perr = recording.ProbeMedia(loc.Ref)
+			if perr != nil {
+				return nil, perr
+			}
+		}
+		mt := "image"
+		if !isImage {
+			mt = pr.MediaType
+			if mt == "" {
+				mt = loc.MediaType
+			}
+			allImages = false
+		}
+		locals = append(locals, loc)
+		probes = append(probes, pr)
+		mediaTypes = append(mediaTypes, mt)
 	}
-	probe, perr := recording.ProbeMedia(local.Ref)
-	if perr != nil {
-		return nil, perr
-	}
-	mediaType := probe.MediaType
-	if mediaType == "" {
-		mediaType = local.MediaType
-	}
+	local := locals[0]
+	probe := probes[0]
+	mediaType := mediaTypes[0]
 	providerID, modelID, terr := resolveTarget(cfg, protocol.CapabilityText, opts.Provider, opts.Model)
 	if terr != nil {
 		return nil, terr
@@ -358,13 +402,16 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 
 	var facts mediaFacts
 	fromMs, toMs := int64(0), int64(0)
-	if mediaType == "image" {
+	if allImages {
+		if caps.MaxImages > 0 && len(refs) > caps.MaxImages {
+			return nil, fmt.Errorf("too many images: %d (model accepts at most %d)", len(refs), caps.MaxImages)
+		}
 		facts = mediaFacts{HasPicture: !pictureOff, HasAudio: false}
+		if mode != ModeAuto && mode != ModeFrames {
+			return nil, fmt.Errorf("mode %q is not available: images only support frames", mode)
+		}
 		if mode == ModeAuto {
 			mode = ModeFrames
-		}
-		if mode != ModeFrames {
-			return nil, fmt.Errorf("mode %q is not available: images only support frames", mode)
 		}
 	} else {
 		durMs := int64(0)
@@ -403,6 +450,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 
 	seed := struct {
 		Ref        string
+		Refs       []string
 		AssetID    string
 		Path       string
 		Size       int64
@@ -421,7 +469,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		Caps       modelcaps.Caps
 		HasASR     bool
 	}{
-		Ref: local.Ref, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
+		Ref: local.Ref, Refs: refs, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
 		MediaType: mediaType, HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, FromMs: fromMs, ToMs: toMs, Route: route, Sampling: sampling,
 		FPS: opts.FPS, Frames: opts.Frames, FramesSet: opts.FramesSet, MaxEdge: opts.MaxEdge,
@@ -432,7 +480,11 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	cached := p != nil
 	if p == nil {
 		progress("prepare")
-		p, err = buildPrepared(ctx, cfg, &opts, local, probe, mediaType, route, sampling, facts, caps, fromMs, toMs, key, asrProvider, asrModel, progress)
+		if allImages {
+			p, err = buildPreparedImages(locals, refs, route, key)
+		} else {
+			p, err = buildPrepared(ctx, cfg, &opts, local, probe, mediaType, route, sampling, facts, caps, fromMs, toMs, key, asrProvider, asrModel, progress)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -448,21 +500,22 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if err != nil {
 		return res, err
 	}
-	// First answer becomes an immutable thread node.
-	id := newThreadID()
-	m := &threadManifest{
-		ID: id, Ref: p.Ref, PreparedKey: p.Key, Route: p.Route,
-		Provider: providerID, Model: modelID, Instructions: opts.Instructions,
-		History: []threadTurn{{Question: opts.Prompt, Answer: res.Text}},
+	// First answer becomes an immutable thread node (shared llmthread store).
+	id := llmthread.NewID("uth")
+	data, _ := json.Marshal(understandThreadData{Ref: p.Ref, Refs: p.Refs, PreparedKey: p.Key, Route: p.Route})
+	m := &llmthread.Manifest{
+		ID: id, Prefix: "uth", Engine: "vivat-gen",
+		Provider: providerID, Model: modelID, SystemPrompt: opts.Instructions,
+		Data: data, History: []llmthread.Turn{{Question: opts.Prompt, Answer: res.Text}},
 	}
-	if serr := saveThread(m); serr == nil {
+	if serr := llmthread.Save(m); serr == nil {
 		res.Thread = id
 	}
 	return res, nil
 }
 
 func runThread(ctx context.Context, cfg *config.Config, opts Options, progress func(string)) (*Result, error) {
-	if strings.TrimSpace(opts.Ref) != "" {
+	if strings.TrimSpace(opts.Ref) != "" || len(opts.Refs) > 0 {
 		return nil, fmt.Errorf("a thread follow-up takes no media; omit media on the follow-up, or start a fresh call to change the media")
 	}
 	if strings.TrimSpace(opts.Prompt) == "" {
@@ -474,15 +527,33 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 		opts.FPS > 0 || opts.From > 0 || opts.To > 0 || opts.FramesSet || opts.NoAudio {
 		return nil, fmt.Errorf("a thread follow-up takes no media options (mode, sampling, fps, from, to, frames, audio); start a fresh call with media to change them")
 	}
-	m, err := loadThread(opts.Thread)
+	m, err := llmthread.Load(opts.Thread)
 	if err != nil {
 		return nil, err
 	}
-	p := loadPrepared(m.PreparedKey)
+	var td understandThreadData
+	if len(m.Data) > 0 {
+		_ = json.Unmarshal(m.Data, &td)
+	}
+	if td.PreparedKey == "" && len(m.Data) > 0 {
+		var legacy struct {
+			PreparedKey  string `json:"preparedKey"`
+			Ref          string `json:"ref"`
+			Route        string `json:"route"`
+			Instructions string `json:"instructions"`
+		}
+		if json.Unmarshal(m.Data, &legacy) == nil {
+			td.PreparedKey, td.Ref, td.Route = legacy.PreparedKey, legacy.Ref, legacy.Route
+			if m.SystemPrompt == "" {
+				m.SystemPrompt = legacy.Instructions
+			}
+		}
+	}
+	p := loadPrepared(td.PreparedKey)
 	if p == nil {
 		return nil, fmt.Errorf("thread %q media evidence is no longer available; start a new call with media", opts.Thread)
 	}
-	if extra := strings.TrimSpace(opts.Instructions); extra != "" && extra != strings.TrimSpace(m.Instructions) {
+	if extra := strings.TrimSpace(opts.Instructions); extra != "" && extra != strings.TrimSpace(m.SystemPrompt) {
 		return nil, fmt.Errorf("instructions are fixed for a thread and cannot change mid-thread; leave instructions out on the follow-up, or start a new call without thread")
 	}
 	providerFlag, modelFlag := opts.Provider, opts.Model
@@ -498,7 +569,7 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	}
 	effective := opts
 	if strings.TrimSpace(effective.Instructions) == "" {
-		effective.Instructions = m.Instructions
+		effective.Instructions = m.SystemPrompt
 	}
 	res, err := answerPrepared(ctx, cfg, providerID, modelID, effective, p, m.History, progress)
 	if res != nil {
@@ -507,13 +578,15 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	if err != nil {
 		return res, err
 	}
-	id := newThreadID()
-	history := append(append([]threadTurn{}, m.History...), threadTurn{Question: opts.Prompt, Answer: res.Text})
-	next := &threadManifest{
-		ID: id, ParentID: m.ID, Ref: m.Ref, PreparedKey: m.PreparedKey, Route: m.Route,
-		Provider: providerID, Model: modelID, Instructions: m.Instructions, History: history,
+	id := llmthread.NewID("uth")
+	history := append(append([]llmthread.Turn{}, m.History...), llmthread.Turn{Question: opts.Prompt, Answer: res.Text})
+	data, _ := json.Marshal(understandThreadData{Ref: p.Ref, Refs: p.Refs, PreparedKey: td.PreparedKey, Route: p.Route})
+	next := &llmthread.Manifest{
+		ID: id, ParentID: m.ID, Prefix: "uth", Engine: "vivat-gen",
+		Provider: providerID, Model: modelID, SystemPrompt: m.SystemPrompt,
+		Data: data, History: history,
 	}
-	if serr := saveThread(next); serr == nil {
+	if serr := llmthread.Save(next); serr == nil {
 		res.Thread = id
 	}
 	return res, nil
@@ -673,6 +746,41 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 	return p, nil
 }
 
+func buildPreparedImages(locals []mediaref.Local, refs []string, route, key string) (*prepared, error) {
+	store := assets.NewStore(config.Home())
+	p := &prepared{Key: key, Ref: refs[0], Refs: append([]string{}, refs...), MediaType: "image", HasPicture: true, Route: route}
+	names := make([]string, 0, len(locals))
+	for i, loc := range locals {
+		asset := loc.Asset
+		if asset == nil {
+			data, err := os.ReadFile(loc.Path)
+			if err != nil {
+				return nil, err
+			}
+			mime := loc.Mime
+			if mime == "" {
+				mime = "image/png"
+			}
+			a, perr := store.PutBytes(data, mime, assets.Source{Kind: "understand", Name: filepath.Base(loc.Path)})
+			if perr != nil {
+				return nil, perr
+			}
+			asset = &a
+		}
+		if i == 0 && len(locals) == 1 {
+			p.AssetID = asset.ID
+		}
+		p.Frames = append(p.Frames, preparedFrame{AtMs: 0, AssetID: asset.ID})
+		names = append(names, filepath.Base(loc.Path))
+	}
+	if len(names) == 1 {
+		p.Instruction = "The attached image is the source media."
+	} else {
+		p.Instruction = fmt.Sprintf("The %d attached images are the source media, in this order: %s.", len(names), strings.Join(names, ", "))
+	}
+	return p, nil
+}
+
 func buildInstruction(p *prepared) string {
 	var b strings.Builder
 	if p.MediaType == "image" {
@@ -760,12 +868,15 @@ func transcriptAssetsFromPrepared(p *prepared) []assets.Asset {
 	return out
 }
 
-func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID string, opts Options, p *prepared, history []threadTurn, progress func(string)) (*Result, error) {
+func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID string, opts Options, p *prepared, history []llmthread.Turn, progress func(string)) (*Result, error) {
 	res := &Result{
 		Ref: p.Ref, AssetID: p.AssetID, MediaType: p.MediaType, Route: p.Route,
 		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
 		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
 		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
+	}
+	if len(p.Refs) > 1 {
+		res.Refs = append([]string{}, p.Refs...)
 	}
 	if p.TranscriptJobID != "" {
 		if j, err := jobs.NewStore(config.Home()).Load(p.TranscriptJobID); err == nil {
@@ -841,7 +952,15 @@ func factsLine(p *prepared, model string) string {
 		parts = append(parts, fmt.Sprintf("heard %.1fs of audio", float64(p.AudioDurationMs)/1000))
 	}
 	if len(p.Frames) > 0 && routeNeedsFrames(p.Route) {
-		parts = append(parts, fmt.Sprintf("looked at %d frames", len(p.Frames)))
+		if p.MediaType == "image" {
+			noun := "images"
+			if len(p.Frames) == 1 {
+				noun = "image"
+			}
+			parts = append(parts, fmt.Sprintf("looked at %d %s", len(p.Frames), noun))
+		} else {
+			parts = append(parts, fmt.Sprintf("looked at %d frames", len(p.Frames)))
+		}
 	}
 	if p.FramesDropped > 0 {
 		parts = append(parts, fmt.Sprintf("%d frames not shown", p.FramesDropped))

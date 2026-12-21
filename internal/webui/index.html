@@ -188,6 +188,12 @@
         <label style="align-self:end"><span class="row"><input type="checkbox" name="toolsAllowConfig" style="width:auto" /> allow MCP config writes (tools.allowConfig)</span></label>
         <label style="flex:1;min-width:280px;max-width:none">Disabled tools (comma separated) <input name="toolsDisabled" /></label>
       </div>
+      <h4>Model capabilities (cloud understand routes)</h4>
+      <div class="row">
+        <label style="flex:1;min-width:280px;max-width:none">models.capabilities JSON — key: &lt;provider&gt;/&lt;model&gt; (or model / protocol), value: {inputs:[text,image,audio,video], maxImages, audioMaxBytes, audioMaxMs}
+          <textarea name="modelsCapabilities" rows="4" placeholder='{"ds/deepseek-chat":{"inputs":["text","image"]}}'></textarea>
+        </label>
+      </div>
       <div class="row">
         <button class="primary" type="submit">Save settings</button>
         <span id="cfgState" class="muted"></span>
@@ -307,6 +313,7 @@ async function loadTasks() {
   } catch (e) { $('#tasksTable tbody').innerHTML = '<tr><td colspan="6">error: ' + e.message + '</td></tr>'; }
 }
 let editingProvider = '';
+let loadedConfig = {};
 function setProvState(text) { const el = $('#provState'); if (el) el.textContent = text || ''; }
 function setCfgState(text) { const el = $('#cfgState'); if (el) el.textContent = text || ''; }
 async function loadProtocols() {
@@ -394,6 +401,7 @@ async function loadConfigBox() {
     $('#configBox').textContent = JSON.stringify(data, null, 2);
     if ($('#cfgPath')) $('#cfgPath').textContent = data.path || '';
     const cfg = data.config || {};
+    loadedConfig = cfg;
     const f = $('#cfgForm');
     if (f) {
       const el = (n) => f.elements[n];
@@ -417,6 +425,7 @@ async function loadConfigBox() {
       const t = cfg.tools || {};
       el('toolsAllowConfig').checked = !!t.allowConfig;
       el('toolsDisabled').value = (t.disabled || []).join(', ');
+      el('modelsCapabilities').value = JSON.stringify((cfg.models || {}).capabilities || {}, null, 2);
     }
   } catch (e) { $('#configBox').textContent = 'error: ' + e.message; }
   try { $('#toolsBox').textContent = JSON.stringify(await api('/api/tools'), null, 2); } catch (e) { $('#toolsBox').textContent = 'error: ' + e.message; }
@@ -475,10 +484,17 @@ $('#cfgForm').addEventListener('submit', async (ev) => {
       accessKeyId: el('ossAccessKeyId').value.trim(),
       accessKeySecret: el('ossAccessKeySecret').value.trim(),
     };
+    const capsRaw = el('modelsCapabilities').value.trim();
+    let caps = {};
+    if (capsRaw) {
+      try { caps = JSON.parse(capsRaw); } catch (e) { throw new Error('model capabilities: ' + e.message); }
+      if (!caps || typeof caps !== 'object' || Array.isArray(caps)) throw new Error('model capabilities must be a JSON object');
+    }
     const body = {
       browser: { path: el('browserPath').value.trim(), channel: el('browserChannel').value.trim() },
       storage: { backend: el('storageBackend').value, oss },
       tools: { allowConfig: el('toolsAllowConfig').checked, disabled: split(el('toolsDisabled').value) },
+      models: Object.assign({}, loadedConfig.models || {}, { capabilities: caps }),
     };
     await put('/api/config', body);
     setCfgState('saved');

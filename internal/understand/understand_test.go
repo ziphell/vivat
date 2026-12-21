@@ -308,3 +308,71 @@ func TestUnderstandVideoFramesRoute(t *testing.T) {
 		t.Fatalf("cached video call = %+v (%v)", res2, err)
 	}
 }
+
+func TestUnderstandMultipleImages(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var lastBody string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		lastBody = string(data)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"two images compared"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
+		Providers: map[string]config.Provider{
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	store := assets.NewStore(config.Home())
+	imgA := filepath.Join(dir, "first.png")
+	imgB := filepath.Join(dir, "second.png")
+	a, err := store.PutBytes(writePNG(t, imgA, 16, 16, color.RGBA{R: 200, A: 255}), "image/png", assets.Source{Kind: "test", Name: "first.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.PutBytes(writePNG(t, imgB, 16, 16, color.RGBA{B: 200, A: 255}), "image/png", assets.Source{Kind: "test", Name: "second.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := Run(context.Background(), cfg, Options{Refs: []string{"asset:" + a.ID, "asset:" + b.ID}, NoAudio: true})
+	if err != nil {
+		t.Fatalf("multi image run: %v", err)
+	}
+	if res.Route != ModeFrames || len(res.Frames) != 2 || len(res.Refs) != 2 || !strings.Contains(res.Facts, "looked at 2 images") {
+		t.Fatalf("multi result = %+v", res)
+	}
+	mu.Lock()
+	body := lastBody
+	mu.Unlock()
+	if !strings.Contains(body, "The 2 attached images are the source media, in this order") {
+		t.Fatalf("multi image instruction missing: %s", body)
+	}
+	// thread follow-up with images is rejected
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "q", Refs: []string{"asset:" + a.ID}}); err == nil || !strings.Contains(err.Error(), "takes no media") {
+		t.Fatalf("thread with refs err = %v", err)
+	}
+	// maxImages cap enforced
+	cfg.Models.Capabilities = map[string]config.ModelCapabilities{"ds/deepseek-chat": {Inputs: []string{"text", "image"}, MaxImages: 1}}
+	if _, err := Run(context.Background(), cfg, Options{Refs: []string{"asset:" + a.ID, "asset:" + b.ID}, NoAudio: true}); err == nil || !strings.Contains(err.Error(), "too many images") {
+		t.Fatalf("maxImages err = %v", err)
+	}
+	// mixed media rejected
+	cfg.Models.Capabilities = nil
+	if _, err := Run(context.Background(), cfg, Options{Refs: []string{"asset:" + a.ID, imgA}, NoAudio: true}); err != nil {
+		t.Fatalf("two images by refs/path failed: %v", err)
+	}
+	txt := filepath.Join(dir, "note.txt")
+	_ = os.WriteFile(txt, []byte("hello"), 0o644)
+	if _, err := Run(context.Background(), cfg, Options{Refs: []string{imgA, txt}, NoAudio: true}); err == nil || !strings.Contains(err.Error(), "multiple inputs only support images") {
+		t.Fatalf("mixed inputs err = %v", err)
+	}
+}

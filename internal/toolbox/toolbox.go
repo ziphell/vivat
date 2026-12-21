@@ -99,7 +99,8 @@ func Catalog() []Tool {
 				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
 				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
 			InputSchema: schema(object{
-				"media":           str("media reference: asset:<id>, bare asset id, or local path (omit on a thread follow-up)"),
+				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path), or an array of up to maxImages image references (omit on a thread follow-up)"},
+				"images":          arrOf("string", "multiple image references (asset:<id> or local path; videos/audio are one per call)"),
 				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
 				"instructions":    str("extra system instructions"),
 				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
@@ -116,6 +117,25 @@ func Catalog() []Tool {
 				"asr_provider":    str("transcription provider (default: models.defaults.transcription)"),
 				"asr_model":       str("transcription model id or <provider>/<model>"),
 				"timeout_seconds": map[string]any{"type": "number", "description": "timeout per model call in seconds (default 1800 = 30m)"},
+			}, "prompt"),
+		},
+		{
+			Name:  "vivat_ask",
+			Pack:  "ask",
+			Title: "Ask a secondary model (call_llm)",
+			Description: "Invoke a secondary cloud text/vision model for focused subtasks: classification, structured extraction, per-frame prompt drafting, yes/no checks, or image Q&A. " +
+				"Attach text files (files: path or {path,start_line,end_line}, UTF-8, bounded) and images (images: asset:<id> or local path, up to model maxImages); images are sent to the configured vision/text model, " +
+				"text files are included in the prompt under -- filename -- headers. Results are text + a thread handle; pass thread to continue or branch (system prompt and provider/model are fixed per thread; " +
+				"attachments remain in thread history and are replayed). Provider/model default to models.defaults.text. No media bytes are returned.",
+			InputSchema: schema(object{
+				"prompt":          str("prompt/instructions for the secondary model (required)"),
+				"system":          str("system instructions (fixed per thread)"),
+				"thread":          str("earlier answer handle (thread ...) to continue or branch from"),
+				"images":          arrOf("string", "image attachments: asset:<id> or local path (repeatable)"),
+				"files":           map[string]any{"type": "array", "items": map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "start_line": map[string]any{"type": "integer"}, "end_line": map[string]any{"type": "integer"}}, "required": []string{"path"}}}}, "description": "text file attachments: path strings or {path, start_line, end_line} (1-based inclusive)"},
+				"provider":        str("text provider (default: models.defaults.text)"),
+				"model":           str("text model id or <provider>/<model>"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "timeout in seconds (default 1800 = 30m)"},
 			}, "prompt"),
 		},
 		{
@@ -186,11 +206,14 @@ func Catalog() []Tool {
 		{
 			Name:        "vivat_asset",
 			Pack:        "assets",
-			Title:       "Inspect assets",
-			Description: "List assets in the local content-addressed library, show one asset's metadata (id, mediaType, mime, size, sha256, provenance), or make one fetchable by a remote provider: action=url uploads the asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its URL — e.g. an SRT link for a video dubbing / translation API.",
+			Title:       "Inspect and import assets",
+			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
 			InputSchema: schema(object{
-				"action": map[string]any{"type": "string", "enum": []string{"list", "show", "url"}, "description": "list, show, or url (materialize to object storage and return a fetchable URL)"},
+				"action": map[string]any{"type": "string", "enum": []string{"add", "list", "show", "url"}, "description": "add (import local files), list, show, or url (materialize to object storage and return a fetchable URL)"},
 				"id":     str("asset id, e.g. asset_ab12cd34ef56 (show / url)"),
+				"path":   str("for add: local file path to import"),
+				"paths":  arrOf("string", "for add: multiple local file paths to import"),
+				"mime":   str("for add: MIME type override (default: sniffed / from extension)"),
 			}, "action"),
 		},
 		{
@@ -321,6 +344,7 @@ func Catalog() []Tool {
 var corePacks = map[string][]string{
 	"generate":   {"vivat_generate"},
 	"understand": {"vivat_understand"},
+	"ask":        {"vivat_ask"},
 	"recording":  {"vivat_recording"},
 	"image":      {"vivat_image"},
 	"tasks":      {"vivat_task"},
@@ -333,10 +357,10 @@ var corePacks = map[string][]string{
 
 // CompositePacks bundle core packs. "all" and "*" expand to every core pack.
 var compositePacks = map[string][]string{
-	"core":         {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline"},
-	"image-studio": {"generate", "understand", "image", "tasks", "assets", "models"},
-	"video-editor": {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline", "doctor"},
-	"all":          {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline", "config", "doctor"},
+	"core":         {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline"},
+	"image-studio": {"generate", "understand", "ask", "image", "tasks", "assets", "models"},
+	"video-editor": {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline", "doctor"},
+	"all":          {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline", "config", "doctor"},
 }
 
 // DefaultPlatformPacks is the default pack list per entry point.

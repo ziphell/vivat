@@ -124,7 +124,7 @@ are refused.
 
 WebUI pages and how they use the asset library:
 
-- **Overview** — daemon status. **Config** — redacted config + tool catalog.
+- **Overview** — daemon status. **Config** — provider management (add / edit / test / delete) and settings (browser path/channel, storage/OSS with secrets write-only, tools allowConfig/disabled) plus the redacted effective config and tool catalog. Writes go through «POST /api/providers» / «PUT|DELETE /api/providers/<id>» / «POST /api/providers/<id>/test» and «PUT|PATCH /api/config» (secrets are never returned; blank or «<redacted>» keeps the stored value), with «GET /api/protocols» feeding the protocol picker.
 - **Assets** — browse the library and **upload files** (file picker → «POST /api/assets»,
   multipart bytes from the browser or JSON «{"path": …}» for a file on this machine; content
   addressed and deduplicated).

@@ -118,6 +118,83 @@
 
   <section id="tab-config">
     <h2>Config</h2>
+    <p class="muted">Saved to <code id="cfgPath">…</code>. Secrets are write-only: stored keys show as redacted and blank inputs keep the existing value.</p>
+
+    <h3>Providers <button id="provRefresh" class="primary">Refresh</button></h3>
+    <table id="provTable"><thead><tr><th>id</th><th>protocol</th><th>base url</th><th>models</th><th>key</th><th></th></tr></thead><tbody></tbody></table>
+
+    <h3 id="provFormTitle">Add provider</h3>
+    <form id="provForm">
+      <div class="row">
+        <label>Provider id <input name="id" placeholder="e.g. ark-main" required /></label>
+        <label>Protocol <input name="protocol" list="protocolList" placeholder="e.g. seedream-5-lite / openai-image" /></label>
+        <datalist id="protocolList"></datalist>
+      </div>
+      <div class="row">
+        <label>API key (blank keeps existing) <input name="apiKey" type="password" autocomplete="new-password" placeholder="stored key is never shown" /></label>
+        <label>Read key from env var instead <input name="keyEnv" placeholder="ARK_API_KEY" /></label>
+      </div>
+      <div class="row">
+        <label>Secret key (signed auth) <input name="secretKey" type="password" autocomplete="new-password" /></label>
+        <label>Base URL override <input name="baseUrl" placeholder="https://…" /></label>
+      </div>
+      <div class="row">
+        <label style="flex:1;min-width:280px;max-width:none">Models (comma or newline separated) <textarea name="models" rows="2"></textarea></label>
+      </div>
+      <div class="row">
+        <label style="flex:1;min-width:240px;max-width:none">Headers JSON (optional) <textarea name="headers" rows="2" placeholder='{"X-Header":"value"}'></textarea></label>
+        <label style="flex:1;min-width:240px;max-width:none">Transport JSON (optional) <textarea name="transport" rows="2" placeholder='{"image":"inline"}'></textarea></label>
+      </div>
+      <div class="row">
+        <label style="flex:1;min-width:240px;max-width:none">Defaults JSON (optional) <textarea name="defaults" rows="2" placeholder='{"image":"model-id"}'></textarea></label>
+      </div>
+      <div class="row">
+        <label style="align-self:end"><span class="row"><input type="checkbox" name="clearApiKey" style="width:auto" /> clear stored API key</span></label>
+        <label style="align-self:end"><span class="row"><input type="checkbox" name="clearSecretKey" style="width:auto" /> clear stored secret key</span></label>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit">Save provider</button>
+        <button type="button" id="provReset">New / clear form</button>
+        <span id="provState" class="muted"></span>
+      </div>
+    </form>
+
+    <h3>Settings</h3>
+    <form id="cfgForm">
+      <h4>Browser</h4>
+      <div class="row">
+        <label>Chromium path <input name="browserPath" placeholder="auto-detect" /></label>
+        <label>Channel <input name="browserChannel" placeholder="stable | beta | dev" /></label>
+      </div>
+      <h4>Storage</h4>
+      <div class="row">
+        <label>Backend <select name="storageBackend"><option value="">local (default)</option><option value="local">local</option><option value="oss">oss</option></select></label>
+        <label>OSS provider <input name="ossProvider" placeholder="aliyun | s3 | …" /></label>
+        <label>Bucket <input name="ossBucket" /></label>
+        <label>Region <input name="ossRegion" /></label>
+      </div>
+      <div class="row">
+        <label>Endpoint <input name="ossEndpoint" /></label>
+        <label>Public base URL <input name="ossPublicBaseUrl" /></label>
+        <label>Path prefix <input name="ossPathPrefix" placeholder="vivat/" /></label>
+        <label>Object TTL <input name="ossObjectTtl" placeholder="7d" /></label>
+      </div>
+      <div class="row">
+        <label>Access key id (blank keeps) <input name="ossAccessKeyId" autocomplete="off" /></label>
+        <label>Access key secret (blank keeps) <input name="ossAccessKeySecret" type="password" autocomplete="new-password" /></label>
+      </div>
+      <h4>Tools</h4>
+      <div class="row">
+        <label style="align-self:end"><span class="row"><input type="checkbox" name="toolsAllowConfig" style="width:auto" /> allow MCP config writes (tools.allowConfig)</span></label>
+        <label style="flex:1;min-width:280px;max-width:none">Disabled tools (comma separated) <input name="toolsDisabled" /></label>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit">Save settings</button>
+        <span id="cfgState" class="muted"></span>
+      </div>
+    </form>
+
+    <h3>Effective config (redacted)</h3>
     <pre id="configBox">loading…</pre>
     <h3>Tools (webui pack)</h3>
     <pre id="toolsBox">loading…</pre>
@@ -145,6 +222,8 @@ const api = async (path, opts) => {
   return data;
 };
 const post = (path, body) => api(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const put = (path, body) => api(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const del = (path) => api(path, { method: 'DELETE' });
 const assetURL = (a) => '/api/assets/' + encodeURIComponent(a.id) + '/blob';
 
 document.querySelectorAll('#nav button').forEach((b) => b.addEventListener('click', () => {
@@ -227,10 +306,185 @@ async function loadTasks() {
     });
   } catch (e) { $('#tasksTable tbody').innerHTML = '<tr><td colspan="6">error: ' + e.message + '</td></tr>'; }
 }
-async function loadConfig() {
-  try { $('#configBox').textContent = JSON.stringify(await api('/api/config'), null, 2); } catch (e) { $('#configBox').textContent = 'error: ' + e.message; }
+let editingProvider = '';
+function setProvState(text) { const el = $('#provState'); if (el) el.textContent = text || ''; }
+function setCfgState(text) { const el = $('#cfgState'); if (el) el.textContent = text || ''; }
+async function loadProtocols() {
+  const dl = $('#protocolList');
+  if (!dl) return;
+  try {
+    const data = await api('/api/protocols');
+    dl.innerHTML = '';
+    (data.protocols || []).forEach((p) => {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.label = (p.name || '') + (p.capabilities && p.capabilities.length ? ' · ' + p.capabilities.join(',') : '');
+      dl.appendChild(o);
+    });
+  } catch (e) { /* non-fatal */ }
+}
+async function loadProviders() {
+  const body = $('#provTable tbody');
+  if (!body) return;
+  try {
+    const data = await api('/api/providers');
+    body.innerHTML = '';
+    (data.providers || []).forEach((p) => {
+      const tr = document.createElement('tr');
+      [p.id, p.protocol || '', p.baseUrl || '', (p.models || []).join(', '), p.hasApiKey ? 'stored' : 'missing'].forEach((text) => {
+        const td = document.createElement('td'); td.textContent = text; tr.appendChild(td);
+      });
+      const actions = document.createElement('td');
+      const btn = (label, handler) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.addEventListener('click', handler); return b; };
+      actions.appendChild(btn('Test', async () => {
+        setProvState('testing ' + p.id + '…');
+        try {
+          const r = await post('/api/providers/' + encodeURIComponent(p.id) + '/test', {});
+          const detail = (r.checks || []).map((c) => c.name + '=' + c.status + (c.detail ? ' (' + c.detail + ')' : '')).join('; ');
+          setProvState(p.id + ': ' + (r.ok ? 'ok' : 'failed') + ' — ' + detail);
+        } catch (e) { setProvState('test failed: ' + e.message); }
+      }));
+      actions.appendChild(btn('Edit', () => fillProviderForm(p)));
+      actions.appendChild(btn('Delete', async () => {
+        if (!confirm('Remove provider ' + p.id + '?')) return;
+        try { await del('/api/providers/' + encodeURIComponent(p.id)); setProvState('removed ' + p.id); loadProviders(); loadConfigBox(); loadStatus(); } catch (e) { setProvState('error: ' + e.message); }
+      }));
+      tr.appendChild(actions);
+      body.appendChild(tr);
+    });
+    if (!(data.providers || []).length) {
+      const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 6; td.className = 'muted'; td.textContent = 'no providers configured yet'; tr.appendChild(td); body.appendChild(tr);
+    }
+  } catch (e) {
+    body.innerHTML = '<tr><td colspan="6">error: ' + e.message + '</td></tr>';
+  }
+}
+function fillProviderForm(p) {
+  const f = $('#provForm');
+  if (!f) return;
+  const el = (n) => f.elements[n];
+  editingProvider = p ? p.id : '';
+  el('id').value = p ? p.id : '';
+  el('id').readOnly = !!p;
+  el('protocol').value = p ? (p.protocol || '') : '';
+  el('apiKey').value = '';
+  el('apiKey').placeholder = p && p.hasApiKey ? 'stored API key — leave blank to keep' : 'API key';
+  el('secretKey').value = '';
+  el('secretKey').placeholder = p && p.hasSecretKey ? 'stored secret — leave blank to keep' : 'optional';
+  el('keyEnv').value = '';
+  el('baseUrl').value = p ? (p.baseUrl || '') : '';
+  el('models').value = p ? (p.models || []).join('\n') : '';
+  el('headers').value = p && p.headers ? JSON.stringify(p.headers, null, 2) : '';
+  el('transport').value = p && p.transport ? JSON.stringify(p.transport, null, 2) : '';
+  el('defaults').value = p && p.defaults ? JSON.stringify(p.defaults, null, 2) : '';
+  el('clearApiKey').checked = false;
+  el('clearSecretKey').checked = false;
+  $('#provFormTitle').textContent = p ? ('Edit provider ' + p.id) : 'Add provider';
+  setProvState('');
+}
+function parseJSONObject(text, name) {
+  if (!text.trim()) return {};
+  let v; try { v = JSON.parse(text); } catch (e) { throw new Error(name + ': ' + e.message); }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(name + ' must be a JSON object');
+  return v;
+}
+async function loadConfigBox() {
+  try {
+    const data = await api('/api/config');
+    $('#configBox').textContent = JSON.stringify(data, null, 2);
+    if ($('#cfgPath')) $('#cfgPath').textContent = data.path || '';
+    const cfg = data.config || {};
+    const f = $('#cfgForm');
+    if (f) {
+      const el = (n) => f.elements[n];
+      const b = cfg.browser || {};
+      el('browserPath').value = b.path || '';
+      el('browserChannel').value = b.channel || '';
+      const s = cfg.storage || {};
+      el('storageBackend').value = s.backend || '';
+      const o = s.oss || {};
+      el('ossProvider').value = o.provider || '';
+      el('ossBucket').value = o.bucket || '';
+      el('ossRegion').value = o.region || '';
+      el('ossEndpoint').value = o.endpoint || '';
+      el('ossPublicBaseUrl').value = o.publicBaseUrl || '';
+      el('ossPathPrefix').value = o.pathPrefix || '';
+      el('ossObjectTtl').value = o.objectTtl || '';
+      el('ossAccessKeyId').value = '';
+      el('ossAccessKeyId').placeholder = o.accessKeyId ? 'stored — leave blank to keep' : '';
+      el('ossAccessKeySecret').value = '';
+      el('ossAccessKeySecret').placeholder = o.accessKeySecret ? 'stored — leave blank to keep' : '';
+      const t = cfg.tools || {};
+      el('toolsAllowConfig').checked = !!t.allowConfig;
+      el('toolsDisabled').value = (t.disabled || []).join(', ');
+    }
+  } catch (e) { $('#configBox').textContent = 'error: ' + e.message; }
   try { $('#toolsBox').textContent = JSON.stringify(await api('/api/tools'), null, 2); } catch (e) { $('#toolsBox').textContent = 'error: ' + e.message; }
 }
+async function loadConfig() {
+  await loadProtocols();
+  await loadProviders();
+  await loadConfigBox();
+}
+$('#provRefresh').addEventListener('click', loadProviders);
+$('#provReset').addEventListener('click', () => fillProviderForm(null));
+$('#provForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const el = (n) => f.elements[n];
+  setProvState('saving…');
+  try {
+    const id = el('id').value.trim();
+    if (!id) throw new Error('provider id is required');
+    const body = {
+      id,
+      protocol: el('protocol').value.trim(),
+      keyEnv: el('keyEnv').value.trim(),
+      baseUrl: el('baseUrl').value.trim(),
+      models: el('models').value.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean),
+      headers: parseJSONObject(el('headers').value, 'headers'),
+      transport: parseJSONObject(el('transport').value, 'transport'),
+      defaults: parseJSONObject(el('defaults').value, 'defaults'),
+      clearApiKey: el('clearApiKey').checked,
+      clearSecretKey: el('clearSecretKey').checked,
+    };
+    if (el('apiKey').value.trim()) body.apiKey = el('apiKey').value.trim();
+    if (el('secretKey').value.trim()) body.secretKey = el('secretKey').value.trim();
+    const r = await post('/api/providers', body);
+    setProvState((r.created ? 'created ' : 'updated ') + r.provider.id);
+    fillProviderForm(null);
+    setProvState((r.created ? 'created ' : 'updated ') + r.provider.id);
+    loadProviders(); loadConfigBox(); loadStatus();
+  } catch (e) { setProvState('error: ' + e.message); }
+});
+$('#cfgForm').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const f = ev.target;
+  const el = (n) => f.elements[n];
+  setCfgState('saving…');
+  try {
+    const split = (v) => v.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+    const oss = {
+      provider: el('ossProvider').value.trim(),
+      bucket: el('ossBucket').value.trim(),
+      region: el('ossRegion').value.trim(),
+      endpoint: el('ossEndpoint').value.trim(),
+      publicBaseUrl: el('ossPublicBaseUrl').value.trim(),
+      pathPrefix: el('ossPathPrefix').value.trim(),
+      objectTtl: el('ossObjectTtl').value.trim(),
+      accessKeyId: el('ossAccessKeyId').value.trim(),
+      accessKeySecret: el('ossAccessKeySecret').value.trim(),
+    };
+    const body = {
+      browser: { path: el('browserPath').value.trim(), channel: el('browserChannel').value.trim() },
+      storage: { backend: el('storageBackend').value, oss },
+      tools: { allowConfig: el('toolsAllowConfig').checked, disabled: split(el('toolsDisabled').value) },
+    };
+    await put('/api/config', body);
+    setCfgState('saved');
+    loadConfigBox(); loadStatus();
+  } catch (e) { setCfgState('error: ' + e.message); }
+});
 $('#assetsRefresh').addEventListener('click', loadAssets);
 $('#assetUpload').addEventListener('click', async () => {
   const input = $('#assetFile');

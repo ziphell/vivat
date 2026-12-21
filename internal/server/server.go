@@ -56,6 +56,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/status", handleStatus)
 	m.HandleFunc("/api/config", handleConfig)
 	m.HandleFunc("/api/providers", handleProviders)
+	m.HandleFunc("/api/providers/", handleProviderSubroutes)
+	m.HandleFunc("/api/protocols", handleProtocols)
 	m.HandleFunc("/api/models", handleModels)
 	m.HandleFunc("/api/tools", handleTools)
 	m.HandleFunc("/api/assets", handleAssets)
@@ -135,47 +137,6 @@ func WebuiPacks(cfg *config.Config, platform string) []string {
 		return packs
 	}
 	return []string{"core"}
-}
-
-func handleConfig(w http.ResponseWriter, _ *http.Request) {
-	cfg, err := config.Load()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"path": config.Path(), "config": cfg.Redacted()})
-}
-
-type providerView struct {
-	ID       string            `json:"id"`
-	Protocol string            `json:"protocol"`
-	BaseURL  string            `json:"baseUrl,omitempty"`
-	Models   []string          `json:"models,omitempty"`
-	Defaults map[string]string `json:"defaults,omitempty"`
-	APIKey   string            `json:"apiKey,omitempty"`
-}
-
-func handleProviders(w http.ResponseWriter, _ *http.Request) {
-	cfg, err := config.Load()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	ids := make([]string, 0, len(cfg.Providers))
-	for id := range cfg.Providers {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	views := make([]providerView, 0, len(ids))
-	for _, id := range ids {
-		p := cfg.Providers[id]
-		key := ""
-		if strings.TrimSpace(p.APIKey) != "" {
-			key = "<redacted>"
-		}
-		views = append(views, providerView{ID: id, Protocol: p.Protocol, BaseURL: p.BaseURL, Models: p.Models, Defaults: p.Defaults, APIKey: key})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(views), "providers": views})
 }
 
 type modelView struct {

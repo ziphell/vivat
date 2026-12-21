@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- WebUI config editing: `POST /api/providers`, `PUT/PATCH/DELETE /api/providers/<id>`,
+  `POST /api/providers/<id>/test`, `GET /api/protocols`, and `PUT/PATCH /api/config`
+  (partial merge for browser / storage.oss / tools / models / auxiliary; secrets are write-only and
+  blank or `<redacted>` keeps the stored value). Config page now manages providers and settings.
+
 - MCP: removed the unused resources surface — `initialize` now advertises only `tools`, and
   `resources/list` / `resources/read` (`vivat://assets/<id>`) are gone. Asset metadata/paths stay
   available through `vivat_asset` and `resource_link` (`file://`) content blocks in tool results.

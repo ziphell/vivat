@@ -28,7 +28,7 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 
 ### WebUI (`vivat serve`)
 
-Overview · Generate · Assets · Tasks · Timeline · Config — every page calls the same `/api/*` the CLI uses.
+Overview · Generate · Assets · Tasks · Timeline · Config — every page calls the same `/api/*` the CLI uses. The **Config** page edits providers (add / edit / test / delete) and settings (browser, storage/OSS, tools) through `POST/PUT/DELETE /api/providers…` and `PUT/PATCH /api/config`; secrets are write-only and blank inputs keep stored values.
 
 - **Assets**: browse the content-addressed library and upload files (browser file picker → `POST /api/assets`, or a local path via JSON).
 - **Generate**: prompt/model form with **dry run**; the image refs list accepts a local path, a URL, `asset:<id>` or the bare `asset_<id>` shown on asset cards, and an **image asset picker** ("+ add as image ref") appends `asset:<id>` for you.

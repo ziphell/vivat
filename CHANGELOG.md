@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- High-level creative tool surface (cloud-only, no local models, no masking):
+  - `vivat_understand` (CLI/MCP): Craft-style route selection over facts + declared model
+    capabilities (`models.capabilities.<provider>/<model>` inputs/maxImages/audioMaxBytes/audioMaxMs):
+    auto order frames-audio > audio > transcript-frames > frames > transcript; explicit mode
+    refused with missing reasons; sampling auto/timeline/changes, fps, from/to window, frames
+    0-12|off, audio on/off; local frame/audio preparation, ASR only for transcript routes,
+    stable instruction prefix + question last, prepared-evidence cache and immutable thread
+    nodes (follow-up/branch, no media resent), facts line (`via …`, frames, model).
+  - `vivat_recording` (CLI/MCP): probe (metadata + understand route menu), frames
+    (timeline/changes/auto sampling, threshold, every/fps, first/last, include_ends, window,
+    max_edge), sheet, audio (windowed MP3), beats — local Chromium/WebAudio primitives.
+  - `vivat_image` (CLI/MCP): info/resize/thumbnail/crop/rotate/convert into stored assets.
+  - `vivat_timeline` MCP gains action `create`; core pack now includes understand / recording /
+    image so an agent can probe → understand → generate → create/apply timeline → render →
+    export/handoff without shell access.
+
 - WebUI config editing: `POST /api/providers`, `PUT/PATCH/DELETE /api/providers/<id>`,
   `POST /api/providers/<id>/test`, `GET /api/protocols`, and `PUT/PATCH /api/config`
   (partial merge for browser / storage.oss / tools / models / auxiliary; secrets are write-only and

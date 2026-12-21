@@ -1,0 +1,227 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/understand"
+)
+
+func cmdRecording(e *env, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|beats <media> [flags]")
+		return ExitUsage
+	}
+	action := strings.ToLower(strings.TrimSpace(args[0]))
+	fs := newFlagSet("recording " + action)
+	var times stringList
+	fs.Var(&times, "time", "frame timestamp in seconds (repeatable; frames)")
+	count := fs.Int("count", 0, "frames to sample when --every/--fps are not set (default 6)")
+	every := fs.Float64("every", 0, "one frame every N seconds (frames/sheet)")
+	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames, 0.1-10)")
+	sampling := fs.String("sampling", "timeline", "frames sampling: timeline | changes | auto")
+	threshold := fs.Float64("threshold", recording.DefaultChangeThreshold, "with sampling=changes: pixel change ratio in (0,1]")
+	first := fs.Bool("first", false, "frames: the first frame only (with --last: both ends only)")
+	last := fs.Bool("last", false, "frames: the last frame only (with --first: both ends only)")
+	start := fs.Float64("from", 0, "window start in seconds (frames/sheet/audio)")
+	end := fs.Float64("to", 0, "window end in seconds (frames/sheet/audio; 0 = to the end)")
+	maxEdge := fs.Int("max-edge", 0, "cap the longest frame edge (frames)")
+	columns := fs.Int("columns", 4, "sheet columns (sheet)")
+	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
+	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
+	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args[1:])
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|beats <media> [flags]")
+		return ExitUsage
+	}
+	ref := rest[0]
+	fail := func(err error) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording@1", map[string]any{"ok": false, "action": action, "error": err.Error()})
+		} else {
+			fmt.Fprintln(e.err, err)
+		}
+		return ExitError
+	}
+	ctx := context.Background()
+	openHost := func() (*render.Host, error) { return render.New() }
+	switch action {
+	case "probe":
+		p, perr := recording.ProbeMedia(ref)
+		if perr != nil && p == nil {
+			return fail(perr)
+		}
+		var routes []understand.RouteOption
+		if cfg, cerr := config.Load(); cerr == nil && p != nil {
+			routes = understand.ProbeRoutes(cfg, p)
+		}
+		if *asJSON {
+			raw, _ := json.Marshal(p)
+			fields := map[string]any{}
+			_ = json.Unmarshal(raw, &fields)
+			fields["ok"] = perr == nil
+			if perr != nil {
+				fields["error"] = perr.Error()
+			}
+			fields["routes"] = routes
+			_ = writeJSON(e.out, "vivat.cli-recording-probe@1", fields)
+		} else {
+			fmt.Fprintf(e.out, "media: %s (%s)\npath: %s\n", p.MediaType, p.Mime, p.Path)
+			if p.Duration != nil {
+				fmt.Fprintf(e.out, "duration: %.3fs\n", *p.Duration)
+			}
+			if p.Width > 0 || p.Height > 0 {
+				fmt.Fprintf(e.out, "size: %dx%d  fps=%.2f  codec=%s  audio=%v\n", p.Width, p.Height, p.FPS, p.Codec, p.HasAudio)
+			} else {
+				fmt.Fprintf(e.out, "audio: %v\n", p.HasAudio)
+			}
+			if len(routes) > 0 {
+				available := []string{}
+				for _, r := range routes {
+					if r.Available {
+						available = append(available, r.Mode)
+					}
+				}
+				if len(available) > 0 {
+					fmt.Fprintf(e.out, "understand routes: %s\n", strings.Join(available, ", "))
+				} else {
+					fmt.Fprintln(e.out, "understand routes: none")
+					for _, r := range routes {
+						if len(r.Missing) > 0 {
+							fmt.Fprintf(e.out, "  %s: %s\n", r.Mode, strings.Join(r.Missing, "; "))
+						}
+					}
+				}
+			}
+		}
+		if perr != nil {
+			return ExitError
+		}
+		return ExitOK
+	case "frames":
+		var parsedTimes []float64
+		for _, raw := range times {
+			for _, part := range strings.Split(raw, ",") {
+				part = strings.TrimSpace(part)
+				if part == "" {
+					continue
+				}
+				v, herr := strconv.ParseFloat(part, 64)
+				if herr != nil {
+					return fail(fmt.Errorf("invalid --time %q", part))
+				}
+				parsedTimes = append(parsedTimes, v)
+			}
+		}
+		var host *render.Host
+		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			host = h
+			defer host.Close()
+		}
+		frames, ferr := recording.Frames(ctx, host, ref, recording.FramesOptions{
+			Times: parsedTimes, Count: *count, Every: *every, FPS: *fps,
+			Sampling: *sampling, Threshold: *threshold, First: *first, Last: *last,
+			Start: *start, End: *end, MaxEdge: *maxEdge,
+		})
+		if ferr != nil {
+			return fail(ferr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-frames@1", map[string]any{"ok": true, "media": ref, "count": len(frames), "frames": frames})
+		} else {
+			for _, fr := range frames {
+				fmt.Fprintf(e.out, "%.2fs  %s  %dx%d  %s\n", fr.At, fr.Asset.ID, fr.Width, fr.Height, fr.Path)
+			}
+		}
+		return ExitOK
+	case "sheet":
+		var host *render.Host
+		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			host = h
+			defer host.Close()
+		}
+		res, serr := recording.Sheet(ctx, host, ref, recording.SheetOptions{
+			Every: *every, Start: *start, End: *end, Columns: *columns, TileWidth: *tileWidth,
+		})
+		if serr != nil {
+			return fail(serr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-sheet@1", map[string]any{
+				"ok": true, "asset": res.Asset, "path": res.Path, "mime": res.Mime,
+				"width": res.Width, "height": res.Height, "columns": res.Columns, "times": res.Times,
+			})
+		} else {
+			fmt.Fprintf(e.out, "%s  %dx%d  %s\n", res.Asset.ID, res.Width, res.Height, res.Path)
+			if len(res.Times) > 0 {
+				parts := make([]string, 0, len(res.Times))
+				for _, t := range res.Times {
+					parts = append(parts, fmt.Sprintf("%.2fs", t))
+				}
+				fmt.Fprintf(e.out, "times: %s\n", strings.Join(parts, ", "))
+			}
+		}
+		return ExitOK
+	case "audio":
+		h, herr := openHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer h.Close()
+		res, aerr := recording.AudioWithOptions(ctx, h, ref, recording.AudioOptions{From: *start, To: *end})
+		if aerr != nil {
+			return fail(aerr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-audio@1", map[string]any{
+				"ok": true, "asset": res.Asset, "path": res.Path, "mime": res.Mime, "bytes": res.Bytes,
+				"format": res.Format, "from": res.From, "to": res.To, "duration": res.Duration,
+			})
+		} else {
+			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+		}
+		return ExitOK
+	case "beats":
+		h, herr := openHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer h.Close()
+		res, berr := recording.Beats(ctx, h, ref, *bucket, *sensitivity)
+		if berr != nil {
+			return fail(berr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-beats@1", map[string]any{
+				"ok": true, "media": ref, "duration": res.Duration, "analysis": res.Analysis,
+			})
+		} else {
+			fmt.Fprintf(e.out, "bpm=%.1f confidence=%.2f duration=%.2fs beats=%d downbeats=%d\n",
+				res.Analysis.BPM, res.Analysis.Confidence, res.Duration, len(res.Analysis.Beats), len(res.Analysis.Downbeats))
+		}
+		return ExitOK
+	default:
+		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|audio|beats)\n", action)
+		return ExitUsage
+	}
+}

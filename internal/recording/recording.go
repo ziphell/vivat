@@ -1,0 +1,791 @@
+// Package recording inspects and extracts from source media (video / audio /
+// image) without the shell: probe, sampled frames (timeline / movement-based
+// changes / first+last), contact sheet, audio track (whole or windowed) and
+// beats. It is the local deterministic side of the video-replication tool
+// surface; model work (ASR, vision) stays in the cloud providers.
+package recording
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"image/jpeg"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/imageops"
+	"github.com/vivat-ai/vivat/internal/mediaref"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+// Probe is the container metadata for a media reference.
+type Probe struct {
+	Ref       string `json:"ref"`
+	AssetID   string `json:"assetId,omitempty"`
+	Path      string `json:"path"`
+	Mime      string `json:"mime,omitempty"`
+	MediaType string `json:"mediaType"`
+	timeline.SourceInfo
+}
+
+// ProbeMedia reports media metadata. Images use the image decoder; video,
+// audio and other containers use timeline.ProbeFile.
+func ProbeMedia(ref string) (*Probe, error) {
+	local, err := mediaref.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	out := &Probe{Ref: local.Ref, AssetID: local.AssetID, Path: local.Path, Mime: local.Mime, MediaType: local.MediaType}
+	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
+		info, ierr := imageops.Inspect(local.Path)
+		if ierr != nil {
+			return nil, ierr
+		}
+		out.MediaType = "image"
+		out.Mime = info.Mime
+		out.Width = info.Width
+		out.Height = info.Height
+		out.Codec = info.Format
+		d := 0.0
+		out.Duration = &d
+		return out, nil
+	}
+	si := timeline.ProbeFile(local.Path)
+	out.SourceInfo = si
+	if out.MediaType == "" {
+		if si.Width > 0 || si.Height > 0 {
+			out.MediaType = "video"
+		} else if si.Duration != nil {
+			out.MediaType = "audio"
+		}
+	}
+	if si.Message != "" && si.Duration == nil && si.Width == 0 && si.Height == 0 {
+		return out, fmt.Errorf("probe %s: %s", local.Path, si.Message)
+	}
+	return out, nil
+}
+
+// Frame is one extracted frame stored as an asset.
+type Frame struct {
+	At     float64      `json:"at"`
+	Asset  assets.Asset `json:"asset"`
+	Path   string       `json:"path"`
+	Width  int          `json:"width,omitempty"`
+	Height int          `json:"height,omitempty"`
+	Mime   string       `json:"mime,omitempty"`
+}
+
+// Sampling strategies for Frames.
+const (
+	SamplingAuto     = "auto"     // <60s window: timeline; >=60s: changes (auto falls back to timeline when too little moves)
+	SamplingTimeline = "timeline" // uniform across the window
+	SamplingChanges  = "changes"  // movement only (pixel difference threshold)
+)
+
+// DefaultChangeThreshold is the fraction of sampled pixels that must change for
+// a changes-mode frame to be kept (smaller keeps more).
+const DefaultChangeThreshold = 0.01
+
+// FramesOptions selects which frames to extract.
+type FramesOptions struct {
+	Times       []float64 // explicit timestamps (seconds); overrides the samplers
+	Count       int       // frames to sample when neither Every/FPS is set (default 6)
+	Every       float64   // one frame every N seconds
+	FPS         float64   // one frame every 1/fps seconds (0.1..10, capped by Count/48)
+	Sampling    string    // auto | timeline | changes (default timeline unless IncludeEnds used by understand)
+	Threshold   float64   // changes mode pixel change ratio in (0,1] (default 0.01)
+	Start       float64
+	End         float64 // 0 = full duration
+	First       bool    // first frame only (or with Last: both ends only)
+	Last        bool    // last frame only
+	IncludeEnds bool    // always include the first and last frame of the window
+	MaxEdge     int     // cap longest edge
+	Timeout     time.Duration
+}
+
+// Frames extracts frames via the Chromium render host. Images return a single
+// stored frame without needing the render host.
+func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptions) ([]Frame, error) {
+	local, err := mediaref.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	store := assets.NewStore(config.Home())
+	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
+		info, ierr := imageops.Inspect(local.Path)
+		if ierr != nil {
+			return nil, ierr
+		}
+		asset := local.Asset
+		if asset == nil {
+			data, rerr := os.ReadFile(local.Path)
+			if rerr != nil {
+				return nil, rerr
+			}
+			a, perr := store.PutBytes(data, info.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+			if perr != nil {
+				return nil, perr
+			}
+			asset = &a
+		}
+		return []Frame{{At: 0, Asset: *asset, Path: local.Path, Width: info.Width, Height: info.Height, Mime: info.Mime}}, nil
+	}
+	if host == nil {
+		return nil, errors.New("frame extraction needs the system Chromium render host")
+	}
+	probe, err := ProbeMedia(ref)
+	if err != nil {
+		return nil, err
+	}
+	if probe.MediaType == "audio" || (probe.Width == 0 && probe.Height == 0) {
+		return nil, fmt.Errorf("%s is audio-only; frame extraction needs a video or image", local.Path)
+	}
+	duration := 0.0
+	if probe.Duration != nil {
+		duration = *probe.Duration
+	}
+	if duration <= 0 {
+		return nil, fmt.Errorf("cannot determine duration of %s (probe: %s)", local.Path, probe.Message)
+	}
+	end := opts.End
+	if end <= 0 || end > duration {
+		end = duration
+	}
+	start := opts.Start
+	if start < 0 {
+		start = 0
+	}
+	if start >= end {
+		return nil, fmt.Errorf("empty window: start %.3fs >= end %.3fs", start, end)
+	}
+	width, height := probe.Width, probe.Height
+	if width <= 0 || height <= 0 {
+		width, height = 1280, 720
+	}
+	fps := probe.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	doc := &timeline.Document{
+		Width: width, Height: height, FPS: fps, Revision: 1,
+		Tracks: []timeline.Track{{
+			ID: "media", Kind: "video", Name: "media",
+			Clips: []timeline.Clip{{ID: "source", Src: local.Path, At: 0, For: duration}},
+		}},
+	}
+	if err := doc.Validate(); err != nil {
+		return nil, err
+	}
+	perTimeout := opts.Timeout
+	if perTimeout <= 0 {
+		perTimeout = 60 * time.Second
+	}
+	endT := end - 0.05
+	if endT < start {
+		endT = start
+	}
+	clampT := func(t float64) float64 {
+		if t < start {
+			t = start
+		}
+		if t > endT {
+			t = endT
+		}
+		if t > duration-0.001 {
+			t = math.Max(0, duration-0.05)
+		}
+		return math.Round(t*1000) / 1000
+	}
+	capture := func(at float64) (Frame, error) {
+		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
+			Doc: doc, DocumentPath: local.Path, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
+		})
+		if serr != nil {
+			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
+		}
+		asset, perr := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+		if perr != nil {
+			return Frame{}, perr
+		}
+		blob, _ := store.BlobPath(asset.ID)
+		if abs, aerr := filepath.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		return Frame{At: math.Round(at*1000) / 1000, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+	}
+
+	// Explicit timestamps (and --first/--last alone) are taken literally.
+	if len(opts.Times) > 0 {
+		out := make([]Frame, 0, len(opts.Times))
+		for _, t := range opts.Times {
+			if t < 0 || t > duration+1e-6 {
+				return nil, fmt.Errorf("frame time %.3fs is outside the %.3fs media", t, duration)
+			}
+			fr, cerr := capture(clampT(t))
+			if cerr != nil {
+				return out, cerr
+			}
+			out = append(out, fr)
+		}
+		return out, nil
+	}
+	if opts.First || opts.Last {
+		times := []float64{}
+		if opts.First {
+			times = append(times, start)
+		}
+		if opts.Last && endT > start {
+			times = append(times, endT)
+		} else if opts.Last && len(times) == 0 {
+			times = append(times, endT)
+		}
+		out := make([]Frame, 0, len(times))
+		for _, t := range dedupeTimes(times, 0.5) {
+			fr, cerr := capture(clampT(t))
+			if cerr != nil {
+				return out, cerr
+			}
+			out = append(out, fr)
+		}
+		return out, nil
+	}
+
+	window := end - start
+	count := opts.Count
+	switch {
+	case opts.FPS > 0:
+		fpsClamped := math.Min(10, math.Max(0.1, opts.FPS))
+		count = int(math.Ceil(window * fpsClamped))
+	case opts.Every > 0:
+		count = int(math.Ceil(window / opts.Every))
+	case count <= 0:
+		count = 6
+	}
+	if count < 1 {
+		count = 1
+	}
+	if count > 48 {
+		return nil, fmt.Errorf("would extract %d frames (max 48); increase every/fps or use a narrower --from/--to window", count)
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(opts.Sampling))
+	if mode == "" {
+		mode = SamplingTimeline
+	}
+	if mode != SamplingAuto && mode != SamplingTimeline && mode != SamplingChanges {
+		return nil, fmt.Errorf("unknown sampling %q (auto | timeline | changes)", opts.Sampling)
+	}
+
+	sampleTimeline := func() ([]Frame, error) {
+		times := make([]float64, 0, count)
+		if count == 1 {
+			times = append(times, start)
+		} else {
+			for i := 0; i < count; i++ {
+				t := start + window*float64(i)/float64(count-1)
+				if i == count-1 {
+					t = endT
+				}
+				times = append(times, clampT(t))
+			}
+		}
+		out := make([]Frame, 0, len(times))
+		for _, t := range times {
+			fr, cerr := capture(t)
+			if cerr != nil {
+				return out, cerr
+			}
+			out = append(out, fr)
+		}
+		return out, nil
+	}
+
+	sampleChanges := func() ([]Frame, error) {
+		// Look a few times finer than we keep so movement has samples to hit.
+		candidates := count * 3
+		if candidates < 8 {
+			candidates = 8
+		}
+		if candidates > 32 {
+			candidates = 32
+		}
+		threshold := opts.Threshold
+		if threshold <= 0 {
+			threshold = DefaultChangeThreshold
+		}
+		if threshold > 1 {
+			threshold = 1
+		}
+		if threshold < 0.0005 {
+			threshold = 0.0005
+		}
+		out := make([]Frame, 0, count)
+		var lastSig []float64
+		for i := 0; i < candidates && len(out) < count; i++ {
+			t := start
+			if candidates > 1 {
+				t = start + (endT-start)*float64(i)/float64(candidates-1)
+			}
+			t = clampT(t)
+			fr, cerr := capture(t)
+			if cerr != nil {
+				return out, cerr
+			}
+			sig, derr := frameSignature(fr.Asset.ID, store)
+			if len(out) == 0 || derr != nil || lastSig == nil {
+				out = append(out, fr)
+				if derr == nil {
+					lastSig = sig
+				}
+				continue
+			}
+			if signatureDiff(lastSig, sig) >= threshold {
+				out = append(out, fr)
+				lastSig = sig
+			}
+		}
+		return out, nil
+	}
+
+	var frames []Frame
+	var ferr error
+	chosen := mode
+	if mode == SamplingAuto {
+		if window < 60 {
+			chosen = SamplingTimeline
+		} else {
+			chosen = SamplingChanges
+		}
+	}
+	switch chosen {
+	case SamplingChanges:
+		frames, ferr = sampleChanges()
+		if ferr != nil {
+			return frames, ferr
+		}
+		if mode == SamplingAuto && len(frames) < minInt(3, count) {
+			frames, ferr = sampleTimeline()
+			if ferr != nil {
+				return frames, ferr
+			}
+		}
+	default:
+		frames, ferr = sampleTimeline()
+		if ferr != nil {
+			return frames, ferr
+		}
+	}
+	if opts.IncludeEnds && len(frames) > 0 {
+		frames, ferr = ensureEnds(ctx, frames, capture, start, endT, count, clampT)
+		if ferr != nil {
+			return frames, ferr
+		}
+	}
+	return frames, nil
+}
+
+func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Frame, error), start, endT float64, count int, clampT func(float64) float64) ([]Frame, error) {
+	_ = ctx
+	if count >= 2 {
+		hasFirst, hasLast := false, false
+		for _, f := range frames {
+			if math.Abs(f.At-start) < 0.5 {
+				hasFirst = true
+			}
+			if math.Abs(f.At-endT) < 0.5 {
+				hasLast = true
+			}
+		}
+		var ends []Frame
+		if !hasFirst {
+			fr, err := capture(clampT(start))
+			if err != nil {
+				return frames, err
+			}
+			ends = append(ends, fr)
+		}
+		if !hasLast && math.Abs(endT-start) >= 0.05 {
+			fr, err := capture(clampT(endT))
+			if err != nil {
+				return frames, err
+			}
+			ends = append(ends, fr)
+		}
+		frames = append(ends, frames...)
+	}
+	// sort by time, keep ends when trimming
+	sortFrames(frames)
+	out := frames
+	if len(out) > count {
+		first, last := out[0], out[len(out)-1]
+		middle := out[1 : len(out)-1]
+		keep := count - 2
+		if keep < 0 {
+			keep = 0
+		}
+		if len(middle) > keep {
+			// pick evenly from the middle
+			trimmed := make([]Frame, 0, keep)
+			for i := 0; i < keep; i++ {
+				idx := 0
+				if keep > 1 {
+					idx = int(math.Round(float64(i) * float64(len(middle)-1) / float64(keep-1)))
+				}
+				trimmed = append(trimmed, middle[idx])
+			}
+			middle = trimmed
+		}
+		out = append([]Frame{first}, middle...)
+		out = append(out, last)
+	}
+	return out, nil
+}
+
+func sortFrames(frames []Frame) {
+	for i := 1; i < len(frames); i++ {
+		for j := i; j > 0 && frames[j].At < frames[j-1].At; j-- {
+			frames[j], frames[j-1] = frames[j-1], frames[j]
+		}
+	}
+}
+
+func dedupeTimes(times []float64, tolerance float64) []float64 {
+	out := make([]float64, 0, len(times))
+	for _, t := range times {
+		dup := false
+		for _, existing := range out {
+			if math.Abs(existing-t) < tolerance {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// frameSignature downsamples a JPEG frame to a small grayscale grid for the
+// changes sampler.
+func frameSignature(assetID string, store *assets.Store) ([]float64, error) {
+	data, err := store.Read(assetID)
+	if err != nil {
+		return nil, err
+	}
+	img, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		// PNG or other format (MaxEdge snapshots are JPEG; fall back gracefully)
+		return nil, err
+	}
+	return imageSignature(img), nil
+}
+
+const sigW, sigH = 32, 18
+
+func imageSignature(img image.Image) []float64 {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := make([]float64, sigW*sigH)
+	if w == 0 || h == 0 {
+		return out
+	}
+	for gy := 0; gy < sigH; gy++ {
+		for gx := 0; gx < sigW; gx++ {
+			sx := b.Min.X + int((float64(gx)+0.5)*float64(w)/sigW)
+			sy := b.Min.Y + int((float64(gy)+0.5)*float64(h)/sigH)
+			r, g, bl, _ := img.At(sx, sy).RGBA()
+			out[gy*sigW+gx] = 0.299*float64(r>>8) + 0.587*float64(g>>8) + 0.114*float64(bl>>8)
+		}
+	}
+	return out
+}
+
+func signatureDiff(a, b []float64) float64 {
+	if len(a) != len(b) || len(a) == 0 {
+		return 1
+	}
+	changed := 0
+	for i := range a {
+		if math.Abs(a[i]-b[i]) > 24 {
+			changed++
+		}
+	}
+	return float64(changed) / float64(len(a))
+}
+
+// SheetOptions configures a contact sheet of a source video/image.
+type SheetOptions struct {
+	Every     float64
+	Start     float64
+	End       float64
+	Columns   int
+	TileWidth int
+	Timeout   time.Duration
+}
+
+// SheetResult is a stored contact sheet.
+type SheetResult struct {
+	Asset   assets.Asset `json:"asset"`
+	Path    string       `json:"path"`
+	Mime    string       `json:"mime"`
+	Width   int          `json:"width"`
+	Height  int          `json:"height"`
+	Columns int          `json:"columns"`
+	Times   []float64    `json:"times,omitempty"`
+	Image   []byte       `json:"-"`
+}
+
+// Sheet renders a contact sheet of a source video (or a single image).
+func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions) (*SheetResult, error) {
+	local, err := mediaref.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	store := assets.NewStore(config.Home())
+	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
+		info, ierr := imageops.Inspect(local.Path)
+		if ierr != nil {
+			return nil, ierr
+		}
+		data, rerr := os.ReadFile(local.Path)
+		if rerr != nil {
+			return nil, rerr
+		}
+		mime := local.Mime
+		if mime == "" {
+			mime = info.Mime
+		}
+		asset, perr := store.PutBytes(data, mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+		if perr != nil {
+			return nil, perr
+		}
+		blob, _ := store.BlobPath(asset.ID)
+		if abs, aerr := filepath.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		return &SheetResult{Asset: asset, Path: blob, Mime: mime, Width: info.Width, Height: info.Height, Times: []float64{0}}, nil
+	}
+	if host == nil {
+		return nil, errors.New("contact sheet needs the system Chromium render host")
+	}
+	probe, err := ProbeMedia(ref)
+	if err != nil {
+		return nil, err
+	}
+	duration := 0.0
+	if probe.Duration != nil {
+		duration = *probe.Duration
+	}
+	if duration <= 0 {
+		return nil, fmt.Errorf("cannot determine duration of %s (probe: %s)", local.Path, probe.Message)
+	}
+	width, height := probe.Width, probe.Height
+	if width <= 0 || height <= 0 {
+		width, height = 1280, 720
+	}
+	fps := probe.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	doc := &timeline.Document{
+		Width: width, Height: height, FPS: fps, Revision: 1,
+		Tracks: []timeline.Track{{
+			ID: "media", Kind: "video", Name: "media",
+			Clips: []timeline.Clip{{ID: "source", Src: local.Path, At: 0, For: duration}},
+		}},
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 180 * time.Second
+	}
+	res, err := timeline.Storyboard(ctx, host, timeline.StoryboardOptions{
+		Doc: doc, Every: opts.Every, Start: opts.Start, End: opts.End,
+		Columns: opts.Columns, TileWidth: opts.TileWidth, Timeout: timeout,
+	})
+	if err != nil {
+		return nil, err
+	}
+	asset, err := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+	if err != nil {
+		return nil, err
+	}
+	blob, _ := store.BlobPath(asset.ID)
+	if abs, aerr := filepath.Abs(blob); aerr == nil {
+		blob = abs
+	}
+	return &SheetResult{Asset: asset, Path: blob, Mime: res.Mime, Width: res.Width, Height: res.Height, Columns: res.Columns, Times: res.Times, Image: res.Image}, nil
+}
+
+// AudioResult is a stored audio track extracted from a video (or the audio
+// source itself as an MP3 asset).
+type AudioResult struct {
+	Asset    assets.Asset `json:"asset"`
+	Path     string       `json:"path"`
+	Mime     string       `json:"mime"`
+	Bytes    int          `json:"bytes"`
+	Format   string       `json:"format"`
+	From     float64      `json:"from,omitempty"`
+	To       float64      `json:"to,omitempty"`
+	Duration float64      `json:"duration,omitempty"`
+}
+
+// AudioOptions selects a window of the soundtrack.
+type AudioOptions struct {
+	From float64 // seconds
+	To   float64 // seconds; 0 = to the end
+}
+
+// Audio extracts the full audio track of a source video/audio as an MP3 asset.
+func Audio(ctx context.Context, host *render.Host, ref string) (*AudioResult, error) {
+	return AudioWithOptions(ctx, host, ref, AudioOptions{})
+}
+
+// AudioWithOptions extracts the audio track (optionally a [From, To] window,
+// cut from 0 in the returned MP3) via the timeline export pipeline.
+func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts AudioOptions) (*AudioResult, error) {
+	local, err := mediaref.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	store := assets.NewStore(config.Home())
+	if strings.HasPrefix(local.Mime, "audio/mpeg") && opts.From <= 0 && opts.To <= 0 {
+		if local.Asset != nil {
+			return &AudioResult{Asset: *local.Asset, Path: local.Path, Mime: local.Mime, Bytes: int(local.Asset.Size), Format: "mp3"}, nil
+		}
+		data, rerr := os.ReadFile(local.Path)
+		if rerr != nil {
+			return nil, rerr
+		}
+		asset, perr := store.PutBytes(data, "audio/mpeg", assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+		if perr != nil {
+			return nil, perr
+		}
+		blob, _ := store.BlobPath(asset.ID)
+		if abs, aerr := filepath.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		return &AudioResult{Asset: asset, Path: blob, Mime: "audio/mpeg", Bytes: len(data), Format: "mp3"}, nil
+	}
+	if host == nil {
+		return nil, errors.New("audio extraction needs the system Chromium render host")
+	}
+	probe, err := ProbeMedia(ref)
+	if err != nil {
+		return nil, err
+	}
+	duration := 0.0
+	if probe.Duration != nil {
+		duration = *probe.Duration
+	}
+	if duration <= 0 {
+		return nil, fmt.Errorf("cannot determine duration of %s (probe: %s)", local.Path, probe.Message)
+	}
+	from := opts.From
+	if from < 0 {
+		from = 0
+	}
+	to := opts.To
+	if to <= 0 || to > duration {
+		to = duration
+	}
+	if from >= to {
+		return nil, fmt.Errorf("empty audio window: from %.3fs >= to %.3fs", from, to)
+	}
+	width, height := probe.Width, probe.Height
+	if width <= 0 || height <= 0 {
+		width, height = 1280, 720
+	}
+	fps := probe.FPS
+	if fps <= 0 {
+		fps = 30
+	}
+	trackKind := "video"
+	if probe.MediaType == "audio" || (probe.Width == 0 && probe.Height == 0) {
+		if !strings.HasPrefix(local.Mime, "audio/") && probe.MediaType != "audio" {
+			return nil, fmt.Errorf("%s has no audio track", local.Path)
+		}
+		trackKind = "audio"
+	} else if !probe.HasAudio {
+		return nil, fmt.Errorf("%s has no audio track", local.Path)
+	}
+	clip := timeline.Clip{ID: "source", Src: local.Path, At: 0, In: from, For: to - from}
+	doc := &timeline.Document{
+		Width: width, Height: height, FPS: fps, Revision: 1,
+		Tracks: []timeline.Track{{ID: "media", Kind: trackKind, Name: "media", Clips: []timeline.Clip{clip}}},
+	}
+	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
+		Doc: doc, DocumentPath: local.Path, Container: "mp3", AudioOnly: true, Timeout: 180 * time.Second,
+	})
+	if err != nil {
+		return nil, err
+	}
+	asset, err := store.PutBytes(res.Data, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+	if err != nil {
+		return nil, err
+	}
+	blob, _ := store.BlobPath(asset.ID)
+	if abs, aerr := filepath.Abs(blob); aerr == nil {
+		blob = abs
+	}
+	return &AudioResult{Asset: asset, Path: blob, Mime: res.Mime, Bytes: res.Bytes, Format: "mp3", From: from, To: to, Duration: to - from}, nil
+}
+
+// BeatsResult is the beat analysis of a media audio track.
+type BeatsResult struct {
+	Ref      string                `json:"ref"`
+	Duration float64               `json:"duration"`
+	HasAudio bool                  `json:"hasAudio"`
+	Analysis timeline.BeatAnalysis `json:"analysis"`
+}
+
+// Beats analyses the audio of a source video/audio with WebAudio + onset
+// detection (no shell, no ffmpeg).
+func Beats(ctx context.Context, host *render.Host, ref string, bucketSeconds, sensitivity float64) (*BeatsResult, error) {
+	local, err := mediaref.Resolve(ref)
+	if err != nil {
+		return nil, err
+	}
+	if host == nil {
+		return nil, errors.New("beat analysis needs the system Chromium render host")
+	}
+	probe, err := ProbeMedia(ref)
+	if err != nil {
+		return nil, err
+	}
+	if probe.MediaType == "image" {
+		return nil, fmt.Errorf("%s is an image; beat analysis needs audio", local.Path)
+	}
+	if probe.Width > 0 && !probe.HasAudio {
+		return nil, fmt.Errorf("%s has no audio track", local.Path)
+	}
+	if bucketSeconds <= 0 {
+		bucketSeconds = 0.02
+	}
+	levels, err := timeline.AudioLevels(ctx, host, local.Path, bucketSeconds)
+	if err != nil {
+		return nil, err
+	}
+	if !levels.OK {
+		return nil, fmt.Errorf("audio levels: %s", levels.Message)
+	}
+	analysis := timeline.AnalyzeBeats(levels.RMS, timeline.BeatAnalyzeOptions{
+		BucketSeconds: levels.BucketSeconds, Sensitivity: sensitivity,
+	})
+	return &BeatsResult{Ref: local.Ref, Duration: levels.Duration, HasAudio: true, Analysis: analysis}, nil
+}

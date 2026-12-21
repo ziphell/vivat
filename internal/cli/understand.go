@@ -1,0 +1,181 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/understand"
+)
+
+func parseFramesFlag(raw string) (int, bool, error) {
+	v := strings.ToLower(strings.TrimSpace(raw))
+	if v == "" || v == "auto" {
+		return 0, false, nil
+	}
+	if v == "off" {
+		return 0, true, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, false, fmt.Errorf("--frames takes 0..%d or off", understand.MaxFrames)
+	}
+	if n > understand.MaxFrames {
+		n = understand.MaxFrames
+	}
+	return n, true, nil
+}
+
+func cmdUnderstand(e *env, args []string) int {
+	fs := newFlagSet("understand")
+	prompt := fs.String("prompt", "", "question/task (default on a fresh call: structured replication analysis)")
+	system := fs.String("system", "", "extra system instructions")
+	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
+	mode := fs.String("mode", "auto", "route: auto | frames-audio | audio | frames | transcript | transcript-frames")
+	sampling := fs.String("sampling", "auto", "frame sampling: auto | timeline | changes")
+	fps := fs.Float64("fps", 0, "with sampling=timeline: one frame every 1/fps seconds (0.1-10)")
+	from := fs.Float64("from", 0, "window start in seconds")
+	to := fs.Float64("to", 0, "window end in seconds (0 = to the end)")
+	framesFlag := fs.String("frames", "auto", "frames to read: auto | 0-12 | off")
+	audio := fs.Bool("audio", true, "use the soundtrack (false ignores audio)")
+	maxEdge := fs.Int("max-edge", 768, "cap sampled frame size")
+	provider := fs.String("provider", "", "vision/text provider (default: models.defaults.text / provider defaults)")
+	model := fs.String("model", "", "vision/text model id or <provider>/<model>")
+	asrProvider := fs.String("asr-provider", "", "transcription provider (default: models.defaults.transcription)")
+	asrModel := fs.String("asr-model", "", "transcription model id or <provider>/<model>")
+	timeout := fs.Duration("timeout", 0, "overall timeout per model call (default 30m), e.g. 45m")
+	asJSON := fs.Bool("json", false, "JSON output")
+	trailingJSON := false
+	filtered := make([]string, 0, len(args))
+	for _, a := range args {
+		if a == "--json" {
+			trailingJSON = true
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	rest, err := parseWithLeadingPositional(fs, filtered)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if trailingJSON {
+		*asJSON = true
+	}
+	frames, framesSet, ferr := parseFramesFlag(*framesFlag)
+	if ferr != nil {
+		fmt.Fprintln(e.err, ferr)
+		return ExitUsage
+	}
+	ref := ""
+	p := strings.TrimSpace(*prompt)
+	if strings.TrimSpace(*thread) != "" {
+		if len(rest) > 0 && p == "" {
+			p = strings.Join(rest, " ")
+		}
+		if p == "" {
+			fmt.Fprintln(e.err, "usage: vivat understand --thread <handle> \"<question>\" [--json]")
+			return ExitUsage
+		}
+	} else {
+		if len(rest) < 1 {
+			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
+			return ExitUsage
+		}
+		ref = rest[0]
+		if p == "" && len(rest) > 1 {
+			p = strings.Join(rest[1:], " ")
+		}
+	}
+	cfg, cerr := config.Load()
+	if cerr != nil {
+		fmt.Fprintln(e.err, cerr)
+		return ExitError
+	}
+	res, uerr := understand.Run(context.Background(), cfg, understand.Options{
+		Ref: ref, Prompt: p, Instructions: *system, Thread: strings.TrimSpace(*thread),
+		Mode: *mode, Sampling: *sampling, FPS: *fps, From: *from, To: *to,
+		Frames: frames, FramesSet: framesSet, NoAudio: !*audio, MaxEdge: *maxEdge,
+		Provider: *provider, Model: *model, ASRProvider: *asrProvider, ASRModel: *asrModel,
+		Timeout: *timeout, Progress: func(stage string) {
+			if !*asJSON {
+				fmt.Fprintln(e.err, "[understand]", stage)
+			}
+		},
+	})
+	if uerr != nil {
+		if *asJSON {
+			payload := map[string]any{"ok": false, "error": uerr.Error()}
+			if res != nil {
+				payload["text"] = res.Text
+				payload["media"] = res.MediaType
+				payload["route"] = res.Route
+				payload["frames"] = res.Frames
+				payload["facts"] = res.Facts
+				payload["job"] = res.Job
+				payload["transcriptJob"] = res.TranscriptJob
+			}
+			_ = writeJSON(e.out, "vivat.cli-understand@1", payload)
+		} else {
+			fmt.Fprintln(e.err, "error:", uerr)
+		}
+		return ExitError
+	}
+	if *asJSON {
+		payload := map[string]any{
+			"ok": true, "text": res.Text, "media": res.MediaType, "ref": res.Ref, "route": res.Route,
+			"provider": res.Provider, "model": res.Model, "facts": res.Facts,
+			"assets": res.Assets, "warnings": res.Warnings, "cached": res.Cached,
+		}
+		if res.AssetID != "" {
+			payload["assetId"] = res.AssetID
+		}
+		if res.Thread != "" {
+			payload["thread"] = res.Thread
+		}
+		if res.ParentThread != "" {
+			payload["parentThread"] = res.ParentThread
+		}
+		if len(res.Frames) > 0 {
+			payload["frames"] = res.Frames
+		}
+		if res.Transcript != "" {
+			payload["transcript"] = res.Transcript
+		}
+		if len(res.TranscriptAssets) > 0 {
+			payload["transcriptAssets"] = res.TranscriptAssets
+		}
+		if res.ExtractedAudio != nil {
+			payload["extractedAudio"] = res.ExtractedAudio
+		}
+		if res.TranscriptJob != nil {
+			payload["transcriptJob"] = res.TranscriptJob
+		}
+		if res.Job != nil {
+			payload["job"] = res.Job
+		}
+		if len(res.Usage) > 0 {
+			payload["usage"] = res.Usage
+		}
+		_ = writeJSON(e.out, "vivat.cli-understand@1", payload)
+		return ExitOK
+	}
+	if res.Text != "" {
+		fmt.Fprintln(e.out, res.Text)
+	}
+	if res.Facts != "" {
+		fmt.Fprintf(e.out, "\n— %s.\n", res.Facts)
+	}
+	if res.Thread != "" {
+		fmt.Fprintf(e.out, "— thread %s\n", res.Thread)
+	}
+	for _, w := range res.Warnings {
+		fmt.Fprintln(e.out, "warning:", w)
+	}
+	if res.Job != nil {
+		fmt.Fprintf(e.out, "job %s: %s\n", res.Job.ID, res.Job.Status)
+	}
+	return ExitOK
+}

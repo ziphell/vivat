@@ -1,0 +1,176 @@
+package recording
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+func writePNG(t *testing.T, path string, w, h int) {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{R: 200, G: 40, B: 40, A: 255})
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeWAV(t *testing.T, path string, seconds float64) {
+	t.Helper()
+	const sr = 22050
+	n := int(float64(sr) * seconds)
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	binary.Write(&buf, binary.LittleEndian, uint32(36+n*2))
+	buf.WriteString("WAVEfmt ")
+	binary.Write(&buf, binary.LittleEndian, uint32(16))
+	binary.Write(&buf, binary.LittleEndian, uint16(1))
+	binary.Write(&buf, binary.LittleEndian, uint16(1))
+	binary.Write(&buf, binary.LittleEndian, uint32(sr))
+	binary.Write(&buf, binary.LittleEndian, uint32(sr*2))
+	binary.Write(&buf, binary.LittleEndian, uint16(2))
+	binary.Write(&buf, binary.LittleEndian, uint16(16))
+	buf.WriteString("data")
+	binary.Write(&buf, binary.LittleEndian, uint32(n*2))
+	for i := 0; i < n; i++ {
+		// short burst every 0.5s to produce beats
+		amp := 0.0
+		if (i*2)%sr < 3000 {
+			amp = 12000
+		}
+		binary.Write(&buf, binary.LittleEndian, int16(amp))
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestProbeAndImageFramesWithoutBrowser(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	img := filepath.Join(dir, "img.png")
+	writePNG(t, img, 64, 32)
+	p, err := ProbeMedia(img)
+	if err != nil || p.MediaType != "image" || p.Width != 64 || p.Height != 32 {
+		t.Fatalf("probe image = %+v (%v)", p, err)
+	}
+	frames, err := Frames(context.Background(), nil, img, FramesOptions{})
+	if err != nil || len(frames) != 1 || frames[0].Width != 64 || frames[0].Height != 32 {
+		t.Fatalf("image frames = %+v (%v)", frames, err)
+	}
+	sheet, err := Sheet(context.Background(), nil, img, SheetOptions{})
+	if err != nil || sheet.Asset.ID == "" {
+		t.Fatalf("image sheet = %+v (%v)", sheet, err)
+	}
+	// stored asset can be referenced again
+	if _, err := ProbeMedia("asset:" + frames[0].Asset.ID); err != nil {
+		t.Fatalf("probe stored image asset: %v", err)
+	}
+}
+
+func TestVideoFramesAudioAndBeats(t *testing.T) {
+	host, err := render.New()
+	if err != nil {
+		t.Skip("no Chromium available:", err)
+	}
+	defer host.Close()
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	img := filepath.Join(dir, "frame.png")
+	writePNG(t, img, 64, 64)
+	wav := filepath.Join(dir, "tone.wav")
+	writeWAV(t, wav, 1.0)
+	// Build a tiny source video (still image + tone) through the existing
+	// export pipeline, then exercise recording on the resulting MP4.
+	doc := &timeline.Document{
+		Width: 64, Height: 64, FPS: 15, Revision: 1,
+		Tracks: []timeline.Track{
+			{ID: "v", Kind: "video", Name: "v", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 1}}},
+			{ID: "a", Kind: "audio", Name: "a", Clips: []timeline.Clip{{ID: "a1", Src: wav, At: 0, For: 1}}},
+		},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	exp, err := timeline.Export(ctx, host, timeline.ExportOptions{Doc: doc, DocumentPath: filepath.Join(dir, "index.tlml.html"), Container: "mp4", Quality: "low", Timeout: 90 * time.Second})
+	if err != nil {
+		t.Fatalf("prepare test video: %v", err)
+	}
+	mp4 := filepath.Join(dir, "source.mp4")
+	if err := os.WriteFile(mp4, exp.Data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	probe, err := ProbeMedia(mp4)
+	if err != nil || probe.MediaType != "video" || probe.Duration == nil || *probe.Duration <= 0 || !probe.HasAudio {
+		t.Fatalf("probe video = %+v (%v)", probe, err)
+	}
+	frames, err := Frames(ctx, host, mp4, FramesOptions{Count: 3, MaxEdge: 48})
+	if err != nil || len(frames) != 3 {
+		t.Fatalf("video frames = %d %+v (%v)", len(frames), frames, err)
+	}
+	for _, f := range frames {
+		if f.Asset.MediaType != "image" || f.Asset.Size == 0 || f.Width > 48 {
+			t.Fatalf("frame = %+v", f)
+		}
+	}
+	sheet, err := Sheet(ctx, host, mp4, SheetOptions{Every: 0.5, Columns: 2, TileWidth: 48})
+	if err != nil || sheet.Asset.MediaType != "image" || len(sheet.Times) != 2 {
+		t.Fatalf("sheet = %+v (%v)", sheet, err)
+	}
+	audio, err := Audio(ctx, host, mp4)
+	if err != nil || audio.Asset.Mime != "audio/mpeg" || audio.Bytes < 100 {
+		t.Fatalf("audio = %+v (%v)", audio, err)
+	}
+	beats, err := Beats(ctx, host, wav, 0.02, 0.5)
+	if err != nil || beats.Duration <= 0 || !beats.HasAudio {
+		t.Fatalf("beats wav = %+v (%v)", beats, err)
+	}
+	// first/last only
+	ends, err := Frames(ctx, host, mp4, FramesOptions{First: true, Last: true, MaxEdge: 48})
+	if err != nil || len(ends) != 2 || ends[0].At != 0 || ends[1].At <= 0.5 {
+		t.Fatalf("first/last frames = %+v (%v)", ends, err)
+	}
+	// timeline fps + include ends
+	tl, err := Frames(ctx, host, mp4, FramesOptions{FPS: 4, Sampling: SamplingTimeline, IncludeEnds: true, MaxEdge: 48})
+	if err != nil || len(tl) < 3 || len(tl) > 5 {
+		t.Fatalf("timeline fps frames = %d (%v)", len(tl), err)
+	}
+	// static source: explicit changes keeps only the first frame (no fallback)
+	ch, err := Frames(ctx, host, mp4, FramesOptions{Count: 3, Sampling: SamplingChanges, MaxEdge: 48})
+	if err != nil || len(ch) != 1 {
+		t.Fatalf("changes static frames = %d (%v)", len(ch), err)
+	}
+	// auto under 60s falls back to timeline coverage
+	auto, err := Frames(ctx, host, mp4, FramesOptions{Count: 3, Sampling: SamplingAuto, MaxEdge: 48})
+	if err != nil || len(auto) != 3 {
+		t.Fatalf("auto short frames = %d (%v)", len(auto), err)
+	}
+	// windowed audio extraction (cut from 0)
+	win, err := AudioWithOptions(ctx, host, mp4, AudioOptions{From: 0.2, To: 0.7})
+	if err != nil || win.From != 0.2 || win.To != 0.7 || win.Duration < 0.3 || win.Duration > 0.7 || win.Bytes < 100 {
+		t.Fatalf("window audio = %+v (%v)", win, err)
+	}
+	// audio asset can be probed as audio
+	ap, err := ProbeMedia("asset:" + audio.Asset.ID)
+	if err != nil || ap.MediaType != "audio" {
+		t.Fatalf("probe audio asset = %+v (%v)", ap, err)
+	}
+}

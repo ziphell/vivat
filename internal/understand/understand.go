@@ -1,0 +1,906 @@
+// Package understand implements vivat's cloud-only, high-level media
+// understanding workflow (the Craft-style design, without local models or
+// masking):
+//
+//   - facts (picture/sound/duration) come from local probe;
+//   - capabilities (image/audio input, audio budgets, ASR) come from the
+//     configured cloud model + config.models.capabilities overrides;
+//   - a route is chosen deterministically (frames-audio > audio >
+//     transcript-frames > frames > transcript); an explicit mode that does not
+//     fit is refused with the missing reasons, never silently downgraded;
+//   - frames are sampled locally (timeline / movement-based changes, first+last
+//     always included, windowed), audio is extracted/windowed locally, ASR is
+//     called only for transcript routes;
+//   - prepared evidence is cached by signature and follow-ups use immutable
+//     thread nodes (branching from an earlier handle leaves it untouched);
+//   - all model work is cloud (configured providers); media bytes are never
+//     returned to the caller.
+package understand
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/mediaref"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
+)
+
+// Understand routes (modes).
+const (
+	ModeAuto             = "auto"
+	ModeFramesAudio      = "frames-audio"
+	ModeAudio            = "audio"
+	ModeFrames           = "frames"
+	ModeTranscript       = "transcript"
+	ModeTranscriptFrames = "transcript-frames"
+)
+
+var routeOrder = []string{ModeFramesAudio, ModeAudio, ModeTranscriptFrames, ModeFrames, ModeTranscript}
+
+var menuOrder = []string{ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript, ModeTranscriptFrames}
+
+const (
+	DefaultFrames = 4
+	MaxFrames     = 12
+	MaxDurationMs = 120 * 60 * 1000
+)
+
+// Options configures one understanding call.
+type Options struct {
+	Ref          string // media reference: asset:<id>, bare asset id, or local path (omit on thread follow-up)
+	Prompt       string // question/task (required on a thread follow-up)
+	Instructions string
+	Thread       string // earlier answer handle to continue / branch from
+	Mode         string // auto | frames-audio | audio | frames | transcript | transcript-frames
+	Sampling     string // auto | timeline | changes
+	FPS          float64
+	From         float64
+	To           float64
+	Frames       int  // valid when FramesSet
+	FramesSet    bool // true when frames was explicitly provided (0 = "off")
+	NoAudio      bool // ignore the soundtrack
+	MaxEdge      int  // cap sampled frame size (default 768)
+	Provider     string
+	Model        string
+	ASRProvider  string
+	ASRModel     string
+	Timeout      time.Duration
+	Progress     func(stage string)
+}
+
+// RouteOption tells the caller whether a route fits the current file and
+// settings, and what is missing when it does not.
+type RouteOption struct {
+	Mode      string   `json:"mode"`
+	Available bool     `json:"available"`
+	Missing   []string `json:"missing,omitempty"`
+}
+
+// Result is the outcome of one understanding call.
+type Result struct {
+	Ref              string                 `json:"ref"`
+	AssetID          string                 `json:"assetId,omitempty"`
+	MediaType        string                 `json:"mediaType"`
+	Route            string                 `json:"route"`
+	Provider         string                 `json:"provider,omitempty"`
+	Model            string                 `json:"model,omitempty"`
+	Text             string                 `json:"text"`
+	Facts            string                 `json:"facts,omitempty"`
+	Thread           string                 `json:"thread,omitempty"`
+	ParentThread     string                 `json:"parentThread,omitempty"`
+	Assets           []assets.Asset         `json:"assets,omitempty"`
+	Frames           []recording.Frame      `json:"frames,omitempty"`
+	FramesDropped    int                    `json:"framesDropped,omitempty"`
+	Transcript       string                 `json:"transcript,omitempty"`
+	TranscriptAssets []assets.Asset         `json:"transcriptAssets,omitempty"`
+	ExtractedAudio   *recording.AudioResult `json:"extractedAudio,omitempty"`
+	Warnings         []string               `json:"warnings,omitempty"`
+	Job              *jobs.Job              `json:"job,omitempty"`
+	TranscriptJob    *jobs.Job              `json:"transcriptJob,omitempty"`
+	Usage            map[string]any         `json:"usage,omitempty"`
+	Cached           bool                   `json:"cached,omitempty"`
+}
+
+// DefaultInstructions is the system prompt for the understanding model.
+const DefaultInstructions = "You are vivat's media understanding workflow. You answer from the prepared media evidence " +
+	"(sampled frames with their moments, optional soundtrack or transcript). Do not invent details that the evidence does " +
+	"not support; state uncertainty explicitly."
+
+// DefaultReplicationTask is the prompt used when Options.Prompt is empty on a
+// fresh call.
+const DefaultReplicationTask = `Produce a structured analysis that lets an agent recreate this video with vivat's tools (image/video/audio generation, timeline editing, export). Use Markdown with these sections:
+## Summary
+A short summary of what the video is and what it communicates.
+## Shot list
+For every shot/segment: time range, framing and camera movement, visual description (subject, action, setting, composition, lighting), on-screen text, speech/subtitles.
+## Audio
+Voiceover/dialogue, music, sound effects, pacing.
+## Visual style
+Color palette, lighting, typography, textures, motion and editing rhythm.
+## Recreation plan
+Concrete steps to remake it: per-shot generation prompts for image/video models (with aspect ratio and duration), voiceover/TTS and subtitle steps, timeline assembly (tracks, clips, transitions, overlays), and export settings.
+Answer in the language of the user's request; if none, use the language of the speech or English.`
+
+type mediaFacts struct {
+	HasPicture bool
+	HasAudio   bool
+	DurationMs int64
+	WindowMs   int64
+}
+
+// ProbeRoutes reports which understand routes are available for a probed
+// media file under the current configuration (the probe menu).
+func ProbeRoutes(cfg *config.Config, probe *recording.Probe) []RouteOption {
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	out := make([]RouteOption, 0, len(menuOrder))
+	var caps modelcaps.Caps
+	modelErr := ""
+	if providerID, modelID, err := resolveTarget(cfg, protocol.CapabilityText, "", ""); err != nil {
+		modelErr = err.Error()
+	} else {
+		protocolID := cfg.Providers[providerID].Protocol
+		if protocolID == "" {
+			protocolID = providerID
+		}
+		caps = modelcaps.Resolve(cfg, providerID, modelID, protocolID)
+	}
+	_, _, asrErr := resolveTarget(cfg, protocol.CapabilityTranscription, "", "")
+	durMs := int64(0)
+	if probe.Duration != nil && *probe.Duration > 0 {
+		durMs = int64(*probe.Duration * 1000)
+	}
+	facts := mediaFacts{
+		HasPicture: probe.MediaType == "image" || probe.Width > 0 || probe.Height > 0,
+		HasAudio:   probe.MediaType == "audio" || probe.HasAudio,
+		DurationMs: durMs,
+		WindowMs:   durMs,
+	}
+	for _, mode := range menuOrder {
+		var missing []string
+		if modelErr != "" {
+			missing = append(missing, modelErr)
+		} else {
+			missing = missingFor(mode, facts, caps, asrErr == nil)
+		}
+		out = append(out, RouteOption{Mode: mode, Available: len(missing) == 0, Missing: missing})
+	}
+	return out
+}
+
+func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []string {
+	missing := make([]string, 0, 4)
+	need := func(ok bool, msg string) {
+		if !ok {
+			missing = append(missing, msg)
+		}
+	}
+	switch mode {
+	case ModeFramesAudio:
+		need(caps.Image, "model does not accept image input")
+		need(caps.Audio, "model does not accept audio input (declare audio in models.capabilities)")
+		need(f.HasPicture, "file has no picture")
+		need(f.HasAudio, "file has no sound")
+		if msg := audioBudgetProblem(f.WindowMs, caps); msg != "" {
+			missing = append(missing, msg)
+		}
+	case ModeAudio:
+		need(caps.Audio, "model does not accept audio input (declare audio in models.capabilities)")
+		need(f.HasAudio, "file has no sound")
+		if msg := audioBudgetProblem(f.WindowMs, caps); msg != "" {
+			missing = append(missing, msg)
+		}
+	case ModeFrames:
+		need(caps.Image, "model does not accept image input")
+		need(f.HasPicture, "file has no picture")
+	case ModeTranscript:
+		need(hasASR, "no transcription model configured (set models.defaults.transcription)")
+		need(f.HasAudio, "file has no sound")
+	case ModeTranscriptFrames:
+		need(hasASR, "no transcription model configured (set models.defaults.transcription)")
+		need(caps.Image, "model does not accept image input")
+		need(f.HasPicture, "file has no picture")
+		need(f.HasAudio, "file has no sound")
+	default:
+		missing = append(missing, fmt.Sprintf("unknown mode %q", mode))
+	}
+	return missing
+}
+
+func audioBudgetProblem(windowMs int64, caps modelcaps.Caps) string {
+	if windowMs <= 0 {
+		return ""
+	}
+	if caps.AudioMaxMs > 0 && windowMs > caps.AudioMaxMs {
+		return fmt.Sprintf("window %.1fs exceeds the model audio duration budget %.1fs", float64(windowMs)/1000, float64(caps.AudioMaxMs)/1000)
+	}
+	if caps.AudioMaxBytes > 0 {
+		est := int64(32*1000/8) * windowMs / 1000 // 32 kbps MP3 estimate
+		if float64(est) > float64(caps.AudioMaxBytes)*0.95 {
+			return fmt.Sprintf("audio at 32 kbps would exceed the model audio payload budget (%d bytes); shorten the window or use a transcript route", caps.AudioMaxBytes)
+		}
+	}
+	return ""
+}
+
+func chooseRoute(requested string, f mediaFacts, caps modelcaps.Caps, hasASR bool) (string, error) {
+	requested = strings.ToLower(strings.TrimSpace(requested))
+	if requested == "" {
+		requested = ModeAuto
+	}
+	if requested == ModeAuto {
+		for _, mode := range routeOrder {
+			if len(missingFor(mode, f, caps, hasASR)) == 0 {
+				return mode, nil
+			}
+		}
+		return "", fmt.Errorf("no understand route fits this media and the configured settings (models: %s; asr configure: %v)", strings.Join(caps.Inputs, ","), hasASR)
+	}
+	if missing := missingFor(requested, f, caps, hasASR); len(missing) > 0 {
+		return "", fmt.Errorf("mode %q is not available: %s", requested, strings.Join(missing, "; "))
+	}
+	return requested, nil
+}
+
+func routeNeedsFrames(mode string) bool {
+	return mode == ModeFrames || mode == ModeFramesAudio || mode == ModeTranscriptFrames
+}
+
+func routeNeedsSound(mode string) bool {
+	return mode == ModeAudio || mode == ModeFramesAudio || mode == ModeTranscript || mode == ModeTranscriptFrames
+}
+
+func routeSendsAudio(mode string) bool {
+	return mode == ModeAudio || mode == ModeFramesAudio
+}
+
+func routeSendsTranscript(mode string) bool {
+	return mode == ModeTranscript || mode == ModeTranscriptFrames
+}
+
+func defaultFramesFor(windowMs int64) int {
+	secs := float64(windowMs) / 1000
+	n := int(math.Ceil(secs / 15))
+	if n < DefaultFrames {
+		n = DefaultFrames
+	}
+	if n > MaxFrames {
+		n = MaxFrames
+	}
+	return n
+}
+
+// Run executes one understanding call (fresh, or a thread follow-up).
+func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error) {
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	progress := func(stage string) {
+		if opts.Progress != nil {
+			opts.Progress(stage)
+		}
+	}
+	if strings.TrimSpace(opts.Thread) != "" {
+		return runThread(ctx, cfg, opts, progress)
+	}
+	if strings.TrimSpace(opts.Ref) == "" {
+		return nil, fmt.Errorf("media reference is required (asset:<id> or a local path)")
+	}
+	local, err := mediaref.Resolve(opts.Ref)
+	if err != nil {
+		return nil, err
+	}
+	probe, perr := recording.ProbeMedia(local.Ref)
+	if perr != nil {
+		return nil, perr
+	}
+	mediaType := probe.MediaType
+	if mediaType == "" {
+		mediaType = local.MediaType
+	}
+	providerID, modelID, terr := resolveTarget(cfg, protocol.CapabilityText, opts.Provider, opts.Model)
+	if terr != nil {
+		return nil, terr
+	}
+	protocolID := cfg.Providers[providerID].Protocol
+	if protocolID == "" {
+		protocolID = providerID
+	}
+	caps := modelcaps.Resolve(cfg, providerID, modelID, protocolID)
+	asrProvider, asrModel, asrErr := resolveTarget(cfg, protocol.CapabilityTranscription, opts.ASRProvider, opts.ASRModel)
+	explicitASR := strings.TrimSpace(opts.ASRProvider) != "" || strings.TrimSpace(opts.ASRModel) != ""
+	if explicitASR && asrErr != nil {
+		return nil, asrErr
+	}
+	hasASR := asrErr == nil
+
+	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
+	if mode == "" {
+		mode = ModeAuto
+	}
+	sampling := strings.ToLower(strings.TrimSpace(opts.Sampling))
+	if sampling == "" {
+		sampling = recording.SamplingAuto
+	}
+	switch sampling {
+	case recording.SamplingAuto, recording.SamplingTimeline, recording.SamplingChanges:
+	default:
+		return nil, fmt.Errorf("unknown sampling %q (auto | timeline | changes)", opts.Sampling)
+	}
+	if opts.FPS < 0 || opts.FPS > 10 {
+		return nil, fmt.Errorf("fps must be between 0.1 and 10")
+	}
+	if opts.FPS > 0 && opts.FPS < 0.1 {
+		opts.FPS = 0.1
+	}
+
+	pictureOff := opts.FramesSet && opts.Frames <= 0
+	if opts.FramesSet && opts.Frames < 0 {
+		return nil, fmt.Errorf("frames must be 0..%d or off", MaxFrames)
+	}
+	if opts.FramesSet && opts.Frames > MaxFrames {
+		opts.Frames = MaxFrames
+	}
+
+	var facts mediaFacts
+	fromMs, toMs := int64(0), int64(0)
+	if mediaType == "image" {
+		facts = mediaFacts{HasPicture: !pictureOff, HasAudio: false}
+		if mode == ModeAuto {
+			mode = ModeFrames
+		}
+		if mode != ModeFrames {
+			return nil, fmt.Errorf("mode %q is not available: images only support frames", mode)
+		}
+	} else {
+		durMs := int64(0)
+		if probe.Duration != nil && *probe.Duration > 0 {
+			durMs = int64(*probe.Duration * 1000)
+		}
+		if durMs <= 0 {
+			return nil, fmt.Errorf("cannot determine duration of %s (probe: %s)", local.Path, probe.Message)
+		}
+		fromMs = int64(math.Max(0, opts.From) * 1000)
+		if opts.To > 0 {
+			toMs = int64(opts.To * 1000)
+		} else {
+			toMs = durMs
+		}
+		if toMs > durMs {
+			toMs = durMs
+		}
+		if toMs <= fromMs {
+			return nil, fmt.Errorf("empty time window %.1fs–%.1fs (media is %.1fs)", float64(fromMs)/1000, float64(toMs)/1000, float64(durMs)/1000)
+		}
+		if toMs-fromMs > MaxDurationMs {
+			return nil, fmt.Errorf("window %.1fs exceeds the %d minute understand limit; shorten it with from/to or split the recording", float64(toMs-fromMs)/1000, MaxDurationMs/60000)
+		}
+		facts = mediaFacts{
+			HasPicture: !pictureOff && (mediaType == "video" && (probe.Width > 0 || probe.Height > 0)),
+			HasAudio:   !opts.NoAudio && (mediaType == "audio" || probe.HasAudio),
+			DurationMs: durMs,
+			WindowMs:   toMs - fromMs,
+		}
+	}
+	route, rerr := chooseRoute(mode, facts, caps, hasASR)
+	if rerr != nil {
+		return nil, rerr
+	}
+
+	seed := struct {
+		Ref        string
+		AssetID    string
+		Path       string
+		Size       int64
+		MediaType  string
+		HasPicture bool
+		HasAudio   bool
+		DurationMs int64
+		FromMs     int64
+		ToMs       int64
+		Route      string
+		Sampling   string
+		FPS        float64
+		Frames     int
+		FramesSet  bool
+		MaxEdge    int
+		Caps       modelcaps.Caps
+		HasASR     bool
+	}{
+		Ref: local.Ref, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
+		MediaType: mediaType, HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
+		DurationMs: facts.DurationMs, FromMs: fromMs, ToMs: toMs, Route: route, Sampling: sampling,
+		FPS: opts.FPS, Frames: opts.Frames, FramesSet: opts.FramesSet, MaxEdge: opts.MaxEdge,
+		Caps: caps, HasASR: hasASR,
+	}
+	key := preparedKey(seed)
+	p := loadPrepared(key)
+	cached := p != nil
+	if p == nil {
+		progress("prepare")
+		p, err = buildPrepared(ctx, cfg, &opts, local, probe, mediaType, route, sampling, facts, caps, fromMs, toMs, key, asrProvider, asrModel, progress)
+		if err != nil {
+			return nil, err
+		}
+		if serr := savePrepared(p); serr != nil {
+			// A cache write failure must not lose the answer; continue without caching.
+			p.Key = key
+		}
+	}
+	res, err := answerPrepared(ctx, cfg, providerID, modelID, opts, p, nil, progress)
+	if res != nil {
+		res.Cached = cached
+	}
+	if err != nil {
+		return res, err
+	}
+	// First answer becomes an immutable thread node.
+	id := newThreadID()
+	m := &threadManifest{
+		ID: id, Ref: p.Ref, PreparedKey: p.Key, Route: p.Route,
+		Provider: providerID, Model: modelID, Instructions: opts.Instructions,
+		History: []threadTurn{{Question: opts.Prompt, Answer: res.Text}},
+	}
+	if serr := saveThread(m); serr == nil {
+		res.Thread = id
+	}
+	return res, nil
+}
+
+func runThread(ctx context.Context, cfg *config.Config, opts Options, progress func(string)) (*Result, error) {
+	if strings.TrimSpace(opts.Ref) != "" {
+		return nil, fmt.Errorf("a thread follow-up takes no media; omit media on the follow-up, or start a fresh call to change the media")
+	}
+	if strings.TrimSpace(opts.Prompt) == "" {
+		return nil, fmt.Errorf("prompt is required on a thread follow-up")
+	}
+	m, err := loadThread(opts.Thread)
+	if err != nil {
+		return nil, err
+	}
+	p := loadPrepared(m.PreparedKey)
+	if p == nil {
+		return nil, fmt.Errorf("thread %q media evidence is no longer available; start a new call with media", opts.Thread)
+	}
+	providerFlag, modelFlag := opts.Provider, opts.Model
+	if strings.TrimSpace(providerFlag) == "" && strings.TrimSpace(modelFlag) == "" {
+		providerFlag, modelFlag = m.Provider, m.Model
+	}
+	providerID, modelID, terr := resolveTarget(cfg, protocol.CapabilityText, providerFlag, modelFlag)
+	if terr != nil {
+		return nil, terr
+	}
+	res, err := answerPrepared(ctx, cfg, providerID, modelID, opts, p, m.History, progress)
+	if res != nil {
+		res.ParentThread = m.ID
+	}
+	if err != nil {
+		return res, err
+	}
+	id := newThreadID()
+	history := append(append([]threadTurn{}, m.History...), threadTurn{Question: opts.Prompt, Answer: res.Text})
+	next := &threadManifest{
+		ID: id, ParentID: m.ID, Ref: m.Ref, PreparedKey: m.PreparedKey, Route: m.Route,
+		Provider: providerID, Model: modelID, Instructions: m.Instructions, History: history,
+	}
+	if serr := saveThread(next); serr == nil {
+		res.Thread = id
+	}
+	return res, nil
+}
+
+func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local mediaref.Local, probe *recording.Probe, mediaType, route, sampling string, facts mediaFacts, caps modelcaps.Caps, fromMs, toMs int64, key, asrProvider, asrModel string, progress func(string)) (*prepared, error) {
+	p := &prepared{
+		Key: key, Ref: local.Ref, AssetID: local.AssetID, MediaType: mediaType,
+		HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
+		DurationMs: facts.DurationMs, WindowFromMs: fromMs, WindowToMs: toMs, Route: route,
+	}
+	store := assets.NewStore(config.Home())
+
+	// Image input: store as an asset and use it directly.
+	if mediaType == "image" {
+		asset := local.Asset
+		if asset == nil {
+			data, err := os.ReadFile(local.Path)
+			if err != nil {
+				return nil, err
+			}
+			a, perr := store.PutBytes(data, local.Mime, assets.Source{Kind: "understand", Name: filepath.Base(local.Path)})
+			if perr != nil {
+				return nil, perr
+			}
+			asset = &a
+			p.AssetID = a.ID
+		}
+		p.Frames = []preparedFrame{{AtMs: 0, AssetID: asset.ID}}
+		p.Instruction = "The attached image is the source media."
+		return p, nil
+	}
+
+	var host *render.Host
+	getHost := func() (*render.Host, error) {
+		if host != nil {
+			return host, nil
+		}
+		h, herr := render.New()
+		if herr != nil {
+			return nil, fmt.Errorf("understand needs the system Chromium for local frame/audio extraction: %w", herr)
+		}
+		host = h
+		return host, nil
+	}
+	defer func() {
+		if host != nil {
+			host.Close()
+		}
+	}()
+
+	// Audio extraction: whole or windowed, stored as an MP3 asset.
+	if routeNeedsSound(route) {
+		progress("extract audio")
+		h, herr := getHost()
+		if herr != nil {
+			return nil, herr
+		}
+		audio, aerr := recording.AudioWithOptions(ctx, h, local.Ref, recording.AudioOptions{
+			From: float64(fromMs) / 1000, To: float64(toMs) / 1000,
+		})
+		if aerr != nil {
+			return nil, aerr
+		}
+		if routeSendsAudio(route) && caps.AudioMaxBytes > 0 && int64(audio.Bytes) > caps.AudioMaxBytes {
+			return nil, fmt.Errorf("extracted audio is %d bytes, exceeding the model audio payload budget %d bytes; shorten the window or use a transcript route", audio.Bytes, caps.AudioMaxBytes)
+		}
+		p.AudioAssetID = audio.Asset.ID
+		p.AudioFromMs = int64(audio.From * 1000)
+		p.AudioToMs = int64(audio.To * 1000)
+		p.AudioDurationMs = int64(audio.Duration * 1000)
+		if p.AudioDurationMs == 0 {
+			p.AudioDurationMs = p.AudioToMs - p.AudioFromMs
+		}
+	}
+
+	// Frame sampling (timeline / changes / auto), first+last always included.
+	if routeNeedsFrames(route) {
+		progress("sample frames")
+		h, herr := getHost()
+		if herr != nil {
+			return nil, herr
+		}
+		frameCount := defaultFramesFor(facts.WindowMs)
+		if opts.FramesSet {
+			frameCount = opts.Frames
+		}
+		if frameCount <= 0 {
+			frameCount = DefaultFrames
+		}
+		maxEdge := opts.MaxEdge
+		if maxEdge <= 0 {
+			maxEdge = 768
+		}
+		frames, ferr := recording.Frames(ctx, h, local.Ref, recording.FramesOptions{
+			Count:       frameCount,
+			FPS:         opts.FPS,
+			Sampling:    sampling,
+			Start:       float64(fromMs) / 1000,
+			End:         float64(toMs) / 1000,
+			IncludeEnds: true,
+			MaxEdge:     maxEdge,
+			Timeout:     60 * time.Second,
+		})
+		if ferr != nil {
+			return nil, ferr
+		}
+		if len(frames) == 0 {
+			return nil, fmt.Errorf("no frames could be sampled from %s", local.Path)
+		}
+		for _, f := range frames {
+			p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+		}
+	}
+
+	// ASR for transcript routes.
+	if routeSendsTranscript(route) {
+		progress("transcribe")
+		audios, rerr := gen.ResolveMediaRefs([]string{"asset:" + p.AudioAssetID}, "audio")
+		if rerr != nil {
+			return nil, rerr
+		}
+		tres, terr := gen.Run(ctx, cfg, gen.Request{
+			Capability:       protocol.CapabilityTranscription,
+			ProviderID:       asrProvider,
+			Model:            asrModel,
+			Audios:           audios,
+			TranscriptFormat: "both",
+			Timeout:          opts.Timeout,
+		})
+		if terr != nil {
+			return nil, fmt.Errorf("transcription: %w", terr)
+		}
+		if tres != nil {
+			if tres.Job != nil {
+				p.TranscriptJobID = tres.Job.ID
+			}
+			if strings.TrimSpace(tres.Text) != "" {
+				p.Transcript = tres.Text
+			} else if tres.Transcription != nil {
+				var b strings.Builder
+				for _, seg := range tres.Transcription.Segments {
+					if b.Len() > 0 {
+						b.WriteByte('\n')
+					}
+					b.WriteString(seg.Text)
+				}
+				p.Transcript = b.String()
+			}
+			for _, a := range tres.Assets {
+				p.TranscriptAsset = append(p.TranscriptAsset, a.ID)
+			}
+		}
+	}
+
+	p.Instruction = buildInstruction(p)
+	return p, nil
+}
+
+func buildInstruction(p *prepared) string {
+	var b strings.Builder
+	if p.MediaType == "image" {
+		b.WriteString("The attached image is the source media.")
+		return b.String()
+	}
+	fmt.Fprintf(&b, "The recording is %.1fs long.", float64(p.DurationMs)/1000)
+	windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
+	if windowed {
+		fmt.Fprintf(&b, "\nThis question covers %.1fs–%.1fs of it.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000)
+	}
+	if len(p.Frames) > 0 {
+		times := make([]string, 0, len(p.Frames))
+		for _, f := range p.Frames {
+			times = append(times, fmt.Sprintf("%.1fs", float64(f.AtMs)/1000))
+		}
+		fmt.Fprintf(&b, "\nFrames, in time order: %s.", strings.Join(times, ", "))
+	}
+	if routeSendsAudio(p.Route) && p.AudioAssetID != "" {
+		if windowed {
+			fmt.Fprintf(&b, "\nThe attached soundtrack is only that window: in the recording it begins at %.1fs.", float64(p.WindowFromMs)/1000)
+		} else {
+			b.WriteString("\nIts whole soundtrack is attached as one audio file.")
+		}
+	}
+	if routeSendsTranscript(p.Route) {
+		transcript := p.Transcript
+		if len([]rune(transcript)) > 16000 {
+			runes := []rune(transcript)
+			transcript = string(runes[:16000]) + "\n…(transcript truncated)"
+		}
+		if windowed {
+			fmt.Fprintf(&b, "\nTranscript for %.1fs–%.1fs only:\n%s", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, transcript)
+		} else {
+			fmt.Fprintf(&b, "\nTranscript:\n%s", transcript)
+		}
+	}
+	return b.String()
+}
+
+func framesFromPrepared(p *prepared) []recording.Frame {
+	store := assets.NewStore(config.Home())
+	out := make([]recording.Frame, 0, len(p.Frames))
+	for _, pf := range p.Frames {
+		asset, err := store.Get(pf.AssetID)
+		if err != nil {
+			continue
+		}
+		blob, _ := store.BlobPath(pf.AssetID)
+		if abs, aerr := filepath.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		out = append(out, recording.Frame{At: float64(pf.AtMs) / 1000, Asset: asset, Path: blob, Mime: asset.Mime})
+	}
+	return out
+}
+
+func audioFromPrepared(p *prepared) *recording.AudioResult {
+	if p.AudioAssetID == "" {
+		return nil
+	}
+	store := assets.NewStore(config.Home())
+	asset, err := store.Get(p.AudioAssetID)
+	if err != nil {
+		return nil
+	}
+	blob, _ := store.BlobPath(p.AudioAssetID)
+	if abs, aerr := filepath.Abs(blob); aerr == nil {
+		blob = abs
+	}
+	return &recording.AudioResult{
+		Asset: asset, Path: blob, Mime: asset.Mime, Bytes: int(asset.Size), Format: "mp3",
+		From: float64(p.AudioFromMs) / 1000, To: float64(p.AudioToMs) / 1000, Duration: float64(p.AudioDurationMs) / 1000,
+	}
+}
+
+func transcriptAssetsFromPrepared(p *prepared) []assets.Asset {
+	store := assets.NewStore(config.Home())
+	out := make([]assets.Asset, 0, len(p.TranscriptAsset))
+	for _, id := range p.TranscriptAsset {
+		if a, err := store.Get(id); err == nil {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID string, opts Options, p *prepared, history []threadTurn, progress func(string)) (*Result, error) {
+	res := &Result{
+		Ref: p.Ref, AssetID: p.AssetID, MediaType: p.MediaType, Route: p.Route,
+		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
+		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
+		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
+	}
+	if p.TranscriptJobID != "" {
+		if j, err := jobs.NewStore(config.Home()).Load(p.TranscriptJobID); err == nil {
+			jc := j
+			res.TranscriptJob = &jc
+		}
+	}
+	imageRefs := []string{}
+	audioRefs := []string{}
+	if routeNeedsFrames(p.Route) {
+		for _, f := range p.Frames {
+			imageRefs = append(imageRefs, "asset:"+f.AssetID)
+		}
+	}
+	if routeSendsAudio(p.Route) && p.AudioAssetID != "" {
+		audioRefs = append(audioRefs, "asset:"+p.AudioAssetID)
+	}
+	images, err := gen.ResolveMediaRefs(imageRefs, "image")
+	if err != nil {
+		return res, err
+	}
+	audios, err := gen.ResolveMediaRefs(audioRefs, "audio")
+	if err != nil {
+		return res, err
+	}
+	question := strings.TrimSpace(opts.Prompt)
+	if len(history) > 0 {
+		var b strings.Builder
+		b.WriteString("Earlier in this thread:\n")
+		for _, turn := range history {
+			fmt.Fprintf(&b, "Q: %s\nA: %s\n\n", strings.TrimSpace(turn.Question), strings.TrimSpace(turn.Answer))
+		}
+		b.WriteString("Question:\n")
+		b.WriteString(question)
+		question = b.String()
+	} else if question == "" {
+		question = DefaultReplicationTask
+	}
+	instructions := DefaultInstructions
+	if strings.TrimSpace(p.Instruction) != "" {
+		instructions += "\n\nMedia context:\n" + p.Instruction
+	}
+	if strings.TrimSpace(opts.Instructions) != "" {
+		instructions += "\n\n" + strings.TrimSpace(opts.Instructions)
+	}
+	progress("understand")
+	vl, verr := gen.Run(ctx, cfg, gen.Request{
+		Capability:   protocol.CapabilityText,
+		ProviderID:   providerID,
+		Model:        modelID,
+		Prompt:       question,
+		Instructions: instructions,
+		Images:       images,
+		Audios:       audios,
+		Timeout:      opts.Timeout,
+	})
+	if vl != nil {
+		res.Job = vl.Job
+		res.Text = vl.Text
+		res.Assets = append(res.Assets, vl.Assets...)
+		res.Usage = vl.Usage
+	}
+	if verr != nil {
+		return res, verr
+	}
+	res.Facts = factsLine(p, modelID)
+	return res, nil
+}
+
+func factsLine(p *prepared, model string) string {
+	parts := make([]string, 0, 6)
+	if p.HasAudio && routeSendsAudio(p.Route) && p.AudioDurationMs > 0 {
+		parts = append(parts, fmt.Sprintf("heard %.1fs of audio", float64(p.AudioDurationMs)/1000))
+	}
+	if len(p.Frames) > 0 && routeNeedsFrames(p.Route) {
+		parts = append(parts, fmt.Sprintf("looked at %d frames", len(p.Frames)))
+	}
+	if p.FramesDropped > 0 {
+		parts = append(parts, fmt.Sprintf("%d frames not shown", p.FramesDropped))
+	}
+	if p.HasAudio && p.Route == ModeFrames {
+		parts = append(parts, "sound not used")
+	}
+	if p.HasPicture && (p.Route == ModeAudio || p.Route == ModeTranscript) {
+		parts = append(parts, "picture not used")
+	}
+	parts = append(parts, "via "+p.Route)
+	if model != "" {
+		parts = append(parts, "model "+model)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// resolveTarget picks a provider/model for capability. Explicit flags win; then
+// models.defaults.<cap>, then a provider's defaults.<cap>. It never guesses an
+// arbitrary model.
+func resolveTarget(cfg *config.Config, capability protocol.Capability, providerFlag, modelFlag string) (string, string, error) {
+	providerFlag = strings.TrimSpace(providerFlag)
+	modelFlag = strings.TrimSpace(modelFlag)
+	if providerFlag != "" || modelFlag != "" {
+		return gen.ResolveTarget(cfg, capability, providerFlag, modelFlag)
+	}
+	if def := strings.TrimSpace(cfg.Models.Defaults[string(capability)]); def != "" {
+		return gen.ResolveTarget(cfg, capability, "", def)
+	}
+	ids := make([]string, 0, len(cfg.Providers))
+	for id := range cfg.Providers {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		p := cfg.Providers[id]
+		if def := strings.TrimSpace(p.Defaults[string(capability)]); def != "" {
+			return gen.ResolveTarget(cfg, capability, id, def)
+		}
+	}
+	return "", "", fmt.Errorf("no %s model selected: pass provider/model or set models.defaults.%s (or a provider's defaults map)", capability, capability)
+}
+
+// BuildPrompt is kept for callers/tests that only need the plain text context
+// (the workflow itself uses prepared.Instruction).
+func BuildPrompt(local mediaref.Local, probe *recording.Probe, frames []recording.Frame, transcript, userPrompt string) string {
+	p := &prepared{Ref: local.Ref, MediaType: local.MediaType, Transcript: transcript}
+	if probe != nil {
+		p.MediaType = probe.MediaType
+		if probe.Duration != nil && *probe.Duration > 0 {
+			p.DurationMs = int64(*probe.Duration * 1000)
+		}
+		p.WindowToMs = p.DurationMs
+		p.HasAudio = probe.HasAudio || probe.MediaType == "audio"
+		p.HasPicture = probe.Width > 0 || probe.Height > 0 || probe.MediaType == "image"
+	}
+	if p.MediaType == "image" {
+		p.HasPicture = true
+	}
+	for _, f := range frames {
+		p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+	}
+	route := ModeFrames
+	if len(frames) == 0 {
+		if transcript != "" {
+			route = ModeTranscript
+		} else {
+			route = ModeAudio
+		}
+	}
+	p.Route = route
+	instr := buildInstruction(p)
+	req := strings.TrimSpace(userPrompt)
+	if req == "" {
+		req = DefaultReplicationTask
+	}
+	return instr + "\n\nRequest:\n" + req + "\n"
+}

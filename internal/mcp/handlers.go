@@ -25,13 +25,16 @@ import (
 // BuildHandlers returns the tool handlers for the fixed tool catalog.
 func BuildHandlers() map[string]Handler {
 	return map[string]Handler{
-		"vivat_generate": handleGenerate,
-		"vivat_task":     handleTask,
-		"vivat_asset":    handleAsset,
-		"vivat_models":   handleModels,
-		"vivat_voices":   handleVoices,
-		"vivat_config":   handleConfig,
-		"vivat_doctor":   handleDoctor,
+		"vivat_generate":   handleGenerate,
+		"vivat_understand": handleUnderstand,
+		"vivat_recording":  handleRecording,
+		"vivat_image":      handleImage,
+		"vivat_task":       handleTask,
+		"vivat_asset":      handleAsset,
+		"vivat_models":     handleModels,
+		"vivat_voices":     handleVoices,
+		"vivat_config":     handleConfig,
+		"vivat_doctor":     handleDoctor,
 	}
 }
 

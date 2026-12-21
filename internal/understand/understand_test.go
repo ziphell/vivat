@@ -1,0 +1,298 @@
+package understand
+
+import (
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+func writePNG(t *testing.T, path string, w, h int, c color.RGBA) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, c)
+		}
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(path)
+	return data
+}
+
+func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(data))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"a solid red image (analysis)"}}],"usage":{"total_tokens":12}}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
+		Providers: map[string]config.Provider{
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pngPath := filepath.Join(dir, "red.png")
+	data := writePNG(t, pngPath, 32, 20, color.RGBA{R: 220, G: 20, B: 20, A: 255})
+	store := assets.NewStore(config.Home())
+	asset, err := store.PutBytes(data, "image/png", assets.Source{Kind: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, NoAudio: true})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if res.Route != ModeFrames || res.MediaType != "image" || res.Text != "a solid red image (analysis)" {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Thread == "" || res.ParentThread != "" || !strings.Contains(res.Facts, "via frames") || res.Job == nil || res.Job.Status != "succeeded" {
+		t.Fatalf("thread/facts/job = %+v", res)
+	}
+	if len(res.Frames) != 1 || res.Frames[0].Asset.ID != asset.ID {
+		t.Fatalf("frames = %+v", res.Frames)
+	}
+	mu.Lock()
+	if len(bodies) != 1 {
+		t.Fatalf("requests = %d", len(bodies))
+	}
+	firstBody := bodies[0]
+	mu.Unlock()
+	if !strings.Contains(firstBody, "recreate this video") || !strings.Contains(firstBody, "The attached image is the source media.") {
+		t.Fatalf("first request body missing prepared context/default task: %s", firstBody)
+	}
+
+	res2, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, NoAudio: true})
+	if err != nil || !res2.Cached {
+		t.Fatalf("second fresh call cached = %v (%v)", res2, err)
+	}
+
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Ref: "asset:" + asset.ID, Prompt: "hi"}); err == nil || !strings.Contains(err.Error(), "takes no media") {
+		t.Fatalf("thread with media err = %v", err)
+	}
+	follow, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "What color is it?"})
+	if err != nil {
+		t.Fatalf("thread follow-up: %v", err)
+	}
+	if follow.ParentThread != res.Thread || follow.Thread == "" || follow.Thread == res.Thread || follow.Route != ModeFrames {
+		t.Fatalf("follow = %+v", follow)
+	}
+	mu.Lock()
+	lastBody := bodies[len(bodies)-1]
+	mu.Unlock()
+	if !strings.Contains(lastBody, "Earlier in this thread") || !strings.Contains(lastBody, "What color is it?") {
+		t.Fatalf("thread request body missing history/question: %s", lastBody)
+	}
+	branch, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "branch question"})
+	if err != nil || branch.Thread == follow.Thread || branch.ParentThread != res.Thread {
+		t.Fatalf("branch = %+v (%v)", branch, err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: "uth-nope", Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "no longer available") {
+		t.Fatalf("missing thread err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, Mode: ModeAudio}); err == nil || !strings.Contains(err.Error(), "images only support frames") {
+		t.Fatalf("audio mode on image err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, Frames: 0, FramesSet: true, Mode: ModeFrames}); err == nil {
+		t.Fatalf("frames off on image should fail")
+	}
+}
+
+func TestProbeRoutesAndCapabilities(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dur := 30.0
+	videoProbe := &recording.Probe{
+		MediaType:  "video",
+		SourceInfo: timeline.SourceInfo{Width: 1920, Height: 1080, FPS: 30, HasAudio: true, Duration: &dur},
+	}
+	base := &config.Config{
+		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
+		Providers: map[string]config.Provider{
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", Models: []string{"deepseek-chat"}},
+		},
+	}
+	menu := ProbeRoutes(base, videoProbe)
+	avail := map[string]bool{}
+	missing := map[string]string{}
+	for _, r := range menu {
+		avail[r.Mode] = r.Available
+		missing[r.Mode] = strings.Join(r.Missing, "; ")
+	}
+	if !avail[ModeFrames] {
+		t.Fatalf("frames should be available by default: %v", missing)
+	}
+	if avail[ModeFramesAudio] || avail[ModeAudio] {
+		t.Fatalf("audio routes must require declared audio input capability: %+v", menu)
+	}
+	if !strings.Contains(missing[ModeAudio], "does not accept audio input") {
+		t.Fatalf("audio missing = %q", missing[ModeAudio])
+	}
+	if avail[ModeTranscript] || avail[ModeTranscriptFrames] {
+		t.Fatalf("transcript routes need an ASR model: %+v", menu)
+	}
+	if !strings.Contains(missing[ModeTranscript], "no transcription model configured") {
+		t.Fatalf("transcript missing = %q", missing[ModeTranscript])
+	}
+
+	withASR := *base
+	withASR.Models.Defaults = map[string]string{"text": "ds/deepseek-chat", "transcription": "asr/asr-model"}
+	withASR.Providers = map[string]config.Provider{
+		"ds":  base.Providers["ds"],
+		"asr": {Protocol: "some-asr", APIKey: "k", Models: []string{"asr-model"}},
+	}
+	menu = ProbeRoutes(&withASR, videoProbe)
+	avail = map[string]bool{}
+	for _, r := range menu {
+		avail[r.Mode] = r.Available
+	}
+	if !avail[ModeTranscript] || !avail[ModeTranscriptFrames] {
+		t.Fatalf("transcript routes should be available with ASR: %+v", menu)
+	}
+
+	declared := withASR
+	declared.Models.Capabilities = map[string]config.ModelCapabilities{
+		"ds/deepseek-chat": {Inputs: []string{"text", "image", "audio"}, AudioMaxBytes: 20 << 20, AudioMaxMs: 60_000},
+	}
+	caps := modelcaps.Resolve(&declared, "ds", "deepseek-chat", "deepseek-chat")
+	if !caps.Audio || !caps.Image || caps.Source != "config:ds/deepseek-chat" {
+		t.Fatalf("caps = %+v", caps)
+	}
+	menu = ProbeRoutes(&declared, videoProbe)
+	avail = map[string]bool{}
+	for _, r := range menu {
+		avail[r.Mode] = r.Available
+	}
+	if !avail[ModeFramesAudio] || !avail[ModeAudio] {
+		t.Fatalf("audio routes should be available when declared: %+v", menu)
+	}
+	route, err := chooseRoute(ModeAuto, mediaFacts{HasPicture: true, HasAudio: true, DurationMs: 30_000, WindowMs: 30_000}, caps, true)
+	if err != nil || route != ModeFramesAudio {
+		t.Fatalf("auto route = %q (%v), want frames-audio first", route, err)
+	}
+	small := declared
+	small.Models.Capabilities = map[string]config.ModelCapabilities{
+		"ds/deepseek-chat": {Inputs: []string{"text", "image", "audio"}, AudioMaxBytes: 1000, AudioMaxMs: 60_000},
+	}
+	smallCaps := modelcaps.Resolve(&small, "ds", "deepseek-chat", "deepseek-chat")
+	route, err = chooseRoute(ModeAuto, mediaFacts{HasPicture: true, HasAudio: true, DurationMs: 30_000, WindowMs: 30_000}, smallCaps, true)
+	if err != nil || route != ModeTranscriptFrames {
+		t.Fatalf("budget auto route = %q (%v), want transcript-frames", route, err)
+	}
+	if _, err := chooseRoute(ModeFramesAudio, mediaFacts{HasPicture: true, HasAudio: true, DurationMs: 30_000, WindowMs: 30_000}, smallCaps, true); err == nil || !strings.Contains(err.Error(), "payload budget") {
+		t.Fatalf("explicit audio over budget err = %v", err)
+	}
+	if _, err := chooseRoute(ModeFrames, mediaFacts{HasPicture: false, HasAudio: true, DurationMs: 30_000, WindowMs: 30_000}, caps, true); err == nil || !strings.Contains(err.Error(), "file has no picture") {
+		t.Fatalf("frames without picture err = %v", err)
+	}
+	raw, _ := json.Marshal(menu)
+	if !strings.Contains(string(raw), `"mode":"frames-audio"`) || !strings.Contains(string(raw), `"available":true`) {
+		t.Fatalf("route menu json = %s", raw)
+	}
+}
+
+func TestUnderstandVideoFramesRoute(t *testing.T) {
+	host, err := render.New()
+	if err != nil {
+		t.Skip("no Chromium available:", err)
+	}
+	defer host.Close()
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(data))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"video shot list"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
+		Providers: map[string]config.Provider{
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pngPath := filepath.Join(dir, "frame.png")
+	writePNG(t, pngPath, 64, 64, color.RGBA{R: 10, G: 40, B: 220, A: 255})
+	doc := &timeline.Document{
+		Width: 64, Height: 64, FPS: 10, Revision: 1,
+		Tracks: []timeline.Track{{ID: "v", Kind: "video", Name: "v", Clips: []timeline.Clip{{ID: "c1", Src: pngPath, At: 0, For: 1}}}},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	exp, err := timeline.Export(ctx, host, timeline.ExportOptions{Doc: doc, DocumentPath: filepath.Join(dir, "index.tlml.html"), Container: "mp4", Quality: "low", Timeout: 90 * time.Second})
+	if err != nil {
+		t.Fatalf("prepare video: %v", err)
+	}
+	mp4 := filepath.Join(dir, "src.mp4")
+	if err := os.WriteFile(mp4, exp.Data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// video without sound, no ASR: auto must pick frames, sampling timeline (<60s), include ends
+	res, err := Run(ctx, cfg, Options{Ref: mp4, Mode: ModeAuto, Sampling: "timeline"})
+	if err != nil {
+		t.Fatalf("video understand: %v", err)
+	}
+	if res.MediaType != "video" || res.Route != ModeFrames || res.Text != "video shot list" {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(res.Frames) < 3 || !strings.Contains(res.Facts, "looked at") || !strings.Contains(res.Facts, "via frames") {
+		t.Fatalf("frames/facts = %d %q", len(res.Frames), res.Facts)
+	}
+	if res.Thread == "" {
+		t.Fatalf("missing thread handle")
+	}
+	mu.Lock()
+	body := bodies[0]
+	mu.Unlock()
+	if !strings.Contains(body, "Frames, in time order") || !strings.Contains(body, "The recording is") {
+		t.Fatalf("video request body missing prepared frame context: %s", body)
+	}
+	// second fresh call reuses the prepared frames/instruction cache
+	res2, err := Run(ctx, cfg, Options{Ref: mp4, Mode: ModeAuto, Sampling: "timeline"})
+	if err != nil || !res2.Cached || len(res2.Frames) != len(res.Frames) {
+		t.Fatalf("cached video call = %+v (%v)", res2, err)
+	}
+}

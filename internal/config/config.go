@@ -60,6 +60,19 @@ type Provider struct {
 type Models struct {
 	Aliases  map[string]string `json:"aliases,omitempty"`
 	Defaults map[string]string `json:"defaults,omitempty"`
+	// Capabilities declares (or overrides) what a model accepts, keyed by
+	// "<provider>/<model>", "<model>" or protocol id. It drives understand route
+	// selection for cloud multimodal models (inputs: text, image, audio, video).
+	Capabilities map[string]ModelCapabilities `json:"capabilities,omitempty"`
+}
+
+// ModelCapabilities describes the input modalities and media budgets of one
+// model. Zero values fall back to protocol defaults.
+type ModelCapabilities struct {
+	Inputs        []string `json:"inputs,omitempty"` // text | image | audio | video
+	MaxImages     int      `json:"maxImages,omitempty"`
+	AudioMaxBytes int64    `json:"audioMaxBytes,omitempty"`
+	AudioMaxMs    int64    `json:"audioMaxMs,omitempty"`
 }
 
 // Storage configures where assets live when not only local.

@@ -104,6 +104,9 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineText(map[string]any{"ok": true, "count": len(list), "components": list}, false)
 	}
+	if action == "create" || action == "new" || action == "init" {
+		return timelineCreateMCP(args)
+	}
 	path := argString(args, "path")
 	if path == "" {
 		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html)"}, true)

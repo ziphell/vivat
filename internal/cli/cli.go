@@ -82,6 +82,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdVoices(e, args[1:])
 	case "gen":
 		return cmdGen(e, args[1:])
+	case "understand":
+		return cmdUnderstand(e, args[1:])
+	case "recording":
+		return cmdRecording(e, args[1:])
+	case "image":
+		return cmdImage(e, args[1:])
 	case "task":
 		return cmdTask(e, args[1:])
 	case "asset":
@@ -122,6 +128,9 @@ Core commands:
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
   task list|show|wait|resume|cancel <id>   Track generation jobs: status/stage/remote task id/error; wait blocks until finished; resume keeps polling the recorded remote task after a restart; cancel stops it
+  understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
+  recording probe|frames|sheet|audio|beats <media>   Inspect source video/audio/image: metadata, frames, contact sheet, audio track (mp3), beats
+  image info|resize|thumbnail|crop|rotate|convert <ref>   Local image inspection and transforms (stored as assets)
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   help                      Show this help
 

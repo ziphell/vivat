@@ -86,6 +86,92 @@ func Catalog() []Tool {
 			}, "capability"),
 		},
 		{
+			Name:  "vivat_understand",
+			Pack:  "understand",
+			Title: "Understand media (high-level workflow)",
+			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
+				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
+				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
+				"model. Routes (least lossy first for auto): frames-audio > audio > transcript-frames > frames > transcript; an explicit mode " +
+				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
+				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
+				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
+				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
+				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
+			InputSchema: schema(object{
+				"media":           str("media reference: asset:<id>, bare asset id, or local path (omit on a thread follow-up)"),
+				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
+				"instructions":    str("extra system instructions"),
+				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
+				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route (default auto: least lossy that fits)"},
+				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "frame sampling: auto (uniform under 60s, movement above), timeline (uniform), changes (movement only)"},
+				"fps":             map[string]any{"type": "number", "description": "with sampling=timeline: one frame every 1/fps seconds (0.1-10), capped by frames"},
+				"from":            map[string]any{"type": "number", "description": "window start seconds"},
+				"to":              map[string]any{"type": "number", "description": "window end seconds (omit = to the end)"},
+				"frames":          map[string]any{"oneOf": []any{map[string]any{"type": "integer", "minimum": 0, "maximum": 12}, map[string]any{"type": "string", "enum": []string{"off", "auto"}}}, "description": "frames to read: omit/auto = 4 growing to 12 with length; 0/off = ignore picture; 1-12 cap"},
+				"audio":           boolProp("use the soundtrack (default true; false ignores audio)"),
+				"max_edge":        intProp("cap sampled frame size (default 768)"),
+				"provider":        str("vision/text provider (default: models.defaults.text or provider defaults.text)"),
+				"model":           str("vision/text model id or <provider>/<model>"),
+				"asr_provider":    str("transcription provider (default: models.defaults.transcription)"),
+				"asr_model":       str("transcription model id or <provider>/<model>"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "timeout per model call in seconds (default 1800 = 30m)"},
+			}, "prompt"),
+		},
+		{
+			Name:  "vivat_recording",
+			Pack:  "recording",
+			Title: "Inspect source recordings / media",
+			Description: "Local deterministic recording primitives, no shell, no model: " +
+				"action=probe returns container metadata (duration, size, fps, codec, audio) plus the understand route menu (which routes fit the current configuration and what is missing); " +
+				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
+				"action=sheet renders a contact sheet PNG asset; action=audio extracts the audio track as an MP3 asset (from/to window -> cut from 0; MP3 source passes through); " +
+				"action=beats analyses tempo/beat grid. Frames/sheet/audio/beats need the system Chromium render host (except image inputs/probe).",
+			InputSchema: schema(object{
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "audio", "beats"}, "description": "what to do (default probe)"},
+				"media":           str("media reference: asset:<id>, bare asset id, or local path"),
+				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
+				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
+				"every":           map[string]any{"type": "number", "description": "for frames/sheet: seconds between frames"},
+				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count"},
+				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "for frames: sampling strategy (default timeline)"},
+				"threshold":       map[string]any{"type": "number", "description": "for frames with sampling=changes: pixel change ratio (0,1] (default 0.01; smaller keeps more)"},
+				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
+				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
+				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
+				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio: range start seconds"},
+				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio: range end seconds (0 = to the end)"},
+				"max_edge":        intProp("for frames: cap the longest edge"),
+				"columns":         intProp("for sheet: grid columns (default 4)"),
+				"tile_width":      intProp("for sheet: tile longest edge (default 320)"),
+				"bucket":          map[string]any{"type": "number", "description": "for beats: analysis bucket seconds (default 0.02)"},
+				"sensitivity":     map[string]any{"type": "number", "description": "for beats: 0-1 (default 0.5)"},
+				"timeout_seconds": map[string]any{"type": "number", "description": "per-step timeout in seconds"},
+			}, "action", "media"),
+		},
+		{
+			Name:  "vivat_image",
+			Pack:  "image",
+			Title: "Inspect and transform images",
+			Description: "Local image operations on an asset or path, stored as assets (no bytes returned): " +
+				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
+				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality). Supports PNG/JPEG/GIF input.",
+			InputSchema: schema(object{
+				"action":   map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert"}, "description": "what to do (default info)"},
+				"ref":      str("image reference: asset:<id>, bare asset id, or local path"),
+				"width":    intProp("resize: target width"),
+				"height":   intProp("resize: target height"),
+				"max_edge": intProp("thumbnail/resize: longest edge"),
+				"x":        intProp("crop: left"),
+				"y":        intProp("crop: top"),
+				"w":        intProp("crop: width (0 = to right edge)"),
+				"h":        intProp("crop: height (0 = to bottom edge)"),
+				"degrees":  intProp("rotate: clockwise degrees (90|180|270)"),
+				"format":   str("convert: output format png|jpeg|gif (default keeps source)"),
+				"quality":  intProp("jpeg quality 1-100 (default 85)"),
+			}, "ref"),
+		},
+		{
 			Name:        "vivat_task",
 			Pack:        "tasks",
 			Title:       "Track generation jobs",
@@ -156,6 +242,7 @@ func Catalog() []Tool {
 			Pack:  "timeline",
 			Title: "Edit and render timelines",
 			Description: "Work with a timeline directory (index.tlml.html, TLML timeline-source@1). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
+				"action=create makes a new timeline skeleton at path (width/height/fps, force=true overwrites; no browser needed); " +
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (add_track, remove_track, move_track, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, set_transform, set_opacity, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, set_settings), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
@@ -173,11 +260,12 @@ func Catalog() []Tool {
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
+				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline directory (containing index.tlml.html) or path to the source file"),
 				"ops":                 map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision":   intProp("for apply: abort unless the file is at this revision"),
 				"dry_run":             boolProp("for apply: compute the diff without writing the file"),
+				"force":               boolProp("for create: overwrite an existing timeline file"),
 				"label":               str("for apply: a short label for this batch (echoed in the reply)"),
 				"render":              boolProp("for check: draw sample frames twice and check determinism"),
 				"background":          boolProp("for export: start a background export job and return its id"),
@@ -231,21 +319,24 @@ func Catalog() []Tool {
 // CorePacks maps each core pack to the tools it owns. Every tool belongs to
 // exactly one core pack.
 var corePacks = map[string][]string{
-	"generate": {"vivat_generate"},
-	"tasks":    {"vivat_task"},
-	"assets":   {"vivat_asset"},
-	"models":   {"vivat_models", "vivat_voices"},
-	"config":   {"vivat_config"},
-	"timeline": {"vivat_timeline"},
-	"doctor":   {"vivat_doctor"},
+	"generate":   {"vivat_generate"},
+	"understand": {"vivat_understand"},
+	"recording":  {"vivat_recording"},
+	"image":      {"vivat_image"},
+	"tasks":      {"vivat_task"},
+	"assets":     {"vivat_asset"},
+	"models":     {"vivat_models", "vivat_voices"},
+	"config":     {"vivat_config"},
+	"timeline":   {"vivat_timeline"},
+	"doctor":     {"vivat_doctor"},
 }
 
 // CompositePacks bundle core packs. "all" and "*" expand to every core pack.
 var compositePacks = map[string][]string{
-	"core":         {"generate", "tasks", "assets", "models", "timeline"},
-	"image-studio": {"generate", "tasks", "assets", "models"},
-	"video-editor": {"generate", "tasks", "assets", "models", "timeline", "doctor"},
-	"all":          {"generate", "tasks", "assets", "models", "timeline", "config", "doctor"},
+	"core":         {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline"},
+	"image-studio": {"generate", "understand", "image", "tasks", "assets", "models"},
+	"video-editor": {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline", "doctor"},
+	"all":          {"generate", "understand", "recording", "image", "tasks", "assets", "models", "timeline", "config", "doctor"},
 }
 
 // DefaultPlatformPacks is the default pack list per entry point.

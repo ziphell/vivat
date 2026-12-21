@@ -60,7 +60,7 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	cfg := &config.Config{
 		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
 		Providers: map[string]config.Provider{
-			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat", "deepseek-chat-alt"}},
 		},
 	}
 	if err := config.Save(cfg); err != nil {
@@ -125,6 +125,18 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	}
 	if _, err := Run(context.Background(), cfg, Options{Thread: "uth-nope", Prompt: "x"}); err == nil || !strings.Contains(err.Error(), "no longer available") {
 		t.Fatalf("missing thread err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Instructions: "different system"}); err == nil || !strings.Contains(err.Error(), "instructions are fixed for a thread") {
+		t.Fatalf("instruction change err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Mode: ModeFrames}); err == nil || !strings.Contains(err.Error(), "no media options") {
+		t.Fatalf("media option on follow-up err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Frames: 2, FramesSet: true}); err == nil || !strings.Contains(err.Error(), "no media options") {
+		t.Fatalf("frames on follow-up err = %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Provider: "ds", Model: "deepseek-chat-alt"}); err == nil || !strings.Contains(err.Error(), "model is fixed for a thread") {
+		t.Fatalf("model change err = %v", err)
 	}
 	if _, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, Mode: ModeAudio}); err == nil || !strings.Contains(err.Error(), "images only support frames") {
 		t.Fatalf("audio mode on image err = %v", err)

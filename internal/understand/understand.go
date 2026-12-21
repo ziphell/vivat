@@ -468,6 +468,12 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	if strings.TrimSpace(opts.Prompt) == "" {
 		return nil, fmt.Errorf("prompt is required on a thread follow-up")
 	}
+	// Media options belong to the prepared media, not to a follow-up: changing them
+	// mid-thread would silently answer about a different sample/window.
+	if (opts.Mode != "" && !strings.EqualFold(opts.Mode, ModeAuto)) || (opts.Sampling != "" && !strings.EqualFold(opts.Sampling, recording.SamplingAuto)) ||
+		opts.FPS > 0 || opts.From > 0 || opts.To > 0 || opts.FramesSet || opts.NoAudio {
+		return nil, fmt.Errorf("a thread follow-up takes no media options (mode, sampling, fps, from, to, frames, audio); start a fresh call with media to change them")
+	}
 	m, err := loadThread(opts.Thread)
 	if err != nil {
 		return nil, err
@@ -475,6 +481,9 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	p := loadPrepared(m.PreparedKey)
 	if p == nil {
 		return nil, fmt.Errorf("thread %q media evidence is no longer available; start a new call with media", opts.Thread)
+	}
+	if extra := strings.TrimSpace(opts.Instructions); extra != "" && extra != strings.TrimSpace(m.Instructions) {
+		return nil, fmt.Errorf("instructions are fixed for a thread and cannot change mid-thread; leave instructions out on the follow-up, or start a new call without thread")
 	}
 	providerFlag, modelFlag := opts.Provider, opts.Model
 	if strings.TrimSpace(providerFlag) == "" && strings.TrimSpace(modelFlag) == "" {
@@ -484,7 +493,14 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	if terr != nil {
 		return nil, terr
 	}
-	res, err := answerPrepared(ctx, cfg, providerID, modelID, opts, p, m.History, progress)
+	if m.Provider != "" && m.Model != "" && (providerID != m.Provider || modelID != m.Model) {
+		return nil, fmt.Errorf("model is fixed for a thread (%s/%s) and cannot change mid-thread; leave provider/model out on the follow-up, or start a new call without thread", m.Provider, m.Model)
+	}
+	effective := opts
+	if strings.TrimSpace(effective.Instructions) == "" {
+		effective.Instructions = m.Instructions
+	}
+	res, err := answerPrepared(ctx, cfg, providerID, modelID, effective, p, m.History, progress)
 	if res != nil {
 		res.ParentThread = m.ID
 	}

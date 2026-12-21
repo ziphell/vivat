@@ -1,12 +1,12 @@
 # Publishing vivat to npm
 
-`vivat` is published as a small main package plus one platform package per
+`@ziphell/vivat` is published as a small main package plus one platform package per
 target. The main package is a Node shim (`bin/vivat.js`) that spawns the native
 Go binary from the matching optional dependency; npm installs only the platform
 package for the current OS/CPU (`os`/`cpu` fields in each platform package).
 
 ```
-vivat                        # main package: bin/vivat.js + optionalDependencies
+@ziphell/vivat               # main package: bin/vivat.js + optionalDependencies
 vivat-win32-x64              # bin/vivat.exe
 vivat-win32-arm64            # bin/vivat.exe
 vivat-linux-x64              # bin/vivat (chmod 755)
@@ -49,7 +49,7 @@ npm login
 (cd npm/dist/vivat && npm publish --access public --tag next)
 ```
 
-Install the preview on Windows with `npm install -g vivat@next`.
+Install the preview on Windows with `npm install -g @ziphell/vivat@next`.
 
 ## Publish
 

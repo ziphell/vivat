@@ -38,11 +38,11 @@ Overview · Generate · Assets · Tasks · Timeline · Config — every page cal
 ### Install via npm
 
 ```bash
-npm install -g vivat          # stable
-npm install -g vivat@next     # prerelease (e.g. 0.1.0-dev)
+npm install -g @ziphell/vivat          # stable
+npm install -g @ziphell/vivat@next     # prerelease (e.g. 0.1.0-win-preview.1)
 ```
 
-The `vivat` npm package is a tiny Node shim that resolves the Go binary from a
+The `@ziphell/vivat` npm package is a tiny Node shim that resolves the Go binary from a
 platform package (`vivat-<os>-<arch>`) installed as an optional dependency — no
 postinstall download. Build the packages locally with
 `node scripts/build-npm.mjs --version <semver>`; see [npm/README.md](npm/README.md)

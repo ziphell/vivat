@@ -1,8 +1,12 @@
-# vivat
+<p align="center">
+  <img src="site/public/brand/logo-mark.svg" width="96" height="96" alt="vivat logo">
+</p>
 
-**vivat** is the AI video agent CLI — generate, understand and edit media from the terminal, or from an agent through MCP.
+<h1 align="center">vivat</h1>
 
-[vivat-ai.com](https://vivat-ai.com) · [Install](#install) · [Repository layout](#repository-layout) · [Design decisions](#design-decisions) · [npm](https://www.npmjs.com/package/vivat-cli)
+<p align="center"><strong>vivat</strong> is the AI video agent CLI — generate, understand and edit media from the terminal, or from an agent through MCP.</p>
+
+<p align="center"><a href="https://vivat-ai.com">vivat-ai.com</a> · <a href="#install">Install</a> · <a href="#repository-layout">Repository layout</a> · <a href="#design-decisions">Design decisions</a> · <a href="https://www.npmjs.com/package/vivat-cli">npm</a></p>
 
 Like Ollama hides model-runner differences, vivat hides the differences between image / video / speech / music generation APIs behind one CLI, one local engine and one asset library — and turns every input and output into a reusable **asset**.
 

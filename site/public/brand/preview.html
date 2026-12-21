@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>vivat logo preview</title>
+<style>
+  @font-face{font-family:'Archivo Black';src:url(../fonts/archivo-black-400.woff2) format('woff2');font-weight:400;font-display:swap}
+  @font-face{font-family:'Hanken Grotesk';src:url(../fonts/hanken-grotesk-var.woff2) format('woff2');font-weight:400 800;font-display:swap}
+  body{margin:0;font-family:'Hanken Grotesk',system-ui,sans-serif;color:#1b1a18;background:#f4f3f0}
+  .light,.dark{padding:44px 40px}
+  .dark{background:#14110f;color:#e9e5db}
+  h2{font-family:'Archivo Black',sans-serif;font-weight:400;font-size:15px;letter-spacing:.02em;margin:0 0 26px;opacity:.55;text-transform:uppercase}
+  .row{display:flex;align-items:flex-end;gap:44px;flex-wrap:wrap}
+  .item{display:flex;flex-direction:column;align-items:center;gap:10px;font-size:12px;opacity:.75;font-family:ui-monospace,monospace}
+  .lock{display:flex;align-items:center;gap:12px;font-family:'Archivo Black',sans-serif;font-size:34px;letter-spacing:-.02em;line-height:1}
+  .lock img{width:44px;height:44px}
+  .lock.sm{font-size:22px;gap:8px}
+  .lock.sm img{width:28px;height:28px}
+  .nav{display:flex;align-items:center;height:64px;padding:0 24px;background:#fff;border:1px solid #e5e2dd;border-radius:10px;max-width:560px}
+  .nav .lock.sm{font-size:19px}
+</style>
+</head>
+<body>
+  <div class="light">
+    <h2>Mark · light</h2>
+    <div class="row">
+      <div class="item"><img src="logo-mark.svg" width="96" height="96" alt=""><span>96</span></div>
+      <div class="item"><img src="logo-mark.svg" width="64" height="64" alt=""><span>64</span></div>
+      <div class="item"><img src="logo-mark.svg" width="40" height="40" alt=""><span>40</span></div>
+      <div class="item"><img src="logo-mark.svg" width="24" height="24" alt=""><span>24</span></div>
+      <div class="item"><img src="logo-mark.svg" width="16" height="16" alt=""><span>16 (favicon)</span></div>
+    </div>
+    <h2 style="margin-top:44px">Lockup</h2>
+    <div class="row" style="align-items:center;gap:56px">
+      <div class="lock"><img src="logo-mark.svg" alt="">vivat</div>
+      <div class="nav"><div class="lock sm"><img src="logo-mark.svg" alt="">vivat</div></div>
+    </div>
+  </div>
+  <div class="dark">
+    <h2>Mark · dark</h2>
+    <div class="row">
+      <div class="item"><img src="logo-mark.svg" width="96" height="96" alt=""><span>pink tile</span></div>
+      <div class="item"><img src="logo-mark-dark.svg" width="96" height="96" alt=""><span>ink tile</span></div>
+      <div class="lock" style="margin-left:24px"><img src="logo-mark.svg" alt="">vivat</div>
+      <div class="lock" style="margin-left:24px"><img src="logo-mark-dark.svg" alt="">vivat</div>
+    </div>
+  </div>
+</body>
+</html>

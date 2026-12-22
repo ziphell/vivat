@@ -180,14 +180,17 @@ type PollResult struct {
 }
 
 type Result struct {
-	Images        []MediaReference     `json:"images,omitempty"`
-	Videos        []MediaReference     `json:"videos,omitempty"`
-	Audios        []MediaReference     `json:"audios,omitempty"`
-	Subtitles     []MediaReference     `json:"subtitles,omitempty"`
-	Text          string               `json:"text,omitempty"`
-	Reasoning     string               `json:"reasoning,omitempty"`
-	Usage         map[string]any       `json:"usage,omitempty"`
-	Transcription *TranscriptionResult `json:"transcription,omitempty"`
+	Images    []MediaReference `json:"images,omitempty"`
+	Videos    []MediaReference `json:"videos,omitempty"`
+	Audios    []MediaReference `json:"audios,omitempty"`
+	Subtitles []MediaReference `json:"subtitles,omitempty"`
+	// SubtitlesSource carries the original-language subtitle track when a
+	// protocol returns both translated and source subtitles (e.g. dubbing).
+	SubtitlesSource []MediaReference     `json:"subtitlesSource,omitempty"`
+	Text            string               `json:"text,omitempty"`
+	Reasoning       string               `json:"reasoning,omitempty"`
+	Usage           map[string]any       `json:"usage,omitempty"`
+	Transcription   *TranscriptionResult `json:"transcription,omitempty"`
 }
 
 // TranscriptionResult 是转写协议的归一结果；时间统一为毫秒。

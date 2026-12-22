@@ -74,15 +74,19 @@ type ManifestResponse struct {
 	// Stage 映射上游可读的排队/生成阶段文案，宿主只用于任务进度展示。
 	Stage any `json:"stage,omitempty"`
 	// QueueAhead 映射排在本任务前面的条数；分离式回查据此拉长回查间隔，减少长队列下的无效查询。
-	QueueAhead    any                    `json:"queueAhead,omitempty"`
-	Text          any                    `json:"text,omitempty"`
-	Reasoning     any                    `json:"reasoning,omitempty"`
-	Images        any                    `json:"images,omitempty"`
-	Videos        any                    `json:"videos,omitempty"`
-	Audios        any                    `json:"audios,omitempty"`
-	Subtitles     any                    `json:"subtitles,omitempty"`
-	Usage         any                    `json:"usage,omitempty"`
-	Transcription *ManifestTranscription `json:"transcription,omitempty"`
+	QueueAhead any `json:"queueAhead,omitempty"`
+	Text       any `json:"text,omitempty"`
+	Reasoning  any `json:"reasoning,omitempty"`
+	Images     any `json:"images,omitempty"`
+	Videos     any `json:"videos,omitempty"`
+	Audios     any `json:"audios,omitempty"`
+	Subtitles  any `json:"subtitles,omitempty"`
+	// SubtitlesSource maps the original-language subtitle track (dual
+	// subtitles); subtitles_source is accepted as a snake_case alias.
+	SubtitlesSource       any                    `json:"subtitlesSource,omitempty"`
+	SubtitlesSourceLegacy any                    `json:"subtitles_source,omitempty"`
+	Usage                 any                    `json:"usage,omitempty"`
+	Transcription         *ManifestTranscription `json:"transcription,omitempty"`
 }
 
 // ManifestTranscription 把上游转写响应映射为统一段落；segments 的每项可读取

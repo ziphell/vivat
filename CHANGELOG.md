@@ -1,5 +1,8 @@
 ## Unreleased
 
+- 协议响应补齐两处（影策 MaaS 插件对齐）：
+  - 媒体 metadata 白名单新增 `type` / `language`，分轨结果的 `speaker/sfx/bgm/composite` 类型不再丢失；`gen` 落音频资产时把 `metadata.type` 写入 `asset.source.name`（如 `speaker`）便于在 CLI/WebUI 识别。
+  - `ManifestResponse` 新增 `subtitlesSource`（兼容 snake_case `subtitles_source`）→ `protocol.Result.SubtitlesSource`；`gen` 会把原文幕也下载为字幕资产（`source.name=subtitles_source`），支持翻配返回译文+原文双字幕。
 - 首尾帧（image-to-video keyframes）CLI/MCP/Web 支持：引用可带角色前缀 `first_frame=` / `last_frame=` / `reference_image=` / `reference_video=` / `reference_audio=`（如 `--ref first_frame=./a.png`；旧式冒号写法 `first_frame:` 亦兼容），CLI 新增 `--first-frame` / `--last-frame` 标志，MCP `vivat_generate` 新增 `first_frame_ref` / `last_frame_ref` 参数，`/api/generate` 同步支持；修复此前只能按顺序传图、协议侧所有图片都落成 `reference_image` 导致首尾帧模式失效的问题。另修复 `vivat gen <capability> -h` 不输出帮助的问题，并纠正 skill 示例里不存在的 `--image-ref`（应为 `--ref`）。
 - 本地幂等账本：`vivat gen --idempotency-key <key|auto>` / MCP `vivat_generate idempotency_key` 现在也在本地识别——
   相同 key + 相同请求且已有 job（running/succeeded）时直接复用该 job，不新建任务也不调用上游（CLI/MCP 输出 `replayed: true`）；

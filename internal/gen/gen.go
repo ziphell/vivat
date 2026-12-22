@@ -723,7 +723,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	// makes ref.MIMEType win over the HTTP Content-Type — subtitle downloads
 	// often come back as text/plain while the protocol mapping already knows
 	// the file is an SRT (application/x-subrip).
-	store := func(refs []protocol.MediaReference, preferDeclared bool) error {
+	storeWith := func(refs []protocol.MediaReference, preferDeclared bool, source assets.Source) error {
 		for _, ref := range refs {
 			data, mimeType, err := h.ReferenceBytes(ctx, ref)
 			if err != nil {
@@ -732,13 +732,22 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			if (preferDeclared && ref.MIMEType != "") || mimeType == "" {
 				mimeType = ref.MIMEType
 			}
-			asset, err := assetStore.PutBytes(data, mimeType, src)
+			refSource := source
+			if ref.Kind == "audio" && refSource.Name == "" && ref.Metadata != nil {
+				if trackType, _ := ref.Metadata["type"].(string); strings.TrimSpace(trackType) != "" {
+					refSource.Name = strings.TrimSpace(trackType)
+				}
+			}
+			asset, err := assetStore.PutBytes(data, mimeType, refSource)
 			if err != nil {
 				return err
 			}
 			stored = append(stored, asset)
 		}
 		return nil
+	}
+	store := func(refs []protocol.MediaReference, preferDeclared bool) error {
+		return storeWith(refs, preferDeclared, src)
 	}
 	var transcription *protocol.TranscriptionResult
 	transcriptText := ""
@@ -752,6 +761,14 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		if err := store(outcome.Result.Subtitles, true); err != nil {
 			finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
 			return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
+		}
+		if len(outcome.Result.SubtitlesSource) > 0 {
+			sourceSrc := src
+			sourceSrc.Name = "subtitles_source"
+			if err := storeWith(outcome.Result.SubtitlesSource, true, sourceSrc); err != nil {
+				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
+				return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
+			}
 		}
 		if outcome.Result.Text != "" {
 			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)

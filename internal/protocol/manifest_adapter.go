@@ -436,6 +436,11 @@ func (a manifestAdapter) parseWithEnv(payload map[string]any, c PollContext, ext
 	result.Videos = manifestResponseMedia(response.Videos, env, "video", response.ResultEphemeral)
 	result.Audios = manifestResponseMedia(response.Audios, env, "audio", response.ResultEphemeral)
 	result.Subtitles = manifestResponseMedia(response.Subtitles, env, "subtitle", response.ResultEphemeral)
+	subtitlesSourceTemplate := response.SubtitlesSource
+	if subtitlesSourceTemplate == nil {
+		subtitlesSourceTemplate = response.SubtitlesSourceLegacy
+	}
+	result.SubtitlesSource = manifestResponseMedia(subtitlesSourceTemplate, env, "subtitle", response.ResultEphemeral)
 	if response.Usage != nil {
 		if value, err := evaluateManifestValue(response.Usage, env); err == nil {
 			result.Usage = manifestObject(value)
@@ -459,12 +464,12 @@ func (a manifestAdapter) parseWithEnv(payload map[string]any, c PollContext, ext
 			}
 		}
 	}
-	if status == StatusPending && (result.Text != "" || len(result.Images) > 0 || len(result.Videos) > 0 || len(result.Audios) > 0 || result.Transcription != nil) {
+	if status == StatusPending && (result.Text != "" || len(result.Images) > 0 || len(result.Videos) > 0 || len(result.Audios) > 0 || len(result.Subtitles) > 0 || len(result.SubtitlesSource) > 0 || result.Transcription != nil) {
 		status = StatusSucceeded
 	}
 	// 独立下载接口稍后提供媒体时，保留轮询中的实际时长和清晰度。
 	keepUsageForDownload := a.manifest.ResultOperation != nil && len(result.Usage) > 0
-	if result.Text == "" && result.Reasoning == "" && len(result.Images) == 0 && len(result.Videos) == 0 && len(result.Audios) == 0 && result.Transcription == nil && !keepUsageForDownload {
+	if result.Text == "" && result.Reasoning == "" && len(result.Images) == 0 && len(result.Videos) == 0 && len(result.Audios) == 0 && len(result.Subtitles) == 0 && len(result.SubtitlesSource) == 0 && result.Transcription == nil && !keepUsageForDownload {
 		result = nil
 	}
 	return CreateResult{TaskID: id, ResultID: resultID, Status: status, Result: result, Message: message, Stage: stage, QueueAhead: queueAhead}
@@ -584,7 +589,7 @@ func mediaReferencesFromManifestValue(value any, kind string, ephemeral bool) []
 			}
 			reference.Metadata = make(map[string]any)
 			metadata, _ := typed["metadata"].(map[string]any)
-			for _, key := range []string{"size", "z_index", "bounding_box", "description", "text_recognition", "background", "output_format"} {
+			for _, key := range []string{"size", "z_index", "bounding_box", "description", "type", "language", "text_recognition", "background", "output_format"} {
 				if value, exists := typed[key]; exists {
 					reference.Metadata[key] = value
 				} else if value, exists := metadata[key]; exists {

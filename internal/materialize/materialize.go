@@ -156,9 +156,6 @@ func New(cfg *config.Config) (*Uploader, error) {
 	if err != nil {
 		return nil, fmt.Errorf("storage.oss.objectTtl: %w", err)
 	}
-	if strings.TrimSpace(oss.PathPrefix) == "" {
-		oss.PathPrefix = "vivat"
-	}
 	setting := storage.NormalizeSettings(storage.Settings{
 		Enabled:         true,
 		Provider:        oss.Provider,

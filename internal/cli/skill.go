@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/skill"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -27,11 +28,11 @@ func skillDestination(agent, home string) (string, bool) {
 
 func cmdSkill(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat skill print|install [--agent claude|codex|cursor|craft|all] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat skill print|install|list|show [name]|new <name> [--description ...] [--json]")
 		return ExitUsage
 	}
 	switch args[0] {
-	case "print", "show":
+	case "print":
 		_, asJSON := splitJSON(args[1:])
 		md := skill.Markdown()
 		if asJSON {
@@ -39,6 +40,79 @@ func cmdSkill(e *env, args []string) int {
 			return ExitOK
 		}
 		fmt.Fprint(e.out, md)
+		return ExitOK
+	case "show":
+		// `skill show <name>` loads a catalog skill; bare `skill show` keeps the
+		// historical alias of `skill print` (the agent-facing SKILL.md).
+		rest := args[1:]
+		asJSON := false
+		clean := make([]string, 0, len(rest))
+		for _, a := range rest {
+			if a == "--json" {
+				asJSON = true
+				continue
+			}
+			clean = append(clean, a)
+		}
+		if len(clean) == 0 {
+			md := skill.Markdown()
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-skill@1", map[string]any{"name": "vivat", "version": version.Version, "markdown": md})
+				return ExitOK
+			}
+			fmt.Fprint(e.out, md)
+			return ExitOK
+		}
+		home := config.Home()
+		sk, err := skill.Load(home, clean[0])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-skill-show@1", map[string]any{
+				"name": sk.Name, "description": sk.Description, "whenToUse": sk.WhenToUse,
+				"source": sk.Source, "path": sk.Path, "markdown": sk.Body,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "---\nname: %s\ndescription: %s\n", sk.Name, sk.Description)
+		if sk.WhenToUse != "" {
+			fmt.Fprintf(e.out, "whenToUse: %s\n", sk.WhenToUse)
+		}
+		fmt.Fprintf(e.out, "source: %s\n---\n\n%s\n", sk.Source, sk.Body)
+		return ExitOK
+	case "list":
+		_, asJSON := splitJSON(args[1:])
+		home := config.Home()
+		list := skill.List(home)
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-skill-list@1", map[string]any{"count": len(list), "skills": list})
+			return ExitOK
+		}
+		for _, s := range list {
+			fmt.Fprintf(e.out, "%-22s %-8s %s\n", s.Name, s.Source, s.Description)
+		}
+		return ExitOK
+	case "new":
+		fs := newFlagSet("skill new")
+		description := fs.String("description", "", "one-line description shown in the skill catalog")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, err := parseWithLeadingPositional(fs, args[1:])
+		if err != nil || len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat skill new <name> [--description <text>] [--json]")
+			return ExitUsage
+		}
+		path, serr := skill.Scaffold(config.Home(), rest[0], *description)
+		if serr != nil {
+			fmt.Fprintln(e.err, serr)
+			return ExitError
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-skill-new@1", map[string]any{"ok": true, "name": rest[0], "path": path})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "created %s\n", path)
 		return ExitOK
 	case "install":
 		fs := newFlagSet("skill install")

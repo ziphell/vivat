@@ -80,6 +80,9 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/plugins/", s.handlePluginPath)
 	m.HandleFunc("/api/surfaces", s.handleSurfaces)
 	m.HandleFunc("/api/surfaces/", s.handleSurfacePath)
+	m.HandleFunc("/api/agent/sessions", s.handleAgentSessions)
+	m.HandleFunc("/api/agent/sessions/", s.handleAgentSessionPath)
+	m.HandleFunc("/api/agent/run", s.handleAgentRun)
 	s.timelineRoutes()
 	m.HandleFunc("/", handleUI)
 }

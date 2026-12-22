@@ -1,0 +1,309 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, fmtTime, get } from '../api';
+import { JsonView } from '../components/JsonView';
+import { errorText, useToast } from '../components/Toast';
+
+interface SessionInfo {
+  id: string;
+  updatedAt: string;
+  entries: number;
+  title?: string;
+  model?: string;
+}
+
+interface AgentEntry {
+  id: string;
+  parentId?: string;
+  at?: string;
+  type: string;
+  role?: string;
+  content?: string;
+  reasoning?: string;
+  toolCalls?: { id: string; name: string; arguments?: Record<string, any> }[];
+  toolCallId?: string;
+  name?: string;
+  isError?: boolean;
+  durationMs?: number;
+  model?: string;
+}
+
+interface AgentEvent {
+  type: string;
+  step?: number;
+  text?: string;
+  toolCalls?: { id?: string; name: string; arguments?: Record<string, any> }[];
+  callId?: string;
+  name?: string;
+  arguments?: Record<string, any>;
+  isError?: boolean;
+  content?: string;
+  durationMs?: number;
+  message?: string;
+  status?: string;
+  format?: string;
+  session?: string;
+  steps?: number;
+  toolCallsCount?: number;
+}
+
+interface RunResponse {
+  ok: boolean;
+  session: string;
+  status: string;
+  text: string;
+  steps: number;
+  toolCalls: number;
+  error?: string;
+  events?: AgentEvent[];
+}
+
+function entryBadge(e: AgentEntry) {
+  const cls = e.type === 'tool_result' ? (e.isError ? 'err' : '') : e.role === 'assistant' ? 'brand' : 'ok';
+  const label = e.type === 'tool_result' ? `tool result · ${e.name || ''}` : e.role || e.type;
+  return <span className={'badge ' + cls}>{label}</span>;
+}
+
+export function AgentPage() {
+  const push = useToast();
+  const [sessions, setSessions] = useState<SessionInfo[]>([]);
+  const [sessionId, setSessionId] = useState('');
+  const [entries, setEntries] = useState<AgentEntry[]>([]);
+  const [prompt, setPrompt] = useState('');
+  const [yes, setYes] = useState(false);
+  const [maxSteps, setMaxSteps] = useState('30');
+  const [maxCost, setMaxCost] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [events, setEvents] = useState<AgentEvent[]>([]);
+  const [final, setFinal] = useState<RunResponse | null>(null);
+  const [err, setErr] = useState('');
+
+  const loadSessions = useCallback(() => {
+    get('/api/agent/sessions')
+      .then((r) => setSessions(r.sessions || []))
+      .catch((e) => push(errorText(e), 'err'));
+  }, [push]);
+
+  const loadDetail = useCallback((id: string) => {
+    if (!id) {
+      setEntries([]);
+      return;
+    }
+    get('/api/agent/sessions/' + encodeURIComponent(id))
+      .then((r) => setEntries(r.activePath || r.entries || []))
+      .catch((e) => push(errorText(e), 'err'));
+  }, [push]);
+
+  useEffect(() => {
+    loadSessions();
+  }, [loadSessions]);
+
+  useEffect(() => {
+    if (sessionId) loadDetail(sessionId);
+    else setEntries([]);
+  }, [sessionId, loadDetail]);
+
+  const selectSession = (id: string) => {
+    setSessionId(id);
+    setEvents([]);
+    setFinal(null);
+    setErr('');
+  };
+
+  const run = async () => {
+    const text = prompt.trim();
+    if (!text) {
+      push('enter a prompt first', 'err');
+      return;
+    }
+    setBusy(true);
+    setErr('');
+    setEvents([]);
+    setFinal(null);
+    try {
+      const body: Record<string, any> = { prompt: text, yes };
+      if (sessionId) body.session = sessionId;
+      if (maxSteps.trim()) body.max_steps = Number(maxSteps);
+      if (maxCost.trim()) body.max_cost = Number(maxCost);
+      const r = (await api('/api/agent/run', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      })) as RunResponse;
+      setEvents(r.events || []);
+      setFinal(r);
+      if (r.session && r.session !== sessionId) setSessionId(r.session);
+      setPrompt('');
+      loadSessions();
+      loadDetail(r.session);
+      if (r.status === 'interrupted') push('run interrupted', 'err');
+    } catch (e) {
+      setErr(errorText(e));
+      push(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+        <h2 style={{ margin: 0 }}>Agent</h2>
+        <div className="row">
+          <button onClick={loadSessions}>Refresh sessions</button>
+          <button className="primary" onClick={() => selectSession('')}>New session</button>
+        </div>
+      </div>
+      <div className="split">
+        {/* sessions sidebar */}
+        <div className="list">
+          {sessionId === '' && (
+            <div className="list-item active">
+              <span className="name">New session</span>
+              <span className="meta">created when you send the first prompt</span>
+            </div>
+          )}
+          {sessions.map((s) => (
+            <button key={s.id} className={'list-item' + (sessionId === s.id ? ' active' : '')} onClick={() => selectSession(s.id)}>
+              <span className="name">{s.title || s.id}</span>
+              <span className="meta">
+                {s.id} · {fmtTime(s.updatedAt)} · {s.entries} entries{s.model ? ' · ' + s.model : ''}
+              </span>
+            </button>
+          ))}
+          {sessions.length === 0 && <div className="muted">No sessions yet.</div>}
+        </div>
+
+        <div style={{ display: 'grid', gap: 12 }}>
+          {/* composer */}
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>{sessionId ? 'Continue ' + sessionId : 'New session'}</h3>
+            <label className="field">
+              <span className="lab">Prompt</span>
+              <textarea
+                rows={3}
+                value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                placeholder='e.g. "生成一段 8 秒竖版海边落日视频，配一行中文字幕，导出成片"'
+              />
+            </label>
+            <div className="row top-align" style={{ marginTop: 8 }}>
+              <label className="row gap-sm" style={{ marginTop: 18 }} title="Allow paid generation and write tool calls without confirmation">
+                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> auto-approve paid/write tools
+              </label>
+              <label className="field" style={{ maxWidth: 110 }}>
+                <span className="lab">max_steps</span>
+                <input type="number" value={maxSteps} onChange={(e) => setMaxSteps(e.target.value)} />
+              </label>
+              <label className="field" style={{ maxWidth: 130 }}>
+                <span className="lab">max_cost (元)</span>
+                <input type="number" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="no cap" />
+              </label>
+              <button className="primary" style={{ marginTop: 18 }} disabled={busy} onClick={run}>
+                {busy ? 'running…' : 'Run'}
+              </button>
+            </div>
+            <p className="muted" style={{ marginTop: 6 }}>
+              Same loop as <code>vivat agent</code>. Without auto-approve, paid/write tool calls are denied and the denial is returned to the model.
+            </p>
+          </div>
+
+          {err && <div className="card" style={{ color: 'var(--err)' }}>{err}</div>}
+
+          {/* this run's events */}
+          {(events.length > 0 || final) && (
+            <div className="card">
+              <h3 style={{ marginTop: 0 }}>Run {final && <span className={'badge ' + (final.status === 'ok' ? 'ok' : 'warn')}>{final.status}</span>}</h3>
+              {final?.text && <pre className="text">{final.text}</pre>}
+              {final && (
+                <div className="muted" style={{ marginTop: 4 }}>
+                  {final.steps} steps · {final.toolCalls} tool calls{final.session ? ' · session ' + final.session : ''}
+                </div>
+              )}
+              <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
+                {events.map((ev, i) => {
+                  if (ev.type === 'tool_call') {
+                    return (
+                      <div key={i} className="mono" style={{ fontSize: 12 }}>
+                        → <b>{ev.name}</b> {ev.arguments ? JSON.stringify(ev.arguments) : ''}
+                      </div>
+                    );
+                  }
+                  if (ev.type === 'tool_result') {
+                    return (
+                      <details key={i}>
+                        <summary>
+                          ← <b>{ev.name}</b> {ev.isError ? 'error' : 'ok'} {ev.durationMs != null ? ev.durationMs + 'ms' : ''}{' '}
+                          {(ev.content || '').slice(0, 80)}
+                        </summary>
+                        <pre className="json">{ev.content || ''}</pre>
+                      </details>
+                    );
+                  }
+                  if (ev.type === 'approval_request') {
+                    return (
+                      <div key={i} className="badge warn">
+                        approval requested: {ev.message || ev.name}
+                      </div>
+                    );
+                  }
+                  if (ev.type === 'error') {
+                    return (
+                      <div key={i} style={{ color: 'var(--err)' }}>
+                        error: {ev.message}
+                      </div>
+                    );
+                  }
+                  return null;
+                })}
+              </div>
+              <details>
+                <summary>raw events</summary>
+                <JsonView value={events} />
+              </details>
+            </div>
+          )}
+
+          {/* session transcript */}
+          <div className="card">
+            <h3 style={{ marginTop: 0 }}>
+              Transcript {sessionId && <span className="mono" style={{ fontWeight: 400 }}>{sessionId}</span>}
+            </h3>
+            {entries.length === 0 ? (
+              <div className="muted">No entries yet{sessionId ? '' : ' — new session starts on your first prompt.'}</div>
+            ) : (
+              <div style={{ display: 'grid', gap: 8 }}>
+                {entries.map((e) => (
+                  <div key={e.id} className="card" style={{ background: 'var(--surface)' }}>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <span className="row gap-sm">
+                        {entryBadge(e)} <span className="mono muted">{e.id}</span>
+                      </span>
+                      <span className="muted">{fmtTime(e.at)}</span>
+                    </div>
+                    {e.toolCalls && e.toolCalls.length > 0 && (
+                      <div className="chips" style={{ marginTop: 6 }}>
+                        {e.toolCalls.map((c) => (
+                          <span key={c.id} className="badge">
+                            {c.name} {JSON.stringify(c.arguments || {})}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {e.content && (
+                      <pre className="text" style={{ marginTop: 6, background: 'var(--paper)' }}>
+                        {e.content}
+                      </pre>
+                    )}
+                    {e.type === 'tool_result' && e.isError && (
+                      <span className="badge err" style={{ marginTop: 4 }}>error · {e.durationMs}ms</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,23 @@
+---
+name: vivat-workflow
+description: Core workflow for making or editing media with vivat tools — assets are the currency, quote/dry-run before spending, then generate, inspect, assemble a timeline and export.
+---
+
+# vivat workflow
+
+## Rules
+
+- **Assets are the currency.** Every result is an asset id (`asset_<hex>`). Pass media to later calls as `asset:<id>` (never paste file bytes or URLs). Import local files with `vivat_asset` action `add`.
+- **Know the model first.** Call `vivat_models` to see configured `<provider>/<model>` ids and their capabilities; never guess ids.
+- **Quote before spending.** For paid generations pass a sensible `max_cost`, or call `vivat_generate` with `dry_run: true` to see the outgoing request and `plan.quote` first.
+- **Background jobs are normal.** `vivat_generate` waits for the job by default; long video jobs can return early (`background: true`) — follow them with `vivat_task` action `show` / `wait` (do not re-submit the same request; use `idempotency_key`).
+- **Report facts.** Never invent asset ids, job ids, costs or durations — read them from tool results.
+
+## Typical flows
+
+1. **Make a clip from nothing**: `vivat_models` (video/image) → `vivat_generate` (video, prompt, aspect_ratio, duration; image_refs for a first frame) → review assets → `vivat_task` show if backgrounded.
+2. **Transcribe / subtitle**: `vivat_generate` capability `transcription` with `audio_refs` (or `video_refs`), `transcript_format: "both"` → returns text + SRT assets → feed the SRT asset to the timeline via `vivat_timeline` action `srt_import`.
+3. **Dub**: `vivat_generate` capability `video` with `video_refs` (+ optional `srt_refs`) and `provider_options` target_language on a dubbing protocol.
+4. **Understand before cutting**: `vivat_understand` on a video asset to get a summary or a structured plan; follow-ups use the returned `thread`.
+5. **Assemble**: `vivat_timeline` action `create` → `state` → `apply` (ops JSON) → `snapshot` / `storyboard` to check → `export` to render.
+6. **Inspect sources**: `vivat_recording` `probe` / `frames` / `beats` for metadata, stills and beat grid.

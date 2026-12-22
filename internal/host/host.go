@@ -132,6 +132,14 @@ func (h *Host) do(ctx context.Context, p Provider, spec protocol.RequestSpec) ([
 	return data, resp.Header, resp.Header.Get("Content-Type"), nil
 }
 
+// DoSpec executes one protocol request spec and returns the raw response body.
+// It is the single-shot path for callers that build their own spec, such as the
+// tool-capable agent text call (protocol.AgentAdapter.BuildAgent).
+func (h *Host) DoSpec(ctx context.Context, p Provider, spec protocol.RequestSpec) ([]byte, error) {
+	data, _, _, err := h.do(ctx, p, spec)
+	return data, err
+}
+
 func extractErrorMessage(body []byte) string {
 	var payload map[string]any
 	if err := json.Unmarshal(body, &payload); err == nil {

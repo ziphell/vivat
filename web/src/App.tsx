@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get, type Asset } from './api';
 import { ToastProvider } from './components/Toast';
+import { AgentPage } from './pages/Agent';
 import { AssetsPage } from './pages/Assets';
 import { OpsPage } from './pages/Ops';
 import { OverviewPage } from './pages/Overview';
@@ -9,10 +10,11 @@ import { TasksPage } from './pages/Tasks';
 import { TimelinePage } from './pages/Timeline';
 import { ToolsPage } from './pages/Tools';
 
-type Tab = 'overview' | 'playground' | 'tools' | 'assets' | 'tasks' | 'timeline' | 'ops';
+type Tab = 'overview' | 'playground' | 'agent' | 'tools' | 'assets' | 'tasks' | 'timeline' | 'ops';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'playground', label: 'Playground' },
+  { id: 'agent', label: 'Agent' },
   { id: 'tools', label: 'Tools' },
   { id: 'assets', label: 'Assets' },
   { id: 'tasks', label: 'Tasks' },
@@ -96,6 +98,7 @@ export function App() {
               consumePendingRefs={consumePendingRefs}
             />
           )}
+          {tab === 'agent' && <AgentPage />}
           {tab === 'tools' && <ToolsPage assets={assets} refreshAssets={refreshAssets} />}
           {tab === 'assets' && <AssetsPage assets={assets} refreshAssets={refreshAssets} onUseRef={useRefFromAssets} />}
           {tab === 'tasks' && <TasksPage />}

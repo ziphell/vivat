@@ -53,6 +53,8 @@ vivat serve      local daemon + embedded WebUI (assets / tasks / timeline / conf
                  prints a /?token=… URL — /api/* needs Authorization: Bearer <token> (--no-auth disables)
 vivat mcp        MCP server (tools per pack/surface: generate / understand / recording / image /
                  asset / timeline / voices / models) + skill; `--surface <name>` binds a narrowing preset
+vivat agent      built-in media agent (one-shot or REPL over the same toolbox; sessions/memory/skills
+                 under $VIVAT_HOME; approvals + --max-steps/--max-cost/--json)
 vivat surface    named exposure presets: which tools, models and policies an entry point may use
                  (`set/list/show/resolve/rm`; bind with `--surface` or `VIVAT_SURFACE`)
 vivat pack       capability packs (tool subset + skills + model defaults)
@@ -73,7 +75,8 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 | Assets | `asset list/show/get/add/url`, `storage status/gc`, `draft`, `tmp` |
 | Cost audit | `price list/show/validate/add/remove/dir/test` (price packs in `$VIVAT_HOME/prices`) → `job.quote` / `job.billing` on tasks; `usage [--month]` cost report; `gen --max-cost` budget gate |
 | Timeline | `timeline create/state/apply/snapshot/storyboard/export/srt/check/vocabulary/preview/probe/beats/templates/fonts/fcpxml/jianying/components/subtitles` |
-| Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install`, `tools ls/size/packs` (+ `--surface`) |
+| Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install/list/show/new`, `tools ls/size/packs` (+ `--surface`) |
+| Built-in agent | `agent [prompt...]` (one-shot / REPL; tool-calling loop with approvals, budget and `--json` events), `session list/show/tree/resume/fork/clone/rm`, `memory show/edit/append/clear` |
 | Operations | `doctor`, `status`, `init`, `config show/get/set/path`, `update`, `version` |
 
 ### WebUI (`vivat serve`)
@@ -180,6 +183,7 @@ Architecture decisions are recorded in [docs/decisions/](docs/decisions/):
 - [0004 — Remote upload ids cached per tenant (credential fingerprint)](docs/decisions/0004-remote-upload-cache-scope.md)
 - [0005 — High-level understanding: Responses session + bounded media loop (planned)](docs/decisions/0005-understand-subagent-responses-session.md)
 - [0006 — WebUI NLE (pending: port the Craft NLE, host functions mapped to `/api/timeline/*`)](docs/decisions/0006-webui-nle.md)
+- [0010 — Embedded media agent (CLI-first, Hermes/Pi/artemis-inspired, closed tool surface)](docs/decisions/0010-embedded-agent.md)
 - [0007 — CLI distribution and self-update via vivat-ai.com](docs/decisions/0007-cli-distribution-and-self-update.md)
 
 ## Provenance

@@ -1,5 +1,16 @@
 ## Unreleased
 
+- 内置媒体 Agent（CLI-first，ADR 0010）：新包 `internal/agent`（session/memory/skills/policy/tools/loop/approval/events）
+  与 `internal/agentllm`（复用协议层 `AgentAdapter`：canonical 消息/工具展开为 chatCompletion / claude / responses /
+  gemini 四种 wire，`host.DoSpec` 单次发送并解析 text + tool_calls）；`prefix` session JSONL
+  （`$VIVAT_HOME/sessions/<id>.jsonl`，id/parentId 树）、`MEMORY.md`/`USER.md`（字符上限 + `memory` 工具）、
+  skills（`$VIVAT_HOME/skills/<name>/SKILL.md` + 内嵌 `vivat-workflow`/`timeline-editing`，catalog 进 prompt、正文按需
+  `skill` 工具加载）；内建工具 `memory`/`skill`/`note`/`session_search`/`report`；工具策略表 `toolbox.Policy`
+  （read/local/write/spend，按 tool+action 分类，驱动审批与预算）；CLI `vivat agent`（one-shot + REPL：
+  `/new /resume /session /tree /fork /clone /model /skills /skill:<name> /memory /reload`；`--max-steps`/`--max-cost`/
+  `--yes`/`--json` NDJSON 事件 + `vivat.cli-agent@1` 信封）、`vivat session list|show|tree|resume|fork|clone|rm`、
+  `vivat memory show|edit|append|clear`、`vivat skill list|show|new`（保留 print|install）；确定性上下文裁剪
+  （旧工具结果在消息中裁剪，`session_search` 召回）。不做外部 MCP/CLI、不做 bash、不做 `vivat_agent` MCP 工具。
 - WebUI 重做为 React Playground（`web/` Vite + React + TS，构建产物嵌入 `internal/webui/dist`）：
   `POST /api/tool/<name>` 通用工具分发复用 MCP handlers（与 `/api/tools` 同 enabled 集合、同 surface 拒绝文案、
   config 写同守卫；`/api/tools` 返回 `inputSchema`/description；修复 `vivat_ask` 未注册 handler）；

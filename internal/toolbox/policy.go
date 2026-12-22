@@ -79,7 +79,6 @@ var toolPolicies = map[string]Policy{
 	"vivat_project": {
 		Kind: KindRead,
 		ActionKinds: map[string]Kind{
-			"init":               KindWrite,
 			"create":             KindWrite,
 			"timeline_create":    KindWrite,
 			"timeline_duplicate": KindWrite,

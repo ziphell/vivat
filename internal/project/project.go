@@ -346,6 +346,19 @@ func LookupStoredProject(arg string) (*Project, bool, error) {
 	return findStoredProjectUnlocked(arg)
 }
 
+// ResolveStoredProject resolves a project name or id in the project store.
+// This is the only project reference form accepted by CLI/API/MCP entrypoints.
+func ResolveStoredProject(arg string) (*Project, error) {
+	p, found, err := LookupStoredProject(arg)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("%w: project %q not found in the project store (run `vivat project list` or `vivat project create <name>`)", ErrNotFound, strings.TrimSpace(arg))
+	}
+	return p, nil
+}
+
 // ListProjects returns every named project under StoreDir sorted by name.
 func ListProjects() ([]ProjectInfo, []string, error) {
 	mu.Lock()

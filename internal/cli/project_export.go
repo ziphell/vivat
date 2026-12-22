@@ -59,25 +59,19 @@ func projectExport(e *env, args []string) int {
 		return ExitError
 	}
 
-	var root string
-	var names []string
-	if len(pos) == 0 && bools["all"] {
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			return failUsage("project path is required (or run inside a folder containing vivat.project.json)")
-		}
-		root = "."
-	} else {
-		var rerr error
-		root, names, rerr = projectExportRootAndNames(pos)
-		if rerr != nil {
-			return failUsage(rerr.Error())
-		}
+	if len(pos) == 0 {
+		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3] [--preset ...] [--out PATH] [--background] [--json]")
 	}
+	root := strings.TrimSpace(pos[0])
+	if _, perr := project.ResolveStoredProject(root); perr != nil {
+		return failUsage(perr.Error())
+	}
+	names := pos[1:]
 	if bools["all"] && len(names) > 0 {
 		return failUsage("pass timeline names or --all, not both")
 	}
 	if !bools["all"] && len(names) == 0 {
-		return failUsage("usage: vivat project export [dir] <timeline...> [--all] [--container mp4|webm|mp3] [--preset ...] [--out PATH] [--background] [--json]")
+		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3] [--preset ...] [--out PATH] [--background] [--json]")
 	}
 	refs, warnings, nerr := project.ResolveNamedTimelines(root, names, bools["all"])
 	if nerr != nil {
@@ -455,36 +449,4 @@ func projectExport(e *env, args []string) int {
 		return ExitError
 	}
 	return ExitOK
-}
-
-// projectExportRootAndNames splits the positionals into (project root,
-// timeline names). A leading existing project directory/manifest is the root;
-// otherwise, when the current directory is a project, all positionals are
-// timeline names; otherwise the first positional is treated as the root.
-func projectExportRootAndNames(pos []string) (string, []string, error) {
-	if len(pos) == 0 {
-		return "", nil, fmt.Errorf("project path or timeline name is required")
-	}
-	first := strings.TrimSpace(pos[0])
-	if first != "" {
-		if _, found, lerr := project.LookupStoredProject(first); lerr == nil && found {
-			return first, pos[1:], nil
-		}
-		if st, err := os.Stat(first); err == nil {
-			if st.IsDir() {
-				if _, merr := os.Stat(filepath.Join(first, project.ManifestFileName)); merr == nil {
-					return first, pos[1:], nil
-				}
-			} else if filepath.Base(first) == project.ManifestFileName {
-				return first, pos[1:], nil
-			}
-		}
-	}
-	if _, err := os.Stat(project.ManifestFileName); err == nil {
-		return ".", pos, nil
-	}
-	if len(pos) >= 2 {
-		return pos[0], pos[1:], nil
-	}
-	return pos[0], nil, nil
 }

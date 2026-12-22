@@ -10,9 +10,9 @@ import (
 	"github.com/vivat-ai/vivat/internal/project"
 )
 
-// projectRoutes registers the Project container APIs. The Project is a folder
-// marked by vivat.project.json holding multiple timelines and shared resources;
-// per-timeline operations stay on /api/timeline/*.
+// projectRoutes registers the Project container APIs. Projects live in the
+// named project store and are addressed by project name/id; per-timeline
+// document operations stay on /api/timeline/*.
 func (s *Server) projectRoutes() {
 	m := s.mux
 	m.HandleFunc("/api/project", handleProject)
@@ -59,6 +59,20 @@ func decodeProjectBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return true
 }
 
+func resolveProjectBody(w http.ResponseWriter, bodyProject string) (*project.Project, bool) {
+	ref := strings.TrimSpace(bodyProject)
+	if ref == "" {
+		writeError(w, http.StatusBadRequest, "project is required (project name or id)")
+		return nil, false
+	}
+	p, err := project.ResolveStoredProject(ref)
+	if err != nil {
+		writeProjectError(w, err)
+		return nil, false
+	}
+	return p, true
+}
+
 func handleProjects(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "GET required")
@@ -79,26 +93,22 @@ func handleProject(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		q := r.URL.Query()
-		ref := strings.TrimSpace(q.Get("path"))
-		if ref == "" {
-			ref = strings.TrimSpace(q.Get("name"))
-		}
+		ref := strings.TrimSpace(q.Get("name"))
 		if ref == "" {
 			ref = strings.TrimSpace(q.Get("id"))
 		}
 		if ref == "" {
-			writeError(w, http.StatusBadRequest, "path, name or id query parameter is required")
+			writeError(w, http.StatusBadRequest, "name or id query parameter is required")
 			return
 		}
-		info, err := project.List(ref)
+		p, err := project.ResolveStoredProject(ref)
 		if err != nil {
 			writeProjectError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, info)
+		writeJSON(w, http.StatusOK, p.Info())
 	case http.MethodPost:
 		var body struct {
-			Path   string  `json:"path"`
 			Name   string  `json:"name"`
 			Width  int     `json:"width"`
 			Height int     `json:"height"`
@@ -107,19 +117,11 @@ func handleProject(w http.ResponseWriter, r *http.Request) {
 		if !decodeProjectBody(w, r, &body) {
 			return
 		}
-		opts := project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS}
-		var p *project.Project
-		var err error
-		if path := strings.TrimSpace(body.Path); path != "" {
-			p, err = project.Init(path, body.Name, opts)
-		} else {
-			name := strings.TrimSpace(body.Name)
-			if name == "" {
-				writeError(w, http.StatusBadRequest, "name is required to create a named project (or pass path)")
-				return
-			}
-			p, err = project.CreateNamed(name, opts)
+		if strings.TrimSpace(body.Name) == "" {
+			writeError(w, http.StatusBadRequest, "name is required")
+			return
 		}
+		p, err := project.CreateNamed(body.Name, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
 		if err != nil {
 			writeProjectError(w, err)
 			return
@@ -132,7 +134,6 @@ func handleProject(w http.ResponseWriter, r *http.Request) {
 
 func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string  `json:"path"`
 		Project string  `json:"project"`
 		ID      string  `json:"id"`
 		Title   string  `json:"title"`
@@ -143,15 +144,15 @@ func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 	if !decodeProjectBody(w, r, &body) {
 		return
 	}
-	ref := strings.TrimSpace(body.Path)
-	if ref == "" {
-		ref = strings.TrimSpace(body.Project)
-	}
-	if ref == "" || strings.TrimSpace(body.ID) == "" {
-		writeError(w, http.StatusBadRequest, "path (or project) and id are required")
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
 		return
 	}
-	info, err := project.CreateTimeline(ref, body.ID, body.Title, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
+	if strings.TrimSpace(body.ID) == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	info, err := project.CreateTimeline(p.Root, body.ID, body.Title, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -161,7 +162,6 @@ func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 
 func handleProjectTimelineDuplicate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string `json:"path"`
 		Project string `json:"project"`
 		From    string `json:"from"`
 		To      string `json:"to"`
@@ -170,15 +170,15 @@ func handleProjectTimelineDuplicate(w http.ResponseWriter, r *http.Request) {
 	if !decodeProjectBody(w, r, &body) {
 		return
 	}
-	ref := strings.TrimSpace(body.Path)
-	if ref == "" {
-		ref = strings.TrimSpace(body.Project)
-	}
-	if ref == "" || strings.TrimSpace(body.From) == "" || strings.TrimSpace(body.To) == "" {
-		writeError(w, http.StatusBadRequest, "path (or project), from and to are required")
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
 		return
 	}
-	info, err := project.DuplicateTimeline(ref, body.From, body.To, body.Title)
+	if strings.TrimSpace(body.From) == "" || strings.TrimSpace(body.To) == "" {
+		writeError(w, http.StatusBadRequest, "from and to are required")
+		return
+	}
+	info, err := project.DuplicateTimeline(p.Root, body.From, body.To, body.Title)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -188,7 +188,6 @@ func handleProjectTimelineDuplicate(w http.ResponseWriter, r *http.Request) {
 
 func handleProjectTimelineRename(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string `json:"path"`
 		Project string `json:"project"`
 		ID      string `json:"id"`
 		Title   string `json:"title"`
@@ -196,15 +195,15 @@ func handleProjectTimelineRename(w http.ResponseWriter, r *http.Request) {
 	if !decodeProjectBody(w, r, &body) {
 		return
 	}
-	ref := strings.TrimSpace(body.Path)
-	if ref == "" {
-		ref = strings.TrimSpace(body.Project)
-	}
-	if ref == "" || strings.TrimSpace(body.ID) == "" {
-		writeError(w, http.StatusBadRequest, "path (or project) and id are required")
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
 		return
 	}
-	info, err := project.RenameTimeline(ref, body.ID, body.Title)
+	if strings.TrimSpace(body.ID) == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	info, err := project.RenameTimeline(p.Root, body.ID, body.Title)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -214,22 +213,21 @@ func handleProjectTimelineRename(w http.ResponseWriter, r *http.Request) {
 
 func handleProjectTimelineRemove(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string `json:"path"`
 		Project string `json:"project"`
 		ID      string `json:"id"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
 	}
-	ref := strings.TrimSpace(body.Path)
-	if ref == "" {
-		ref = strings.TrimSpace(body.Project)
-	}
-	if ref == "" || strings.TrimSpace(body.ID) == "" {
-		writeError(w, http.StatusBadRequest, "path (or project) and id are required")
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
 		return
 	}
-	info, err := project.RemoveTimeline(ref, body.ID)
+	if strings.TrimSpace(body.ID) == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	info, err := project.RemoveTimeline(p.Root, body.ID)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -239,22 +237,21 @@ func handleProjectTimelineRemove(w http.ResponseWriter, r *http.Request) {
 
 func handleProjectDefault(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string `json:"path"`
 		Project string `json:"project"`
 		ID      string `json:"id"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
 	}
-	ref := strings.TrimSpace(body.Path)
-	if ref == "" {
-		ref = strings.TrimSpace(body.Project)
-	}
-	if ref == "" || strings.TrimSpace(body.ID) == "" {
-		writeError(w, http.StatusBadRequest, "path (or project) and id are required")
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
 		return
 	}
-	info, err := project.SetDefault(ref, body.ID)
+	if strings.TrimSpace(body.ID) == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	info, err := project.SetDefault(p.Root, body.ID)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -267,18 +264,20 @@ func handleProjectResources(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusMethodNotAllowed, "GET required")
 		return
 	}
-	path := strings.TrimSpace(r.URL.Query().Get("path"))
-	if path == "" {
-		path = strings.TrimSpace(r.URL.Query().Get("project"))
+	ref := strings.TrimSpace(r.URL.Query().Get("project"))
+	if ref == "" {
+		ref = strings.TrimSpace(r.URL.Query().Get("name"))
 	}
-	if path == "" {
-		path = strings.TrimSpace(r.URL.Query().Get("name"))
-	}
-	if path == "" {
-		writeError(w, http.StatusBadRequest, "path or name query parameter is required")
+	if ref == "" {
+		writeError(w, http.StatusBadRequest, "project query parameter is required")
 		return
 	}
-	res, err := project.ListResources(path)
+	p, err := project.ResolveStoredProject(ref)
+	if err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	res, err := project.ListResources(p.Root)
 	if err != nil {
 		writeProjectError(w, err)
 		return

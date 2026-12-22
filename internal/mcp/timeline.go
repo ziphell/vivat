@@ -68,7 +68,11 @@ func resolveTimelineTargetArg(args map[string]any) (string, string) {
 		if projectRoot == "" || timelineID == "" {
 			return "", "project and timeline must be given together (project folder + timeline id)"
 		}
-		ref, rerr := project.ResolveTimeline(projectRoot, timelineID)
+		p, perr := project.ResolveStoredProject(projectRoot)
+		if perr != nil {
+			return "", perr.Error()
+		}
+		ref, rerr := p.Timeline(timelineID)
 		if rerr != nil {
 			return "", rerr.Error()
 		}

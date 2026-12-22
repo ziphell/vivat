@@ -112,7 +112,11 @@ func formatTimelineContext(ctx *agentTimelineContext) string {
 		lines = append(lines, fmt.Sprintf("playhead: %.2fs", *ctx.Playhead))
 	}
 	if ctx.VivatProject != nil {
-		lines = append(lines, "Use vivat_project and vivat_timeline with these ids; pass expected_revision or re-read state on revision conflict.")
+		if name := strings.TrimSpace(ctx.VivatProject.Name); name != "" {
+			lines = append(lines, fmt.Sprintf("Use vivat_project and vivat_timeline with project %q and timeline ids (never the folder path as project); pass expected_revision or re-read state on revision conflict.", name))
+		} else {
+			lines = append(lines, "Use vivat_project and vivat_timeline with the project name/id and timeline ids (never the folder path as project); pass expected_revision or re-read state on revision conflict.")
+		}
 	} else {
 		lines = append(lines, "Use vivat_timeline with this path; pass expected_revision or re-read state on revision conflict.")
 	}

@@ -295,7 +295,7 @@ func Catalog() []Tool {
 			InputSchema: schema(object{
 				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline directory (containing index.tlml.html) or path to the source file"),
-				"project":             str("vivat project folder containing vivat.project.json (use with timeline instead of path)"),
+				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path)"),
 				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
 				"ops":                 map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision":   intProp("for apply: abort unless the file is at this revision"),
@@ -349,8 +349,7 @@ func Catalog() []Tool {
 				"Named projects live in the local project store ($VIVAT_HOME/projects) and are addressed by project name or id everywhere. " +
 				"action=list lists stored projects (no project argument needed); " +
 				"action=create creates a named project in the project store (name, width, height, fps); " +
-				"action=state lists one project's manifest and timeline summaries (project name/id or folder; id, title, revision, duration, fps); " +
-				"action=init creates a project at an explicit folder path with a default main timeline (project, name, width, height, fps); " +
+				"action=state lists one project's manifest and timeline summaries (project name/id; id, title, revision, duration, fps); " +
 				"action=timeline_create adds a timeline (id, title, width, height, fps); " +
 				"action=timeline_duplicate copies a timeline directory (from, to, title); " +
 				"action=timeline_rename updates a timeline title (id, title); " +
@@ -359,9 +358,9 @@ func Catalog() []Tool {
 				"action=export renders one or more named timelines (timelines: array of ids or exact titles, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
 				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "init", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default", "export"}, "description": "what to do"},
-				"project":             str("project name/id from the project store (preferred), or a folder containing vivat.project.json / manifest path"),
-				"name":                str("project name for action=create / init (create requires a name)"),
+				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default", "export"}, "description": "what to do"},
+				"project":             str("project name/id from the project store (`vivat project list`)"),
+				"name":                str("project name for action=create (unique display name)"),
 				"id":                  str("timeline id for timeline_create / timeline_rename / timeline_remove / set_default"),
 				"title":               str("display title for timeline_create / timeline_duplicate / timeline_rename"),
 				"from":                str("source timeline id for timeline_duplicate; for export: range start seconds (number)"),

@@ -257,7 +257,7 @@ func TestFormatTimelineContextProject(t *testing.T) {
 		`active timeline: ep01 "第 1 集" (rev 7)`,
 		`timelines: main "主版本" (rev 5); ep01 "第 1 集" (rev 7)`,
 		"selected: clip c1 on track video-1", "playhead: 3.25s",
-		"Use vivat_project and vivat_timeline with these ids",
+		"Use vivat_project and vivat_timeline with project \"我的短剧\" and timeline ids",
 	} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("project context missing %q:\n%s", want, got)

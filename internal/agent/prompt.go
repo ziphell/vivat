@@ -38,7 +38,7 @@ func BuildSystemPrompt(opts PromptOptions) string {
 	b.WriteString("- When the task is done call the `report` tool with status + summary (or answer directly for a short reply).\n")
 	b.WriteString("- Skills: the catalog below lists optional instruction packs. Load one with the `skill` tool when its description matches the task.\n")
 	b.WriteString("- Memory: MEMORY.md / USER.md are loaded below. Use the `memory` tool to record durable preferences or facts (keep entries short; files have character limits).\n")
-	b.WriteString("- Vivat projects: a project folder holds vivat.project.json with timelines and shared media. When the context names a vivat_project, its notes are in notes/MEMORY.md (excerpt shown in the context); manage timelines with `vivat_project` and pass project + timeline ids to `vivat_timeline`.\n\n")
+	b.WriteString("- Vivat projects: a project folder holds vivat.project.json with timelines and shared media. When the context names a vivat_project, its notes are in notes/MEMORY.md (excerpt shown in the context); manage timelines with `vivat_project` and pass the project name/id + timeline id to `vivat_timeline`.\n\n")
 
 	if len(opts.SkillList) > 0 {
 		b.WriteString("## Skills (catalog)\n")

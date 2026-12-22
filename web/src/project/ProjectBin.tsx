@@ -31,11 +31,11 @@ function uniqueTrackId(doc: GoDocument, kind: string): string {
 }
 
 export function ProjectBin({
-  projectRoot,
+  projectRef,
   timelinePath,
   editorRef,
 }: {
-  projectRoot: string;
+  projectRef: string;
   timelinePath: string;
   editorRef: RefObject<TimelineEditorHandle | null>;
 }) {
@@ -45,11 +45,11 @@ export function ProjectBin({
   const [collapsed, setCollapsed] = useState(false);
 
   const load = useCallback(() => {
-    if (!projectRoot.trim()) return;
-    get<ProjectResources>('/api/project/resources?path=' + encodeURIComponent(projectRoot.trim()))
+    if (!projectRef.trim()) return;
+    get<ProjectResources>('/api/project/resources?project=' + encodeURIComponent(projectRef.trim()))
       .then(setResources)
       .catch(() => setResources(null));
-  }, [projectRoot]);
+  }, [projectRef]);
 
   useEffect(() => {
     load();

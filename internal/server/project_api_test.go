@@ -15,25 +15,25 @@ import (
 
 func TestProjectAPI(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	root := filepath.Join(t.TempDir(), "series")
 	srv := New()
 
 	rec, payload := doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{
-		"path": root, "name": "我的短剧", "width": 1280, "height": 720, "fps": 25,
+		"name": "我的短剧", "width": 1280, "height": 720, "fps": 25,
 	})
 	if rec.Code != http.StatusCreated || payload["name"] != "我的短剧" || payload["defaultTimeline"] != "main" {
 		t.Fatalf("project init: %d %s", rec.Code, rec.Body.String())
 	}
+	root := payload["root"].(string)
 	if _, err := os.Stat(filepath.Join(root, project.ManifestFileName)); err != nil {
 		t.Fatal(err)
 	}
-	// duplicate init → 409
-	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{"path": root, "name": "x"})
+	// duplicate create → 409
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{"name": "我的短剧"})
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate project: %d", rec.Code)
 	}
 	// GET project summary
-	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/project?path="+url.QueryEscape(root), nil)
+	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/project?name="+url.QueryEscape("我的短剧"), nil)
 	if rec.Code != http.StatusOK || payload["ok"] != true || payload["name"] != "我的短剧" {
 		t.Fatalf("project get: %d %s", rec.Code, rec.Body.String())
 	}
@@ -44,7 +44,7 @@ func TestProjectAPI(t *testing.T) {
 
 	// create timeline
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{
-		"path": root, "id": "vertical", "title": "竖版 9:16", "width": 1080, "height": 1920,
+		"project": "我的短剧", "id": "vertical", "title": "竖版 9:16", "width": 1080, "height": 1920,
 	})
 	if rec.Code != http.StatusCreated || payload["ok"] != true {
 		t.Fatalf("timeline create: %d %s", rec.Code, rec.Body.String())
@@ -55,7 +55,7 @@ func TestProjectAPI(t *testing.T) {
 	}
 	// reserved / duplicate id → 400
 	for _, id := range []string{"media", "vertical"} {
-		rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{"path": root, "id": id})
+		rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{"project": "我的短剧", "id": id})
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("create %q status = %d", id, rec.Code)
 		}
@@ -67,7 +67,7 @@ func TestProjectAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/duplicate", map[string]any{
-		"path": root, "from": "vertical", "to": "ep01", "title": "第 1 集",
+		"project": "我的短剧", "from": "vertical", "to": "ep01", "title": "第 1 集",
 	})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("duplicate: %d %s", rec.Code, rec.Body.String())
@@ -78,18 +78,18 @@ func TestProjectAPI(t *testing.T) {
 
 	// rename
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/rename", map[string]any{
-		"path": root, "id": "ep01", "title": "第 1 集 · 初剪",
+		"project": "我的短剧", "id": "ep01", "title": "第 1 集 · 初剪",
 	})
 	if rec.Code != http.StatusOK || payload["timeline"].(map[string]any)["title"] != "第 1 集 · 初剪" {
 		t.Fatalf("rename: %d %s", rec.Code, rec.Body.String())
 	}
 	// set default
-	rec, payload = doServerJSON(t, srv, http.MethodPut, "/api/project/default", map[string]any{"path": root, "id": "vertical"})
+	rec, payload = doServerJSON(t, srv, http.MethodPut, "/api/project/default", map[string]any{"project": "我的短剧", "id": "vertical"})
 	if rec.Code != http.StatusOK || payload["defaultTimeline"] != "vertical" {
 		t.Fatalf("default: %d %s", rec.Code, rec.Body.String())
 	}
 	// remove default → default falls back and dir is deleted
-	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "vertical"})
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"project": "我的短剧", "id": "vertical"})
 	if rec.Code != http.StatusOK || payload["defaultTimeline"] == "vertical" {
 		t.Fatalf("remove: %d %s", rec.Code, rec.Body.String())
 	}
@@ -97,16 +97,16 @@ func TestProjectAPI(t *testing.T) {
 		t.Fatalf("removed dir exists: %v", err)
 	}
 	// remove down to one, then removing the last → 400
-	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "ep01"})
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"project": "我的短剧", "id": "ep01"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("remove ep01 = %d %s", rec.Code, rec.Body.String())
 	}
-	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "main"})
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"project": "我的短剧", "id": "main"})
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("remove last = %d", rec.Code)
 	}
 	// unknown project → 404
-	rec, _ = doServerJSON(t, srv, http.MethodGet, "/api/project?path="+url.QueryEscape(filepath.Join(t.TempDir(), "nope")), nil)
+	rec, _ = doServerJSON(t, srv, http.MethodGet, "/api/project?name=nope", nil)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing project = %d", rec.Code)
 	}
@@ -119,10 +119,11 @@ func TestProjectAPI(t *testing.T) {
 
 func TestProjectSharedAssetsMediaAndTemplates(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	root := filepath.Join(t.TempDir(), "series")
-	if _, err := project.Init(root, "P", project.CreateOptions{Width: 320, Height: 180, FPS: 30}); err != nil {
+	p, err := project.CreateNamed("P", project.CreateOptions{Width: 320, Height: 180, FPS: 30})
+	if err != nil {
 		t.Fatal(err)
 	}
+	root := p.Root
 	// shared media in project root, referenced as ../media/green.png from main timeline
 	writeServerPNG(t, filepath.Join(root, "media", "green.png"))
 	doc := map[string]any{

@@ -9,10 +9,7 @@ import (
 )
 
 func projectArg(args map[string]any) string {
-	if p := argString(args, "project"); p != "" {
-		return p
-	}
-	return argString(args, "path")
+	return strings.TrimSpace(argString(args, "project"))
 }
 
 func handleProject(ctx context.Context, args map[string]any) (string, bool) {
@@ -38,9 +35,6 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	case "create":
 		name := strings.TrimSpace(argString(args, "name"))
 		if name == "" {
-			name = strings.TrimSpace(root)
-		}
-		if name == "" {
 			return fail("create needs name (the new project name)")
 		}
 		p, err := project.CreateNamed(name, project.CreateOptions{
@@ -51,29 +45,24 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(p.Info())), false
 	case "state":
-		if strings.TrimSpace(root) == "" {
-			return fail("project is required (a project name/id or folder containing vivat.project.json; use action=list to list projects)")
+		if root == "" {
+			return fail("project is required (a project name/id; use action=list to list projects)")
 		}
-		info, err := project.List(root)
+		p, err := project.ResolveStoredProject(root)
 		if err != nil {
 			return fail(err.Error())
 		}
-		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
+		return jsonPayload("vivat.mcp-project@1", projectInfoFields(p.Info())), false
 	}
-	if strings.TrimSpace(root) == "" {
-		return fail("project is required (a project name/id or folder containing vivat.project.json; use action=list to list projects)")
+	if root == "" {
+		return fail("project is required (a project name/id; use action=list to list projects)")
 	}
+	stored, serr := project.ResolveStoredProject(root)
+	if serr != nil {
+		return fail(serr.Error())
+	}
+	root = stored.Root
 	switch action {
-	case "init":
-		p, err := project.Init(root, argString(args, "name"), project.CreateOptions{
-			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
-		})
-		if err != nil {
-			return fail(err.Error())
-		}
-		info := p.Info()
-		fields := projectInfoFields(info)
-		return jsonPayload("vivat.mcp-project@1", fields), false
 	case "timeline_create":
 		id := argString(args, "id")
 		if id == "" {
@@ -142,7 +131,7 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	case "export":
 		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (list|state|create|init|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
+		return fail(fmt.Sprintf("unknown action %q (list|state|create|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
 	}
 }
 

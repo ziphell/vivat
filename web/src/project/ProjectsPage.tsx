@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, get, post, put, type Asset } from '../api';
+import { get, post, put, type Asset } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
@@ -24,18 +24,10 @@ const enc = (value: string) => encodeURIComponent(value);
 
 export default function ProjectsPage() {
   const push = useToast();
-  const [pathDraft, setPathDraft] = useState(() => {
-    try {
-      return localStorage.getItem('vivat.projectPath') || localStorage.getItem('vivat.timelinePath') || '';
-    } catch {
-      return '';
-    }
-  });
   const [nameDraft, setNameDraft] = useState('');
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [storeDir, setStoreDir] = useState('');
   const [project, setProject] = useState<ProjectInfo | null>(null);
-  const [standalonePath, setStandalonePath] = useState('');
   const [activeId, setActiveId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -73,11 +65,8 @@ export default function ProjectsPage() {
     if (!nextId || !info.timelines.some((tl) => tl.id === nextId)) nextId = info.defaultTimeline || info.timelines[0]?.id || '';
     setProject(info);
     setActiveId(nextId);
-    setStandalonePath('');
-    setPathDraft(root);
     setError('');
     try {
-      localStorage.setItem('vivat.projectPath', root);
       localStorage.setItem('vivat.projectName', info.name);
       localStorage.setItem('vivat.projectId', info.id || '');
       if (nextId) localStorage.setItem('vivat.projectActive.' + root, nextId);
@@ -96,7 +85,7 @@ export default function ProjectsPage() {
     }
   }, []);
 
-  const openProjectByName = useCallback(async (name: string, preferred?: string) => {
+  const openProjectByName = useCallback(async (name: string, preferred?: string, silentFail = false) => {
     const ref = name.trim();
     if (!ref) return;
     setLoading(true);
@@ -105,45 +94,16 @@ export default function ProjectsPage() {
       const info = await get<ProjectInfo>('/api/project?name=' + enc(ref));
       rememberProject(info.root, info, preferred);
     } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const openProjectPath = useCallback(async (raw: string, preferred?: string) => {
-    const root = raw.trim();
-    if (!root) {
-      setError('请输入项目文件夹路径或独立时间线路径');
-      return;
-    }
-    setLoading(true);
-    setError('');
-    try {
-      const info = await get<ProjectInfo>('/api/project?path=' + enc(root));
-      rememberProject(info.root, info, preferred);
-    } catch (e) {
-      // Standalone timeline compatibility: a directory with index.tlml.html and no project manifest.
-      if (e instanceof ApiError && (e.status === 404 || e.status === 400)) {
+      if (silentFail) {
         try {
-          await get('/api/timeline/doc?path=' + enc(root));
-          setProject(null);
-          setStandalonePath(root);
-          setError('');
-          try {
-            localStorage.setItem('vivat.timelinePath', root);
-            localStorage.removeItem('vivat.projectPath');
-            localStorage.removeItem('vivat.projectName');
-            localStorage.removeItem('vivat.projectId');
-          } catch {
-            /* ignore */
-          }
-          return;
+          localStorage.removeItem('vivat.projectName');
+          localStorage.removeItem('vivat.projectId');
         } catch {
-          /* report the project error below */
+          /* ignore */
         }
+      } else {
+        setError(errorText(e));
       }
-      setError(errorText(e));
     } finally {
       setLoading(false);
     }
@@ -157,17 +117,13 @@ export default function ProjectsPage() {
     if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
     let storedName = '';
-    let storedPath = '';
     try {
       storedName = localStorage.getItem('vivat.projectName') || localStorage.getItem('vivat.projectId') || '';
-      storedPath = localStorage.getItem('vivat.projectPath') || localStorage.getItem('vivat.timelinePath') || '';
     } catch {
       storedName = '';
-      storedPath = '';
     }
-    if (storedName) void openProjectByName(storedName);
-    else if (storedPath) void openProjectPath(storedPath);
-  }, [openProjectByName, openProjectPath]);
+    if (storedName) void openProjectByName(storedName, undefined, true);
+  }, [openProjectByName]);
 
   const createProject = async () => {
     const name = nameDraft.trim();
@@ -185,7 +141,6 @@ export default function ProjectsPage() {
         fps: 30,
       });
       rememberProject(info.root, info);
-      setPathDraft(info.root);
       setNameDraft('');
       void loadProjects();
       push(`已创建项目 ${info.name}`, 'ok');
@@ -201,7 +156,7 @@ export default function ProjectsPage() {
     const current = project;
     if (!current) return;
     try {
-      const info = await get<ProjectInfo>('/api/project?path=' + enc(current.root));
+      const info = await get<ProjectInfo>('/api/project?id=' + enc(current.id || current.name));
       setProject(info);
       setActiveId((previous) => {
         if (previous && info.timelines.some((tl) => tl.id === previous)) return previous;
@@ -295,18 +250,18 @@ export default function ProjectsPage() {
     setDialogBusy(true);
     try {
       if (dialog === 'new') {
-        await post('/api/project/timeline/create', { path: project.root, id, title });
+        await post('/api/project/timeline/create', { project: project.id || project.name, id, title });
         await refreshProject();
         selectTab(id);
       } else if (dialog === 'duplicate' && activeTimeline) {
         await post('/api/project/timeline/duplicate', {
-          path: project.root, from: activeTimeline.id, to: id, title,
+          project: project.id || project.name, from: activeTimeline.id, to: id, title,
         });
         await refreshProject();
         selectTab(id);
       } else if (dialog === 'rename' && activeTimeline) {
         await post('/api/project/timeline/rename', {
-          path: project.root, id: activeTimeline.id, title,
+          project: project.id || project.name, id: activeTimeline.id, title,
         });
         await refreshProject();
       }
@@ -328,7 +283,7 @@ export default function ProjectsPage() {
     if (!window.confirm(`删除时间线「${activeTimeline.title}」(${activeTimeline.id}) 及其目录？`)) return;
     try {
       const info = await post<ProjectInfo>('/api/project/timeline/remove', {
-        path: project.root, id: activeTimeline.id,
+        project: project.id || project.name, id: activeTimeline.id,
       });
       setProject(info);
       selectTab(info.defaultTimeline || info.timelines[0]?.id || '');
@@ -342,7 +297,7 @@ export default function ProjectsPage() {
     if (!project || !activeTimeline) return;
     try {
       const info = await put<ProjectInfo>('/api/project/default', {
-        path: project.root, id: activeTimeline.id,
+        project: project.id || project.name, id: activeTimeline.id,
       });
       setProject(info);
       push(`默认时间线已设为 ${activeTimeline.id}`, 'ok');
@@ -442,12 +397,10 @@ export default function ProjectsPage() {
               onClick={() => {
                 setProject(null);
                 setActiveId('');
-                setStandalonePath('');
                 setError('');
                 try {
                   localStorage.removeItem('vivat.projectName');
                   localStorage.removeItem('vivat.projectId');
-                  localStorage.removeItem('vivat.projectPath');
                 } catch {
                   /* ignore */
                 }
@@ -473,47 +426,17 @@ export default function ProjectsPage() {
             </button>
           </div>
         </div>
-        <details className="projects-open-folder">
-          <summary className="muted">打开已有项目文件夹 / 独立时间线（高级）{storeDir ? ` · 项目库 ${storeDir}` : ''}</summary>
-          <div className="projects-path-row" style={{ marginTop: 6 }}>
-            <label className="field grow">
-              <span className="lab">文件夹路径（含 vivat.project.json）或独立时间线路径</span>
-              <input
-                value={pathDraft}
-                onChange={(e) => setPathDraft(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void openProjectPath(pathDraft)}
-                placeholder="C:\path\to\my-series   or   C:\path\to\cut"
-              />
-            </label>
-            <div className="projects-path-actions">
-              <button type="button" disabled={loading} onClick={() => void openProjectPath(pathDraft)}>
-                打开路径
-              </button>
-            </div>
-          </div>
-        </details>
+        {storeDir && <div className="muted" style={{ fontSize: 11 }}>项目库：{storeDir}</div>}
         {error && <div className="nle-banner err">{error}</div>}
       </div>
 
-      {!project && !standalonePath && (
+      {!project && (
         <div className="nle-empty">
           <h2>Projects</h2>
           <p className="muted">
             一个项目包含多条时间线（tabs），共享 <code>media/</code>、<code>fonts/</code>、<code>templates/</code> 和项目 Agent 上下文。
             点击上方项目名称打开已有项目，或输入名称后点 <strong>创建项目</strong>；项目保存在 <code>$VIVAT_HOME/projects</code>，所有命令都可用项目名点名。
           </p>
-        </div>
-      )}
-
-      {standalonePath && !project && (
-        <div className="projects-standalone">
-          <div className="nle-banner info">
-            <span>独立时间线：{standalonePath}</span>
-            <button type="button" className="sm" onClick={() => { setStandalonePath(''); setPathDraft(''); }}>
-              返回项目
-            </button>
-          </div>
-          <TimelineEditor timelinePath={standalonePath} />
         </div>
       )}
 
@@ -560,7 +483,7 @@ export default function ProjectsPage() {
           <div className="project-workspace">
             <div className="project-bin-col">
               <ProjectBin
-                projectRoot={project.root}
+                projectRef={project.id || project.name}
                 timelinePath={activeTimeline.path}
                 editorRef={editorRef}
               />

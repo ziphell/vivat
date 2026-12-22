@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 
@@ -11,9 +10,8 @@ import (
 )
 
 const projectUsage = `usage: vivat project create <name> [--width 1920 --height 1080 --fps 30] [--json]
-       vivat project list [name] [--json]
+       vivat project list [--json]
        vivat project show <name> [--json]
-       vivat project init <dir> [--name N] [--width 1920 --height 1080 --fps 30] [--json]
        vivat project timeline list <name> [--json]
        vivat project timeline create <name> <id> [--title T] [--width W --height H --fps F] [--json]
        vivat project timeline duplicate <name> <from> <to> [--title T] [--json]
@@ -22,13 +20,11 @@ const projectUsage = `usage: vivat project create <name> [--width 1920 --height 
        vivat project timeline default <name> <id> [--json]
        vivat project export <name> <timeline...> [--all] [--container mp4|webm|mp3] [--preset project|vertical|vertical-lite|square|landscape] [--out PATH] [--background] [--json]
 
-Projects created with "vivat project create <name>" live in $VIVAT_HOME/projects and are
-addressed by their name (or id) everywhere: --project <name>, "project timeline ... <name>",
-"project export <name> ...", MCP project: "<name>", and the WebUI project list.
-"vivat project list" with no name lists all named projects.
+Projects live in $VIVAT_HOME/projects and are addressed only by their name or id:
+--project <name>, project timeline ... <name>, project export <name> ..., MCP project: "<name>",
+and the WebUI project list. "vivat project list" lists all projects.
 Timelines can be named by id or exact title (case-insensitive); --all exports every timeline.
-With several timelines or presets --out is a directory and files are named <id>[-<preset>].<ext>.
-A vivat project is a folder containing vivat.project.json with multiple timelines and shared resources.`
+With several timelines or presets --out is a directory and files are named <id>[-<preset>].<ext>.`
 
 // parseProjectFlags parses flags anywhere among positionals (supports
 // --key value, --key=value and boolean --flag).
@@ -83,14 +79,19 @@ func parseProjectFlags(args []string, valueFlags map[string]bool, boolFlags map[
 	return pos, vals, bools, nil
 }
 
+func storedProjectRoot(ref string) (string, error) {
+	p, err := project.ResolveStoredProject(ref)
+	if err != nil {
+		return "", err
+	}
+	return p.Root, nil
+}
+
 func projectRootFromPos(pos []string) (string, error) {
-	if len(pos) > 0 {
-		return pos[0], nil
+	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
+		return "", errors.New("project name is required (run `vivat project list`)")
 	}
-	if _, err := os.Stat(project.ManifestFileName); err == nil {
-		return ".", nil
-	}
-	return "", errors.New("project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
+	return storedProjectRoot(pos[0])
 }
 
 func projectExitFor(err error) int {
@@ -139,10 +140,8 @@ func cmdProject(e *env, args []string) int {
 	case "-h", "--help", "help":
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
-	case "create", "add":
+	case "create":
 		return projectCreate(e, args[1:])
-	case "init", "new":
-		return projectInit(e, args[1:])
 	case "list", "ls":
 		return projectList(e, args[1:])
 	case "show", "state":
@@ -189,68 +188,6 @@ func projectCreate(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "created vivat project %q (id %s) at %s (default timeline %s)\n", info.Name, info.ID, info.Root, info.DefaultTimeline)
-	return ExitOK
-}
-
-func projectInit(e *env, args []string) int {
-	pos, vals, bools, err := parseProjectFlags(args,
-		map[string]bool{"name": true, "width": true, "height": true, "fps": true},
-		map[string]bool{"json": true})
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitUsage
-	}
-	if bools["help"] {
-		fmt.Fprintln(e.out, projectUsage)
-		return ExitOK
-	}
-	if len(pos) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat project init <dir> [--name N] [--width 1920 --height 1080 --fps 30] [--json]")
-		return ExitUsage
-	}
-	opts := project.CreateOptions{Width: 1920, Height: 1080, FPS: 30}
-	if v := strings.TrimSpace(vals["width"]); v != "" {
-		n, perr := strconv.Atoi(v)
-		if perr != nil {
-			fmt.Fprintln(e.err, "--width must be an integer")
-			return ExitUsage
-		}
-		opts.Width = n
-	}
-	if v := strings.TrimSpace(vals["height"]); v != "" {
-		n, perr := strconv.Atoi(v)
-		if perr != nil {
-			fmt.Fprintln(e.err, "--height must be an integer")
-			return ExitUsage
-		}
-		opts.Height = n
-	}
-	if v := strings.TrimSpace(vals["fps"]); v != "" {
-		f, perr := strconv.ParseFloat(v, 64)
-		if perr != nil {
-			fmt.Fprintln(e.err, "--fps must be a number")
-			return ExitUsage
-		}
-		opts.FPS = f
-	}
-	p, err := project.Init(pos[0], vals["name"], opts)
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return projectExitFor(err)
-	}
-	info, err := project.List(p.Root)
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	if bools["json"] {
-		_ = writeJSON(e.out, "vivat.cli-project@1", projectPayload(info))
-		return ExitOK
-	}
-	fmt.Fprintf(e.out, "created vivat project %q at %s (default timeline %s)\n", info.Name, info.Root, info.DefaultTimeline)
-	for _, tl := range info.Timelines {
-		fmt.Fprintf(e.out, "  timeline %-12s %-20s rev %d  %dx%d @%vfps\n", tl.ID, tl.Title, tl.Revision, tl.Width, tl.Height, tl.FPS)
-	}
 	return ExitOK
 }
 
@@ -307,14 +244,14 @@ func projectShow(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	if len(pos) > 1 {
+	if len(pos) != 1 {
 		fmt.Fprintln(e.err, "usage: vivat project show <name> [--json]")
 		return ExitUsage
 	}
 	root, err := projectRootFromPos(pos)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
-		return ExitUsage
+		return projectExitFor(err)
 	}
 	info, err := project.List(root)
 	if err != nil {
@@ -375,14 +312,14 @@ func projectTimelineList(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	if len(pos) > 1 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline list [dir] [--json]")
+	if len(pos) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline list <name> [--json]")
 		return ExitUsage
 	}
 	root, err := projectRootFromPos(pos)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
-		return ExitUsage
+		return projectExitFor(err)
 	}
 	info, err := project.List(root)
 	if err != nil {
@@ -444,27 +381,16 @@ func projectTimelineCreate(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	if len(pos) < 2 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline create [dir] <id> [--title T] [--width W --height H --fps F] [--json]")
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline create <name> <id> [--title T] [--width W --height H --fps F] [--json]")
 		return ExitUsage
 	}
-	// If only one positional is given, treat it as the id and use cwd/current project.
-	root := "."
-	id := ""
-	if len(pos) == 1 {
-		id = pos[0]
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			fmt.Fprintln(e.err, "project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
-			return ExitUsage
-		}
-	} else {
-		root = pos[0]
-		id = pos[1]
-		if len(pos) > 2 {
-			fmt.Fprintln(e.err, "usage: vivat project timeline create [dir] <id> [--title T] [--width W --height H --fps F] [--json]")
-			return ExitUsage
-		}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
 	}
+	id := pos[1]
 	opts, err := timelineDimensions(vals)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -493,20 +419,16 @@ func projectTimelineDuplicate(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	var root, from, to string
-	switch len(pos) {
-	case 2:
-		root, from, to = ".", pos[0], pos[1]
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			fmt.Fprintln(e.err, "project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
-			return ExitUsage
-		}
-	case 3:
-		root, from, to = pos[0], pos[1], pos[2]
-	default:
-		fmt.Fprintln(e.err, "usage: vivat project timeline duplicate [dir] <from> <to> [--title T] [--json]")
+	if len(pos) != 3 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline duplicate <name> <from> <to> [--title T] [--json]")
 		return ExitUsage
 	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	from, to := pos[1], pos[2]
 	info, err := project.DuplicateTimeline(root, from, to, vals["title"])
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -530,20 +452,16 @@ func projectTimelineRename(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	var root, id string
-	switch len(pos) {
-	case 1:
-		root, id = ".", pos[0]
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			fmt.Fprintln(e.err, "project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
-			return ExitUsage
-		}
-	case 2:
-		root, id = pos[0], pos[1]
-	default:
-		fmt.Fprintln(e.err, "usage: vivat project timeline rename [dir] <id> --title T [--json]")
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline rename <name> <id> --title T [--json]")
 		return ExitUsage
 	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	id := pos[1]
 	title, ok := vals["title"]
 	if !ok || strings.TrimSpace(title) == "" {
 		fmt.Fprintln(e.err, "--title is required")
@@ -572,20 +490,16 @@ func projectTimelineRemove(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	var root, id string
-	switch len(pos) {
-	case 1:
-		root, id = ".", pos[0]
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			fmt.Fprintln(e.err, "project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
-			return ExitUsage
-		}
-	case 2:
-		root, id = pos[0], pos[1]
-	default:
-		fmt.Fprintln(e.err, "usage: vivat project timeline remove [dir] <id> [--json]")
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline remove <name> <id> [--json]")
 		return ExitUsage
 	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	id := pos[1]
 	info, err := project.RemoveTimeline(root, id)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -609,20 +523,16 @@ func projectTimelineDefault(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	var root, id string
-	switch len(pos) {
-	case 1:
-		root, id = ".", pos[0]
-		if _, statErr := os.Stat(project.ManifestFileName); statErr != nil {
-			fmt.Fprintln(e.err, "project name is required (see `vivat project list`, or run inside a folder containing vivat.project.json)")
-			return ExitUsage
-		}
-	case 2:
-		root, id = pos[0], pos[1]
-	default:
-		fmt.Fprintln(e.err, "usage: vivat project timeline default [dir] <id> [--json]")
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline default <name> <id> [--json]")
 		return ExitUsage
 	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	id := pos[1]
 	info, err := project.SetDefault(root, id)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -688,7 +598,11 @@ func extractProjectTimelineFlags(args []string) (rest []string, resolvedPath str
 	if !seenProject || !seenTimeline || strings.TrimSpace(projectRoot) == "" || strings.TrimSpace(timelineID) == "" {
 		return nil, "", errors.New("--project and --timeline must be given together (project directory + timeline id)")
 	}
-	ref, err := project.ResolveTimeline(projectRoot, timelineID)
+	p, perr := project.ResolveStoredProject(projectRoot)
+	if perr != nil {
+		return nil, "", perr
+	}
+	ref, err := p.Timeline(timelineID)
 	if err != nil {
 		return nil, "", err
 	}

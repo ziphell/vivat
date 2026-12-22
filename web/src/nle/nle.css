@@ -135,3 +135,10 @@
 .nle-context-menu button { border: 0; background: transparent; text-align: left; padding: 6px 9px; border-radius: 6px; font-size: 12px; }
 .nle-context-menu button:hover:not(:disabled) { background: var(--surface); }
 .nle-context-menu button.danger { color: var(--err); }
+
+.nle-lock-hint { color: var(--warn); font-size: 11px; font-weight: 600; }
+.nle-track-head { cursor: grab; }
+.nle-track-head:active { cursor: grabbing; }
+.nle-track-head.is-dragging { opacity: 0.65; }
+.nle-tl-row.is-track-drop-target .nle-tl-lane { box-shadow: inset 0 3px 0 #0ea5e9; }
+.nle-tl-row.is-track-drop-target .nle-track-head { box-shadow: inset 0 3px 0 #0ea5e9; }

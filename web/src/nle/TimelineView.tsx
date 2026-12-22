@@ -128,6 +128,7 @@ interface BlockCallbacks {
   onSharedDrag: (activeId: string | null, delta: number | null) => void;
   findDropTrack: (clientX: number, clientY: number) => GoTrack | null;
   onSelect: (toggle?: boolean) => void;
+  onLocked?: (message: string) => void;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
 }
 
@@ -151,12 +152,6 @@ function beginBlockDrag(
   event.stopPropagation();
   if (callbacks.disabled || event.button !== 0) return;
   event.preventDefault();
-  const target = event.currentTarget as HTMLElement;
-  try {
-    target.setPointerCapture(event.pointerId);
-  } catch {
-    /* synthetic events may not carry a pointer id */
-  }
   const startX = event.clientX;
   const startY = event.clientY;
   let moved = false;
@@ -171,11 +166,6 @@ function beginBlockDrag(
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onEnd);
     window.removeEventListener('pointercancel', onEnd);
-    try {
-      if (target.hasPointerCapture(event.pointerId)) target.releasePointerCapture(event.pointerId);
-    } catch {
-      /* ignore */
-    }
     callbacks.onGuide(null);
     callbacks.onDropTarget(null);
   };
@@ -314,6 +304,7 @@ function ClipBlock({
     if (locked) {
       event.stopPropagation();
       if (!callbacks.selected) callbacks.onSelect(false);
+      callbacks.onLocked?.(track.locked ? '轨道已锁定（点轨道头 L 解锁）' : '当前正在写入，稍后再试');
       return;
     }
     if (!callbacks.selected) callbacks.onSelect(false);
@@ -418,6 +409,8 @@ function ClipBlock({
       style={{ left, width }}
       title={`${clip.id ?? ''} · ${clip.src ?? ''}\nDrag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables snap · Esc cancels`}
       data-clip-id={id}
+      draggable={false}
+      onDragStart={(event) => event.preventDefault()}
       onPointerDown={(event) => begin(event, 'move')}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event); }}
       onClick={(event) => {
@@ -478,6 +471,7 @@ function OverlayBlock({
     if (locked) {
       event.stopPropagation();
       if (!callbacks.selected) callbacks.onSelect(false);
+      callbacks.onLocked?.(track.locked ? '轨道已锁定（点轨道头 L 解锁）' : '当前正在写入，稍后再试');
       return;
     }
     if (!callbacks.selected) callbacks.onSelect(false);
@@ -582,6 +576,8 @@ function OverlayBlock({
       style={{ left, width }}
       title={`${overlay.id ?? ''} · ${overlay.kind}\nDrag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables snap · Esc cancels`}
       data-overlay-id={id}
+      draggable={false}
+      onDragStart={(event) => event.preventDefault()}
       onPointerDown={(event) => begin(event, 'move')}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event); }}
       onClick={(event) => {
@@ -626,6 +622,9 @@ export function TimelineView({
   const [dropTrackId, setDropTrackId] = useState<string | null>(null);
   const [sharedDrag, setSharedDrag] = useState<{ activeId: string; delta: number } | null>(null);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; kind: 'clip' | 'overlay'; id: string; trackId: string } | null>(null);
+  const [lockHint, setLockHint] = useState('');
+  const [trackDrag, setTrackDrag] = useState<{ trackId: string; from: number; to: number } | null>(null);
+  const hintTimerRef = useRef<number | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pxRef = useRef(pxPerSecond);
@@ -808,6 +807,62 @@ export function TimelineView({
     return playheadStore.subscribe(follow);
   }, [playing, playheadStore]);
 
+  const showHint = useCallback((message: string) => {
+    setLockHint(message);
+    if (hintTimerRef.current) window.clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = window.setTimeout(() => setLockHint(''), 2800);
+  }, []);
+
+  const trackIdOf = useCallback((track: GoTrack, index: number) => track.id ?? `${track.kind}-${index + 1}`, []);
+
+  const startTrackDrag = useCallback((event: React.PointerEvent, track: GoTrack, index: number) => {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button,input,select,textarea')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onSelect({ kind: 'track', id: trackIdOf(track, index) }, 'replace');
+    const startY = event.clientY;
+    let moved = false;
+    let targetIndex = index;
+    const onMove = (ev: PointerEvent) => {
+      if (!moved && Math.abs(ev.clientY - startY) < 4) return;
+      moved = true;
+      const under = document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null;
+      const row = under?.closest('.nle-tl-row') as HTMLElement | null;
+      const id = row?.dataset.trackId;
+      if (!id) return;
+      const next = tracks.findIndex((candidate, candidateIndex) => trackIdOf(candidate, candidateIndex) === id);
+      if (next >= 0 && next !== targetIndex) {
+        targetIndex = next;
+        setTrackDrag({ trackId: trackIdOf(track, index), from: index, to: next });
+      }
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+      window.removeEventListener('keydown', onKey, true);
+      setTrackDrag(null);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault();
+      moved = false;
+      cleanup();
+    };
+    const onEnd = () => {
+      cleanup();
+      if (moved && targetIndex !== index && track.id) {
+        void onApply([moveTrackOp(track.id, targetIndex)], 'move track');
+      }
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    window.addEventListener('keydown', onKey, true);
+  }, [onApply, onSelect, trackIdOf, tracks]);
+
   const applyTrackFlag = (track: GoTrack, patch: Record<string, unknown>) => {
     const op = setTrackOp(track, patch);
     if (op) void onApply([op], 'update track');
@@ -863,9 +918,13 @@ export function TimelineView({
         >
           + Add track
         </button>
-        <span className="nle-tl-hint muted">
-          拖动块移动 · 拖两端裁剪 · 上下拖到兼容轨 · 点/拖标尺定位 · Ctrl+滚轮缩放 · Alt 取消吸附 · Esc 取消拖动
-        </span>
+        {lockHint ? (
+          <span className="nle-lock-hint" role="status">{lockHint}</span>
+        ) : (
+          <span className="nle-tl-hint muted">
+            拖动块移动 · 拖两端裁剪 · 上下拖到兼容轨 · 拖轨道头排序 · 点/拖标尺定位 · Ctrl+滚轮缩放 · Alt 取消吸附 · Esc 取消拖动
+          </span>
+        )}
       </div>
       <div className="nle-tl-scroll" ref={scrollRef}>
         <div
@@ -896,15 +955,15 @@ export function TimelineView({
             const isVideo = track.kind === 'video' || track.kind === 'image';
             return (
               <div
-                className="nle-tl-row"
+                className={`nle-tl-row ${trackDrag && trackDrag.to === trackIndex && trackDrag.from !== trackIndex ? 'is-track-drop-target' : ''}`}
                 key={trackId}
                 data-track-id={trackId}
               >
                 <div
-                  className={`nle-track-head ${trackSelected ? 'selected' : ''} ${track.hidden ? 'is-hidden' : ''}`}
+                  className={`nle-track-head ${trackSelected ? 'selected' : ''} ${track.hidden ? 'is-hidden' : ''} ${trackDrag?.from === trackIndex ? 'is-dragging' : ''}`}
+                  onPointerDown={(event) => startTrackDrag(event, track, trackIndex)}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onSelect({ kind: 'track', id: trackId }, 'replace');
                   }}
                 >
                   <div className="nle-track-title">
@@ -1002,6 +1061,7 @@ export function TimelineView({
                           setSharedDrag(activeId && delta !== null ? { activeId, delta } : null);
                         },
                         findDropTrack: (x, y) => findClipDropTrack(x, y, track),
+                        onLocked: showHint,
                         onSelect: (toggle = false) => {
                           if (!clip.id) return;
                           const sel = { kind: 'clip' as const, id: clip.id, trackId };
@@ -1034,6 +1094,7 @@ export function TimelineView({
                           setSharedDrag(activeId && delta !== null ? { activeId, delta } : null);
                         },
                         findDropTrack: (x, y) => findOverlayDropTrack(x, y, track, overlay.kind),
+                        onLocked: showHint,
                         onSelect: (toggle = false) => {
                           if (!overlay.id) return;
                           const sel = { kind: 'overlay' as const, id: overlay.id, trackId };

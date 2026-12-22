@@ -141,3 +141,12 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
 - Timeline selection is now a list (`NleSelection[]`), with Ctrl/Cmd/Shift-click toggling on blocks and the canvas; Delete / S / Ctrl+D operate on all selected clips/overlays.
 - Multi-selection group drag shares one snapped delta (`snapGroupMove`), paints every selected block/overlay optimistically until the Go apply resolves, and submits a single batch (`move_clip`/`update_overlay`); multi-overlay canvas drag commits every dragged box.
 - Right-click context menu on clips/overlays: Split at playhead, Trim start/end to playhead, Duplicate (clips), Delete; Fit zoom button and Home/End seek shortcuts.
+
+### Drag robustness (2026-12-22)
+
+- Timeline block drags no longer rely on element-level pointer capture (window-level
+  pointermove/up handle fast drags and pointers leaving the block); blocks also reject
+  native dragstart.
+- Track headers are drag-reorderable (`move_track`) with a drop-target marker; buttons keep
+  their click behavior. Attempting to drag a block on a locked track shows an inline hint
+  ("轨道已锁定（点轨道头 L 解锁）") instead of silently doing nothing.

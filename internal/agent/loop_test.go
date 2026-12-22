@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -357,5 +358,184 @@ func TestMemoryToolAndSkillToolViaLoop(t *testing.T) {
 	}
 	if k := tbl["vivat_asset"].Classify(map[string]any{"action": "list"}); k != toolbox.KindRead {
 		t.Fatalf("asset list kind = %s", k)
+	}
+}
+
+func TestLoopTimeoutStatusAndEntry(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	fakeChat := func(c context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		<-c.Done()
+		return nil, c.Err()
+	}
+	res, err := Run(ctx, testAgentConfig(), Options{Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys"}, "slow task")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Status != "timeout" {
+		t.Fatalf("status = %q, want timeout", res.Status)
+	}
+	if len(res.Usage) == 0 || res.Usage["estimated"] != true {
+		t.Fatalf("usage = %#v", res.Usage)
+	}
+	loaded, _ := LoadSession(home, s.ID)
+	found := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntryInterrupted {
+			found = true
+			if e.UsageSource != "estimated" || len(e.Usage) == 0 {
+				t.Fatalf("interrupted entry = %+v", e)
+			}
+			if input, _ := pricingInput(e.Usage); input <= 0 {
+				t.Fatalf("interrupted entry should record estimated input tokens: %+v", e.Usage)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("no interrupted entry recorded: %+v", loaded.Entries)
+	}
+}
+
+func pricingInput(usage map[string]any) (int64, int64) {
+	u := pricing.NormalizeUsage(usage)
+	return u.TotalInputTokens(), u.OutputTokens
+}
+
+func TestLoopUsageReportedVsEstimated(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	var events []Event
+	reported := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		return &agentllm.Result{
+			Text: "hello", Usage: map[string]any{"prompt_tokens": float64(100), "completion_tokens": float64(20), "total_tokens": float64(120)},
+		}, nil
+	}
+	res, err := Run(context.Background(), testAgentConfig(), Options{
+		Home: home, Session: s, Chat: reported, FixedPrompt: "sys",
+		Emit: func(ev Event) { events = append(events, ev) },
+	}, "say hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Usage["inputTokens"] != int64(100) || res.Usage["outputTokens"] != int64(20) || res.Usage["estimated"] != false {
+		t.Fatalf("reported usage = %#v", res.Usage)
+	}
+	// session assistant entry records usage + source
+	loaded, _ := LoadSession(home, s.ID)
+	assistantFound := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntryMessage && e.Role == "assistant" {
+			assistantFound = true
+			if e.UsageSource != "reported" || e.Usage["prompt_tokens"] != float64(100) {
+				t.Fatalf("assistant entry usage = %+v", e)
+			}
+		}
+	}
+	if !assistantFound {
+		t.Fatal("no assistant entry")
+	}
+	// usage event emitted with source reported, and final event carries totals
+	sawUsage, sawTotals := false, false
+	for _, ev := range events {
+		if ev.Type == "usage" && ev.UsageSource == "reported" {
+			sawUsage = true
+		}
+		if ev.Type == "final" && ev.Totals != nil {
+			sawTotals = true
+		}
+	}
+	if !sawUsage || !sawTotals {
+		t.Fatalf("events missing usage/totals: %+v", events)
+	}
+
+	// Estimated when the provider returns no usage.
+	home2 := t.TempDir()
+	s2, _ := CreateSession(home2)
+	noUsage := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		return &agentllm.Result{Text: "made up answer"}, nil
+	}
+	res2, err := Run(context.Background(), testAgentConfig(), Options{Home: home2, Session: s2, Chat: noUsage, FixedPrompt: "sys"}, "say hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Usage["estimated"] != true {
+		t.Fatalf("estimated usage = %#v", res2.Usage)
+	}
+	if in, _ := res2.Usage["inputTokens"].(int64); in <= 0 {
+		t.Fatalf("estimated input tokens missing: %#v", res2.Usage)
+	}
+	loaded2, _ := LoadSession(home2, s2.ID)
+	for _, e := range loaded2.Entries {
+		if e.Type == EntryMessage && e.Role == "assistant" && e.UsageSource != "estimated" {
+			t.Fatalf("assistant entry source = %q", e.UsageSource)
+		}
+	}
+}
+
+func TestLoopReportPairsRemainingToolCalls(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	tbl, order, err := buildToolTable(testAgentConfig(), home, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spendCount int32
+	tbl["vivat_fake_spend"] = &toolBinding{
+		Name:     "vivat_fake_spend",
+		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
+		Execute: func(context.Context, map[string]any) (string, bool) {
+			atomic.AddInt32(&spendCount, 1)
+			return `{"ok":true}`, false
+		},
+	}
+	order = append(order, "vivat_fake_spend")
+	step := 0
+	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		step++
+		if step == 1 {
+			return &agentllm.Result{ToolCalls: []agentllm.ToolCall{
+				{ID: "c1", Name: "report", Arguments: `{"status":"ok","summary":"finished early"}`},
+				{ID: "c2", Name: "vivat_fake_spend", Arguments: `{}`},
+			}}, nil
+		}
+		return &agentllm.Result{Text: "should not be called"}, nil
+	}
+	r := &runner{
+		cfg: testAgentConfig(), home: home, session: s,
+		opts:  Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}},
+		table: tbl, order: order, maxSteps: 4, chatFn: fakeChat, providerID: "p", modelID: "m",
+	}
+	res, err := r.loop(context.Background(), "sys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "ok" || !strings.Contains(res.Text, "finished early") {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.ReportStatus != "ok" {
+		t.Fatalf("report status = %q", res.ReportStatus)
+	}
+	if atomic.LoadInt32(&spendCount) != 0 {
+		t.Fatalf("spend tool should be skipped after report, calls=%d", spendCount)
+	}
+	loaded, _ := LoadSession(home, s.ID)
+	assistantCalls := 0
+	results := 0
+	sawSkipped := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntryMessage && e.Role == "assistant" {
+			assistantCalls += len(e.ToolCalls)
+		}
+		if e.Type == EntryToolResult {
+			results++
+			if e.ToolCallID == "c2" && strings.Contains(e.Content, "skipped") {
+				sawSkipped = true
+			}
+		}
+	}
+	if assistantCalls != 2 || results != 2 || !sawSkipped {
+		t.Fatalf("dangling tool calls: calls=%d results=%d skipped=%v entries=%+v", assistantCalls, results, sawSkipped, loaded.Entries)
 	}
 }

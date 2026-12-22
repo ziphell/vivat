@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/config"
@@ -260,4 +261,30 @@ func TestSessionMemorySkillCLI(t *testing.T) {
 func toAnySlice(v any) []any {
 	s, _ := v.([]any)
 	return s
+}
+
+func TestAgentTimeoutCLI(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(500 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"late"}}]}`))
+	}))
+	defer srv.Close()
+	seedAgentProvider(t, "deepseek-chat", srv.URL)
+	code, out, _ := runCLIBuf("agent", "slow call", "--json", "--yes", "--step-timeout", "40ms")
+	if code != ExitTimeout {
+		t.Fatalf("exit=%d want ExitTimeout; out=%s", code, out)
+	}
+	if !strings.Contains(out, `"status":"timeout"`) {
+		t.Fatalf("missing timeout final status: %s", out)
+	}
+	// A timeout records estimated input tokens in the final totals.
+	if !strings.Contains(out, `"totals"`) || !strings.Contains(out, `"estimated":true`) {
+		t.Fatalf("missing estimated usage totals: %s", out)
+	}
 }

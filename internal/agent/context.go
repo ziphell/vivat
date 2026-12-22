@@ -35,27 +35,16 @@ func pruneToolResults(messages []agentllm.Message) []agentllm.Message {
 	out := make([]agentllm.Message, len(messages))
 	copy(out, messages)
 	cutoff := len(toolIdx) - keepRecentFullToolResults
-	if hard {
-		// Under pressure keep only the last 2 tool results full.
-		if c := len(toolIdx) - 2; c < cutoff {
-			cutoff = c
-		}
-	}
-	if cutoff <= 0 && !hard {
-		return out
+	if cutoff <= 0 {
+		return out // recent tool results stay full; nothing is old enough to trim
 	}
 	for k, i := range toolIdx {
-		clip := 0
-		if k < cutoff {
-			clip = olderToolClipRunes
+		if k >= cutoff {
+			continue // the most recent tool results are always kept intact
 		}
-		if hard && k < len(toolIdx) {
-			if clip == 0 || clip > hardToolClipRunes {
-				clip = hardToolClipRunes
-			}
-		}
-		if clip == 0 {
-			continue
+		clip := olderToolClipRunes
+		if hard {
+			clip = hardToolClipRunes
 		}
 		content := out[i].Content
 		if r := []rune(content); len(r) > clip {

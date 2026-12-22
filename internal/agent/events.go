@@ -29,6 +29,11 @@ type Event struct {
 	ToolCallsN int    `json:"toolCallsCount,omitempty"`
 	Model      string `json:"model,omitempty"`
 	Provider   string `json:"provider,omitempty"`
+	// usage event / final totals
+	Usage        map[string]any `json:"usage,omitempty"`
+	UsageSource  string         `json:"usageSource,omitempty"`
+	Totals       map[string]any `json:"totals,omitempty"`
+	ReportStatus string         `json:"reportStatus,omitempty"`
 }
 
 // EventCall is one tool call inside an assistant event.

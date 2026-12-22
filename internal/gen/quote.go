@@ -211,6 +211,11 @@ func probeRefSeconds(ref protocol.MediaReference) (float64, bool) {
 // estimateTextTokens approximates a token count from text: CJK characters ≈
 // 1 token each, other non-space characters ≈ 4 per token. It is deliberately
 // simple — quotes are estimates; billing always uses the provider's usage.
+// EstimateTextTokens approximates a token count for text (CJK ≈ 1 per rune,
+// other script ≈ 4 characters per token). Shared with the built-in agent's
+// usage estimation.
+func EstimateTextTokens(text string) int64 { return estimateTextTokens(text) }
+
 func estimateTextTokens(text string) int64 {
 	cjk, other := countScriptRunes(text)
 	if cjk == 0 && other == 0 {

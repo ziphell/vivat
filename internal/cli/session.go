@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pricing"
 )
 
 func cmdSession(e *env, args []string) int {
@@ -218,6 +219,16 @@ func formatEntryLine(en agent.Entry) string {
 		fmt.Fprintf(&b, " %s %s %dms: %s", en.Name, status, en.DurationMs, truncateLine(en.Content, 160))
 	case agent.EntrySummary:
 		fmt.Fprintf(&b, ": %s", truncateLine(en.Content, 160))
+	case agent.EntryInterrupted:
+		fmt.Fprintf(&b, ": %s", truncateLine(en.Content, 160))
+	}
+	if len(en.Usage) > 0 {
+		u := pricing.NormalizeUsage(en.Usage)
+		src := en.UsageSource
+		if src == "" {
+			src = "reported"
+		}
+		fmt.Fprintf(&b, " [tokens %d in / %d out %s]", u.TotalInputTokens(), u.OutputTokens, src)
 	}
 	return b.String()
 }

@@ -55,7 +55,7 @@ func TestChatOpenAIChatWire(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","tool_calls":[{"id":"call_1","function":{"name":"vivat_models","arguments":"{\"capability\":\"video\"}"}}]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"","tool_calls":[{"id":"call_1","function":{"name":"vivat_models","arguments":"{\"capability\":\"video\"}"}}]}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`))
 	}))
 	defer srv.Close()
 
@@ -86,6 +86,9 @@ func TestChatOpenAIChatWire(t *testing.T) {
 	if res.Provider != "p" || res.Model != "m1" || res.Protocol != "deepseek-chat" {
 		t.Fatalf("result meta = %#v", res)
 	}
+	if res.Usage == nil || res.Usage["prompt_tokens"] != float64(10) || res.Usage["completion_tokens"] != float64(5) {
+		t.Fatalf("usage = %#v", res.Usage)
+	}
 }
 
 func TestChatAnthropicWire(t *testing.T) {
@@ -100,7 +103,7 @@ func TestChatAnthropicWire(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"thinking"},{"type":"tool_use","id":"toolu_1","name":"vivat_models","input":{"capability":"video"}}]}`))
+		_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"thinking"},{"type":"tool_use","id":"toolu_1","name":"vivat_models","input":{"capability":"video"}}],"usage":{"input_tokens":12,"output_tokens":3,"cache_read_input_tokens":2}}`))
 	}))
 	defer srv.Close()
 
@@ -131,6 +134,9 @@ func TestChatAnthropicWire(t *testing.T) {
 	if !strings.Contains(res.Text, "thinking") {
 		t.Fatalf("text = %q", res.Text)
 	}
+	if res.Usage == nil || res.Usage["input_tokens"] != float64(12) || res.Usage["cache_read_input_tokens"] != float64(2) {
+		t.Fatalf("claude usage = %#v", res.Usage)
+	}
 }
 
 func TestChatResponsesWire(t *testing.T) {
@@ -142,7 +148,7 @@ func TestChatResponsesWire(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"output_text":"done","output":[{"type":"function_call","call_id":"call_r1","name":"vivat_models","arguments":"{\"capability\":\"video\"}"}]}`))
+		_, _ = w.Write([]byte(`{"output_text":"done","output":[{"type":"function_call","call_id":"call_r1","name":"vivat_models","arguments":"{\"capability\":\"video\"}"}],"usage":{"input_tokens":8,"output_tokens":4,"total_tokens":12,"input_tokens_details":{"cached_tokens":2}}}`))
 	}))
 	defer srv.Close()
 
@@ -168,6 +174,12 @@ func TestChatResponsesWire(t *testing.T) {
 	if len(res.ToolCalls) != 1 || res.ToolCalls[0].ID != "call_r1" {
 		t.Fatalf("tool calls = %#v", res.ToolCalls)
 	}
+	if res.Usage == nil || res.Usage["prompt_tokens"] != float64(8) || res.Usage["completion_tokens"] != float64(4) {
+		t.Fatalf("responses usage = %#v", res.Usage)
+	}
+	if d, ok := res.Usage["prompt_tokens_details"].(map[string]any); !ok || d["cached_tokens"] != float64(2) {
+		t.Fatalf("responses cached details = %#v", res.Usage)
+	}
 }
 
 func TestChatGeminiWire(t *testing.T) {
@@ -179,7 +191,7 @@ func TestChatGeminiWire(t *testing.T) {
 		body, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(body, &got)
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"id":"fc1","name":"vivat_models","args":{"capability":"video"}}}]}}]}`))
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"functionCall":{"id":"fc1","name":"vivat_models","args":{"capability":"video"}}}]}}],"usageMetadata":{"promptTokenCount":9,"candidatesTokenCount":2,"thoughtsTokenCount":3,"totalTokenCount":14,"cachedContentTokenCount":1}}`))
 	}))
 	defer srv.Close()
 
@@ -196,6 +208,12 @@ func TestChatGeminiWire(t *testing.T) {
 	}
 	if len(res.ToolCalls) != 1 || res.ToolCalls[0].Name != "vivat_models" || !strings.Contains(res.ToolCalls[0].Arguments, "video") {
 		t.Fatalf("tool calls = %#v", res.ToolCalls)
+	}
+	if res.Usage == nil || res.Usage["prompt_tokens"] != float64(9) || res.Usage["completion_tokens"] != float64(5) {
+		t.Fatalf("gemini usage = %#v", res.Usage)
+	}
+	if d, ok := res.Usage["prompt_tokens_details"].(map[string]any); !ok || d["cached_tokens"] != float64(1) {
+		t.Fatalf("gemini cached details = %#v", res.Usage)
 	}
 }
 

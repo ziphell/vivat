@@ -146,7 +146,12 @@ func cmdAgent(e *env, args []string) int {
 		}
 	}
 
-	approver := &promptApprover{reader: bufio.NewReader(os.Stdin), out: e.out}
+	approvalOut := e.out
+	if *asJSON {
+		// Keep NDJSON on stdout clean: approval prompts go to stderr.
+		approvalOut = e.err
+	}
+	approver := &promptApprover{reader: bufio.NewReader(os.Stdin), out: approvalOut}
 	if *yes {
 		approver.auto = true
 	}
@@ -206,10 +211,15 @@ func cmdAgent(e *env, args []string) int {
 				fmt.Fprintln(e.out, res.Text)
 			}
 			if !*quiet {
-				fmt.Fprintf(e.out, "\nsession: %s · %d steps · %d tool calls · status %s\n", res.SessionID, res.Steps, res.ToolCalls, res.Status)
+				fmt.Fprintf(e.out, "\nsession: %s · %d steps · %d tool calls · status %s%s%s\n",
+					res.SessionID, res.Steps, res.ToolCalls, res.Status,
+					usageFooter(res.Usage), reportFooter(res.ReportStatus))
 			}
 		}
-		if res.Status == "interrupted" {
+		switch res.Status {
+		case "timeout":
+			return ExitTimeout
+		case "interrupted":
 			return ExitError
 		}
 		return ExitOK
@@ -259,11 +269,35 @@ func cmdAgent(e *env, args []string) int {
 		if !*asJSON && strings.TrimSpace(res.Text) != "" {
 			fmt.Fprintln(e.out, res.Text)
 		}
-		if res.Status == "interrupted" {
+		switch res.Status {
+		case "interrupted":
 			fmt.Fprintln(e.out, "(interrupted — session kept; continue with another message)")
+		case "timeout":
+			fmt.Fprintln(e.out, "(timed out — session kept; continue with another message)")
 		}
 	}
 	return ExitOK
+}
+
+func usageFooter(usage map[string]any) string {
+	if len(usage) == 0 {
+		return ""
+	}
+	in, _ := usage["inputTokens"].(int64)
+	out, _ := usage["outputTokens"].(int64)
+	est, _ := usage["estimated"].(bool)
+	suffix := ""
+	if est {
+		suffix = " (estimated)"
+	}
+	return fmt.Sprintf(" · tokens %d in / %d out%s", in, out, suffix)
+}
+
+func reportFooter(status string) string {
+	if status == "" || status == "ok" {
+		return ""
+	}
+	return " · report: " + status
 }
 
 type agentTurnFunc func(ctx context.Context, text string) (*agent.Result, error)

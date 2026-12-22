@@ -15,9 +15,10 @@ import (
 
 // Session entry types.
 const (
-	EntryMessage    = "message"
-	EntryToolResult = "tool_result"
-	EntrySummary    = "summary"
+	EntryMessage     = "message"
+	EntryToolResult  = "tool_result"
+	EntrySummary     = "summary"
+	EntryInterrupted = "interrupted"
 )
 
 // ToolCallEntry is one recorded tool invocation inside an assistant message.
@@ -45,6 +46,10 @@ type Entry struct {
 	DurationMs int64           `json:"durationMs,omitempty"`
 	Provider   string          `json:"provider,omitempty"`
 	Model      string          `json:"model,omitempty"`
+	// Usage is the step's token usage (provider-shaped; pricing.NormalizeUsage
+	// reads it). UsageSource is "reported" (from the provider) or "estimated".
+	Usage       map[string]any `json:"usage,omitempty"`
+	UsageSource string         `json:"usageSource,omitempty"`
 }
 
 // SessionsDir returns $VIVAT_HOME/sessions.

@@ -11,6 +11,8 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/skill"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -44,13 +46,17 @@ type Options struct {
 
 // Result is the outcome of one prompt turn.
 type Result struct {
-	SessionID string `json:"session"`
-	Status    string `json:"status"` // ok | max_steps | interrupted
-	Text      string `json:"text,omitempty"`
-	Steps     int    `json:"steps"`
-	ToolCalls int    `json:"toolCalls"`
-	Provider  string `json:"provider,omitempty"`
-	Model     string `json:"model,omitempty"`
+	SessionID    string `json:"session"`
+	Status       string `json:"status"` // ok | max_steps | interrupted | timeout
+	Text         string `json:"text,omitempty"`
+	Steps        int    `json:"steps"`
+	ToolCalls    int    `json:"toolCalls"`
+	Provider     string `json:"provider,omitempty"`
+	Model        string `json:"model,omitempty"`
+	ReportStatus string `json:"reportStatus,omitempty"`
+	// Usage aggregates this turn's text-step tokens: {"inputTokens",
+	// "outputTokens", "estimated": bool}. Nil when no tokens were recorded.
+	Usage map[string]any `json:"usage,omitempty"`
 }
 
 type reportOutcome struct {
@@ -68,13 +74,16 @@ type runner struct {
 	maxSteps int
 	chatFn   func(ctx context.Context, cfg *config.Config, req agentllm.Request) (*agentllm.Result, error)
 
-	providerID string
-	modelID    string
-	maxMicros  int64
-	spentMicro int64
-	steps      int
-	toolCalls  int
-	reported   *reportOutcome
+	providerID     string
+	modelID        string
+	maxMicros      int64
+	spentMicro     int64
+	steps          int
+	toolCalls      int
+	reported       *reportOutcome
+	usageInput     int64
+	usageOutput    int64
+	usageEstimated bool
 }
 
 // Run executes one user prompt against the session: model step → tool calls
@@ -142,12 +151,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options, prompt string) (
 
 func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error) {
 	for step := 1; step <= r.maxSteps; step++ {
-		if ctx.Err() != nil {
-			return r.finish("interrupted", lastAssistantText(r.session)), nil
-		}
 		r.steps = step
-		r.opts.Emit.emit(Event{Type: "step_start", Step: step})
-
 		req := agentllm.Request{
 			ProviderID: r.providerID,
 			Model:      r.modelID,
@@ -158,13 +162,20 @@ func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error)
 		if len(req.Tools) > 0 {
 			req.ToolChoice = "auto"
 		}
+		if ctx.Err() != nil {
+			return r.interrupt(ctx, ctx.Err(), req), nil
+		}
+		r.opts.Emit.emit(Event{Type: "step_start", Step: step})
 		res, err := r.chatFn(ctx, r.cfg, req)
 		if err != nil {
-			if ctx.Err() != nil {
-				return r.finish("interrupted", lastAssistantText(r.session)), nil
+			if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+				return r.interrupt(ctx, err, req), nil
 			}
 			return nil, err
 		}
+
+		usage, usageSource := stepUsage(req, res)
+		r.addUsage(usage, usageSource)
 
 		entryCalls := make([]ToolCallEntry, 0, len(res.ToolCalls))
 		eventCalls := make([]EventCall, 0, len(res.ToolCalls))
@@ -184,10 +195,12 @@ func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error)
 		if _, aerr := r.session.Append(Entry{
 			Type: EntryMessage, Role: "assistant", Content: res.Text, Reasoning: res.Reasoning,
 			ToolCalls: entryCalls, Provider: res.Provider, Model: res.Model,
+			Usage: usage, UsageSource: usageSource,
 		}); aerr != nil {
 			return nil, aerr
 		}
 		r.opts.Emit.emit(Event{Type: "assistant", Step: step, Text: res.Text, Reasoning: res.Reasoning, ToolCalls: eventCalls})
+		r.opts.Emit.emit(Event{Type: "usage", Step: step, Usage: usage, UsageSource: usageSource})
 
 		if len(res.ToolCalls) == 0 {
 			if r.reported != nil {
@@ -209,15 +222,112 @@ func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error)
 	return r.finish("max_steps", text), nil
 }
 
+// stopStatus distinguishes a deadline (timeout) from a user cancel.
+func stopStatus(ctx context.Context, cause error) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(cause, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	return "interrupted"
+}
+
+// interrupt records an interrupted/timeout model step: the session gets an
+// interrupted entry with estimated input-only usage (no response was received),
+// then the turn finishes with the last assistant text.
+func (r *runner) interrupt(ctx context.Context, cause error, req agentllm.Request) *Result {
+	status := stopStatus(ctx, cause)
+	reason := "context canceled"
+	if cause != nil {
+		reason = cause.Error()
+	} else if ctx.Err() != nil {
+		reason = ctx.Err().Error()
+	}
+	input := estimateRequestInputTokens(req)
+	usage := map[string]any{"prompt_tokens": input, "completion_tokens": int64(0), "total_tokens": input}
+	if _, aerr := r.session.Append(Entry{
+		Type: EntryInterrupted, Content: reason, Usage: usage, UsageSource: "estimated",
+	}); aerr != nil {
+		r.opts.Emit.emit(Event{Type: "error", Message: "record interrupted step: " + aerr.Error()})
+	}
+	r.addUsage(usage, "estimated")
+	r.opts.Emit.emit(Event{Type: "usage", Step: r.steps, Usage: usage, UsageSource: "estimated"})
+	return r.finish(status, lastAssistantText(r.session))
+}
+
+// estimateRequestInputTokens approximates the prompt-side token count from all
+// message text, tool calls and tool schemas (used when a response carries no
+// usage or never arrived).
+func estimateRequestInputTokens(req agentllm.Request) int64 {
+	var b strings.Builder
+	for _, m := range req.Messages {
+		b.WriteString(m.Content)
+		b.WriteByte('\n')
+		for _, c := range m.ToolCalls {
+			b.WriteString(c.Name)
+			b.WriteString(c.Arguments)
+		}
+		b.WriteByte('\n')
+	}
+	if len(req.Tools) > 0 {
+		if data, err := json.Marshal(req.Tools); err == nil {
+			b.Write(data)
+		}
+	}
+	return gen.EstimateTextTokens(b.String())
+}
+
+// stepUsage returns the step's usage map and its source: the provider-reported
+// usage when present, otherwise an estimate from request text and the response.
+func stepUsage(req agentllm.Request, res *agentllm.Result) (map[string]any, string) {
+	if res != nil && len(res.Usage) > 0 {
+		return res.Usage, "reported"
+	}
+	in := estimateRequestInputTokens(req)
+	var b strings.Builder
+	if res != nil {
+		b.WriteString(res.Text)
+		b.WriteString(res.Reasoning)
+		for _, c := range res.ToolCalls {
+			b.WriteString(c.Name)
+			b.WriteString(c.Arguments)
+		}
+	}
+	out := gen.EstimateTextTokens(b.String())
+	return map[string]any{
+		"prompt_tokens": in, "completion_tokens": out, "total_tokens": in + out,
+	}, "estimated"
+}
+
+func (r *runner) addUsage(usage map[string]any, source string) {
+	if len(usage) == 0 {
+		return
+	}
+	u := pricing.NormalizeUsage(usage)
+	r.usageInput += u.TotalInputTokens()
+	r.usageOutput += u.OutputTokens
+	if source != "reported" {
+		r.usageEstimated = true
+	}
+}
+
 func (r *runner) finish(status, text string) *Result {
 	res := &Result{
 		SessionID: r.session.ID, Status: status, Text: text,
 		Steps: r.steps, ToolCalls: r.toolCalls, Provider: r.providerID, Model: r.modelID,
 	}
-	r.opts.Emit.emit(Event{
+	if r.reported != nil {
+		res.ReportStatus = r.reported.status
+	}
+	if r.usageInput > 0 || r.usageOutput > 0 {
+		res.Usage = map[string]any{
+			"inputTokens": r.usageInput, "outputTokens": r.usageOutput, "estimated": r.usageEstimated,
+		}
+	}
+	ev := Event{
 		Type: "final", Format: "vivat.cli-agent@1", Session: res.SessionID, Status: status,
 		Text: text, Steps: res.Steps, ToolCallsN: res.ToolCalls, Provider: res.Provider, Model: res.Model,
-	})
+		ReportStatus: res.ReportStatus, Totals: res.Usage,
+	}
+	r.opts.Emit.emit(ev)
 	return res
 }
 
@@ -299,6 +409,12 @@ func (r *runner) executeBatch(ctx context.Context, calls []agentllm.ToolCall, pa
 	}
 	for i := range calls {
 		if r.reported != nil {
+			// A report tool ended the task: pair the remaining tool calls with
+			// skipped results so the session never leaves dangling tool_calls
+			// (a later resume would otherwise be rejected by the provider).
+			for j := i; j < len(calls); j++ {
+				r.recordToolResult(calls[j], `{"skipped":true,"reason":"task finished by report tool"}`, false, 0)
+			}
 			break
 		}
 		start := time.Now()

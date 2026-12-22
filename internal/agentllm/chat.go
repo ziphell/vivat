@@ -35,10 +35,13 @@ type Result struct {
 	Text      string
 	Reasoning string
 	ToolCalls []ToolCall
-	Provider  string
-	Model     string
-	Protocol  string
-	Wire      string
+	// Usage is the token usage reported by the provider (normalized to the
+	// pricing.NormalizeUsage shape), or nil when the response carries none.
+	Usage    map[string]any
+	Provider string
+	Model    string
+	Protocol string
+	Wire     string
 }
 
 // Chat runs one tool-capable text call: resolve the text model (under the
@@ -104,13 +107,15 @@ func Chat(ctx context.Context, cfg *config.Config, req Request) (*Result, error)
 	if err != nil {
 		return nil, err
 	}
+	wire := adapter.Metadata().AgentWire
 	out := &Result{
 		Text:      parsed.Text,
 		Reasoning: parsed.Reasoning,
+		Usage:     extractUsage(wire, data),
 		Provider:  providerID,
 		Model:     modelID,
 		Protocol:  adapter.Metadata().ID,
-		Wire:      adapter.Metadata().AgentWire,
+		Wire:      wire,
 	}
 	for i, c := range parsed.ToolCalls {
 		id := strings.TrimSpace(c.ID)

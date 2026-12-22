@@ -138,6 +138,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "session": res.SessionID, "status": res.Status, "text": res.Text,
 		"steps": res.Steps, "toolCalls": res.ToolCalls,
-		"provider": res.Provider, "model": res.Model, "events": events,
+		"provider": res.Provider, "model": res.Model,
+		"reportStatus": res.ReportStatus, "usage": res.Usage, "events": events,
 	})
 }

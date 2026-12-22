@@ -61,3 +61,22 @@ func TestSessionSearchAndNoteTools(t *testing.T) {
 		t.Fatalf("note read = %s", out)
 	}
 }
+
+func TestPruneToolResultsHardBudget(t *testing.T) {
+	// 10 tool results of 20k chars exceed the 160k budget: only the last 8 stay
+	// full; older ones are clipped to the hard edge (300 runes).
+	msgs := []agentllm.Message{{Role: "system", Content: "sys"}}
+	for i := 0; i < 10; i++ {
+		msgs = append(msgs, agentllm.Message{Role: "tool", ToolCallID: "c", Content: strings.Repeat("y", 20000)})
+	}
+	out := pruneToolResults(msgs)
+	if len([]rune(out[1].Content)) > 400 || !strings.Contains(out[1].Content, "older tool result trimmed") {
+		t.Fatalf("oldest result should be hard-clipped: len=%d", len([]rune(out[1].Content)))
+	}
+	if len([]rune(out[3].Content)) != 20000 {
+		t.Fatalf("recent results must stay full under hard budget: len=%d", len([]rune(out[3].Content)))
+	}
+	if len([]rune(out[len(out)-1].Content)) != 20000 {
+		t.Fatalf("last result must stay full: len=%d", len([]rune(out[len(out)-1].Content)))
+	}
+}

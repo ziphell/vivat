@@ -1,5 +1,19 @@
 ## Unreleased
 
+- 内置 agent 优化（非流式）：
+  - usage：`internal/agentllm` 从非流式响应体抽取 token 用量（chat-completion `usage` / claude `usage` /
+    responses `usage` 映射 / gemini `usageMetadata`），写入 `agentllm.Result.Usage`；agent 每步记
+    `usage` 事件 + assistant entry `usage/usageSource`，缺 usage 或中断/超时按文本估算（导出
+    `gen.EstimateTextTokens`，CJK≈1/字、其它≈4 字符/token，输入含 system/messages/tools schema），
+    `Result.Usage` 汇总 `{inputTokens, outputTokens, estimated}`，`--json` final 事件带 `totals`，
+    CLI 人读尾巴显示 tokens；`session show/tree` 显示每步 token 与来源。
+  - 中断/超时区分：`status` 新增 `timeout`（`--timeout`/`--step-timeout` 到期，CLI 退出码 5=ExitTimeout），
+    用户取消仍为 `interrupted`（退出码 1）；两者都在 session 追写 `interrupted` 条目（原因 + 估算 input-only usage），
+    REPL 分别提示 session 保留。
+  - 修复：`report` 提前收尾时给同批剩余 tool_calls 补 `skipped` tool_result（避免悬空 tool_calls 让 resume 被拒），
+    `Result.ReportStatus`/final 事件 `reportStatus` 透传 report 状态；`pruneToolResults` 硬预算时最近 8 条 tool result
+    保持完整（之前被误剪到 300 字）；`--json` 模式下审批提示改输出到 stderr 不污染 NDJSON；WebUI Agent 页显示
+    interrupted 条目、usage 事件与 totals/reportStatus，`/api/agent/run` 返回 reportStatus/usage。
 - 内置媒体 Agent（CLI-first，ADR 0010）：新包 `internal/agent`（session/memory/skills/policy/tools/loop/approval/events）
   与 `internal/agentllm`（复用协议层 `AgentAdapter`：canonical 消息/工具展开为 chatCompletion / claude / responses /
   gemini 四种 wire，`host.DoSpec` 单次发送并解析 text + tool_calls）；`prefix` session JSONL

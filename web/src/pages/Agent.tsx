@@ -18,6 +18,8 @@ interface AgentEntry {
   type: string;
   role?: string;
   content?: string;
+  usage?: Record<string, any>;
+  usageSource?: string;
   reasoning?: string;
   toolCalls?: { id: string; name: string; arguments?: Record<string, any> }[];
   toolCallId?: string;
@@ -44,6 +46,8 @@ interface AgentEvent {
   session?: string;
   steps?: number;
   toolCallsCount?: number;
+  usage?: Record<string, any>;
+  usageSource?: string;
 }
 
 interface RunResponse {
@@ -53,11 +57,14 @@ interface RunResponse {
   text: string;
   steps: number;
   toolCalls: number;
+  reportStatus?: string;
+  usage?: { inputTokens?: number; outputTokens?: number; estimated?: boolean };
   error?: string;
   events?: AgentEvent[];
 }
 
 function entryBadge(e: AgentEntry) {
+  if (e.type === 'interrupted') return <span className="badge warn">interrupted</span>;
   const cls = e.type === 'tool_result' ? (e.isError ? 'err' : '') : e.role === 'assistant' ? 'brand' : 'ok';
   const label = e.type === 'tool_result' ? `tool result · ${e.name || ''}` : e.role || e.type;
   return <span className={'badge ' + cls}>{label}</span>;
@@ -216,7 +223,10 @@ export function AgentPage() {
               {final?.text && <pre className="text">{final.text}</pre>}
               {final && (
                 <div className="muted" style={{ marginTop: 4 }}>
-                  {final.steps} steps · {final.toolCalls} tool calls{final.session ? ' · session ' + final.session : ''}
+                  {final.steps} steps · {final.toolCalls} tool calls
+                  {final.usage ? ` · tokens ${final.usage.inputTokens ?? 0} in / ${final.usage.outputTokens ?? 0} out${final.usage.estimated ? ' (estimated)' : ''}` : ''}
+                  {final.reportStatus && final.reportStatus !== 'ok' ? ` · report: ${final.reportStatus}` : ''}
+                  {final.session ? ' · session ' + final.session : ''}
                 </div>
               )}
               <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
@@ -237,6 +247,14 @@ export function AgentPage() {
                         </summary>
                         <pre className="json">{ev.content || ''}</pre>
                       </details>
+                    );
+                  }
+                  if (ev.type === 'usage' && (ev as any).usage) {
+                    const u = (ev as any).usage;
+                    return (
+                      <div key={i} className="muted mono" style={{ fontSize: 11 }}>
+                        usage step {ev.step}: {JSON.stringify(u)} {ev.usageSource ? '(' + ev.usageSource + ')' : ''}
+                      </div>
                     );
                   }
                   if (ev.type === 'approval_request') {

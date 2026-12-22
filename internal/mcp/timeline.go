@@ -55,6 +55,31 @@ func argFloat(args map[string]any, key string, def float64) float64 {
 // actions (overridable in tests).
 var timelineBrowserAvailable = func() bool { return browser.Resolve().Found }
 
+// resolveTimelineTargetArg resolves the path or project+timeline arguments to
+// a timeline directory/source path, returning a user-facing error message.
+func resolveTimelineTargetArg(args map[string]any) (string, string) {
+	path := argString(args, "path")
+	projectRoot := argString(args, "project")
+	timelineID := argString(args, "timeline")
+	if path != "" && (projectRoot != "" || timelineID != "") {
+		return "", "give either path, or project + timeline (not both)"
+	}
+	if path == "" && (projectRoot != "" || timelineID != "") {
+		if projectRoot == "" || timelineID == "" {
+			return "", "project and timeline must be given together (project folder + timeline id)"
+		}
+		ref, rerr := project.ResolveTimeline(projectRoot, timelineID)
+		if rerr != nil {
+			return "", rerr.Error()
+		}
+		path = ref.SourcePath
+	}
+	if path == "" {
+		return "", "path is required (timeline directory or index.tlml.html), or project + timeline"
+	}
+	return path, ""
+}
+
 func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
 	action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
 	// Craft timeline_tool verb aliases.
@@ -87,22 +112,18 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineText(map[string]any{"ok": true, "categories": timeline.TemplateCategories(), "count": len(list), "templates": list}, false)
 	}
-	if action == "fonts" {
-		baseDir := ""
-		if p := argString(args, "path"); p != "" {
-			if _, dir, derr := timeline.ResolveSource(p); derr == nil {
-				baseDir = dir
-			}
+	if action == "fonts" || action == "components" {
+		path, perr := resolveTimelineTargetArg(args)
+		if perr != "" {
+			return timelineText(map[string]any{"ok": false, "error": perr}, true)
 		}
-		fonts := timeline.FontCatalogStatus(baseDir)
-		return timelineText(map[string]any{"ok": true, "default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts}, false)
-	}
-	if action == "components" {
 		baseDir := ""
-		if p := argString(args, "path"); p != "" {
-			if _, dir, derr := timeline.ResolveSource(p); derr == nil {
-				baseDir = dir
-			}
+		if _, dir, derr := timeline.ResolveSource(path); derr == nil {
+			baseDir = dir
+		}
+		if action == "fonts" {
+			fonts := timeline.FontCatalogStatus(baseDir)
+			return timelineText(map[string]any{"ok": true, "default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts}, false)
 		}
 		sources := timeline.MotionSourcesFor(baseDir)
 		builtin := map[string]bool{}
@@ -128,24 +149,9 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineCreateMCP(args)
 	}
-	path := argString(args, "path")
-	projectRoot := argString(args, "project")
-	timelineID := argString(args, "timeline")
-	if path != "" && (projectRoot != "" || timelineID != "") {
-		return timelineText(map[string]any{"ok": false, "error": "give either path, or project + timeline (not both)"}, true)
-	}
-	if path == "" && (projectRoot != "" || timelineID != "") {
-		if projectRoot == "" || timelineID == "" {
-			return timelineText(map[string]any{"ok": false, "error": "project and timeline must be given together (project folder + timeline id)"}, true)
-		}
-		ref, rerr := project.ResolveTimeline(projectRoot, timelineID)
-		if rerr != nil {
-			return timelineText(map[string]any{"ok": false, "error": rerr.Error()}, true)
-		}
-		path = ref.SourcePath
-	}
-	if path == "" {
-		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html), or project + timeline"}, true)
+	path, perr := resolveTimelineTargetArg(args)
+	if perr != "" {
+		return timelineText(map[string]any{"ok": false, "error": perr}, true)
 	}
 	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || (action == "check" && argBool(args, "render"))
 	if action == "export" {

@@ -303,3 +303,42 @@ func TestMotionAndShapeSnapshot(t *testing.T) {
 		t.Fatalf("motion frame looks blank (non-black samples: %d)", nonBlack)
 	}
 }
+
+func TestProjectRootMotionTemplates(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"main","timelines":[{"id":"main","title":"Main","path":"main/index.tlml.html"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeComp := func(dir, version string) {
+		t.Helper()
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "component.json"), []byte(`{"version":`+version+`,"contentParams":[],"params":[]}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "component.js"), []byte("// version "+version), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeComp(filepath.Join(root, "templates", "brand", "lower-card"), "1")
+	cut := filepath.Join(root, "main")
+	if err := os.MkdirAll(cut, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sources := MotionSourcesFor(cut)
+	custom, ok := sources["brand/lower-card"].(map[string]any)
+	if !ok || !strings.Contains(custom["code"].(string), "version 1") {
+		t.Fatalf("project template missing from sources: %v", sources["brand/lower-card"])
+	}
+	manifest, ok := MotionManifestFor(cut, "brand/lower-card")
+	if !ok || manifest["version"] != 1.0 {
+		t.Fatalf("project manifest = %v %v", manifest, ok)
+	}
+	// A timeline-local template wins over the project-shared copy.
+	writeComp(filepath.Join(cut, "templates", "brand", "lower-card"), "2")
+	manifest, ok = MotionManifestFor(cut, "brand/lower-card")
+	if !ok || manifest["version"] != 2.0 {
+		t.Fatalf("local manifest should win: %v %v", manifest, ok)
+	}
+}

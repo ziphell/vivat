@@ -6,9 +6,10 @@ import { errorText, useToast } from '../components/Toast';
 
 const enc = (s: string) => encodeURIComponent(s);
 
-export function AdvancedTimelineTools() {
+export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string }) {
   const push = useToast();
   const [path, setPath] = useState(() => {
+    if (timelinePath) return timelinePath;
     try {
       return localStorage.getItem('vivat.timelinePath') || '';
     } catch {
@@ -38,6 +39,10 @@ export function AdvancedTimelineTools() {
   const [expQuality, setExpQuality] = useState('');
   const [expAudioOnly, setExpAudioOnly] = useState(false);
   const [expRes, setExpRes] = useState<any>(null);
+
+  useEffect(() => {
+    if (timelinePath) setPath(timelinePath);
+  }, [timelinePath]);
 
   useEffect(() => {
     try {

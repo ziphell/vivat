@@ -66,4 +66,23 @@ func TestProjectMCPTool(t *testing.T) {
 	if isErr || !strings.Contains(text, `"ok":true`) {
 		t.Fatalf("remove = %s (err=%v)", text, isErr)
 	}
+	// components/fonts accept project + timeline and see project-shared templates.
+	tpl := filepath.Join(root, "templates", "shared-card")
+	if err := os.MkdirAll(tpl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tpl, "component.json"), []byte(`{"version":1,"contentParams":[],"params":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.CraftMotion.define({mount(){},renderFrame(){},dispose(){}})"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blocks, isErr = handleTimeline(ctx, map[string]any{"action": "components", "project": root, "timeline": "main"})
+	if isErr || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), "shared-card") {
+		t.Fatalf("components project+timeline = %v (err=%v)", blocks, isErr)
+	}
+	blocks, isErr = handleTimeline(ctx, map[string]any{"action": "fonts", "project": root, "timeline": "main"})
+	if isErr || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"ok":true`) {
+		t.Fatalf("fonts project+timeline = %v (err=%v)", blocks, isErr)
+	}
 }

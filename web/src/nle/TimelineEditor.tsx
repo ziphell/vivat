@@ -549,7 +549,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
             onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
           >
             <summary>Advanced · Raw ops / State / Snapshot / Storyboard / Export</summary>
-            <AdvancedTimelineTools key={timelinePath} />
+            <AdvancedTimelineTools key={timelinePath} timelinePath={timelinePath} />
           </details>
     </div>
   );

@@ -169,6 +169,12 @@ func TestProjectSharedAssetsMediaAndTemplates(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CraftMotion") {
 		t.Fatalf("project template preview = %d %q", rec.Code, rec.Body.String())
 	}
+	// ../media/green.png from the timeline page resolves to bundle/../media ->
+	// <token>/media/green.png; the preview resource handler serves project media.
+	rec = doServerRequest(t, srv, http.MethodGet, prefix+"/media/green.png")
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("project media preview = %d (%d bytes)", rec.Code, rec.Body.Len())
+	}
 }
 
 func srvForTest(t *testing.T) *Server {

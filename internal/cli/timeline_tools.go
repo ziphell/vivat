@@ -286,38 +286,16 @@ func timelineFonts(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
-	fontDirs := []string{}
+	baseDir := ""
 	if len(rest) == 1 {
 		_, dir, rerr := timeline.ResolveSource(rest[0])
 		if rerr != nil {
 			fmt.Fprintln(e.err, rerr)
 			return ExitError
 		}
-		fontDirs = append(fontDirs, filepath.Join(filepath.Dir(dir), "fonts"), filepath.Join(dir, "fonts"))
+		baseDir = dir
 	}
-	fonts := timeline.SafeFonts()
-	rows := make([]map[string]any, 0, len(fonts))
-	for _, f := range fonts {
-		installed := false
-		fontPath := ""
-		for _, d := range fontDirs {
-			for _, ext := range []string{".ttf", ".otf"} {
-				candidate := filepath.Join(d, f.ID+ext)
-				if st, serr := os.Stat(candidate); serr == nil && !st.IsDir() {
-					installed = true
-					fontPath = candidate
-				}
-			}
-		}
-		row := map[string]any{
-			"id": f.ID, "label": f.Label, "family": f.Family, "aliases": f.Aliases, "license": f.License,
-			"category": f.Category, "installed": installed,
-		}
-		if fontPath != "" {
-			row["fontPath"] = fontPath
-		}
-		rows = append(rows, row)
-	}
+	rows := timeline.FontCatalogStatus(baseDir)
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-fonts@1", map[string]any{
 			"default": timeline.DefaultFontID(), "count": len(rows), "fonts": rows,
@@ -326,10 +304,15 @@ func timelineFonts(e *env, args []string) int {
 	}
 	for _, row := range rows {
 		mark := "  "
-		if row["installed"] == true {
+		source := ""
+		switch {
+		case row.Installed:
 			mark = "✓ "
+		case row.SystemInstalled:
+			mark = "✓ "
+			source = " (system: " + row.InstalledFamily + ")"
 		}
-		fmt.Fprintf(e.out, "%s%-18s %-10s %-22s %s\n", mark, row["id"], row["category"], row["family"], row["label"])
+		fmt.Fprintf(e.out, "%s%-18s %-10s %-22s %s%s\n", mark, row.ID, row.Category, row.Family, row.Label, source)
 	}
 	return ExitOK
 }

@@ -33,10 +33,14 @@ func FontPolicyEnforced(baseDir string) bool {
 }
 
 // ProjectFontIssues validates a document's font use: restricted / unknown
-// font-family values always, and — when a fonts/ directory exists — that every
-// rendered text overlay's project font file exists, parses and covers the
-// visible characters (motion components' declared fonts and content strings
-// are checked the same way).
+// font-family values always, and — when a fonts/ directory exists — every
+// rendered text overlay's commercial-safe font must be available: its project
+// font file exists, parses and covers the visible characters, or the same
+// catalog font is installed on this machine (motion components' declared fonts
+// and content strings are checked the same way). A missing glyph in a project
+// font file is still an error; an installed system copy has no file to read a
+// coverage table from. Without a fonts/ directory the fallback deployment
+// stays allowed (font fallback drawing, restricted families still refused).
 func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 	issues := make([]CheckIssue, 0)
 	add := func(severity, code, message string) {
@@ -138,6 +142,20 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 		}
 		return false
 	}
+	// The OS font list is only consulted when a project font file is missing.
+	var installed []string
+	installedLoaded := false
+	systemInstalledFamily := func(fontID string) string {
+		font := SafeFontOf(fontID)
+		if font == nil {
+			return ""
+		}
+		if !installedLoaded {
+			installed = installedFontProbe()
+			installedLoaded = true
+		}
+		return installedFamilyOf(*font, installed)
+	}
 	for _, group := range groups {
 		var data []byte
 		fontPath := ""
@@ -165,7 +183,18 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 		}
 		if data == nil {
 			if !hasCode("bad-font", "fonts/"+group.id) {
-				add("error", "missing-font", fmt.Sprintf("fonts/%s: Project font %q is missing: expected %s (or .otf)", group.id, group.id, filepath.Join(fontDir, group.id+".ttf")))
+				if family := systemInstalledFamily(group.id); family != "" {
+					continue // the same commercial-safe font is installed on this machine
+				}
+				expected := filepath.Join(fontDir, group.id+".ttf")
+				if fontDir == "" {
+					expected = group.id + ".ttf"
+				}
+				family := group.id
+				if font := SafeFontOf(group.id); font != nil {
+					family = font.Family
+				}
+				add("error", "missing-font", fmt.Sprintf("fonts/%s: Project font %q is missing: expected %s (or .otf), or install %q on this machine", group.id, group.id, expected, family))
 			}
 			continue
 		}
@@ -261,7 +290,7 @@ func FontPolicyError(doc *Document, baseDir string, allowFallback bool) error {
 	if len(messages) == 0 {
 		return nil
 	}
-	hint := "put the font file in <timeline parent>/fonts or <timeline>/fonts, or pass --allow-font-fallback"
+	hint := "put the font file in <timeline parent>/fonts or <timeline>/fonts, install the font on this machine, or pass --allow-font-fallback"
 	if allowFallback {
 		hint = "change the font family (restricted and unknown families are always refused)"
 	}

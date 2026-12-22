@@ -72,12 +72,17 @@ func TestFontPolicyEnforcement(t *testing.T) {
 		t.Fatal("restricted family must fail with fonts dir too")
 	}
 
-	// font file missing entirely → missing-font
+	// font file missing entirely → missing-font, unless the same catalog font is
+	// installed on this machine.
 	if err := os.Remove(fontPath); err != nil {
 		t.Fatal(err)
 	}
 	if err := FontPolicyError(doc, cut, false); err == nil || !strings.Contains(err.Error(), "is missing") {
 		t.Fatalf("missing font err = %v", err)
+	}
+	stubInstalledFonts(t, []string{"Noto Sans SC"})
+	if err := FontPolicyError(doc, cut, false); err != nil {
+		t.Fatalf("installed catalog font should stand in for the missing file: %v", err)
 	}
 }
 

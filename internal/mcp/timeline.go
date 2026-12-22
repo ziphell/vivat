@@ -76,7 +76,13 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineText(map[string]any{"ok": true, "categories": timeline.TemplateCategories(), "count": len(list), "templates": list}, false)
 	}
 	if action == "fonts" {
-		fonts := timeline.SafeFonts()
+		baseDir := ""
+		if p := argString(args, "path"); p != "" {
+			if _, dir, derr := timeline.ResolveSource(p); derr == nil {
+				baseDir = dir
+			}
+		}
+		fonts := timeline.FontCatalogStatus(baseDir)
 		return timelineText(map[string]any{"ok": true, "default": timeline.DefaultFontID(), "count": len(fonts), "fonts": fonts}, false)
 	}
 	if action == "components" {

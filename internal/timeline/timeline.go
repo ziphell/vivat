@@ -461,6 +461,11 @@ func (d *Document) RenderOverlays(baseDir string) []map[string]any {
 			for k, v := range ov.Style {
 				style[k] = v
 			}
+			if family, ok := style["fontFamily"].(string); ok && strings.TrimSpace(family) != "" {
+				// Draw with the catalog family stack so an injected @font-face or an
+				// installed copy of the same commercial-safe font both resolve.
+				style["fontFamily"] = cssFontFamilyStack(family)
+			}
 			if len(style) > 0 {
 				item["style"] = style
 			}

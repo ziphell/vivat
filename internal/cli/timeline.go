@@ -33,7 +33,7 @@ const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--heig
        vivat timeline probe <file> [--json]
        vivat timeline beats --src <file> | <dir|index.tlml.html> --clip <id> [--json]
        vivat timeline templates [--category <c>] [--json]
-       vivat timeline fonts [--json]
+       vivat timeline fonts [dir] [--json]
        vivat timeline fcpxml <dir|index.tlml.html> [--out cut.fcpxml] [--json]
        vivat timeline jianying <dir> [--flavor jianying|capcut] [--name <draft>] [--out <draft dir> | --install] [--json]
        vivat timeline jianying-otio <dir> [--out cut.otioz] [--name <name>] [--cover <image>] [--json]

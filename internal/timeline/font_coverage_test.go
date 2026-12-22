@@ -133,4 +133,9 @@ func TestCheckFontFilesAndGlyphCoverage(t *testing.T) {
 	if report.OK || !found {
 		t.Fatalf("missing-font report = %+v", report.Issues)
 	}
+	// the same catalog font installed on this machine satisfies the check
+	stubInstalledFonts(t, []string{"Noto Sans SC"})
+	if report := CheckFile(cutDir); !report.OK {
+		t.Fatalf("installed catalog font report = %+v", report.Issues)
+	}
 }

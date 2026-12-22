@@ -207,6 +207,15 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		TranscriptFormat: argString(args, "transcript_format"),
 		Timeout:          timeout,
 	}
+	if !dryRun {
+		reservation, rerr := gen.ReserveIdempotency(&req)
+		if rerr != nil {
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error()}), true
+		}
+		if reservation != nil && reservation.Replayed {
+			return replayGenerateMCP(ctx, req, reservation, argBool(args, "background"))
+		}
+	}
 	if dryRun || genbg.InlineMode() {
 		result, err := gen.Run(ctx, cfg, req)
 		fields := map[string]any{}
@@ -234,17 +243,20 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Duration: req.Duration, Count: req.ImageCount,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
 		ProviderOptions: req.ProviderOptions, Extra: req.Extra,
-		IdempotencyKey:   idempotencyKey,
+		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: req.TranscriptFormat,
 		TimeoutSeconds:   timeout.Seconds(),
 	}
 	store := jobs.NewStore(config.Home())
-	jobID := jobs.NewID()
+	jobID := strings.TrimSpace(req.JobID)
+	if jobID == "" {
+		jobID = jobs.NewID()
+	}
 	placeholder := jobs.Job{
 		ID: jobID, Kind: "generate", Capability: string(capability), Status: jobs.StatusRunning,
 		Provider: providerID, Protocol: protocolID, Model: modelID,
 		PromptChars: len([]rune(req.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
-		IdempotencyKey: idempotencyKey,
+		IdempotencyKey: req.IdempotencyKey,
 	}
 	if serr := store.Save(placeholder); serr != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": serr.Error()}), true
@@ -284,6 +296,40 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	// MCP call waits for the terminal record. If this call is cancelled or the
 	// client times out, the helper keeps running and the result stays on the
 	// job (recoverable via vivat_task show/wait).
+	return waitForGenerateJobMCP(ctx, store, jobID, placeholder, timeout, false)
+}
+
+// replayGenerateMCP returns a job already bound to an idempotency key instead
+// of creating a new job or calling the provider again.
+func replayGenerateMCP(ctx context.Context, req gen.Request, reservation *gen.IdempotencyReservation, background bool) (string, bool) {
+	job := reservation.Job
+	if job == nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "idempotency replay has no job record"}), true
+	}
+	if background {
+		status := job.Status
+		if status == "" {
+			status = jobs.StatusRunning
+		}
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{
+			"ok": true, "background": true, "replayed": true, "status": status, "job": job,
+		}), false
+	}
+	if job.Status == jobs.StatusSucceeded {
+		res, rerr := gen.ResultFromJob(*job)
+		if rerr != nil {
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error(), "job": job}), true
+		}
+		res.Replayed = true
+		return jsonPayload("vivat.mcp-generate@1", generateResultFields(res)), false
+	}
+	store := jobs.NewStore(config.Home())
+	return waitForGenerateJobMCP(ctx, store, job.ID, *job, req.Timeout, true)
+}
+
+// waitForGenerateJobMCP polls a job until terminal and renders the MCP
+// payload. replayed marks results served from the local idempotency ledger.
+func waitForGenerateJobMCP(ctx context.Context, store *jobs.Store, jobID string, placeholder jobs.Job, timeout time.Duration, replayed bool) (string, bool) {
 	effectiveTimeout := timeout
 	if effectiveTimeout <= 0 {
 		effectiveTimeout = gen.DefaultTimeout
@@ -300,6 +346,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 			if rerr != nil {
 				return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error(), "job": job}), true
 			}
+			res.Replayed = replayed
 			return jsonPayload("vivat.mcp-generate@1", generateResultFields(res)), false
 		case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
 			detail := job.Error
@@ -358,6 +405,9 @@ func generateResultFields(result *gen.Result) map[string]any {
 	}
 	if result.Transcription != nil {
 		fields["transcription"] = result.Transcription
+	}
+	if result.Replayed {
+		fields["replayed"] = true
 	}
 	return fields
 }

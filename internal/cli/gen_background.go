@@ -91,6 +91,9 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 			"job":    result.Job,
 			"assets": result.Assets,
 		}
+		if result.Replayed {
+			payload["replayed"] = true
+		}
 		if result.Text != "" {
 			payload["text"] = result.Text
 		}
@@ -113,7 +116,11 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 		fmt.Fprintln(e.out, result.Text)
 	}
 	if result.Job != nil {
-		fmt.Fprintf(e.out, "job %s: %s\n", result.Job.ID, result.Status)
+		if result.Replayed {
+			fmt.Fprintf(e.out, "job %s: %s (replayed)\n", result.Job.ID, result.Status)
+		} else {
+			fmt.Fprintf(e.out, "job %s: %s\n", result.Job.ID, result.Status)
+		}
 	}
 	for _, a := range result.Assets {
 		fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
@@ -262,7 +269,10 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		}
 		return ExitUsage
 	}
-	jobID := jobs.NewID()
+	jobID := strings.TrimSpace(req.JobID)
+	if jobID == "" {
+		jobID = jobs.NewID()
+	}
 	store := jobs.NewStore(config.Home())
 	key := strings.TrimSpace(req.IdempotencyKey)
 	if key == "" {
@@ -319,7 +329,61 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		return ExitOK
 	}
 
-	effectiveTimeout := req.Timeout
+	return waitGenJob(e, jobID, placeholder, asJSON, srtOut, req.Timeout, false)
+}
+
+// replayGenResult returns a job from the local idempotency ledger without
+// creating a new job or calling the provider again.
+func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReservation, asJSON bool, srtOut string, background bool) int {
+	job := reservation.Job
+	if job == nil {
+		msg := "idempotency replay has no job record"
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": msg})
+		} else {
+			fmt.Fprintln(e.err, "error:", msg)
+		}
+		return ExitError
+	}
+	if background {
+		status := job.Status
+		if status == "" {
+			status = jobs.StatusRunning
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{
+				"ok": true, "background": true, "replayed": true, "status": status, "job": job,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "job %s: %s (replayed — idempotency key %s)\n", job.ID, status, reservation.Key)
+		fmt.Fprintf(e.out, "  show: vivat task show %s\n", job.ID)
+		if status == jobs.StatusRunning {
+			fmt.Fprintf(e.out, "  wait: vivat task wait %s\n", job.ID)
+		}
+		return ExitOK
+	}
+	if job.Status == jobs.StatusSucceeded {
+		res, rerr := gen.ResultFromJob(*job)
+		if rerr != nil {
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": rerr.Error(), "job": job})
+			} else {
+				fmt.Fprintln(e.err, rerr)
+			}
+			return ExitError
+		}
+		res.Replayed = true
+		return printGenResult(e, res, asJSON, srtOut)
+	}
+	return waitGenJob(e, job.ID, *job, asJSON, srtOut, req.Timeout, true)
+}
+
+// waitGenJob polls a job record until it reaches a terminal state and prints
+// the result. replayed marks results served from the idempotency ledger.
+func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut string, timeout time.Duration, replayed bool) int {
+	store := jobs.NewStore(config.Home())
+	effectiveTimeout := timeout
 	if effectiveTimeout <= 0 {
 		effectiveTimeout = gen.DefaultTimeout
 	}
@@ -345,6 +409,7 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 				}
 				return ExitError
 			}
+			res.Replayed = replayed
 			return printGenResult(e, res, asJSON, srtOut)
 		case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
 			msg := job.Error

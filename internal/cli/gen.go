@@ -70,7 +70,7 @@ func cmdGen(e *env, args []string) int {
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
 	background := fs.Bool("background", false, "return the job id immediately instead of waiting for the result (the helper keeps running; use `vivat task wait <id>` or `vivat task show <id>`)")
-	idempotencyKey := fs.String("idempotency-key", "", "stable idempotency/cache key sent as request.extra.idempotencyKey on protocols that support one; 'auto' derives a stable key from the request content so a retry hits the provider cache")
+	idempotencyKey := fs.String("idempotency-key", "", "idempotency key: the same key + same request replays the existing job locally (7d) and is sent as request.extra.idempotencyKey where the protocol supports it; a different request with the same key fails; 'auto' derives a stable key from the request content; omit to always run a new job")
 	jobIDFlag := fs.String("job-id", "", "")
 	requestFile := fs.String("request-file", "", "")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
@@ -187,6 +187,20 @@ func cmdGen(e *env, args []string) int {
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
 		JobID:            *jobIDFlag,
+	}
+	if !*dryRun {
+		reservation, rerr := gen.ReserveIdempotency(&req)
+		if rerr != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": rerr.Error()})
+			} else {
+				fmt.Fprintln(e.err, "error:", rerr)
+			}
+			return ExitError
+		}
+		if reservation != nil && reservation.Replayed {
+			return replayGenResult(e, req, reservation, *asJSON, *srtOut, *background)
+		}
 	}
 	if *dryRun || genbg.InlineMode() {
 		return runGenAndPrint(e, cfg, req, *asJSON, *srtOut)

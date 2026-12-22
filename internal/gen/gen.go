@@ -102,6 +102,9 @@ type Result struct {
 	Plan   *Plan           `json:"plan,omitempty"`
 	Usage  map[string]any  `json:"usage,omitempty"`
 	DryRun bool            `json:"dryRun,omitempty"`
+	// Replayed marks a result returned from the local idempotency ledger
+	// instead of a fresh generation.
+	Replayed bool `json:"replayed,omitempty"`
 	// Text is the model output for text capability requests (and the plain
 	// transcript for transcription requests).
 	Text      string `json:"text,omitempty"`

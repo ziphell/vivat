@@ -140,6 +140,19 @@ func (s *Store) Save(job Job) error {
 	return os.Rename(tmpName, s.path(job.ID))
 }
 
+// Delete removes a job record file (used to roll back a reserved job that
+// never started).
+func (s *Store) Delete(id string) error {
+	if strings.TrimSpace(id) == "" {
+		return fmt.Errorf("empty job id")
+	}
+	err := os.Remove(s.path(id))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
 // Load reads one job record.
 func (s *Store) Load(id string) (Job, error) {
 	data, err := os.ReadFile(s.path(id))

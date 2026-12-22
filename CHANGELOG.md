@@ -1,4 +1,4 @@
-## 0.2.0 (2026-12-22)
+## 0.1.2 (2026-12-22)
 
 - WebUI Agent 交互式审批（后台 run 模型）：`POST /api/agent/run {background:true}` 返回 run id 并在后台执行；
   `GET /api/agent/runs/<id>[?after=]`（状态 running|waiting_approval|done|error|canceled、增量事件、result、pendingApproval）、

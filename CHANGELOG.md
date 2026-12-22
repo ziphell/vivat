@@ -1,5 +1,6 @@
 ## Unreleased
 
+- 视频静音（无损去音轨）：新增 `vivat recording mute <video> [--out muted.mp4] [--container mp4|webm] [--json]` 与 MCP `vivat_recording action=mute`——在 Chromium 页面内用内嵌 mediabunny（1.65.2）remux，丢弃全部音频轨、视频编码包原样复制（不重编码、不走 timeline 渲染导出），输出无音轨 MP4/WebM 并入库为 video asset；源文件本身没有音轨时提示 already silent。
 - 协议响应补齐两处（影策 MaaS 插件对齐）：
   - 媒体 metadata 白名单新增 `type` / `language`，分轨结果的 `speaker/sfx/bgm/composite` 类型不再丢失；`gen` 落音频资产时把 `metadata.type` 写入 `asset.source.name`（如 `speaker`）便于在 CLI/WebUI 识别。
   - `ManifestResponse` 新增 `subtitlesSource`（兼容 snake_case `subtitles_source`）→ `protocol.Result.SubtitlesSource`；`gen` 会把原文幕也下载为字幕资产（`source.name=subtitles_source`），支持翻配返回译文+原文双字幕。

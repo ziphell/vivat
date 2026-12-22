@@ -336,6 +336,24 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"mime": res.Mime, "bytes": res.Bytes, "format": res.Format,
 			"from": res.From, "to": res.To, "duration": res.Duration,
 		}), false
+	case "mute":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := recording.Mute(ctx, host, ref, recording.MuteOptions{
+			Container: argString(args, "container"),
+			Timeout:   timeoutSecondsFrom(args, 120),
+		})
+		if err != nil {
+			return fail(err)
+		}
+		return jsonPayload("vivat.mcp-recording@1", map[string]any{
+			"ok": true, "action": "mute", "media": ref, "asset": res.Asset, "path": res.Path,
+			"mime": res.Mime, "container": res.Container, "bytes": res.Bytes,
+			"width": res.Width, "height": res.Height, "duration": res.Duration,
+		}), false
 	case "beats":
 		host, herr := withHost()
 		if herr != nil {
@@ -350,7 +368,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "beats", "media": ref, "duration": res.Duration, "analysis": res.Analysis,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|sheet|audio|beats)", action)}), true
+		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|sheet|audio|mute|beats)", action)}), true
 	}
 }
 

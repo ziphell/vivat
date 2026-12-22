@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 
 func cmdRecording(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|beats <media> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|mute|beats <media> [flags]")
 		return ExitUsage
 	}
 	action := strings.ToLower(strings.TrimSpace(args[0]))
@@ -36,6 +37,8 @@ func cmdRecording(e *env, args []string) int {
 	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
 	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
+	outPath := fs.String("out", "", "mute: also write the muted video to this path (it is stored as an asset either way)")
+	container := fs.String("container", "", "mute: output container mp4 | webm (default: keep the source container family)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
 	if err != nil {
@@ -43,7 +46,7 @@ func cmdRecording(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|beats <media> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|mute|beats <media> [flags]")
 		return ExitUsage
 	}
 	ref := rest[0]
@@ -201,6 +204,44 @@ func cmdRecording(e *env, args []string) int {
 			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
 		}
 		return ExitOK
+	case "mute":
+		h, herr := openHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer h.Close()
+		res, merr := recording.Mute(ctx, h, ref, recording.MuteOptions{Container: *container})
+		if merr != nil {
+			return fail(merr)
+		}
+		written := ""
+		if strings.TrimSpace(*outPath) != "" {
+			data, rerr := os.ReadFile(res.Path)
+			if rerr != nil {
+				return fail(rerr)
+			}
+			if werr := os.WriteFile(*outPath, data, 0o644); werr != nil {
+				return fail(werr)
+			}
+			written = *outPath
+		}
+		if *asJSON {
+			payload := map[string]any{
+				"ok": true, "action": "mute", "media": ref, "asset": res.Asset, "path": res.Path,
+				"mime": res.Mime, "container": res.Container, "bytes": res.Bytes,
+				"width": res.Width, "height": res.Height, "duration": res.Duration,
+			}
+			if written != "" {
+				payload["out"] = written
+			}
+			_ = writeJSON(e.out, "vivat.cli-recording-mute@1", payload)
+		} else {
+			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+			if written != "" {
+				fmt.Fprintf(e.out, "out: %s\n", written)
+			}
+		}
+		return ExitOK
 	case "beats":
 		h, herr := openHost()
 		if herr != nil {
@@ -221,7 +262,7 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|audio|beats)\n", action)
+		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|audio|mute|beats)\n", action)
 		return ExitUsage
 	}
 }

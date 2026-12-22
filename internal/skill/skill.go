@@ -47,6 +47,7 @@ vivat recording probe ./ref.mp4 --json                # metadata + understand ro
 vivat recording frames ./ref.mp4 --sampling changes --threshold 0.03 --from 2s --to 8s --json   # movement-only frames
 vivat recording frames ./ref.mp4 --first --last --json               # exact first+last frames
 vivat recording audio ./ref.mp4 --from 2 --to 6 --json              # windowed MP3 soundtrack (cut from 0)
+vivat recording mute ./ref.mp4 --out muted.mp4 --json               # lossless audio-track removal (MediaBunny remux, no re-encode)
 vivat image resize asset:<id> --width 1280 --json    # image info|resize|thumbnail|crop|rotate|convert → asset
 vivat understand asset:<id> --json                   # cloud-only understand: auto route, prepared evidence cached, returns text+facts+thread
 vivat understand asset:<id> --mode frames --sampling changes --from 0 --to 30 --frames 8 --json

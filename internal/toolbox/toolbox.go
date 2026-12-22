@@ -151,10 +151,10 @@ func Catalog() []Tool {
 			Description: "Local deterministic recording primitives, no shell, no model: " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) plus the understand route menu (which routes fit the current configuration and what is missing); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=sheet renders a contact sheet PNG asset; action=audio extracts the audio track as an MP3 asset (from/to window -> cut from 0; MP3 source passes through); " +
+				"action=sheet renders a contact sheet PNG asset; action=audio extracts the audio track as an MP3 asset (from/to window -> cut from 0; MP3 source passes through); action=mute removes the audio track losslessly via MediaBunny remux (no re-encode, video packets copied untouched) and stores the video-only MP4/WebM as a video asset; " +
 				"action=beats analyses tempo/beat grid. Frames/sheet/audio/beats need the system Chromium render host (except image inputs/probe).",
 			InputSchema: schema(object{
-				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "audio", "beats"}, "description": "what to do (default probe)"},
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "audio", "mute", "beats"}, "description": "what to do (default probe)"},
 				"media":           str("media reference: asset:<id>, bare asset id, or local path"),
 				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
 				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
@@ -172,6 +172,7 @@ func Catalog() []Tool {
 				"tile_width":      intProp("for sheet: tile longest edge (default 320)"),
 				"bucket":          map[string]any{"type": "number", "description": "for beats: analysis bucket seconds (default 0.02)"},
 				"sensitivity":     map[string]any{"type": "number", "description": "for beats: 0-1 (default 0.5)"},
+				"container":       map[string]any{"type": "string", "enum": []string{"mp4", "webm"}, "description": "for mute: output container (default keeps the source container family)"},
 				"timeout_seconds": map[string]any{"type": "number", "description": "per-step timeout in seconds"},
 			}, "action", "media"),
 		},

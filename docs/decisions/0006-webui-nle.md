@@ -150,3 +150,18 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
 - Track headers are drag-reorderable (`move_track`) with a drop-target marker; buttons keep
   their click behavior. Attempting to drag a block on a locked track shows an inline hint
   ("轨道已锁定（点轨道头 L 解锁）") instead of silently doing nothing.
+
+### Undo/redo semantics aligned with Craft (2026-12-22)
+
+- Mirrors Craft `EditSurface.tsx`: past/future Document snapshots; an external (Agent/CLI)
+  change adopted while the person is idle becomes **one undo step** (current doc pushed to
+  undo, redo cleared, new doc adopted without writing the file). Undo reverts the Agent edit
+  and redo re-applies it.
+- Adoption is deferred while a pointer gesture is down, an INPUT/TEXTAREA/SELECT/
+  contentEditable owns focus, or a local apply is in flight; a notice says the external
+  update will sync after the interaction, and pointerup/focusout retries. A local apply 409
+  adopts the disk version as one undo step and asks the user to redo the gesture.
+- Undo/redo keeps paired stacks (every undo pushes the replaced doc to redo, every redo
+  pushes back to undo) and calls `/api/timeline/restore` without `expected_revision`
+  (Craft's `allowStale` exception), so any state that can be undone can always be redone.
+- Focus rule: text controls own the keyboard; toolbar button focus keeps NLE shortcuts.

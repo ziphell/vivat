@@ -42,7 +42,29 @@ export default function NlePage() {
   const pendingBoxesRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(new Map());
 
   const playheadStore = useMemo(() => createPlayheadStore(0), []);
-  const state = useTimelineDoc(openPath);
+  const pointerDownRef = useRef(false);
+  useEffect(() => {
+    const down = () => { pointerDownRef.current = true; };
+    const up = () => { pointerDownRef.current = false; };
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+    window.addEventListener('blur', up);
+    return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+      window.removeEventListener('blur', up);
+    };
+  }, []);
+  const isUserInteracting = useCallback(() => {
+    if (pointerDownRef.current) return true;
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+  }, []);
+  const state = useTimelineDoc(openPath, isUserInteracting);
   const {
     data,
     doc,

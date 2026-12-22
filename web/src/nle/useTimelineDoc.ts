@@ -30,12 +30,24 @@ export interface TimelineDocState {
 }
 
 /**
- * Owns the Go-authoritative document for one timeline path: loads the full
- * Document JSON, applies ops with expected_revision CAS, keeps a client-side
- * undo/redo stack of Go Document snapshots restored through /restore, and
- * polls the lightweight revision endpoint for agent/external writes.
+ * Owns the Go-authoritative document for one timeline path.
+ *
+ * Undo model mirrors Craft's NLE:
+ * - every local gesture/op pushes the previous Go Document onto the undo stack;
+ * - an undo always pushes the document it replaced onto the redo stack, and a
+ *   redo always pushes the document it replaced back onto undo — so a state
+ *   that can be undone can always be redone;
+ * - an external write (Agent/CLI) adopted while the person is idle becomes one
+ *   undo step itself: undo reverts the Agent edit and redo applies it again.
+ *   While a pointer gesture / focused input draft / local apply is active the
+ *   adoption waits and shows a notice instead of pulling the document away;
+ * - undo/redo intentionally restore an older snapshot (allow stale), matching
+ *   Craft's `allowStale` exception.
  */
-export function useTimelineDoc(timelinePath: string): TimelineDocState {
+export function useTimelineDoc(
+  timelinePath: string,
+  isInteracting?: () => boolean,
+): TimelineDocState {
   const [data, setData] = useState<TimelineDocResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,28 +63,60 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
   pathRef.current = timelinePath;
   const startingPathRef = useRef('');
   const changeSeqRef = useRef(0);
+  const interactingRef = useRef(isInteracting);
+  interactingRef.current = isInteracting;
+  const externalPendingRef = useRef(false);
 
-  const load = useCallback(async (path: string) => {
+  const load = useCallback(async (
+    path: string,
+    opts: { adoptExternal?: boolean; notice?: string; forceAdopt?: boolean } = {},
+  ) => {
     const seq = ++changeSeqRef.current;
     const trimmed = path.trim();
     if (!trimmed) {
       setData(null);
+      dataRef.current = null;
       setUndoStack([]);
       setRedoStack([]);
       setError('');
       setNotice('');
       setLoading(false);
+      externalPendingRef.current = false;
       return;
     }
     setLoading(true);
     try {
       const result = await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(trimmed));
       if (seq !== changeSeqRef.current) return;
+      const previous = dataRef.current;
+      if (opts.adoptExternal && previous && result.revision !== previous.revision) {
+        if (!opts.forceAdopt && (busyRef.current || interactingRef.current?.())) {
+          externalPendingRef.current = true;
+          setNotice('时间线有外部修改，完成当前操作后同步（可撤销）。');
+          setError('');
+          return;
+        }
+        // Adopt the external edit as one undo step, exactly like Craft's NLE:
+        // push the document the person held onto undo, drop the old redo branch,
+        // and show the new file contents without writing the file again.
+        setUndoStack((stack) => [...stack.slice(-49), previous.doc]);
+        setRedoStack([]);
+        setData(result);
+        dataRef.current = result;
+        setError('');
+        setNotice(opts.notice ?? '已同步外部修改（可撤销）。');
+        externalPendingRef.current = false;
+        return;
+      }
       setData(result);
+      dataRef.current = result;
       setError('');
+      if (opts.notice) setNotice(opts.notice);
+      if (opts.adoptExternal) externalPendingRef.current = false;
     } catch (e) {
       if (seq !== changeSeqRef.current) return;
       setData(null);
+      dataRef.current = null;
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       if (seq === changeSeqRef.current) setLoading(false);
@@ -82,14 +126,21 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
   useEffect(() => {
     if (startingPathRef.current === timelinePath) return;
     startingPathRef.current = timelinePath;
+    externalPendingRef.current = false;
+    setData(null);
+    dataRef.current = null;
     setUndoStack([]);
     setRedoStack([]);
     setNotice('');
+    setError('');
     void load(timelinePath);
   }, [timelinePath, load]);
 
   const setPath = useCallback((path: string) => {
     startingPathRef.current = path;
+    externalPendingRef.current = false;
+    setData(null);
+    dataRef.current = null;
     setUndoStack([]);
     setRedoStack([]);
     setNotice('');
@@ -100,18 +151,36 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
   const refresh = useCallback(async (options?: { external?: boolean }) => {
     const path = pathRef.current;
     if (!path.trim()) return;
-    if (options?.external) setNotice('时间线已被 Agent 或外部修改，已刷新。');
-    await load(path);
-    if (options?.external) {
-      setUndoStack([]);
-      setRedoStack([]);
-    }
+    if (options?.external) externalPendingRef.current = true;
+    await load(path, { adoptExternal: true });
+  }, [load]);
+
+  // When an external update was deferred because the person was dragging or
+  // typing, adopt it as soon as the interaction ends.
+  useEffect(() => {
+    const retry = () => {
+      if (!externalPendingRef.current) return;
+      const path = pathRef.current.trim();
+      if (!path || busyRef.current || interactingRef.current?.()) return;
+      void load(path, { adoptExternal: true });
+    };
+    window.addEventListener('pointerup', retry, true);
+    window.addEventListener('pointercancel', retry, true);
+    window.addEventListener('focusout', retry, true);
+    const timer = window.setInterval(retry, 700);
+    return () => {
+      window.removeEventListener('pointerup', retry, true);
+      window.removeEventListener('pointercancel', retry, true);
+      window.removeEventListener('focusout', retry, true);
+      window.clearInterval(timer);
+    };
   }, [load]);
 
   const applyOps = useCallback(async (ops: Op[]): Promise<TimelineApplyResponse | null> => {
     const current = dataRef.current;
     const path = pathRef.current.trim();
     if (!current || !path || ops.length === 0 || busyRef.current) return null;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     const beforeDoc = current.doc;
@@ -125,46 +194,55 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
       const fresh = await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
       if (pathRef.current.trim() !== path) return result;
       setData(fresh);
+      dataRef.current = fresh;
       setUndoStack((stack) => [...stack.slice(-99), beforeDoc]);
       setRedoStack([]);
       setNotice('');
       return result;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        await refresh({ external: true });
+        // Our gesture lost the race with an Agent/CLI write: adopt that write as
+        // one undo step so the person can see it and undo it, and keep redo paired.
+        await load(path, { adoptExternal: true, forceAdopt: true });
+        setError('时间线已被外部修改，已同步（可撤销）；请重新执行刚才的操作。');
+      } else {
+        setError(e instanceof Error ? e.message : String(e));
       }
-      setError(e instanceof Error ? e.message : String(e));
       throw e;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [refresh]);
+  }, [load]);
 
   const restore = useCallback(async (target: GoDocument): Promise<boolean> => {
     const current = dataRef.current;
     const path = pathRef.current.trim();
     if (!current || !path || busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
     setError('');
     try {
+      // Undo/redo deliberately restore an older snapshot (Craft's allowStale):
+      // no expected_revision guard; the server bumps revision from the file.
       await post<TimelineRestoreResponse>('/api/timeline/restore', {
         path,
-        expected_revision: current.revision,
         doc: target,
       });
       const fresh = await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
-      if (pathRef.current.trim() === path) setData(fresh);
+      if (pathRef.current.trim() === path) {
+        setData(fresh);
+        dataRef.current = fresh;
+      }
       return true;
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        await refresh({ external: true });
-      }
       setError(e instanceof Error ? e.message : String(e));
       throw e;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
-  }, [refresh]);
+  }, []);
 
   const undo = useCallback(async (): Promise<boolean> => {
     const current = dataRef.current;
@@ -205,7 +283,7 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
       try {
         const r = await get<{ revision?: number }>('/api/timeline/revision?path=' + enc(path));
         if (typeof r.revision === 'number' && r.revision !== current.revision) {
-          await refresh({ external: true });
+          await load(path, { adoptExternal: true });
         }
       } catch {
         /* transient poll failure: try again on the next tick */
@@ -213,7 +291,7 @@ export function useTimelineDoc(timelinePath: string): TimelineDocState {
     };
     const timer = window.setInterval(() => void tick(), 2500);
     return () => window.clearInterval(timer);
-  }, [timelinePath, refresh]);
+  }, [timelinePath, load]);
 
   const clearNotice = useCallback(() => setNotice(''), []);
 

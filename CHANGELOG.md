@@ -1,5 +1,6 @@
 ## Unreleased
 
+- WebUI NLE 撤销/重做对齐 Craft：轮询/Agent 工具发现的外部修改会作为一个撤销步采纳（把当前文档压入 undo、清空 redo、载入新文档，提示可撤销）；人按 Ctrl+Z 撤销 Agent 修改、Ctrl+Shift+Z 可重做。拖动/指针按下、输入框/文本域/下拉框聚焦或本地 apply 在途时延迟采纳（显示待同步提示，pointerup/focusout 后自动采纳），避免拉走用户正在编辑的草稿。`POST /api/timeline/restore` 的 undo/redo 不再带 `expected_revision`（Craft allowStale 语义），栈转移成对进行：Undo 可用则执行后 Redo 必然可用；本地 apply 409 时采纳外部版本为一个撤销步并提示重做刚才操作。
 - NLE 拖动健壮性：时间线块拖动改为 window 级 pointermove/up（移除元素级 pointer capture 依赖，避免快速拖动/指针离开块时丢事件）、块禁止原生 dragstart；轨道头支持上下拖动排序（`move_track`）并高亮目标轨；点击锁定轨道的块会提示「轨道已锁定（点轨道头 L 解锁）」；`draggable=false`。
 - WebUI NLE 继续优化：多选（时间线 Ctrl/Cmd/Shift 点击切换、画布 Ctrl/Cmd 点击切换、批量 Delete/切分/复制）；多选组拖动共享吸附偏移并批量写回（clip/overlay 混合组），多选画布 overlay 拖动批量提交 `update_overlay`；时间线右键菜单（Split at playhead / Trim start|end to playhead / Duplicate / Delete）；新增 Fit 缩放和 Home/End 快捷键；拖动/裁剪提交在 Go 写回完成前保持本地视觉不闪回；修复多选 overlay 画布拖拽只提交最后一个 box 的问题。
 - WebUI NLE 手感对齐：画布拖拽/缩放 overlay 时实时预览（live box override，提交失败回退）；时间线拖动/trim 吸附到 0/播放头/相邻 clip/overlay 边缘（Alt 临时关闭吸附，显示吸附参考线），3px 拖动阈值、Esc 取消拖拽、实时时间标签；支持拖到兼容轨道（clip `video↔video` / `audio↔audio`，Go `move_clip` 新增 `trackId`；overlay 走 `move_overlay`+`update_overlay`）；播放头可直接拖动并吸附、`Ctrl/Cmd+滚轮` 以指针为锚点缩放、`Shift+滚轮` 横向滚动、播放时时间线自动跟随；固定预览/Inspector 区域高度并把提示条/Check 面板改为浮动层，消除选中、撤销、提示时时间线垂直跳动。浏览器回归覆盖画布实时拖拽、snap、跨轨、trim、Esc、播放头拖动、滚轮缩放及真实 Agent 侧栏 prompt→审批→自动刷新链路。

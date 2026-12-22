@@ -60,6 +60,7 @@ type Approver interface {
 // ApprovalRequest describes one confirmation prompt.
 type ApprovalRequest struct {
 	Tool    string
+	CallID  string
 	Action  string
 	Kind    toolbox.Kind
 	Args    map[string]any

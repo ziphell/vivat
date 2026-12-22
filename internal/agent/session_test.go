@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -96,8 +98,16 @@ func TestSessionListForkCloneRemove(t *testing.T) {
 		t.Fatalf("fork unknown entry err = %v", err)
 	}
 
+	// RemoveSession also removes the session's scratchpad note.
+	notesPath := filepath.Join(SessionsDir(home), forked.ID+".notes.md")
+	if err := os.WriteFile(notesPath, []byte("note"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := RemoveSession(home, forked.ID); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(notesPath); !os.IsNotExist(err) {
+		t.Fatalf("notes file should be removed with the session: %v", err)
 	}
 	list, _ = ListSessions(home)
 	if len(list) != 2 {

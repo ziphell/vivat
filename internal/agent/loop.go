@@ -511,7 +511,7 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 	needsApproval := (kind == toolbox.KindSpend || kind == toolbox.KindWrite) && !isDryRun(call.Name, args)
 	if needsApproval {
 		req := ApprovalRequest{
-			Tool: call.Name, Action: actionOf(args), Kind: kind, Args: args,
+			Tool: call.Name, CallID: call.ID, Action: actionOf(args), Kind: kind, Args: args,
 			Summary: approvalSummary(call.Name, args),
 		}
 		r.opts.Emit.emit(Event{Type: "approval_request", CallID: call.ID, Name: call.Name, Arguments: args, Message: req.Summary})
@@ -553,9 +553,9 @@ func (r *runner) recordToolResult(call agentllm.ToolCall, content string, isErro
 			Summary string `json:"summary"`
 		}
 		if json.Unmarshal([]byte(content), &rep) == nil && strings.TrimSpace(rep.Summary) != "" {
-			r.reported = &reportOutcome{status: rep.Status, summary: rep.Summary}
+			r.reported = &reportOutcome{status: rep.Status, summary: cleanReportSummary(rep.Summary)}
 		} else if strings.TrimSpace(content) != "" {
-			r.reported = &reportOutcome{status: "ok", summary: content}
+			r.reported = &reportOutcome{status: "ok", summary: cleanReportSummary(content)}
 		}
 	}
 	r.opts.Emit.emit(Event{
@@ -782,4 +782,40 @@ func (r *runner) maybeCompact(ctx context.Context, systemPrompt string) {
 		Type: "compaction", Step: r.steps,
 		Message: fmt.Sprintf("context budget exceeded (%d > %d tokens): compressed %d entries into a summary", est, budget, len(path)),
 	})
+}
+
+// cleanReportSummary trims whitespace and drops trailing XML-like closing tags
+// a model sometimes appends to a report summary (e.g. "</summary>").
+func cleanReportSummary(text string) string {
+	s := strings.TrimSpace(text)
+	for {
+		trimmed := strings.TrimSpace(s)
+		if !strings.HasSuffix(trimmed, ">") {
+			s = trimmed
+			break
+		}
+		open := strings.LastIndex(trimmed, "<")
+		if open <= 0 {
+			s = trimmed
+			break
+		}
+		tag := trimmed[open+1 : len(trimmed)-1]
+		tag = strings.TrimPrefix(tag, "/")
+		if tag == "" || !isTagName(tag) || strings.ContainsAny(tag, "<> \t\n") {
+			s = trimmed
+			break
+		}
+		s = trimmed[:open]
+	}
+	return strings.TrimSpace(s)
+}
+
+func isTagName(tag string) bool {
+	for i, r := range tag {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_' || (i > 0 && r >= '0' && r <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return true
 }

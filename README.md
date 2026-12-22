@@ -23,7 +23,7 @@ vivat's position: **the CLI is the interface, and the local asset library is the
 
 The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
 
-> **Status: `0.1.1`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, MCP and WebUI are in. Deferred items (WebUI NLE, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
+> **Status: `0.2.0`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. Deferred items (WebUI NLE, streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
 
 ```bash
 vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite
@@ -90,6 +90,9 @@ The dashboard is a React app (Vite + TS, sources in `web/`, built to `internal/w
 - **Tasks** — live table + detail (stage, remote task id, quote/billing/variance, usage, error, result text, asset previews) with cancel / resume.
 - **Timeline** — preview, check, state, apply ops (with `expected_revision` and dry-run), snapshot, storyboard, export.
 - **Ops** — providers (add/edit/test/delete), settings (browser, storage/OSS, tools, model capabilities), plugins (list/remove), surfaces (resolved tool/model plane, remove), price packs, usage report (`GET /api/usage`), doctor. Secrets are write-only and blank inputs keep stored values.
+- **Agent** — the built-in media agent (`vivat agent`) in the browser: session sidebar (select to resume, clone, delete with confirm), prompt composer with auto-approve / max_steps / max_cost, per-step event trace (tool calls, usage, approvals), transcript with inline previews of generated assets and a per-entry fork action. Runs the same loop as the CLI (background runs: `POST /api/agent/run {background:true}` → `GET /api/agent/runs/<id>`, `POST .../cancel`); **interactive approvals** — without auto-approve a paid/write tool call pauses the run and shows an approval card (approve once / always allow for this run / reject with optional reason; a rejection is returned to the model). Sessions live under `$VIVAT_HOME/sessions` (`GET/DELETE /api/agent/sessions/<id>`, `POST .../clone`, `POST .../fork`). Non-streaming output.
+
+Notes: `vivat agent` records its text-step token usage on sessions (`vivat session show`), not in `vivat usage` (which sums job billing). `vivat agent --max-cost` relies on the same price-pack quote as `vivat gen`; without a matching price pack the injected cap makes generation tools refuse to run.
 
 **Developing the UI:** `make web-install` once, then run `vivat serve --no-auth --port 11435` and `make web-dev` (Vite on :5173 proxies `/api` to the daemon — HMR + React DevTools). `make web-build` rebuilds `internal/webui/dist` (commit it so `go build` and releases need no node). Offline API reference: `GET /api/tools` (schemas), `POST /api/tool/<name>`, `GET /api/models`, `/api/usage`, `/api/plugins`, `/api/surfaces`, `/api/prices`, `/api/voices`.
 

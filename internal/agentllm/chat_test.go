@@ -292,3 +292,77 @@ func TestWireBuilders(t *testing.T) {
 		t.Fatalf("gemini model turn = %#v", modelTurn)
 	}
 }
+
+func TestWireToolResultRoundtrip(t *testing.T) {
+	messages := []Message{
+		{Role: "system", Content: "sys"},
+		{Role: "user", Content: "go"},
+		{Role: "assistant", ToolCalls: []ToolCall{{ID: "c1", Name: "vivat_models", Arguments: `{"capability":"video"}`}}},
+		{Role: "tool", ToolCallID: "c1", Content: `{"count":1}`},
+	}
+	tools := []Tool{{Name: "vivat_models", Parameters: map[string]any{"type": "object"}}}
+	payloads := agentPayloads(messages, tools, "auto", 0)
+
+	// Claude: assistant tool_use block followed by a user tool_result block.
+	claude := payloads["claude"].(map[string]any)
+	cm, _ := claude["messages"].([]any)
+	if len(cm) != 3 {
+		t.Fatalf("claude messages = %#v", cm)
+	}
+	assistant, _ := cm[1].(map[string]any)
+	ablocks, _ := assistant["content"].([]any)
+	if len(ablocks) != 1 {
+		t.Fatalf("claude assistant blocks = %#v", ablocks)
+	}
+	use, _ := ablocks[0].(map[string]any)
+	if use["type"] != "tool_use" || use["id"] != "c1" || use["name"] != "vivat_models" {
+		t.Fatalf("claude tool_use = %#v", use)
+	}
+	user2, _ := cm[2].(map[string]any)
+	ublocks, _ := user2["content"].([]any)
+	if len(ublocks) != 1 {
+		t.Fatalf("claude tool_result blocks = %#v", ublocks)
+	}
+	res, _ := ublocks[0].(map[string]any)
+	if res["type"] != "tool_result" || res["tool_use_id"] != "c1" || res["content"] != `{"count":1}` {
+		t.Fatalf("claude tool_result = %#v", res)
+	}
+
+	// Responses: function_call item followed by function_call_output.
+	responses := payloads["responses"].(map[string]any)
+	input, _ := responses["input"].([]any)
+	sawCall, sawOutput := false, false
+	for _, raw := range input {
+		item, _ := raw.(map[string]any)
+		if item["type"] == "function_call" && item["call_id"] == "c1" && item["name"] == "vivat_models" {
+			sawCall = true
+		}
+		if item["type"] == "function_call_output" && item["call_id"] == "c1" && item["output"] == `{"count":1}` {
+			sawOutput = true
+		}
+	}
+	if !sawCall || !sawOutput {
+		t.Fatalf("responses input missing call/output: %#v", input)
+	}
+
+	// Gemini: model functionCall part then user functionResponse part named after the call.
+	gemini := payloads["gemini"].(map[string]any)
+	contents, _ := gemini["contents"].([]any)
+	var sawModelCall, sawFnResp bool
+	for _, raw := range contents {
+		item, _ := raw.(map[string]any)
+		parts, _ := item["parts"].([]any)
+		for _, pr := range parts {
+			part, _ := pr.(map[string]any)
+			if fc, ok := part["functionCall"].(map[string]any); ok && fc["name"] == "vivat_models" {
+				sawModelCall = item["role"] == "model"
+			}
+			if fr, ok := part["functionResponse"].(map[string]any); ok && fr["name"] == "vivat_models" && fr["id"] == "c1" {
+				sawFnResp = item["role"] == "user"
+			}
+		}
+	}
+	if !sawModelCall || !sawFnResp {
+		t.Fatalf("gemini contents missing call/response: %#v", contents)
+	}
+}

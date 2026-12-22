@@ -325,7 +325,7 @@ func ListSessions(home string) ([]SessionInfo, error) {
 	return out, nil
 }
 
-// RemoveSession deletes a session file.
+// RemoveSession deletes a session file and its scratchpad note (if any).
 func RemoveSession(home, id string) error {
 	if !ValidSessionID(id) {
 		return fmt.Errorf("session %q is not a valid handle (expected sess-…)", id)
@@ -333,6 +333,7 @@ func RemoveSession(home, id string) error {
 	if err := os.Remove(SessionPath(home, id)); err != nil {
 		return err
 	}
+	_ = os.Remove(filepath.Join(SessionsDir(home), id+".notes.md"))
 	return nil
 }
 

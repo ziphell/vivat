@@ -714,3 +714,19 @@ func TestLoopContextCompaction(t *testing.T) {
 		t.Fatalf("summary usage not counted: %#v", res.Usage)
 	}
 }
+
+func TestCleanReportSummary(t *testing.T) {
+	cases := map[string]string{
+		"done</summary>":   "done",
+		"  done  ":         "done",
+		"done</summary>\n": "done",
+		"a < b":            "a < b",
+		"1 < 2 and 3 > 2":  "1 < 2 and 3 > 2",
+		"summary text":     "summary text",
+	}
+	for in, want := range cases {
+		if got := cleanReportSummary(in); got != want {
+			t.Errorf("cleanReportSummary(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

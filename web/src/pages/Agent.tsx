@@ -64,6 +64,36 @@ interface RunResponse {
   events?: AgentEvent[];
 }
 
+interface PendingApproval {
+  id: string;
+  callId?: string;
+  tool: string;
+  action?: string;
+  kind?: string;
+  args?: Record<string, any>;
+  summary?: string;
+}
+
+interface RunDetail {
+  id: string;
+  session: string;
+  status: string; // running | waiting_approval | done | error | canceled
+  events?: AgentEvent[];
+  eventCount?: number;
+  pendingApproval?: PendingApproval | null;
+  result?: {
+    status: string;
+    text: string;
+    steps: number;
+    toolCalls: number;
+    provider?: string;
+    model?: string;
+    usage?: RunResponse['usage'];
+    reportStatus?: string;
+  } | null;
+  error?: string;
+}
+
 function entryBadge(e: AgentEntry) {
   if (e.type === 'interrupted') return <span className="badge warn">interrupted</span>;
   const cls = e.type === 'tool_result' ? (e.isError ? 'err' : '') : e.role === 'assistant' ? 'brand' : 'ok';
@@ -105,6 +135,11 @@ export function AgentPage() {
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [final, setFinal] = useState<RunResponse | null>(null);
   const [err, setErr] = useState('');
+  const [runId, setRunId] = useState('');
+  const [runStatus, setRunStatus] = useState('');
+  const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
+  const [approvalReason, setApprovalReason] = useState('');
+  const [deciding, setDeciding] = useState(false);
 
   const loadSessions = useCallback(() => {
     get('/api/agent/sessions')
@@ -138,6 +173,48 @@ export function AgentPage() {
     setErr('');
   };
 
+  const removeSession = async (s: SessionInfo) => {
+    if (!confirm('Delete session ' + s.id + '? This cannot be undone.')) return;
+    try {
+      await api('/api/agent/sessions/' + encodeURIComponent(s.id), { method: 'DELETE' });
+      push('deleted ' + s.id, 'ok');
+      if (sessionId === s.id) selectSession('');
+      loadSessions();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  const cloneSession = async (id: string) => {
+    try {
+      const r = await api('/api/agent/sessions/' + encodeURIComponent(id) + '/clone', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      push('cloned to ' + r.id, 'ok');
+      loadSessions();
+      selectSession(r.id);
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  const forkFromEntry = async (session: string, entryId: string) => {
+    try {
+      const r = await api('/api/agent/sessions/' + encodeURIComponent(session) + '/fork', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ entry: entryId }),
+      });
+      push('forked to ' + r.id, 'ok');
+      loadSessions();
+      selectSession(r.id);
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
   const run = async () => {
     const text = prompt.trim();
     if (!text) {
@@ -148,28 +225,119 @@ export function AgentPage() {
     setErr('');
     setEvents([]);
     setFinal(null);
+    setPendingApproval(null);
+    setApprovalReason('');
     try {
-      const body: Record<string, any> = { prompt: text, yes };
+      const body: Record<string, any> = { prompt: text, yes, background: true };
       if (sessionId) body.session = sessionId;
       if (maxSteps.trim()) body.max_steps = Number(maxSteps);
       if (maxCost.trim()) body.max_cost = Number(maxCost);
-      const r = (await api('/api/agent/run', {
+      const r = await api('/api/agent/run', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body),
-      })) as RunResponse;
-      setEvents(r.events || []);
-      setFinal(r);
+      });
+      setRunId(r.run);
+      setRunStatus('running');
       if (r.session && r.session !== sessionId) setSessionId(r.session);
       setPrompt('');
       loadSessions();
-      loadDetail(r.session);
-      if (r.status === 'interrupted') push('run interrupted', 'err');
     } catch (e) {
       setErr(errorText(e));
       push(errorText(e), 'err');
-    } finally {
       setBusy(false);
+    }
+  };
+
+  // Poll the background run until it finishes, showing events and approvals.
+  useEffect(() => {
+    if (!runId) return;
+    let stopped = false;
+    let timer: number | undefined;
+    const tick = async () => {
+      try {
+        const d = (await get('/api/agent/runs/' + encodeURIComponent(runId))) as RunDetail;
+        if (stopped) return;
+        setEvents(d.events || []);
+        setRunStatus(d.status);
+        setPendingApproval(d.pendingApproval || null);
+        if (d.status === 'done' || d.status === 'error' || d.status === 'canceled') {
+          setBusy(false);
+          setRunId('');
+          setRunStatus('');
+          setPendingApproval(null);
+          if (d.result) {
+            setFinal({
+              ok: true,
+              session: d.session,
+              status: d.result.status,
+              text: d.result.text,
+              steps: d.result.steps,
+              toolCalls: d.result.toolCalls,
+              reportStatus: d.result.reportStatus,
+              usage: d.result.usage,
+            });
+          }
+          if (d.error) {
+            setErr(d.error);
+            push(d.error, 'err');
+          } else if (d.status === 'canceled') {
+            push('run canceled', 'err');
+          } else if (d.result && d.result.status === 'ok') {
+            push('run finished', 'ok');
+          }
+          loadSessions();
+          loadDetail(d.session);
+          return;
+        }
+        timer = window.setTimeout(tick, 600);
+      } catch (e) {
+        if (!stopped) {
+          setErr(errorText(e));
+          push(errorText(e), 'err');
+          setBusy(false);
+          setRunId('');
+          setRunStatus('');
+        }
+      }
+    };
+    tick();
+    return () => {
+      stopped = true;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [runId, loadSessions, loadDetail, push]);
+
+  const decide = async (decision: 'approve' | 'always' | 'reject') => {
+    if (!runId || !pendingApproval) return;
+    setDeciding(true);
+    try {
+      const body: Record<string, any> = { decision };
+      if (approvalReason.trim()) body.reason = approvalReason.trim();
+      await api(
+        '/api/agent/runs/' + encodeURIComponent(runId) + '/approvals/' + encodeURIComponent(pendingApproval.id) + '/decision',
+        { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+      );
+      setPendingApproval(null);
+      setApprovalReason('');
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setDeciding(false);
+    }
+  };
+
+  const cancelRun = async () => {
+    if (!runId) return;
+    try {
+      await api('/api/agent/runs/' + encodeURIComponent(runId) + '/cancel', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      });
+      push('cancel requested', 'ok');
+    } catch (e) {
+      push(errorText(e), 'err');
     }
   };
 
@@ -192,12 +360,23 @@ export function AgentPage() {
             </div>
           )}
           {sessions.map((s) => (
-            <button key={s.id} className={'list-item' + (sessionId === s.id ? ' active' : '')} onClick={() => selectSession(s.id)}>
-              <span className="name">{s.title || s.id}</span>
+            <div
+              key={s.id}
+              className={'list-item' + (sessionId === s.id ? ' active' : '')}
+              style={{ cursor: 'pointer' }}
+              onClick={() => selectSession(s.id)}
+            >
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <span className="name">{s.title || s.id}</span>
+                <span className="row gap-sm" onClick={(ev) => ev.stopPropagation()}>
+                  <button className="sm ghost" title="clone session" onClick={() => cloneSession(s.id)}>⧉</button>
+                  <button className="sm ghost" title="delete session" onClick={() => removeSession(s)}>✕</button>
+                </span>
+              </div>
               <span className="meta">
                 {s.id} · {fmtTime(s.updatedAt)} · {s.entries} entries{s.model ? ' · ' + s.model : ''}
               </span>
-            </button>
+            </div>
           ))}
           {sessions.length === 0 && <div className="muted">No sessions yet.</div>}
         </div>
@@ -228,20 +407,74 @@ export function AgentPage() {
                 <input type="number" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="no cap" />
               </label>
               <button className="primary" style={{ marginTop: 18 }} disabled={busy} onClick={run}>
-                {busy ? 'running…' : 'Run'}
+                {runStatus === 'waiting_approval' ? 'waiting approval…' : busy ? 'running…' : 'Run'}
               </button>
+              {busy && (
+                <button className="sm danger" style={{ marginTop: 24 }} onClick={cancelRun}>cancel</button>
+              )}
             </div>
             <p className="muted" style={{ marginTop: 6 }}>
-              Same loop as <code>vivat agent</code>. Without auto-approve, paid/write tool calls are denied and the denial is returned to the model.
+              Same loop as <code>vivat agent</code>. Without auto-approve, paid/write tool calls pause the run for your approval below
+              (approve once / always for this run / reject — a rejection is returned to the model).
             </p>
           </div>
+
+          {pendingApproval && (
+            <div className="card" style={{ borderColor: 'var(--warn)', background: '#fdf6e7' }}>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <h3 style={{ margin: 0 }}>
+                  Approval needed{' '}
+                  <span className="badge warn">{pendingApproval.kind === 'spend' ? 'paid tool' : 'write tool'}</span>
+                </h3>
+                <span className="mono">
+                  {pendingApproval.tool}
+                  {pendingApproval.action ? ' · ' + pendingApproval.action : ''}
+                </span>
+              </div>
+              {pendingApproval.summary && <p style={{ margin: '6px 0' }}>{pendingApproval.summary}</p>}
+              <details open>
+                <summary>arguments</summary>
+                <pre className="json">{JSON.stringify(pendingApproval.args || {}, null, 2)}</pre>
+              </details>
+              <label className="field" style={{ marginTop: 8 }}>
+                <span className="lab">reason (optional, recorded in the trace)</span>
+                <input
+                  value={approvalReason}
+                  onChange={(e) => setApprovalReason(e.target.value)}
+                  placeholder="e.g. yes, this is the shot I want"
+                />
+              </label>
+              <div className="row" style={{ marginTop: 8 }}>
+                <button className="primary" disabled={deciding} onClick={() => decide('approve')}>
+                  Approve once
+                </button>
+                <button disabled={deciding} onClick={() => decide('always')}>
+                  Always allow (this run)
+                </button>
+                <button className="danger" disabled={deciding} onClick={() => decide('reject')}>
+                  Reject
+                </button>
+              </div>
+              <p className="muted" style={{ marginTop: 6 }}>
+                Approving runs the tool call and continues the run; rejecting returns “approval denied” to the model so it can adapt.
+                “Always” auto-approves the remaining paid/write calls in this run.
+              </p>
+            </div>
+          )}
 
           {err && <div className="card" style={{ color: 'var(--err)' }}>{err}</div>}
 
           {/* this run's events */}
           {(events.length > 0 || final) && (
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Run {final && <span className={'badge ' + (final.status === 'ok' ? 'ok' : 'warn')}>{final.status}</span>}</h3>
+              <h3 style={{ marginTop: 0 }}>
+                Run{' '}
+                {final ? (
+                  <span className={'badge ' + (final.status === 'ok' ? 'ok' : 'warn')}>{final.status}</span>
+                ) : runStatus ? (
+                  <span className={'badge ' + (runStatus === 'waiting_approval' ? 'warn' : '')}>{runStatus.replace('_', ' ')}</span>
+                ) : null}
+              </h3>
               {final?.text && <pre className="text">{final.text}</pre>}
               {final && (
                 <div className="muted" style={{ marginTop: 4 }}>
@@ -286,6 +519,13 @@ export function AgentPage() {
                       </div>
                     );
                   }
+                  if (ev.type === 'approval_resolved') {
+                    return (
+                      <div key={i} className="mono" style={{ fontSize: 12 }}>
+                        ✔ <b>{ev.name}</b> {ev.message}
+                      </div>
+                    );
+                  }
                   if (ev.type === 'approval_request') {
                     return (
                       <div key={i} className="badge warn">
@@ -325,7 +565,18 @@ export function AgentPage() {
                       <span className="row gap-sm">
                         {entryBadge(e)} <span className="mono muted">{e.id}</span>
                       </span>
-                      <span className="muted">{fmtTime(e.at)}</span>
+                      <span className="row gap-sm">
+                        <span className="muted">{fmtTime(e.at)}</span>
+                        {sessionId && e.type !== 'interrupted' && (
+                          <button
+                            className="sm ghost"
+                            title="fork a new session from this entry"
+                            onClick={() => forkFromEntry(sessionId, e.id)}
+                          >
+                            fork
+                          </button>
+                        )}
+                      </span>
                     </div>
                     {e.toolCalls && e.toolCalls.length > 0 && (
                       <div className="chips" style={{ marginTop: 6 }}>

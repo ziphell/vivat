@@ -42,7 +42,7 @@ Flags (may appear anywhere; --flag value or --flag=value; use -- to end flags):
   --provider <id>         text provider (default: models.defaults.text)
   --model <id>            text model id or <provider>/<model>
   --max-steps <n>         hard cap on model steps per prompt (default 30)
-  --max-cost <yuan>       run budget for paid tool calls (0 = no cap)
+  --max-cost <yuan>       run budget for paid tool calls (0 = no cap; generation needs a matching price pack)
   --timeout <dur>         overall timeout for the whole invocation, e.g. 10m
   --step-timeout <dur>    timeout for one model call (default 5m)
   --tool-timeout <dur>    timeout for one tool execution (default 30m)

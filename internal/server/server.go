@@ -11,6 +11,7 @@ import (
 	pathpkg "path"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/browser"
@@ -31,6 +32,10 @@ type Server struct {
 	mux     *http.ServeMux
 	token   string
 	surface string
+
+	// In-memory registry of background agent runs (WebUI interactive runs).
+	agentMu   sync.Mutex
+	agentRuns map[string]*agentRun
 }
 
 // New returns a server with all routes registered and no auth (historical
@@ -83,6 +88,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/agent/sessions", s.handleAgentSessions)
 	m.HandleFunc("/api/agent/sessions/", s.handleAgentSessionPath)
 	m.HandleFunc("/api/agent/run", s.handleAgentRun)
+	m.HandleFunc("/api/agent/runs/", s.handleAgentRunPath)
 	s.timelineRoutes()
 	m.HandleFunc("/", handleUI)
 }

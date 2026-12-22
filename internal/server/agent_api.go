@@ -2,8 +2,10 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/agent"
@@ -29,25 +31,81 @@ func (s *Server) handleAgentSessions(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "sessions": list})
 }
 
-// handleAgentSessionPath answers GET /api/agent/sessions/<id>.
+// handleAgentSessionPath routes the session lifecycle:
+//
+//	GET    /api/agent/sessions/<id>         detail (entries + active path)
+//	DELETE /api/agent/sessions/<id>         delete the session file (+ notes)
+//	POST   /api/agent/sessions/<id>/clone   duplicate the active path into a new session
+//	POST   /api/agent/sessions/<id>/fork    new session from the active path up to {entry}
 func (s *Server) handleAgentSessionPath(w http.ResponseWriter, r *http.Request) {
-	id := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/agent/sessions/"), "/")
-	if id == "" {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/agent/sessions/"), "/")
+	if rest == "" {
 		writeError(w, http.StatusBadRequest, "session id is required")
 		return
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusMethodNotAllowed, "GET required")
+	id := rest
+	action := ""
+	if before, after, found := strings.Cut(rest, "/"); found {
+		id = before
+		action = after
+	}
+	if !agent.ValidSessionID(id) {
+		writeError(w, http.StatusBadRequest, "invalid session id (expected sess-…)")
 		return
 	}
-	sess, err := agent.LoadSession(config.Home(), id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
+	home := config.Home()
+	notFoundOr := func(err error, fallback int) int {
+		if errors.Is(err, os.ErrNotExist) {
+			return http.StatusNotFound
+		}
+		return fallback
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"id": sess.ID, "path": sess.Path, "entries": sess.Entries, "activePath": sess.ActivePath(),
-	})
+	switch {
+	case action == "" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
+		sess, err := agent.LoadSession(home, id)
+		if err != nil {
+			writeError(w, notFoundOr(err, http.StatusNotFound), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"id": sess.ID, "path": sess.Path, "entries": sess.Entries, "activePath": sess.ActivePath(),
+		})
+	case action == "" && r.Method == http.MethodDelete:
+		if err := agent.RemoveSession(home, id); err != nil {
+			writeError(w, notFoundOr(err, http.StatusBadRequest), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": id})
+	case action == "clone" && r.Method == http.MethodPost:
+		cloned, err := agent.CloneSession(home, id)
+		if err != nil {
+			writeError(w, notFoundOr(err, http.StatusBadRequest), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "id": cloned.ID, "from": id, "entries": len(cloned.Entries), "path": cloned.Path,
+		})
+	case action == "fork" && r.Method == http.MethodPost:
+		var body struct {
+			Entry string `json:"entry"`
+		}
+		if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20)); rerr == nil && len(strings.TrimSpace(string(raw))) > 0 {
+			if err := json.Unmarshal(raw, &body); err != nil {
+				writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+				return
+			}
+		}
+		forked, err := agent.ForkSession(home, id, strings.TrimSpace(body.Entry))
+		if err != nil {
+			writeError(w, notFoundOr(err, http.StatusBadRequest), err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok": true, "id": forked.ID, "from": id, "entries": len(forked.Entries), "path": forked.Path,
+		})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "unsupported session operation (GET | DELETE | POST clone | POST fork)")
+	}
 }
 
 // handleAgentRun answers POST /api/agent/run: run one prompt turn through the
@@ -60,13 +118,14 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Session  string  `json:"session"`
-		Prompt   string  `json:"prompt"`
-		Yes      bool    `json:"yes"`
-		MaxSteps int     `json:"max_steps"`
-		MaxCost  float64 `json:"max_cost"`
-		Provider string  `json:"provider"`
-		Model    string  `json:"model"`
+		Session    string  `json:"session"`
+		Prompt     string  `json:"prompt"`
+		Yes        bool    `json:"yes"`
+		Background bool    `json:"background"`
+		MaxSteps   int     `json:"max_steps"`
+		MaxCost    float64 `json:"max_cost"`
+		Provider   string  `json:"provider"`
+		Model      string  `json:"model"`
 	}
 	if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20)); rerr != nil {
 		writeError(w, http.StatusBadRequest, "read body: "+rerr.Error())
@@ -98,14 +157,23 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	var events []agent.Event
 	opts := agent.Options{
 		Home: home, Session: sess,
 		ProviderID: body.Provider, Model: body.Model,
 		MaxSteps: body.MaxSteps, MaxCost: body.MaxCost,
-		Approver: agent.AutoApprover{Allow: body.Yes},
-		Emit:     func(ev agent.Event) { events = append(events, ev) },
 	}
+	if body.Background {
+		// Background run: returns immediately; approvals (unless yes=true) pause
+		// the run until POST /api/agent/runs/<id>/approvals/<id>/decision.
+		runHandle := s.startAgentRun(cfg, sess, opts, body.Yes, body.Prompt)
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok": true, "run": runHandle.id, "session": sess.ID, "status": "running",
+		})
+		return
+	}
+	var events []agent.Event
+	opts.Approver = agent.AutoApprover{Allow: body.Yes}
+	opts.Emit = func(ev agent.Event) { events = append(events, ev) }
 	run := func() (*agent.Result, error) {
 		return agent.Run(r.Context(), cfg, opts, body.Prompt)
 	}

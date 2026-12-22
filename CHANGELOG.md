@@ -1,5 +1,16 @@
-## Unreleased
+## 0.2.0 (2026-12-22)
 
+- WebUI Agent 交互式审批（后台 run 模型）：`POST /api/agent/run {background:true}` 返回 run id 并在后台执行；
+  `GET /api/agent/runs/<id>[?after=]`（状态 running|waiting_approval|done|error|canceled、增量事件、result、pendingApproval）、
+  `POST /api/agent/runs/<id>/cancel`、`POST /api/agent/runs/<id>/approvals/<approvalId>[/decision]`
+  `{decision: approve|always|reject, reason?}`（409 已决定/过期，always 自动批准本 run 剩余 spend/write，
+  reject 把 “approval denied” 回传模型）；事件新增 `approval_resolved`；`ApprovalRequest` 带 `CallID`；run 保留 1h 内存。
+  WebUI Agent 页改为后台轮询：运行状态徽标/取消按钮、Approval needed 卡片（paid/write 标注、工具与 action、摘要、JSON 参数、
+  可选理由输入、Approve once / Always allow (this run) / Reject）、approval_resolved 轨迹行；无 run 时保留同步 `yes` 行为。
+  测试：`TestAgentBackgroundRunApprovalApprove` / `...Reject` / `...AlwaysAndCancel`；浏览器冒烟通过（卡片→Approve once→完成）。
+- Agent 会话生命周期：服务端 `DELETE /api/agent/sessions/<id>`（同时清理 session 的 `.notes.md`）、
+  `POST /api/agent/sessions/<id>/clone`、`POST /api/agent/sessions/<id>/fork {entry}`；WebUI Agent 页会话侧栏
+  支持克隆/删除（带确认），transcript 每条条目可 fork 成新会话；`vivat session rm` 同步清理 notes。
 - 内置 agent 常规使用硬化：
   - 模型调用重试：429 / 5xx / 传输错误自动重试一次（退避 `modelRetryDelay`，`retry` 事件）；4xx 不重试。
   - 上下文压缩：下一步请求估算超过 `--context-budget`（默认 60000 tokens）时用模型把当前会话压成 summary entry

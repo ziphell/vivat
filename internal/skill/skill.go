@@ -316,6 +316,30 @@ the linked file — vivat never returns image or file bytes (no «image» blocks
 base64) over MCP. To look at a frame, open the linked path with your own image tool.
 Asset metadata/paths are available through «vivat_asset» (show / list / url); MCP exposes tools only (no resources surface).
 
+## Built-in agent («vivat agent»)
+
+vivat has a built-in media agent (CLI + WebUI Agent tab). It uses only vivat's own tools (surface/pack
+filtered), asks for approval before paid/write calls, honours a step cap and a run budget, and keeps its
+state as plain files under «$VIVAT_HOME»: «sessions/*.jsonl», «MEMORY.md», «USER.md», «skills/<name>/SKILL.md».
+
+«««bash
+vivat agent "生成一张海边落日图并告诉我 asset id"            # one-shot (quote multi-word prompts)
+vivat agent "用 vivat_models 列出模型" --json --max-steps 3  # NDJSON events + vivat.cli-agent@1 envelope
+vivat agent --session sess-… "继续"                         # resume a session (--resume = latest)
+vivat agent --resume                                        # interactive REPL in a terminal (/help lists slash commands)
+vivat agent --yes "…" --max-cost 0.5                        # auto-approve; --max-cost needs a matching price pack
+vivat session list | show <id> | tree <id> | fork <id> --entry <eid> | clone <id> | rm <id>
+vivat memory show | append "…" | edit --text "…" | clear [--user]
+vivat skill list | show <name> | new <name> [--description "…"]
+«««
+
+Notes: session entries record per-step token usage («vivat session show» prints tokens with
+«reported»/«estimated»); «vivat usage» sums job billing only (agent text steps are not included).
+Tool policy classes: read/local run automatically, write/spend require confirmation («--yes» in
+non-interactive runs; the WebUI pauses the run and shows an approve-once / always-for-this-run /
+reject card). No external MCP client or shell tool is available to the built-in agent.
+«vivat agent --help» lists all flags (multi-line prompts: pipe on stdin or end a REPL line with «\»).
+
 ## Progressive disclosure
 
 - L0 (cheap): «vivat models list --json», «vivat tools ls --json».

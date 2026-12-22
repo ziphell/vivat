@@ -20,6 +20,8 @@ jobs:
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
       - name: vet
         run: go vet ./...
+      - name: browser
+        run: google-chrome --version || chromium --version || microsoft-edge --version || true
       - name: test
         run: go test ./...
 

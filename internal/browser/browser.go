@@ -125,7 +125,9 @@ func systemCandidates() []string {
 		}
 	default:
 		var out []string
-		for _, name := range []string{"microsoft-edge", "microsoft-edge-stable", "google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "brave-browser"} {
+		// Prefer Chrome / Chromium on Linux: some Edge installs (e.g. CI images)
+		// are present on PATH but fail to expose a DevTools endpoint.
+		for _, name := range []string{"google-chrome-stable", "google-chrome", "chromium", "chromium-browser", "chrome", "microsoft-edge-stable", "microsoft-edge", "brave-browser"} {
 			if p, err := exec.LookPath(name); err == nil {
 				out = append(out, p)
 			}

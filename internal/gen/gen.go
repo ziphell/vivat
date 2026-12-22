@@ -394,8 +394,20 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	if err != nil {
 		return fail(err)
 	}
+	md := adapter.Metadata()
 	if !req.DryRun {
-		job.Protocol = adapter.Metadata().ID
+		job.Protocol = md.ID
+		// Protocols that dedupe create on a host idempotency key always need
+		// one; derive a stable per-job key when the caller did not supply one
+		// so safe create retries and duplicate-submit protection work.
+		if md.IdempotentCreate && strings.TrimSpace(job.IdempotencyKey) == "" {
+			key := "vivat-" + job.ID
+			job.IdempotencyKey = key
+			if req.Extra == nil {
+				req.Extra = map[string]any{}
+			}
+			req.Extra["idempotencyKey"] = key
+		}
 		_ = jobStore.Save(job)
 	}
 	baseURL := strings.TrimSpace(p.BaseURL)
@@ -428,7 +440,6 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	// third-party gateway that lacks the upstream's Files API is pinned to url
 	// or inline. Every reference is annotated with its resolved transport so
 	// host.uploadMedia only runs the native upload for "upload" references.
-	md := adapter.Metadata()
 	transports := make(map[string]string, len(protocol.MediaKinds))
 	for _, kind := range protocol.MediaKinds {
 		decision, derr := protocol.ResolveMediaTransport(p.Transport, md, kind)

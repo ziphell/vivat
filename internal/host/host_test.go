@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -210,5 +211,141 @@ func TestMaskURL(t *testing.T) {
 	masked := MaskURL("https://example.test/a/b?X-Signature=secret&Expires=1")
 	if strings.Contains(masked, "secret") {
 		t.Fatalf("masked = %q", masked)
+	}
+}
+
+const idempotentManifest = `{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "fake-idem",
+  "name": "Fake Idem",
+  "version": "1.0.0",
+  "contributes": {
+    "providers": [{
+      "id": "fake-idem",
+      "label": "Fake Idem",
+      "capabilities": ["image"],
+      "scopes": ["user.custom-channel"],
+      "baseUrl": "https://example.invalid",
+      "idempotentCreate": true,
+      "auth": {"type": "bearer", "field": "apiKey"},
+      "parameters": [
+        {"name": "model", "type": "string", "required": true, "mapping": "model", "description": "model"},
+        {"name": "prompt", "type": "string", "required": true, "mapping": "prompt", "description": "prompt"}
+      ],
+      "create": {"method": "POST", "path": "/v1/jobs", "contentType": "application/json",
+        "headers": {"Idempotency-Key": {"$ref": "request.extra.idempotencyKey"}},
+        "body": {"model": {"$ref": "request.model"}, "prompt": {"$ref": "request.prompt"}}},
+      "poll": {"method": "GET", "path": "/v1/jobs/{{taskId}}"},
+      "response": {
+        "taskIdPaths": ["task_id"],
+        "statusPaths": ["status"],
+        "images": {"$map": {"from": {"$ref": "response.images"}, "as": "item", "in": {"url": {"$ref": "item.url"}}}}
+      }
+    }]
+  }
+}`
+
+func idempotentAdapter(t *testing.T) protocol.Adapter {
+	t.Helper()
+	adapters, err := protocol.LoadInstalledProviders([]byte(idempotentManifest), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !adapters[0].Metadata().IdempotentCreate {
+		t.Fatal("manifest did not set IdempotentCreate")
+	}
+	return adapters[0]
+}
+
+func TestIdempotentCreateRetriesTransientErrors(t *testing.T) {
+	oldDelay := idempotentCreateRetryDelay
+	idempotentCreateRetryDelay = func(int, http.Header) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { idempotentCreateRetryDelay = oldDelay })
+
+	var attempts int32
+	var mu sync.Mutex
+	var keys []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		n := atomic.AddInt32(&attempts, 1)
+		mu.Lock()
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		mu.Unlock()
+		switch n {
+		case 1:
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"message":"busy"}}`))
+		case 2:
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"error":{"message":"slow down"}}`))
+		default:
+			_, _ = w.Write([]byte(`{"task_id":"t-1","status":"succeeded","images":[{"url":"data:image/png;base64,iVBORw0KGgo="}]}`))
+		}
+	}))
+	defer srv.Close()
+
+	h := New()
+	outcome, err := h.Execute(context.Background(),
+		Provider{ID: "fake-idem", ProtocolID: "fake-idem", BaseURL: srv.URL, APIKey: "k"},
+		idempotentAdapter(t),
+		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "m", Prompt: "p", Extra: map[string]any{"idempotencyKey": "fixed-key-1"}},
+		Options{PollInterval: 5 * time.Millisecond, PollMax: 10 * time.Millisecond, Timeout: 5 * time.Second},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(&attempts); got != 3 {
+		t.Fatalf("create attempts = %d, want 3", got)
+	}
+	mu.Lock()
+	for i, k := range keys {
+		if k != "fixed-key-1" {
+			t.Fatalf("attempt %d Idempotency-Key = %q, want fixed-key-1", i+1, k)
+		}
+	}
+	mu.Unlock()
+	if outcome.Status != protocol.StatusSucceeded || outcome.Result == nil || len(outcome.Result.Images) != 1 {
+		t.Fatalf("outcome = %+v", outcome)
+	}
+}
+
+func TestIdempotentCreateNoRetryOn4xxOrMissingKey(t *testing.T) {
+	oldDelay := idempotentCreateRetryDelay
+	idempotentCreateRetryDelay = func(int, http.Header) time.Duration { return time.Millisecond }
+	t.Cleanup(func() { idempotentCreateRetryDelay = oldDelay })
+
+	var attempts int32
+	var status int32 = http.StatusBadRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&attempts, 1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(int(atomic.LoadInt32(&status)))
+		_, _ = w.Write([]byte(`{"error":{"message":"bad prompt"}}`))
+	}))
+	defer srv.Close()
+	adapter := idempotentAdapter(t)
+	h := New()
+
+	// 400 with a key: not retried.
+	_, err := h.Execute(context.Background(),
+		Provider{ID: "fake-idem", ProtocolID: "fake-idem", BaseURL: srv.URL, APIKey: "k"},
+		adapter,
+		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "m", Prompt: "p", Extra: map[string]any{"idempotencyKey": "fixed-key-1"}},
+		Options{Timeout: 2 * time.Second},
+	)
+	if err == nil || !strings.Contains(err.Error(), "400") || atomic.LoadInt32(&attempts) != 1 {
+		t.Fatalf("400 err=%v attempts=%d", err, attempts)
+	}
+	// 503 without a key: not retried (cannot dedupe upstream).
+	atomic.StoreInt32(&attempts, 0)
+	atomic.StoreInt32(&status, http.StatusServiceUnavailable)
+	_, err = h.Execute(context.Background(),
+		Provider{ID: "fake-idem", ProtocolID: "fake-idem", BaseURL: srv.URL, APIKey: "k"},
+		adapter,
+		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "m", Prompt: "p"},
+		Options{Timeout: 2 * time.Second},
+	)
+	if err == nil || !strings.Contains(err.Error(), "503") || atomic.LoadInt32(&attempts) != 1 {
+		t.Fatalf("no-key err=%v attempts=%d", err, attempts)
 	}
 }

@@ -1,3 +1,13 @@
+## Unreleased
+
+- 本地幂等账本：`vivat gen --idempotency-key <key|auto>` / MCP `vivat_generate idempotency_key` 现在也在本地识别——
+  相同 key + 相同请求且已有 job（running/succeeded）时直接复用该 job，不新建任务也不调用上游（CLI/MCP 输出 `replayed: true`）；
+  相同 key + 不同请求报幂等冲突（`ErrIdempotencyConflict`）；失败/取消/中断的 job 允许用同 key 重试。
+  账本在 `$VIVAT_HOME/idempotency/`（TTL 7 天），占位 job 先于账本写入以避免并发竞态。
+- 幂等 create 自动重试：清单声明 `idempotentCreate` 的协议（`seedance-mini1`、`coolhs-wan3-relay`）在 create 携带幂等键时，
+  对 429 / 5xx / 传输错误最多重试 3 次（优先遵循 `Retry-After`，其它 4xx 不重试）；未显式传 key 时自动派生 `vivat-<job id>` 作为该 job 的幂等键。
+- 对象存储默认 `pathPrefix` 从遗留的 `open-ai-canvas` 改为 `vivat`，由 `storage.NormalizeSettings` 统一提供默认值。
+
 ## 0.1.3 (2026-12-22)
 
 - 修复 WAV 素材 MIME 归一：Go `http.DetectContentType` 对 `RIFF/WAVE` 返回 `audio/wave`（WHATWG 嗅探表），此前被原样透传，

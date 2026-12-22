@@ -11,6 +11,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -215,7 +217,7 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 	if err != nil {
 		return nil, err
 	}
-	body, _, _, err := h.do(ctx, p, spec)
+	body, err := h.createRequest(ctx, p, adapter, request, spec, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +260,119 @@ func (h *Host) Execute(ctx context.Context, p Provider, adapter protocol.Adapter
 		opts.Progress("submitted")
 	}
 	return h.pollCreated(ctx, p, adapter, request, taskID, created.ResultID, opts)
+}
+
+const idempotentCreateAttempts = 3
+
+// idempotentCreateRetryDelay returns the wait before retrying an idempotent
+// create. A variable so tests can shorten the backoff.
+var idempotentCreateRetryDelay = func(attempt int, header http.Header) time.Duration {
+	if d := retryAfterDuration(header); d > 0 {
+		return d
+	}
+	return time.Duration(attempt) * 10 * time.Second
+}
+
+func hostIdempotencyKey(request protocol.GenerationRequest) string {
+	if request.Extra == nil {
+		return ""
+	}
+	if s, ok := request.Extra["idempotencyKey"].(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
+}
+
+// createRequest sends the create spec. Only protocols that declare
+// idempotentCreate (upstream dedupes on the host idempotency key) and carry a
+// non-empty key are retried: 429 / 5xx and transport errors retry up to
+// idempotentCreateAttempts; other 4xx responses are not retried.
+func (h *Host) createRequest(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, spec protocol.RequestSpec, opts Options) ([]byte, error) {
+	attempts := 1
+	if adapter.Metadata().IdempotentCreate && hostIdempotencyKey(request) != "" {
+		attempts = idempotentCreateAttempts
+	}
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		body, header, _, err := h.do(ctx, p, spec)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if attempt == attempts || !retryableIdempotentCreate(err) || ctx.Err() != nil {
+			return nil, err
+		}
+		if opts.Progress != nil {
+			opts.Progress(fmt.Sprintf("retrying create (%d/%d)", attempt+1, attempts))
+		}
+		wait := idempotentCreateRetryDelay(attempt, header)
+		if deadline, ok := ctx.Deadline(); ok {
+			if remaining := time.Until(deadline); remaining < wait {
+				wait = remaining
+			}
+		}
+		if wait <= 0 {
+			wait = time.Millisecond
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, errors.Join(lastErr, ctx.Err())
+		case <-timer.C:
+		}
+	}
+	return nil, lastErr
+}
+
+func retryableIdempotentCreate(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode == http.StatusTooManyRequests || httpErr.StatusCode >= 500
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	return errors.Is(err, io.ErrUnexpectedEOF)
+}
+
+func retryAfterDuration(header http.Header) time.Duration {
+	if header == nil {
+		return 0
+	}
+	value := strings.TrimSpace(header.Get("Retry-After"))
+	if value == "" {
+		return 0
+	}
+	if secs, err := strconv.Atoi(value); err == nil {
+		if secs <= 0 {
+			return 0
+		}
+		if secs > 300 {
+			secs = 300
+		}
+		return time.Duration(secs) * time.Second
+	}
+	if t, err := http.ParseTime(value); err == nil {
+		if d := time.Until(t); d > 0 {
+			if d > 5*time.Minute {
+				d = 5 * time.Minute
+			}
+			return d
+		}
+	}
+	return 0
 }
 
 // pollCreated is the shared poll loop of Execute and Resume.

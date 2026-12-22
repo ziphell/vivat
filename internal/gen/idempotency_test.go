@@ -1,8 +1,12 @@
 package gen
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/config"
@@ -116,5 +120,40 @@ func TestReserveIdempotencyStaleRecordAndNoKey(t *testing.T) {
 	res2, err := ReserveIdempotency(&req2)
 	if err != nil || res2 == nil || res2.Replayed || res2.JobID == res.JobID {
 		t.Fatalf("stale replacement = %+v, err %v", res2, err)
+	}
+}
+
+func TestRunGeneratesIdempotencyKeyForIdempotentCreateProtocol(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var gotKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/videos" {
+			mu.Lock()
+			gotKey = r.Header.Get("Idempotency-Key")
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"bad"}}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"sm": {Protocol: "seedance-mini1", APIKey: "k", BaseURL: srv.URL, Models: []string{"seedance-mini1"}},
+	}}
+	res, err := Run(context.Background(), cfg, Request{Capability: protocol.CapabilityVideo, ProviderID: "sm", Model: "seedance-mini1", Prompt: "x"})
+	if err == nil {
+		t.Fatal("expected 400 error")
+	}
+	mu.Lock()
+	key := gotKey
+	mu.Unlock()
+	if key == "" || !strings.HasPrefix(key, "vivat-job_") {
+		t.Fatalf("Idempotency-Key sent = %q, want vivat-job_*", key)
+	}
+	if res == nil || res.Job == nil || res.Job.IdempotencyKey != key {
+		t.Fatalf("job = %+v, want IdempotencyKey %q", res, key)
 	}
 }

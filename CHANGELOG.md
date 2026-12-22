@@ -1,3 +1,11 @@
+## 0.1.3 (2026-12-22)
+
+- 修复 WAV 素材 MIME 归一：Go `http.DetectContentType` 对 `RIFF/WAVE` 返回 `audio/wave`（WHATWG 嗅探表），此前被原样透传，
+  导致 `input_audio.format` 被 omitEmpty、内联 Data URI 写成 `data:audio/wave`、扩展名映射落空/`.bin`。
+  `assets.GuessMime`（声明值与嗅探结果）与 `ExtForMime` 现在把 `audio/wave`、`audio/vnd.wave`、`audio/x-wave`、`audio/x-pn-wav`
+  归一为 `audio/wav`；`manifestTextMediaFormat`、内联媒体 MIME 白名单、CLI `gen` 与 `materialize` 扩展名映射兼容 `audio/wave`，
+  兜底旧库中已存成 `audio/wave` 的素材。
+
 ## 0.1.2 (2026-12-22)
 
 - timeline 字体解析支持系统已装字体：新增 `internal/timeline/system_fonts.go`（Windows 注册表 / macOS NSFontManager / Linux fc-list 探测），商用安全字体目录里的字体可从工程 `fonts/<id>.ttf|otf` 或本机已装同名字体解析；`fonts` 命令/动作（带 path）报告 `installed`/`systemInstalled`/`installedFamily`/`available`；缺工程字体文件但系统已装时 `check`/字体策略放行（工程字体文件缺字仍是错误）；`RenderOverlays` 输出 catalog family + aliases 的 CSS font-family 栈，timeline-runtime 同步；skill 与工具描述更新。

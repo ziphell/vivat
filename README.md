@@ -23,7 +23,7 @@ vivat's position: **the CLI is the interface, and the local asset library is the
 
 The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
 
-> **Status: `0.1.2`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. Deferred items (WebUI NLE, streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
+> **Status: `0.1.3`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. Deferred items (WebUI NLE, streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
 
 ```bash
 vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite

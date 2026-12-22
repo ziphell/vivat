@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, get, post, put } from '../api';
+import { ApiError, get, post, put, type Asset } from '../api';
+import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
 import { AgentSidebar } from '../nle/AgentSidebar';
@@ -10,6 +11,14 @@ import type { ProjectContext, ProjectInfo, ProjectTimelineInfo } from './types.t
 import './project.css';
 
 type DialogMode = 'new' | 'duplicate' | 'rename';
+
+interface ExportResultRow {
+  timelineId: string;
+  title: string;
+  ok: boolean;
+  result?: { asset?: Asset; bytes?: number; duration?: number; mime?: string };
+  error?: string;
+}
 
 const enc = (value: string) => encodeURIComponent(value);
 
@@ -32,6 +41,14 @@ export default function ProjectsPage() {
   const [dialogId, setDialogId] = useState('');
   const [dialogTitle, setDialogTitle] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportIds, setExportIds] = useState<string[]>([]);
+  const [exportContainer, setExportContainer] = useState('mp4');
+  const [exportPreset, setExportPreset] = useState('project');
+  const [exportQuality, setExportQuality] = useState('');
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportProgress, setExportProgress] = useState('');
+  const [exportResults, setExportResults] = useState<ExportResultRow[]>([]);
   const editorRef = useRef<TimelineEditorHandle | null>(null);
   const autoOpenedRef = useRef(false);
   const fallbackPlayhead = useMemo(() => createPlayheadStore(0), []);
@@ -294,6 +311,56 @@ export default function ProjectsPage() {
     }
   };
 
+  const openExportDialog = () => {
+    if (!project || !activeTimeline) return;
+    setExportIds([activeTimeline.id]);
+    setExportContainer('mp4');
+    setExportPreset('project');
+    setExportQuality('');
+    setExportResults([]);
+    setExportProgress('');
+    setExportOpen(true);
+  };
+
+  const toggleExportId = (id: string) => {
+    setExportIds((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]);
+  };
+
+  const submitExport = async () => {
+    if (!project) return;
+    const selected = project.timelines.filter((tl) => exportIds.includes(tl.id));
+    if (selected.length === 0) {
+      push('至少勾选一条时间线', 'err');
+      return;
+    }
+    setExportBusy(true);
+    setExportResults([]);
+    const rows: ExportResultRow[] = [];
+    for (let i = 0; i < selected.length; i += 1) {
+      const tl = selected[i];
+      setExportProgress(`正在导出 ${tl.title}（${i + 1}/${selected.length}）…`);
+      try {
+        const result = await post<{ asset?: Asset; bytes?: number; duration?: number; mime?: string }>(
+          '/api/timeline/export',
+          {
+            path: tl.path,
+            container: exportContainer,
+            preset: exportPreset,
+            ...(exportQuality ? { quality: exportQuality } : {}),
+          },
+        );
+        rows.push({ timelineId: tl.id, title: tl.title, ok: true, result });
+      } catch (e) {
+        rows.push({ timelineId: tl.id, title: tl.title, ok: false, error: errorText(e) });
+      }
+      setExportResults([...rows]);
+    }
+    setExportBusy(false);
+    setExportProgress('');
+    const okCount = rows.filter((row) => row.ok).length;
+    push(`导出完成：${okCount}/${selected.length} 条成功`, okCount === selected.length ? 'ok' : 'err');
+  };
+
   const handleProjectRenamed = useCallback(() => {
     void refreshProject();
   }, [refreshProject]);
@@ -374,6 +441,7 @@ export default function ProjectsPage() {
               </div>
               <div className="project-actions">
                 <button type="button" className="sm primary" onClick={() => openDialog('new')}>+ 新建时间线</button>
+                <button type="button" className="sm" onClick={openExportDialog}>导出…</button>
                 <button type="button" className="sm" onClick={() => openDialog('duplicate')}>复制为…</button>
                 <button type="button" className="sm" onClick={() => openDialog('rename')}>重命名</button>
                 {activeTimeline.id !== project.defaultTimeline && (
@@ -435,6 +503,104 @@ export default function ProjectsPage() {
                 playheadStore={contextForActive?.playheadStore ?? fallbackPlayhead}
                 onTimelineChanged={handleAgentTimelineChanged}
               />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {exportOpen && project && (
+        <div className="nle-modal-backdrop" onPointerDown={() => !exportBusy && setExportOpen(false)}>
+          <div className="nle-modal card project-export-modal" onPointerDown={(e) => e.stopPropagation()}>
+            <h3 style={{ marginTop: 0 }}>导出时间线（点名导出）</h3>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              勾选要导出的时间线（按名称 / id），一次可导出多条，结果会存入本地资产库。
+            </div>
+            <div className="project-export-list">
+              {project.timelines.map((tl) => (
+                <label key={tl.id} className="project-export-row">
+                  <input
+                    type="checkbox"
+                    checked={exportIds.includes(tl.id)}
+                    disabled={exportBusy}
+                    onChange={() => toggleExportId(tl.id)}
+                  />
+                  <span className="project-export-name">
+                    <strong>{tl.title}</strong>
+                    <code>{tl.id}</code>
+                  </span>
+                  <span className="muted">rev {tl.revision}</span>
+                </label>
+              ))}
+            </div>
+            <div className="row" style={{ marginTop: 6 }}>
+              <button
+                type="button"
+                className="sm ghost"
+                disabled={exportBusy}
+                onClick={() => setExportIds(exportIds.length === project.timelines.length ? [] : project.timelines.map((tl) => tl.id))}
+              >
+                {exportIds.length === project.timelines.length ? '取消全选' : '全选'}
+              </button>
+              <span className="muted" style={{ fontSize: 12 }}>已选 {exportIds.length} 条</span>
+            </div>
+            <div className="projects-path-row" style={{ marginTop: 10 }}>
+              <label className="field">
+                <span className="lab">容器</span>
+                <select value={exportContainer} disabled={exportBusy} onChange={(e) => setExportContainer(e.target.value)}>
+                  <option value="mp4">mp4</option>
+                  <option value="webm">webm</option>
+                  <option value="mp3">mp3</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="lab">预设</span>
+                <select value={exportPreset} disabled={exportBusy} onChange={(e) => setExportPreset(e.target.value)}>
+                  <option value="project">project</option>
+                  <option value="vertical">vertical</option>
+                  <option value="vertical-lite">vertical-lite</option>
+                  <option value="square">square</option>
+                  <option value="landscape">landscape</option>
+                </select>
+              </label>
+              <label className="field">
+                <span className="lab">画质</span>
+                <select value={exportQuality} disabled={exportBusy} onChange={(e) => setExportQuality(e.target.value)}>
+                  <option value="">默认</option>
+                  <option value="low">low</option>
+                  <option value="medium">medium</option>
+                  <option value="high">high</option>
+                  <option value="very-high">very-high</option>
+                </select>
+              </label>
+            </div>
+            {exportProgress && <div className="nle-banner info" style={{ marginTop: 10 }}>{exportProgress}</div>}
+            {exportResults.length > 0 && (
+              <div className="project-export-results">
+                {exportResults.map((row) => (
+                  <div key={row.timelineId} className={`project-export-result ${row.ok ? 'ok' : 'err'}`}>
+                    <div className="row" style={{ justifyContent: 'space-between' }}>
+                      <strong>{row.title} <code>{row.timelineId}</code></strong>
+                      <span className={`badge ${row.ok ? 'ok' : 'err'}`}>{row.ok ? '完成' : '失败'}</span>
+                    </div>
+                    {row.ok && row.result?.asset && (
+                      <>
+                        <div className="muted" style={{ fontSize: 11 }}>
+                          {row.result.mime} · {row.result.bytes ?? row.result.asset.size} bytes
+                          {typeof row.result.duration === 'number' ? ` · ${row.result.duration.toFixed(2)}s` : ''} · {row.result.asset.id}
+                        </div>
+                        <MediaPreview asset={row.result.asset} />
+                      </>
+                    )}
+                    {!row.ok && <div className="nle-banner err">{row.error}</div>}
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+              <button type="button" onClick={() => setExportOpen(false)} disabled={exportBusy}>关闭</button>
+              <button type="button" className="primary" disabled={exportBusy || exportIds.length === 0} onClick={() => void submitExport()}>
+                {exportBusy ? '导出中…' : `导出选中（${exportIds.length}）`}
+              </button>
             </div>
           </div>
         </div>

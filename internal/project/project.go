@@ -437,6 +437,105 @@ func ResolveTimeline(rootArg, id string) (*TimelineRef, error) {
 	return p.Timeline(id)
 }
 
+// TimelineByName resolves a timeline by its stable id, or by an exact title
+// (case-insensitive) when no id matches. Ambiguous titles are refused with the
+// matching ids listed.
+func (p *Project) TimelineByName(name string) (*TimelineRef, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: timeline name is required", ErrInvalid)
+	}
+	if i := entryIndex(&p.Manifest, name); i >= 0 {
+		return p.Timeline(p.Manifest.Timelines[i].ID)
+	}
+	if lower := strings.ToLower(name); lower != name {
+		if i := entryIndex(&p.Manifest, lower); i >= 0 {
+			return p.Timeline(p.Manifest.Timelines[i].ID)
+		}
+	}
+	matches := make([]TimelineEntry, 0, 1)
+	for _, e := range p.Manifest.Timelines {
+		if strings.EqualFold(strings.TrimSpace(e.Title), name) {
+			matches = append(matches, e)
+		}
+	}
+	if len(matches) == 1 {
+		return p.Timeline(matches[0].ID)
+	}
+	if len(matches) > 1 {
+		ids := make([]string, 0, len(matches))
+		for _, e := range matches {
+			ids = append(ids, e.ID)
+		}
+		return nil, fmt.Errorf("%w: timeline title %q matches several timelines (%s); use a timeline id", ErrInvalid, name, strings.Join(ids, ", "))
+	}
+	available := make([]string, 0, len(p.Manifest.Timelines))
+	for _, e := range p.Manifest.Timelines {
+		available = append(available, e.ID)
+	}
+	return nil, fmt.Errorf("%w: timeline %q is not in project %s (available: %s)", ErrNotFound, name, p.Root, strings.Join(available, ", "))
+}
+
+// ResolveNamedTimeline resolves a project path plus a timeline id or exact
+// title to the canonical timeline reference.
+func ResolveNamedTimeline(rootArg, name string) (*TimelineRef, error) {
+	p, err := Load(rootArg)
+	if err != nil {
+		return nil, err
+	}
+	return p.TimelineByName(name)
+}
+
+// ResolveNamedTimelines resolves a list of ids/titles, or every timeline when
+// all is true. Selected references preserve the caller's order and are
+// de-duplicated; all timelines follow manifest order.
+func ResolveNamedTimelines(rootArg string, names []string, all bool) ([]TimelineRef, []string, error) {
+	p, err := Load(rootArg)
+	if err != nil {
+		return nil, nil, err
+	}
+	out := make([]TimelineRef, 0, len(p.Manifest.Timelines))
+	if all {
+		entries := append([]TimelineEntry(nil), p.Manifest.Timelines...)
+		sort.SliceStable(entries, func(i, j int) bool { return entries[i].Order < entries[j].Order })
+		seen := map[string]bool{}
+		for _, e := range entries {
+			if seen[e.ID] {
+				continue
+			}
+			seen[e.ID] = true
+			ref, rerr := p.Timeline(e.ID)
+			if rerr != nil {
+				return nil, nil, rerr
+			}
+			out = append(out, *ref)
+		}
+		return out, nil, nil
+	}
+	seen := map[string]bool{}
+	warnings := make([]string, 0)
+	for _, raw := range names {
+		name := strings.TrimSpace(raw)
+		if name == "" {
+			continue
+		}
+		ref, rerr := p.TimelineByName(name)
+		if rerr != nil {
+			return nil, nil, rerr
+		}
+		if seen[ref.Entry.ID] {
+			warnings = append(warnings, fmt.Sprintf("timeline %q was named more than once; exporting once", ref.Entry.ID))
+			continue
+		}
+		seen[ref.Entry.ID] = true
+		out = append(out, *ref)
+	}
+	if len(out) == 0 {
+		return nil, nil, fmt.Errorf("%w: name at least one timeline id or title, or pass all", ErrInvalid)
+	}
+	return out, warnings, nil
+}
+
 func timelineInfo(p *Project, e TimelineEntry) TimelineInfo {
 	info := TimelineInfo{ID: e.ID, Title: e.Title}
 	src, err := p.entrySource(e)

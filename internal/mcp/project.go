@@ -15,7 +15,7 @@ func projectArg(args map[string]any) string {
 	return argString(args, "path")
 }
 
-func handleProject(_ context.Context, args map[string]any) (string, bool) {
+func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
 	fail := func(msg string) (string, bool) {
 		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": false, "error": msg}), true
@@ -112,8 +112,10 @@ func handleProject(_ context.Context, args map[string]any) (string, bool) {
 			return fail(err.Error())
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
+	case "export":
+		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (state|init|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default)", action))
+		return fail(fmt.Sprintf("unknown action %q (state|init|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
 	}
 }
 

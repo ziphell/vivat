@@ -41,3 +41,15 @@
 .nle-modal-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(15, 15, 20, 0.35); display: flex; align-items: center; justify-content: center; padding: 20px; }
 .nle-modal { width: min(440px, 100%); padding: 16px; box-shadow: 0 18px 50px rgba(0,0,0,0.22); }
 .projects-standalone { display: flex; flex-direction: column; gap: 10px; }
+
+.project-export-modal { width: min(640px, 100%); max-height: 82vh; overflow: auto; }
+.project-export-list { display: grid; gap: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px; }
+.project-export-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
+.project-export-row:hover { background: var(--surface); }
+.project-export-name { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; }
+.project-export-name code { font-size: 10px; color: var(--muted); }
+.project-export-results { display: grid; gap: 8px; margin-top: 10px; }
+.project-export-result { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 6px; }
+.project-export-result.ok { border-color: #b7dfc8; }
+.project-export-result.err { border-color: #f1bdbb; }
+.project-export-result .media-stage { max-height: 220px; }

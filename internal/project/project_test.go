@@ -173,3 +173,54 @@ func TestResolveRootAcceptsManifestPath(t *testing.T) {
 		t.Fatalf("source = %s", ref.SourcePath)
 	}
 }
+
+func TestResolveNamedTimelines(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "series")
+	if _, err := Init(root, "Series", CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CreateTimeline(root, "vertical", "竖版 9:16", CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DuplicateTimeline(root, "main", "ep01", "第 1 集"); err != nil {
+		t.Fatal(err)
+	}
+	// by id, by title (case-insensitive), and both at once
+	refs, warnings, err := ResolveNamedTimelines(root, []string{"main", "竖版 9:16", "EP01"}, false)
+	if err != nil || len(warnings) != 0 || len(refs) != 3 {
+		t.Fatalf("refs=%v warnings=%v err=%v", refs, warnings, err)
+	}
+	if refs[1].Entry.ID != "vertical" || filepath.Base(refs[1].Dir) != "vertical" {
+		t.Fatalf("title lookup ref = %+v", refs[1])
+	}
+	// duplicates dedupe with warning
+	refs, warnings, err = ResolveNamedTimelines(root, []string{"main", "Main", "MAIN"}, false)
+	if err != nil || len(refs) != 1 || len(warnings) == 0 {
+		t.Fatalf("dedupe refs=%v warnings=%v err=%v", refs, warnings, err)
+	}
+	// all follows order
+	refs, _, err = ResolveNamedTimelines(root, nil, true)
+	if err != nil || len(refs) != 3 || refs[0].Entry.ID != "main" || refs[2].Entry.ID != "ep01" {
+		t.Fatalf("all refs=%v err=%v", refs, err)
+	}
+	// unknown + empty selection
+	if _, _, err := ResolveNamedTimelines(root, []string{"missing"}, false); err == nil || !strings.Contains(err.Error(), "available:") {
+		t.Fatalf("unknown err = %v", err)
+	}
+	if _, _, err := ResolveNamedTimelines(root, nil, false); err == nil {
+		t.Fatal("empty selection should fail")
+	}
+	// ambiguous title refused listing ids
+	p, err := Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Manifest.Timelines[0].Title = "Shared"
+	p.Manifest.Timelines[1].Title = "Shared"
+	if err := p.saveUnlocked(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveNamedTimeline(root, "shared"); err == nil || !strings.Contains(err.Error(), "vertical") || !strings.Contains(err.Error(), "main") {
+		t.Fatalf("ambiguous err = %v", err)
+	}
+}

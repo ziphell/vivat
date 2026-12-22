@@ -19,8 +19,11 @@ const projectUsage = `usage: vivat project init <dir> [--name N] [--width 1920 -
        vivat project timeline rename [dir] <id> --title T [--json]
        vivat project timeline remove [dir] <id> [--json]
        vivat project timeline default [dir] <id> [--json]
+       vivat project export [dir] <timeline...> [--all] [--container mp4|webm|mp3] [--preset project|vertical|vertical-lite|square|landscape] [--out PATH] [--background] [--json]
 
 [dir] may be omitted only when the current directory contains vivat.project.json.
+Timelines can be named by id or exact title (case-insensitive); --all exports every timeline.
+With several timelines or presets --out is a directory and files are named <id>[-<preset>].<ext>.
 A vivat project is a folder containing vivat.project.json with multiple timelines and shared resources.`
 
 // parseProjectFlags parses flags anywhere among positionals (supports
@@ -139,6 +142,8 @@ func cmdProject(e *env, args []string) int {
 		return projectList(e, args[1:])
 	case "timeline":
 		return projectTimeline(e, args[1:])
+	case "export":
+		return projectExport(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown project subcommand %q\n%s\n", args[0], projectUsage)
 		return ExitUsage

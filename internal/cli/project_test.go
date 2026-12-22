@@ -84,3 +84,40 @@ func TestProjectCLICommands(t *testing.T) {
 		t.Fatal("duplicate init should fail")
 	}
 }
+
+func TestProjectExportCLIValidation(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "series")
+	code, _, raw := runCLIProject(t, "project", "init", root, "--name", "Series", "--json")
+	if code != ExitOK {
+		t.Fatalf("init: %s", raw)
+	}
+	code, _, raw = runCLIProject(t, "project", "timeline", "create", root, "vertical", "--json")
+	if code != ExitOK {
+		t.Fatalf("create: %s", raw)
+	}
+	// unknown timeline (validation happens before any browser render)
+	code, payload, raw := runCLIProject(t, "project", "export", root, "nope", "--json")
+	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "available:") {
+		t.Fatalf("unknown timeline: %d %s", code, raw)
+	}
+	// names + --all conflict
+	code, payload, raw = runCLIProject(t, "project", "export", root, "main", "--all", "--json")
+	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "not both") {
+		t.Fatalf("names+all: %d %s", code, raw)
+	}
+	// several outputs need a directory for --out
+	outFile := filepath.Join(t.TempDir(), "out.mp4")
+	if err := os.WriteFile(outFile, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, payload, raw = runCLIProject(t, "project", "export", root, "main", "vertical", "--out", outFile, "--json")
+	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "directory") {
+		t.Fatalf("multi out file: %d %s", code, raw)
+	}
+	// no timeline name
+	code, _, _ = runCLIProject(t, "project", "export", root, "--json")
+	if code == ExitOK {
+		t.Fatal("export without names should fail")
+	}
+}

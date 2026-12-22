@@ -85,6 +85,7 @@ var toolPolicies = map[string]Policy{
 			"timeline_rename":    KindWrite,
 			"timeline_remove":    KindWrite,
 			"set_default":        KindWrite,
+			"export":             KindWrite,
 		},
 	},
 	"vivat_timeline": {

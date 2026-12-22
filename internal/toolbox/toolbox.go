@@ -352,19 +352,31 @@ func Catalog() []Tool {
 				"action=timeline_duplicate copies a timeline directory (from, to, title); " +
 				"action=timeline_rename updates a timeline title (id, title); " +
 				"action=timeline_remove removes a timeline except the last one (id); " +
-				"action=set_default sets defaultTimeline (id). " +
+				"action=set_default sets defaultTimeline (id); " +
+				"action=export renders one or more named timelines (timelines: array of ids or exact titles, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
 				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
 			InputSchema: schema(object{
-				"action":  map[string]any{"type": "string", "enum": []string{"state", "init", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default"}, "description": "what to do"},
-				"project": str("project folder containing vivat.project.json, or the manifest file path"),
-				"name":    str("project name for action=init"),
-				"id":      str("timeline id for timeline_create / timeline_rename / timeline_remove / set_default"),
-				"title":   str("display title for timeline_create / timeline_duplicate / timeline_rename"),
-				"from":    str("source timeline id for timeline_duplicate"),
-				"to":      str("new timeline id for timeline_duplicate"),
-				"width":   intProp("timeline width in pixels for init / timeline_create"),
-				"height":  intProp("timeline height in pixels for init / timeline_create"),
-				"fps":     map[string]any{"type": "number", "description": "frame rate for init / timeline_create"},
+				"action":              map[string]any{"type": "string", "enum": []string{"state", "init", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default", "export"}, "description": "what to do"},
+				"project":             str("project folder containing vivat.project.json, or the manifest file path"),
+				"name":                str("project name for action=init"),
+				"id":                  str("timeline id for timeline_create / timeline_rename / timeline_remove / set_default"),
+				"title":               str("display title for timeline_create / timeline_duplicate / timeline_rename"),
+				"from":                str("source timeline id for timeline_duplicate; for export: range start seconds (number)"),
+				"to":                  str("new timeline id for timeline_duplicate; for export: range end seconds (number)"),
+				"timelines":           arrOf("string", "for export: timeline ids or exact titles to render (点名导出); omit and pass all=true for every timeline"),
+				"all":                 boolProp("for export: render every timeline in the project"),
+				"preset":              str("for export: delivery preset project|vertical|vertical-lite|square|landscape (comma list allowed)"),
+				"container":           str("for export: output container mp4|webm|mp3 (default mp4)"),
+				"quality":             str("for export: low|medium|high|very-high"),
+				"bitrate":             map[string]any{"type": "number", "description": "for export: video bitrate in kbps"},
+				"video_bitrate":       intProp("for export: video bitrate in bits per second"),
+				"audio_only":          boolProp("for export: render audio only"),
+				"allow_font_fallback": boolProp("for export: allow fallback fonts when project fonts lack glyphs"),
+				"background":          boolProp("for export: launch background export job(s) instead of waiting"),
+				"out":                 str("for export: optional directory for rendered files (<id>[-<preset>].<ext>)"),
+				"width":               intProp("pixels for init / timeline_create / export"),
+				"height":              intProp("pixels for init / timeline_create / export"),
+				"fps":                 map[string]any{"type": "number", "description": "frame rate for init / timeline_create / export"},
 			}, "action", "project"),
 		},
 		{

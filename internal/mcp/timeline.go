@@ -113,13 +113,16 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineText(map[string]any{"ok": true, "categories": timeline.TemplateCategories(), "count": len(list), "templates": list}, false)
 	}
 	if action == "fonts" || action == "components" {
-		path, perr := resolveTimelineTargetArg(args)
-		if perr != "" {
-			return timelineText(map[string]any{"ok": false, "error": perr}, true)
-		}
 		baseDir := ""
-		if _, dir, derr := timeline.ResolveSource(path); derr == nil {
-			baseDir = dir
+		path := strings.TrimSpace(argString(args, "path"))
+		if path != "" || argString(args, "project") != "" || argString(args, "timeline") != "" {
+			resolved, perr := resolveTimelineTargetArg(args)
+			if perr != "" {
+				return timelineText(map[string]any{"ok": false, "error": perr}, true)
+			}
+			if _, dir, derr := timeline.ResolveSource(resolved); derr == nil {
+				baseDir = dir
+			}
 		}
 		if action == "fonts" {
 			fonts := timeline.FontCatalogStatus(baseDir)

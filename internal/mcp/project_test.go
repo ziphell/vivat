@@ -85,4 +85,17 @@ func TestProjectMCPTool(t *testing.T) {
 	if isErr || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"ok":true`) {
 		t.Fatalf("fonts project+timeline = %v (err=%v)", blocks, isErr)
 	}
+	// project export validates named timelines before looking for a browser
+	if text, isErr = handleProject(ctx, map[string]any{"action": "export", "project": root}); !isErr || !strings.Contains(text, "timelines") {
+		t.Fatalf("export without names = %s (err=%v)", text, isErr)
+	}
+	if text, isErr = handleProject(ctx, map[string]any{"action": "export", "project": root, "timelines": []any{"missing"}}); !isErr || !strings.Contains(text, "available:") {
+		t.Fatalf("export unknown timeline = %s (err=%v)", text, isErr)
+	}
+	oldBrowser := timelineBrowserAvailable
+	timelineBrowserAvailable = func() bool { return false }
+	defer func() { timelineBrowserAvailable = oldBrowser }()
+	if text, isErr = handleProject(ctx, map[string]any{"action": "export", "project": root, "timelines": []any{"main"}}); !isErr || !strings.Contains(text, "Chromium") {
+		t.Fatalf("export without browser = %s (err=%v)", text, isErr)
+	}
 }

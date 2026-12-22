@@ -17,7 +17,7 @@ func MotionSourcesFor(baseDir string) map[string]any {
 	loadTimelineData()
 	out := map[string]any{}
 	for _, m := range tlMotionBuiltin {
-		source := map[string]any{"manifest": m.Manifest}
+		source := map[string]any{"manifest": motionRenderManifest(m.Manifest)}
 		if code, ok := m.Source["code"].(string); ok && code != "" {
 			source["code"] = code
 		}
@@ -55,13 +55,36 @@ func MotionSourcesFor(baseDir string) map[string]any {
 		if raw, merr := os.ReadFile(filepath.Join(dir, "component.json")); merr == nil {
 			_ = json.Unmarshal(raw, &manifest)
 		}
-		source["manifest"] = manifest
+		source["manifest"] = motionRenderManifest(manifest)
 		if three, _ := manifest["three"].(bool); three {
 			source["threeCode"] = string(timelineThreeJS)
 		}
 		out[id] = source
 		return nil
 	})
+	return out
+}
+
+// motionRenderManifest returns a shallow copy of a motion manifest prepared for
+// the snapshot/export pages: fontFamily is normalized to the catalog font id
+// (defaulting to Noto Sans SC), and fontFamilyStack carries the catalog CSS
+// family list so the page draws with a project font file or an installed copy
+// of the same commercial-safe font instead of a hard-coded fallback stack.
+func motionRenderManifest(manifest map[string]any) map[string]any {
+	out := make(map[string]any, len(manifest)+2)
+	for k, v := range manifest {
+		out[k] = v
+	}
+	raw, _ := out["fontFamily"].(string)
+	raw = strings.TrimSpace(raw)
+	id := ProjectFontIDOf(raw)
+	if id == "" && raw == "" {
+		id = DefaultFontID()
+	}
+	if id != "" {
+		out["fontFamily"] = id
+		out["fontFamilyStack"] = cssFontFamilyStack(id)
+	}
 	return out
 }
 

@@ -2,6 +2,7 @@ package timeline
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -107,5 +108,61 @@ func TestFontCatalogStatusReportsSystemFont(t *testing.T) {
 	}
 	if other := found["smiley-sans"]; other.SystemInstalled || other.Available {
 		t.Fatalf("smiley-sans status = %+v", other)
+	}
+}
+
+func TestMotionSourcesCarryCatalogFontStack(t *testing.T) {
+	dir := t.TempDir()
+	templateDir := filepath.Join(dir, "templates", "brand", "lower-card")
+	if err := os.MkdirAll(templateDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"version":1,"fontFamily":"得意黑","contentParams":[{"key":"title","type":"string","default":"你好"}],"params":[]}`
+	if err := os.WriteFile(filepath.Join(templateDir, "component.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(templateDir, "component.js"), []byte("CraftMotion.define({});"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	sources := MotionSourcesFor(dir)
+	custom, ok := sources["brand/lower-card"].(map[string]any)
+	if !ok {
+		t.Fatalf("custom motion source missing: %v", sources)
+	}
+	got, _ := custom["manifest"].(map[string]any)
+	if got["fontFamily"] != "smiley-sans" {
+		t.Fatalf("custom manifest fontFamily = %v, want smiley-sans", got["fontFamily"])
+	}
+	stack, _ := got["fontFamilyStack"].(string)
+	for _, want := range []string{`"Smiley Sans"`, `"得意黑"`} {
+		if !strings.Contains(stack, want) {
+			t.Fatalf("custom manifest fontFamilyStack = %q, missing %s", stack, want)
+		}
+	}
+
+	builtin, ok := sources["builtin/title-rise"].(map[string]any)
+	if !ok {
+		t.Fatal("builtin motion source missing")
+	}
+	base, _ := builtin["manifest"].(map[string]any)
+	if base["fontFamily"] != "noto-sans-sc" {
+		t.Fatalf("builtin manifest fontFamily = %v", base["fontFamily"])
+	}
+	baseStack, _ := base["fontFamilyStack"].(string)
+	if !strings.Contains(baseStack, `"Noto Sans SC"`) {
+		t.Fatalf("builtin manifest fontFamilyStack = %q", baseStack)
+	}
+}
+
+func TestRenderPageBundlesCarryCatalogFontStack(t *testing.T) {
+	for name, bundle := range map[string][]byte{"snapshot": snapshotPageBundle, "export": exportPageBundle} {
+		page := string(bundle)
+		if !strings.Contains(page, "fontFamilyStack") {
+			t.Fatalf("%s page does not forward the catalog family stack", name)
+		}
+		if strings.Contains(page, "PingFang") {
+			t.Fatalf("%s page still names the restricted PingFang family", name)
+		}
 	}
 }

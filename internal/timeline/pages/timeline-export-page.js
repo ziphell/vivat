@@ -35299,9 +35299,15 @@ self.onmessage = async function (event) {
         height: message.height,
         seed: message.seed,
         resolveAsset: __motionResolveAsset,
-        // vivat: this render host has no project-font loader; draw with the
-        // catalog stack so components that require host.fontFamily still mount.
-                fontFamily: message.fontFamily ? "'" + message.fontFamily + "', 'Noto Sans SC', 'PingFang SC', sans-serif" : '"Noto Sans SC", "PingFang SC", sans-serif',
+        // vivat: no project-font loader in this render host — name the project font
+        // alias plus the catalog family stack, so a project font file or an installed
+        // copy of the same commercial-safe font resolves (never a restricted family).
+        fontFamily: (() => {
+          const stack = message.fontFamilyStack || '"Noto Sans SC", "Source Han Sans SC", "思源黑体"';
+          if (!message.fontFamily) return stack;
+          const alias = String(message.fontFamily).split("'").join("").split('"').join("");
+          return "'" + alias + "', " + stack;
+        })(),
         THREE: typeof THREE !== 'undefined' ? THREE : undefined,
       };
       await __motionDefinition.mount?.(host, message.params || {});
@@ -35587,7 +35593,8 @@ self.onmessage = async function (event) {
         params: resolveMotionParams(source.manifest, overlay.params),
         seed: overlay.seed ?? 0,
         assetBase: source.assetBase ?? null,
-        fontFamily: source.manifest.fontFamily || null
+        fontFamily: source.manifest.fontFamily || null,
+        fontFamilyStack: source.manifest.fontFamilyStack || null
       });
       return entry;
     }

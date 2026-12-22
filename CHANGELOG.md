@@ -1,5 +1,6 @@
 ## Unreleased
 
+- 图片参数入口更清晰：`vivat gen image` 新增 `--size`（`--aspect-ratio` 的别名，接受比例 `3:4` 或像素 `1024x1024`；同时传两者报 usage 错）；`--aspect-ratio` / `--resolution` / `--quality` 帮助与 toolbox schema 明确「比例或像素尺寸 / 分辨率档位 / 画质档位（协议相关）」。
 - 用户反馈修复：
   - `gen` 结果直接给出本地文件路径：CLI 文本输出每个资产后附绝对路径，`--json` 与 MCP `vivat_generate` 结果新增 `assetPaths: {assetId: path}`（不再必须再跑 `asset get`）。
   - `gen` 同步等待时在 stderr 打印 job 阶段变化（`[job_x] submitted` / 队列阶段等，非 `--json` 模式），不再长时间无输出。

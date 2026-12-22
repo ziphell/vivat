@@ -56,9 +56,10 @@ func cmdGen(e *env, args []string) int {
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
 	system := fs.String("system", "", "system instructions (text capability, where the protocol supports it)")
-	aspectRatio := fs.String("aspect-ratio", "", "aspect ratio, e.g. 16:9")
-	resolution := fs.String("resolution", "", "resolution tier, e.g. 1080p / 2K")
-	quality := fs.String("quality", "", "quality tier")
+	aspectRatio := fs.String("aspect-ratio", "", "aspect ratio (e.g. 16:9) or explicit pixel size (e.g. 1024x1024); maps to request.aspectRatio")
+	sizeAlias := fs.String("size", "", "alias of --aspect-ratio for protocols whose size field accepts a ratio or WxH pixels (e.g. 3:4 or 1024x1024)")
+	resolution := fs.String("resolution", "", "resolution tier, e.g. 1K / 2K / 1080p (protocol-specific)")
+	quality := fs.String("quality", "", "quality tier (protocol-specific)")
 	duration := fs.Int("duration", 0, "video/audio duration in seconds")
 	count := fs.Int("count", 0, "image count")
 	var generateAudio *bool
@@ -108,6 +109,13 @@ func cmdGen(e *env, args []string) int {
 	if *background && *dryRun {
 		fmt.Fprintln(e.err, "--dry-run cannot be combined with --background")
 		return ExitUsage
+	}
+	if strings.TrimSpace(*aspectRatio) != "" && strings.TrimSpace(*sizeAlias) != "" {
+		fmt.Fprintln(e.err, "--size and --aspect-ratio are aliases; pass only one")
+		return ExitUsage
+	}
+	if v := strings.TrimSpace(*sizeAlias); v != "" {
+		*aspectRatio = v
 	}
 	if *maxCost < 0 {
 		fmt.Fprintln(e.err, "--max-cost must be zero or positive")

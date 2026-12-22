@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/browser"
+	"github.com/vivat-ai/vivat/internal/config"
 )
 
 func TestTimelineHelpAndCapabilities(t *testing.T) {
@@ -44,5 +45,26 @@ func TestStatusReportsResolvedBrowser(t *testing.T) {
 	}
 	if payload.Browser != want {
 		t.Fatalf("status browser = %q, want %q", payload.Browser, want)
+	}
+}
+
+func TestGenSizeAlias(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"ark": {Protocol: "volcengine-ark-video", APIKey: "k", BaseURL: "https://ark.example.test", Models: []string{"seedance"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	code := run([]string{"gen", "video", "--provider", "ark", "--model", "seedance", "--prompt", "x", "--size", "1024x1024", "--dry-run", "--json"}, &out, &errb)
+	if code != ExitOK || !strings.Contains(out.String(), "1024x1024") {
+		t.Fatalf("--size alias: code=%d out=%s err=%s", code, out.String(), errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	code = run([]string{"gen", "video", "--provider", "ark", "--model", "seedance", "--prompt", "x", "--size", "1024x1024", "--aspect-ratio", "16:9", "--dry-run"}, &out, &errb)
+	if code != ExitUsage || !strings.Contains(errb.String(), "aliases") {
+		t.Fatalf("alias conflict: code=%d err=%s", code, errb.String())
 	}
 }

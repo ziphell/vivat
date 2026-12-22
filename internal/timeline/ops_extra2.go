@@ -403,8 +403,7 @@ func opDetachAudio(doc *Document, op Op, notes *[]string) error {
 	}
 	ati := clipTrack(doc, "audio")
 	if ati < 0 {
-		doc.Tracks = append(doc.Tracks, Track{ID: nextTrackID(doc, "audio"), Kind: "audio"})
-		ati = len(doc.Tracks) - 1
+		ati = insertTrack(doc, Track{ID: nextTrackID(doc, "audio"), Kind: "audio"})
 	}
 	clip = doc.Tracks[ti].Clips[ci]
 	detached := Clip{Src: clip.Src, At: clip.At, In: clip.In, For: clip.For}

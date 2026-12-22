@@ -1458,8 +1458,8 @@ func opAddSubtitles(doc *Document, op Op) error {
 		return err
 	}
 	if trackID == "" {
-		doc.Tracks = append(doc.Tracks, Track{ID: nextTrackID(doc, "caption"), Kind: "caption"})
-		trackID = doc.Tracks[len(doc.Tracks)-1].ID
+		ti := insertTrack(doc, Track{ID: nextTrackID(doc, "caption"), Kind: "caption"})
+		trackID = doc.Tracks[ti].ID
 	}
 	ti, _ := trackIndexByID(doc, trackID)
 	track := &doc.Tracks[ti]

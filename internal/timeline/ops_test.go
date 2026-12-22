@@ -203,6 +203,68 @@ func TestApplySettingsAndTrackOps(t *testing.T) {
 	}
 }
 
+func TestAddTrackDefaultLayerPlacement(t *testing.T) {
+	doc, _, err := ParseTLML(`<timeline width="320" height="200">` +
+		`<track id="video-1" kind="video"/><track id="caption-1" kind="caption"/><track id="text-1" kind="text"/>` +
+		`</timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := Apply(doc, []Op{
+		{"op": "add_track", "kind": "video"},
+		{"op": "add_track", "kind": "audio"},
+		{"op": "add_track", "kind": "graphics"},
+		{"op": "add_track", "kind": "caption"},
+		{"op": "add_track", "kind": "text"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(next.Tracks))
+	for _, tr := range next.Tracks {
+		ids = append(ids, tr.ID)
+	}
+	want := []string{"video-1", "video-2", "graphics-1", "caption-1", "caption-2", "text-1", "text-2", "audio-1"}
+	if strings.Join(ids, ",") != strings.Join(want, ",") {
+		t.Fatalf("tracks = %v, want %v", ids, want)
+	}
+
+	// An explicit `at` still wins over the default layer.
+	pinned, _, err := Apply(doc, []Op{{"op": "add_track", "kind": "video", "at": 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := make([]string, 0, len(pinned.Tracks))
+	for _, tr := range pinned.Tracks {
+		kinds = append(kinds, tr.Kind)
+	}
+	if strings.Join(kinds, ",") != "video,caption,video,text" {
+		t.Fatalf("pinned track kinds = %v", kinds)
+	}
+
+	// Tracks created on demand land at the same default layer: graphics between the
+	// picture and captions/titles, never on top of the words.
+	onlyVideo, _, err := ParseTLML(`<timeline width="320" height="200"><track id="video-1" kind="video"/></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auto, _, err := Apply(onlyVideo, []Op{
+		{"op": "add_overlay", "kind": "text", "text": "Title", "at": 0, "for": 1},
+		{"op": "add_overlay", "kind": "media", "src": "pip.png", "at": 0, "for": 1},
+		{"op": "add_overlay", "kind": "caption", "text": "Hi", "at": 0, "for": 1},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	autoKinds := make([]string, 0, len(auto.Tracks))
+	for _, tr := range auto.Tracks {
+		autoKinds = append(autoKinds, tr.Kind)
+	}
+	if strings.Join(autoKinds, ",") != "video,graphics,caption,text" {
+		t.Fatalf("auto-created tracks = %v, want video,graphics,caption,text", autoKinds)
+	}
+}
+
 func TestDiffLines(t *testing.T) {
 	a := "one\ntwo\nthree\nfour\n"
 	b := "one\n2\nthree\nfour\nfive\n"

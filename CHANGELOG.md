@@ -1,5 +1,6 @@
 ## 0.1.2 (2026-12-22)
 
+- timeline 默认轨道层级：`add_track` 不带 `at` 时按绘制顺序落在同 kind 已有轨道之上（video 在视频轨上、graphics 在视频与字幕之间、caption/text 在各自 kind 之上、audio 最后；显式 `at` 仍优先）；`add_clip`/`add_overlay`/`add_subtitles`/`detach_audio` 自动建轨走同一 `insertTrack`；timeline-editing skill 与 `vivat_timeline` 描述同步。
 - WebUI Agent 交互式审批（后台 run 模型）：`POST /api/agent/run {background:true}` 返回 run id 并在后台执行；
   `GET /api/agent/runs/<id>[?after=]`（状态 running|waiting_approval|done|error|canceled、增量事件、result、pendingApproval）、
   `POST /api/agent/runs/<id>/cancel`、`POST /api/agent/runs/<id>/approvals/<approvalId>[/decision]`

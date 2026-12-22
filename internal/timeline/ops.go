@@ -253,6 +253,51 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 	}
 }
 
+// trackKindRank is the stack a track kind lives in, bottom to top. Sound tracks are
+// listed last — they have no paint order, only a place in the stack.
+var trackKindRank = map[string]int{
+	"video":    0,
+	"graphics": 1,
+	"caption":  2,
+	"text":     3,
+	"audio":    4,
+}
+
+// defaultTrackIndex is where a new track of a kind goes unless `at` says otherwise:
+// right after the tracks already of that kind, so it tops its own run (a second video
+// track sits above V1, a second caption lane above the first). The first track of a
+// kind lands in the stack's order instead: video at the bottom, graphics above the
+// picture and below captions and titles, sound at the end.
+func defaultTrackIndex(tracks []Track, kind string) int {
+	rank := trackKindRank[kind]
+	lastOfKind := -1
+	firstAfter := len(tracks)
+	for i, t := range tracks {
+		if t.Kind == kind {
+			lastOfKind = i
+			continue
+		}
+		if lastOfKind < 0 && firstAfter == len(tracks) {
+			if r, ok := trackKindRank[t.Kind]; ok && r > rank {
+				firstAfter = i
+			}
+		}
+	}
+	if lastOfKind >= 0 {
+		return lastOfKind + 1
+	}
+	return firstAfter
+}
+
+// insertTrack puts a track at its default layer and returns the index it landed on.
+func insertTrack(doc *Document, track Track) int {
+	at := defaultTrackIndex(doc.Tracks, track.Kind)
+	doc.Tracks = append(doc.Tracks, Track{})
+	copy(doc.Tracks[at+1:], doc.Tracks[at:])
+	doc.Tracks[at] = track
+	return at
+}
+
 func opAddTrack(doc *Document, op Op, notes *[]string) error {
 	kind, ok := opString(op, "kind")
 	if !ok {
@@ -306,18 +351,16 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 			}
 		}
 	}
-	index := len(doc.Tracks)
+	index := defaultTrackIndex(doc.Tracks, kind)
 	if at, ok := opInt(op, "at"); ok {
 		if at < 0 || at > len(doc.Tracks) {
 			return fmt.Errorf("at %d is out of range (0..%d)", at, len(doc.Tracks))
 		}
 		index = at
-		doc.Tracks = append(doc.Tracks, Track{})
-		copy(doc.Tracks[index+1:], doc.Tracks[index:])
-		doc.Tracks[index] = track
-	} else {
-		doc.Tracks = append(doc.Tracks, track)
 	}
+	doc.Tracks = append(doc.Tracks, Track{})
+	copy(doc.Tracks[index+1:], doc.Tracks[index:])
+	doc.Tracks[index] = track
 	*notes = append(*notes, fmt.Sprintf("track %d (%s)", index, kind))
 	return nil
 }
@@ -497,8 +540,7 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 	} else {
 		trackIndex = clipTrack(doc, "video")
 		if trackIndex < 0 {
-			doc.Tracks = append(doc.Tracks, Track{Kind: "video", Name: "main"})
-			trackIndex = len(doc.Tracks) - 1
+			trackIndex = insertTrack(doc, Track{Kind: "video", Name: "main"})
 		}
 	}
 	track := &doc.Tracks[trackIndex]
@@ -1057,8 +1099,7 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	}
 	ti := clipTrack(doc, trackKind)
 	if ti < 0 {
-		doc.Tracks = append(doc.Tracks, Track{Kind: trackKind})
-		ti = len(doc.Tracks) - 1
+		ti = insertTrack(doc, Track{Kind: trackKind})
 	}
 	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
 	if src, ok := opString(op, "src"); ok {

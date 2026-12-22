@@ -272,6 +272,7 @@ func Catalog() []Tool {
 				"action=create makes a new timeline skeleton at path (width/height/fps, force=true overwrites; no browser needed); " +
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (add_track, remove_track, move_track, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, set_transform, set_opacity, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, set_settings), " +
+				"track order is paint order (later tracks paint above earlier ones); add_track without `at` lands above the existing tracks of its kind (video above video, graphics between video and captions, caption/text above their own kind, sound last), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +

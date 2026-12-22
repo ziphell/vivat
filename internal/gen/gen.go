@@ -22,6 +22,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 )
@@ -55,6 +56,10 @@ type Request struct {
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
 	DryRun          bool
+	// MaxCostMicros, when > 0, refuses to run the request if the pre-execution
+	// cost quote (high bound for estimated quotes) exceeds this amount. The
+	// gate requires a complete quote from an installed price pack.
+	MaxCostMicros int64
 	// IdempotencyKey is sent to the provider as request.extra.idempotencyKey
 	// for protocols that declare an idempotency / cache key header or field.
 	// The special value "auto" derives a stable key from the request content
@@ -84,6 +89,9 @@ type Plan struct {
 	Headers         map[string]string `json:"headers,omitempty"`
 	Notes           []string          `json:"notes,omitempty"`
 	MediaTransports map[string]string `json:"mediaTransports,omitempty"`
+	// Quote is the pre-execution cost quote from the installed price packs
+	// (nil when no pack entry matches the request).
+	Quote *pricing.QuoteResult `json:"quote,omitempty"`
 }
 
 // Result is the outcome of Run.
@@ -525,7 +533,19 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			}
 			plan.Notes = append(plan.Notes, note)
 		}
+		plan.Quote = computeQuote(req, adapter, time.Now())
 		return &Result{DryRun: true, Plan: plan}, nil
+	}
+
+	// Pre-execution quote: record it on the job and enforce --max-cost before
+	// any upstream call is made.
+	quote := computeQuote(req, adapter, time.Now())
+	if err := checkBudget(quote, req.MaxCostMicros); err != nil {
+		return fail(err)
+	}
+	if quote != nil {
+		job.Quote = quote
+		_ = jobStore.Save(job)
 	}
 
 	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
@@ -679,6 +699,9 @@ func stageProgress(jobStore *jobs.Store, job *jobs.Job, forward func(string)) fu
 func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store, jobStore *jobs.Store, job *jobs.Job, req Request, adapter protocol.Adapter, outcome *host.Outcome, transcriptFormat string) (*Result, error) {
 	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID}
 	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
+		if status == jobs.StatusSucceeded {
+			job.Billing = computeBilling(req, adapter, job, usage, assetList)
+		}
 		finishJob(jobStore, job, status, errMsg, assetList, usage)
 	}
 	stored := make([]assets.Asset, 0, 4)

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/proc"
 )
 
@@ -64,6 +65,28 @@ type Job struct {
 	// transcription, usage) so a completed job stays readable after the
 	// process that ran it is gone.
 	Result json.RawMessage `json:"result,omitempty"`
+	// Billing is the local cost audit record computed from the normalized
+	// usage and the price packs under $VIVAT_HOME/prices (nil when no price
+	// entry matched). Audit only — not an account ledger.
+	Billing *Billing `json:"billing,omitempty"`
+	// Quote is the pre-execution cost quote (price pack tier evaluated on
+	// usage predicted from the request inputs), recorded when the job runs.
+	Quote *pricing.QuoteResult `json:"quote,omitempty"`
+}
+
+// Billing is the cost audit record of a succeeded job.
+type Billing struct {
+	Status         string         `json:"status"` // computed | partial | unpriced
+	Currency       string         `json:"currency,omitempty"`
+	CostMicros     int64          `json:"costMicrocredits,omitempty"`
+	Cost           string         `json:"cost,omitempty"` // formatted amount, e.g. "0.0123"
+	Mode           string         `json:"mode,omitempty"`
+	Tier           int            `json:"tier,omitempty"`
+	PriceKey       string         `json:"priceKey,omitempty"`
+	Pack           string         `json:"pack,omitempty"`
+	PriceUpdatedAt string         `json:"priceUpdatedAt,omitempty"`
+	Missing        []string       `json:"missing,omitempty"`
+	Usage          *pricing.Usage `json:"usage,omitempty"`
 }
 
 // Store keeps job records as JSON files.

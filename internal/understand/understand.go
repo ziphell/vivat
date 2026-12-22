@@ -38,6 +38,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 // Understand routes (modes).
@@ -985,10 +986,10 @@ func resolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	providerFlag = strings.TrimSpace(providerFlag)
 	modelFlag = strings.TrimSpace(modelFlag)
 	if providerFlag != "" || modelFlag != "" {
-		return gen.ResolveTarget(cfg, capability, providerFlag, modelFlag)
+		return surface.ResolveTarget(cfg, capability, providerFlag, modelFlag)
 	}
 	if def := strings.TrimSpace(cfg.Models.Defaults[string(capability)]); def != "" {
-		return gen.ResolveTarget(cfg, capability, "", def)
+		return surface.ResolveTarget(cfg, capability, "", def)
 	}
 	ids := make([]string, 0, len(cfg.Providers))
 	for id := range cfg.Providers {
@@ -998,7 +999,7 @@ func resolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	for _, id := range ids {
 		p := cfg.Providers[id]
 		if def := strings.TrimSpace(p.Defaults[string(capability)]); def != "" {
-			return gen.ResolveTarget(cfg, capability, id, def)
+			return surface.ResolveTarget(cfg, capability, id, def)
 		}
 	}
 	return "", "", fmt.Errorf("no %s model selected: pass provider/model or set models.defaults.%s (or a provider's defaults map)", capability, capability)

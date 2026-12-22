@@ -79,6 +79,16 @@ vivat asset get asset_<id> --out out.png
 vivat asset add ./ref.png --json               # import a local file into the library
 vivat asset url asset_<id> --json              # materialize any asset (SRT / text / image / …) to object storage on demand → fetchable URL
 
+# cost audit: per-job cost comes from local price packs ($VIVAT_HOME/prices/*.json) — plain data, no account
+vivat price list|show [<provider/model>] --json       # installed price packs / entries
+vivat price validate <pack.json> --json              # schema check before installing
+vivat price add <pack.json>                          # install a price pack (validate + copy to $VIVAT_HOME/prices)
+vivat price test <provider/model> --usage '{"duration_ms":90000}' --mode video_ref --json   # preview a computed cost
+vivat gen … --dry-run --json                          # plan.quote: pre-run cost quote (exact|estimated|partial|unknown + basis)
+vivat gen … --max-cost 1.5                            # refuse to run if the quote (high bound) exceeds the cap; needs a complete quote
+vivat task show job_<id> --json                       # job.quote + job.billing (status computed|partial|unpriced, cost, mode, tier, normalized usage)
+vivat usage [--month YYYY-MM] [--provider id] [--model id] --json   # monthly cost report summed from job.billing
+
 # draft: an optional draft.json in a working directory — no global project, the directory is the context
 vivat draft init work --name cut
 vivat draft add work asset_<id> --role ref --select
@@ -204,6 +214,27 @@ vivat mcp --install claude          # write the client config for you
 vivat mcp --pack all                # expose every tool (adds config, doctor)
 vivat mcp --list-tools              # what would be exposed
 «««
+
+### Surfaces (named exposure presets)
+
+A surface is a named, persisted narrowing of the tool and model plane. Installing plugins or
+providers only adds to the inventory; a surface decides what this entry point may use.
+
+«««bash
+vivat surface set video-editor --packs video-editor --exclude vivat_config \
+  --providers ark-main,deepseek --models 'seedream-5-lite,seedance-*,deepseek-chat' \
+  --default image=ark-main/seedream-5-lite --max-schema-bytes 20000
+vivat surface list --json                     # all surfaces
+vivat surface show video-editor --json        # definition
+vivat surface resolve video-editor --json     # what it exposes right now (tools, bytes, models)
+vivat mcp --surface video-editor --install claude   # bind it into the MCP client config line
+vivat gen image --surface video-editor --prompt "…"  # CLI: --surface or VIVAT_SURFACE
+«««
+
+A bound surface is enforced, not just advertised: tools outside it are refused, providers/models
+outside it fail resolution (errors list what is allowed), and «vivat_config» writes follow
+«tools.allowConfig && surface.policy.allowConfig». «--pack»/«--tools» only narrow a bound
+surface. «vivat tools ls --surface <name>» previews the enabled set and its schema byte budget.
 
 MCP tools: «vivat_generate», «vivat_understand», «vivat_ask», «vivat_recording», «vivat_image», «vivat_task», «vivat_asset», «vivat_models», «vivat_voices», «vivat_timeline» (core; «vivat_ask» is the call_llm-style subtask door over text files + images sharing the same immutable thread store (llmthread) as understand; «vivat_asset» action=add imports local files; «vivat_understand» is the cloud-only high-level workflow — routes auto|frames-audio|audio|frames|transcript|transcript-frames, sampling auto|timeline|changes, fps, from/to window, frames 0-12|off, audio, thread; route selection uses facts + model capability declarations in models.capabilities.<provider>/<model> (inputs text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs), refusing explicit modes that do not fit with the missing reasons; prepared evidence is cached by signature and thread handles replay/branch history; «vivat_recording» is the local decoder: probe (metadata + understand route menu), frames (timeline/changes/auto, threshold, fps, from/to, first/last, include_ends, max_edge), sheet, audio (MP3 / from/to window), beats; «vivat_image» local image ops: info, resize, thumbnail, crop, rotate, convert;
 «vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state», «check», «vocabulary», «preview»,

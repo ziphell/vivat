@@ -7,7 +7,7 @@ LDFLAGS  := -s -w \
 	-X github.com/vivat-ai/vivat/internal/version.Commit=$(COMMIT) \
 	-X github.com/vivat-ai/vivat/internal/version.Date=$(DATE)
 
-.PHONY: build test vet fmt fmt-check fixtures tidy clean npm-build
+.PHONY: build test vet fmt fmt-check fixtures tidy clean npm-build web-install web-build web-dev
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o bin/$(BINARY) ./cmd/vivat
@@ -30,6 +30,17 @@ fixtures:
 
 npm-build:
 	node scripts/build-npm.mjs
+
+# Embedded web dashboard (sources in web/, build output committed under
+# internal/webui/dist so `go build` and releases do not need node).
+web-install:
+	cd web && npm ci
+
+web-build:
+	cd web && npm run build
+
+web-dev:
+	cd web && npm run dev
 
 tidy:
 	go mod tidy

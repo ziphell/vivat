@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,7 +18,9 @@ import (
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 func capabilityForGenKind(kind string) (protocol.Capability, bool) {
@@ -72,6 +75,7 @@ func cmdGen(e *env, args []string) int {
 	requestFile := fs.String("request-file", "", "")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m, minimum 30m is recommended), e.g. 45m")
+	maxCost := fs.Float64("max-cost", 0, "refuse to run if the pre-execution cost quote exceeds this amount (pack currency, e.g. CNY 元); requires a complete quote from an installed price pack")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs, videoRefs, audioRefs, srtRefs, opts, extras stringList
 	fs.Var(&refs, "ref", "image reference: path | URL | asset:<id> (repeatable)")
@@ -94,6 +98,10 @@ func cmdGen(e *env, args []string) int {
 	}
 	if *background && *dryRun {
 		fmt.Fprintln(e.err, "--dry-run cannot be combined with --background")
+		return ExitUsage
+	}
+	if *maxCost < 0 {
+		fmt.Fprintln(e.err, "--max-cost must be zero or positive")
 		return ExitUsage
 	}
 	if *background && *jobIDFlag != "" {
@@ -148,7 +156,7 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	providerID, modelID, err := gen.ResolveTarget(cfg, capability, *provider, *model)
+	providerID, modelID, err := surface.ResolveTarget(cfg, capability, *provider, *model)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
@@ -174,6 +182,7 @@ func cmdGen(e *env, args []string) int {
 		Extra:            extra,
 		IdempotencyKey:   strings.TrimSpace(*idempotencyKey),
 		DryRun:           *dryRun,
+		MaxCostMicros:    int64(math.Round(*maxCost * 1_000_000)),
 		TranscriptFormat: transcriptFormat,
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
@@ -187,7 +196,7 @@ func cmdGen(e *env, args []string) int {
 		protocolID = providerID
 	}
 	spec := genbg.Spec{
-		Capability: string(capability), Protocol: protocolID,
+		Capability: string(capability), Surface: surface.Active(), Protocol: protocolID,
 		Provider: providerID, Model: modelID,
 		Prompt: text, Instructions: strings.TrimSpace(*system),
 		ImageRefs: []string(refs), VideoRefs: []string(videoRefs),
@@ -199,6 +208,7 @@ func cmdGen(e *env, args []string) int {
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
 		TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
+		MaxCostMicros: req.MaxCostMicros,
 	}
 	return startGenTask(e, req, spec, *asJSON, *srtOut, *background)
 }
@@ -286,7 +296,16 @@ func cmdTask(e *env, args []string) int {
 			if j.Status == jobs.StatusRunning && j.Stage != "" {
 				stage = "  [" + j.Stage + "]"
 			}
-			fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s\n", j.ID, j.Status, j.Capability, j.Provider+"/"+j.Model, strings.Join(j.Assets, ","), stage)
+			cost := ""
+			if j.Billing != nil {
+				cost = "  cost=" + j.Billing.Cost + " " + j.Billing.Currency
+				if j.Billing.Status == pricing.StatusPartial {
+					cost += " (partial)"
+				} else if j.Billing.Status == pricing.StatusUnpriced {
+					cost = "  cost=unpriced"
+				}
+			}
+			fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s%s\n", j.ID, j.Status, j.Capability, j.Provider+"/"+j.Model, strings.Join(j.Assets, ","), cost, stage)
 		}
 		return ExitOK
 	case "show", "status":
@@ -306,6 +325,15 @@ func cmdTask(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "id:         %s\nstatus:     %s\ncapability: %s\nprovider:   %s\nmodel:      %s\nassets:     %s\n",
 			job.ID, job.Status, job.Capability, job.Provider, job.Model, strings.Join(job.Assets, ", "))
+		if job.Billing != nil {
+			fmt.Fprintf(e.out, "billing:    %s\n", formatJobBilling(job.Billing))
+		}
+		if job.Quote != nil {
+			fmt.Fprintf(e.out, "quote:      %s\n", formatQuote(job.Quote))
+			if v := quoteVariance(job.Billing, job.Quote); v != "" {
+				fmt.Fprintf(e.out, "variance:   %s\n", v)
+			}
+		}
 		if job.Stage != "" {
 			fmt.Fprintf(e.out, "stage:      %s\n", job.Stage)
 		}

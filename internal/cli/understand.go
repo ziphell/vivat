@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/understand"
 )
 
@@ -108,7 +108,7 @@ func cmdUnderstand(e *env, args []string) int {
 		fmt.Fprintln(e.err, "media is required")
 		return ExitUsage
 	}
-	cfg, cerr := config.Load()
+	cfg, cerr := surface.Load()
 	if cerr != nil {
 		fmt.Fprintln(e.err, cerr)
 		return ExitError

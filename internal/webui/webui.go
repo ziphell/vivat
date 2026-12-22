@@ -1,10 +1,20 @@
-// Package webui embeds vivat's local web dashboard.
+// Package webui embeds vivat's local web dashboard: the built React app under
+// dist/ (sources in web/, rebuilt with `make web-build`).
 package webui
 
-import _ "embed"
+import (
+	"embed"
+	"io/fs"
+)
 
-//go:embed index.html
-var indexHTML []byte
+//go:embed dist
+var distFS embed.FS
 
-// IndexHTML returns the dashboard page.
-func IndexHTML() []byte { return indexHTML }
+// Dist returns the built dashboard filesystem (index.html at the root).
+func Dist() fs.FS {
+	sub, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}

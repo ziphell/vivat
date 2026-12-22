@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 const redactedValue = "<redacted>"
@@ -43,8 +44,23 @@ func decodeJSONBody(r *http.Request, dst any) error {
 	return nil
 }
 
+// configWritesAllowed reports whether this daemon may write config under its
+// bound surface. An unbound daemon keeps the historical behaviour (the token
+// is the only guard); a bound surface only narrows (global allowConfig AND
+// the surface policy).
+func (s *Server) configWritesAllowed(cfg *config.Config) bool {
+	if s.surface == "" {
+		return true
+	}
+	return surface.ConfigWritesAllowedFor(cfg, s.surface)
+}
+
+func (s *Server) configWritesDeniedMessage() string {
+	return fmt.Sprintf("config writes are not allowed by surface %q (set tools.allowConfig=true and the surface policy.allowConfig not false)", s.surface)
+}
+
 // handleConfig routes GET/PUT/PATCH /api/config.
-func handleConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		cfg, err := config.Load()
@@ -52,9 +68,17 @@ func handleConfig(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if s.surface != "" {
+			view, verr := surface.NarrowConfig(cfg, s.surface)
+			if verr != nil {
+				writeError(w, http.StatusBadRequest, verr.Error())
+				return
+			}
+			cfg = view
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"path": config.Path(), "config": cfg.Redacted()})
 	case http.MethodPut, http.MethodPatch:
-		updateConfig(w, r)
+		s.updateConfig(w, r)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
@@ -79,7 +103,7 @@ type toolsUpdate struct {
 	AllowConfig   *bool                `json:"allowConfig,omitempty"`
 }
 
-func updateConfig(w http.ResponseWriter, r *http.Request) {
+func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 	var update configUpdate
 	if err := decodeJSONBody(r, &update); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid config update: "+err.Error())
@@ -88,6 +112,10 @@ func updateConfig(w http.ResponseWriter, r *http.Request) {
 	cfg, err := config.Load()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !s.configWritesAllowed(cfg) {
+		writeError(w, http.StatusForbidden, s.configWritesDeniedMessage())
 		return
 	}
 	if update.Browser != nil {
@@ -309,13 +337,21 @@ func upsertProvider(cfg *config.Config, id string, in providerInput) (providerVi
 	return providerViewOf(id, p), !exists, nil
 }
 
-func handleProviders(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleProviders(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		cfg, err := config.Load()
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if s.surface != "" {
+			view, verr := surface.NarrowConfig(cfg, s.surface)
+			if verr != nil {
+				writeError(w, http.StatusBadRequest, verr.Error())
+				return
+			}
+			cfg = view
 		}
 		ids := make([]string, 0, len(cfg.Providers))
 		for id := range cfg.Providers {
@@ -338,6 +374,10 @@ func handleProviders(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		if !s.configWritesAllowed(cfg) {
+			writeError(w, http.StatusForbidden, s.configWritesDeniedMessage())
+			return
+		}
 		view, created, err := upsertProvider(cfg, in.ID, in)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -350,7 +390,7 @@ func handleProviders(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleProviderSubroutes handles /api/providers/<id>, /api/providers/<id>/test.
-func handleProviderSubroutes(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleProviderSubroutes(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/providers/")
 	parts := strings.Split(strings.Trim(rest, "/"), "/")
 	if len(parts) == 0 || parts[0] == "" {
@@ -385,12 +425,28 @@ func handleProviderSubroutes(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, cerr.Error())
 		return
 	}
+	isWrite := r.Method == http.MethodPut || r.Method == http.MethodPatch || r.Method == http.MethodDelete
+	if isWrite && !s.configWritesAllowed(cfg) {
+		writeError(w, http.StatusForbidden, s.configWritesDeniedMessage())
+		return
+	}
 	p, exists := cfg.Providers[id]
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		if !exists {
 			writeError(w, http.StatusNotFound, fmt.Sprintf("provider %q is not configured", id))
 			return
+		}
+		if s.surface != "" {
+			view, verr := surface.NarrowConfig(cfg, s.surface)
+			if verr != nil {
+				writeError(w, http.StatusBadRequest, verr.Error())
+				return
+			}
+			if _, ok := view.Providers[id]; !ok {
+				writeError(w, http.StatusNotFound, fmt.Sprintf("provider %q is not in surface %q", id, s.surface))
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"id": id, "provider": providerViewOf(id, p)})
 	case http.MethodPut, http.MethodPatch:

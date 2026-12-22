@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/imageops"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/understand"
 )
@@ -137,7 +137,7 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 	if _, ok := args["audio"]; ok {
 		audio = argBool(args, "audio")
 	}
-	cfg, err := config.Load()
+	cfg, err := surface.Load()
 	if err != nil {
 		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": err.Error()}), true
 	}
@@ -261,7 +261,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			payload["error"] = err.Error()
 		}
-		if cfg, cerr := config.Load(); cerr == nil && p != nil {
+		if cfg, cerr := surface.Load(); cerr == nil && p != nil {
 			payload["routes"] = understand.ProbeRoutes(cfg, p)
 		}
 		return jsonPayload("vivat.mcp-recording@1", payload), err != nil

@@ -1,5 +1,26 @@
 ## Unreleased
 
+- WebUI 重做为 React Playground（`web/` Vite + React + TS，构建产物嵌入 `internal/webui/dist`）：
+  `POST /api/tool/<name>` 通用工具分发复用 MCP handlers（与 `/api/tools` 同 enabled 集合、同 surface 拒绝文案、
+  config 写同守卫；`/api/tools` 返回 `inputSchema`/description；修复 `vivat_ask` 未注册 handler）；
+  `GET /api/models` 补充协议元数据（protocolName / protocolParams / imageParameters / modes / referenceInputs /
+  audioOperations / inputCaps）；新增 `GET /api/voices`、`GET /api/usage`（与 `vivat usage` 共用 `internal/usage`）、
+  `GET /api/prices`、`GET /api/plugins`、`DELETE /api/plugins/<id>`、`GET /api/surfaces`、`GET|DELETE /api/surfaces/<name>`、
+  `DELETE /api/assets/<id>`、`POST /api/assets/<id>/url`、`POST /api/tasks/<id>`（cancel / resume / wait）；
+  WebUI 分为 Overview / Playground（能力+模型选择、动态表单、dry-run 报价、后台任务轮询与成本对比）/ Tools
+  （schema 表单运行所有 MCP 工具）/ Assets（预览/上传/删除/引用/URL）/ Tasks（详情/取消/恢复）/ Timeline
+  （check/state/apply/snapshot/storyboard/export + 预览）/ Ops（providers/settings/plugins/surfaces/prices/usage/doctor）；
+  旧单文件页面移除；`make web-install|web-build|web-dev` 与 CI web job（typecheck/build + dist 一致性检查）。
+- Surfaces（命名暴露预设，ADR 0009）：`config.json` 新增 `surfaces`（tools.packs/include/exclude、
+  models.providers/allow/defaults、policy.allowConfig/maxSchemaBytes），只收窄不放大、不存密钥。
+  新包 `internal/surface`（Validate/Resolve/NarrowConfig/AllowModel/ResolveTarget/Load/Bind）；
+  CLI `vivat surface list|show|resolve|set|rm`、全局 `--surface <name>` / `VIVAT_SURFACE`（任意位置，
+  flag > env），`tools ls|size` 绑定面 + `source` + 预算；`vivat mcp --surface <name>`（工具表与面内取交集、
+  面外 `tools/call` 拒绝、`--install/--print-config` 写入 `--surface`）；模型解析统一走 `surface.ResolveTarget`
+  （CLI gen/ask/understand、MCP、后台 helper spec 携带 `surface`）；`vivat serve --surface` 收窄
+  `/api/tools|models|providers|config` 并把 config 写接口按 `tools.allowConfig && surface.policy.allowConfig`
+  返回 403；schema 投影把面内允许的 provider/model 与 defaults 追加到参数描述并计入 `maxSchemaBytes` 预算；
+  `vivat status` 显示绑定。
 - TokenDance 词元跳动网关协议插件 `tokendance`（27 providers）：OpenAI Chat Completions /
   Responses、Anthropic Messages、Google GenerateContent、OpenAI Images、Ark Seedream、
   DashScope Qwen Image、Seedance 视频任务、MiniMax 视频 / TTS、Kling 文生/图生视频、Seed Audio
@@ -8,6 +29,21 @@
   `yinchao:lyric-generate`）。统一网关 `https://tokendance.space/gateway`，各原生协议带对应
   路径前缀（`/ark`、`/minimax`、`/kling`、`/alibaba`、`/deepseek`）。同步更新 plugin-packages
   夹具；流式 JSON 音频解析把 `code=20000000` 视为正常结束帧。
+- 本地成本审计（price packs + Job.Billing）：`internal/pricing`（价格包 schema v1、usage 归一、
+  按模式/输入长度区间/时段选档算价，token 与按分钟/秒/件计量）；协议 manifest 新增可选
+  `modes`（Seed Audio 1.5 声明 t2a/ta2a/ti2a/video_ref，分轨 separate，翻配 dubbing）；
+  任务成功时写入 `Job.Billing`（status/costMicrocredits/cost/mode/tier/priceKey/pack/missing/usage）；
+  CLI `vivat price list|show|validate|add|remove|dir|test`；`task show` 显示 billing、
+  `task list` 追加 `cost=`；示例价格包 `docs/pricing-packs/volcengine-ark-seed-audio.json`，
+  `docs/decisions/0008-pricing-and-cost-audit.md`。
+- 事前报价与预算闸：`pricing.Quote`（从输入预测用量 → 同一套 tier 算价；状态 exact/estimated/partial/unknown，
+  组件 basis input|estimated，分轨给 1..6 轨区间）；协议 manifest `modes[].estimate` 声明计量来源
+  （Seed Audio 1.5：翻配/含视频参考 audio_out_seconds←video_in_seconds，分轨 track_seconds←audio_in_seconds）；
+  `gen --dry-run` 输出 `plan.quote`，真实任务写 `job.quote`；`--max-cost <元>` 预算闸在发请求前拦截
+  （estimated 按上界、partial/unknown 不放行）；`task show` 显示 quote 与 `variance: ±% vs quote`。
+- 成本汇总与界面：`vivat usage [--month YYYY-MM] [--since|--until] [--provider|--model] [--json]`
+  （从 `$VIVAT_HOME/jobs` 的 `billing` 汇总总花费、按 provider/model 分组、partial/unpriced/无记录计数）；
+  MCP `vivat_generate` 新增 `max_cost` 参数（预算闸）且 `dry_run` 返回 `plan.quote`；WebUI Tasks 表增加 cost 列。
 
 ## 0.1.1 (2026-12-21)
 

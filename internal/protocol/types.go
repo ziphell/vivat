@@ -239,6 +239,9 @@ type Metadata struct {
 	// declared by the manifest and surfaced by protocol inspection.
 	ReferenceInputs []string `json:"referenceInputs,omitempty"`
 	AudioOperations []string `json:"audioOperations,omitempty"`
+	// Modes declares the provider's named task modes (e.g. t2a/ta2a/video_ref)
+	// used by pricing tier matching; resolved from the request by ResolveMode.
+	Modes []ManifestMode `json:"-"`
 	// Upload declares the protocol's native upload step (Files API / asset
 	// library): kinds it applies to and how to call it. See transport.go.
 	Upload *ManifestUpload `json:"-"`
@@ -294,6 +297,7 @@ type Manifest struct {
 	AgentResponse   *ManifestAgentResponse `json:"-"`
 	Auth            ManifestAuth           `json:"-"`
 	Validations     []ManifestValidation   `json:"-"`
+	Modes           []ManifestMode         `json:"-"`
 }
 
 // Manifest JSON is the public plugin contract. Metadata is an internal
@@ -448,6 +452,7 @@ type ManifestProvider struct {
 	Parameters       []Parameter            `json:"parameters,omitempty"`
 	ImageParameters  []ImageParameter       `json:"imageParameters,omitempty"`
 	Validations      []ManifestValidation   `json:"validations,omitempty"`
+	Modes            []ManifestMode         `json:"modes,omitempty"`
 	Create           ManifestOperation      `json:"create"`
 	Upload           *ManifestUpload        `json:"upload,omitempty"`
 	Agent            *ManifestOperation     `json:"agent,omitempty"`
@@ -473,6 +478,21 @@ type ManifestAuth struct {
 type ManifestValidation struct {
 	Assert  any    `json:"assert"`
 	Message string `json:"message"`
+}
+
+// ManifestMode declares a named task mode of a provider (e.g. Seed Audio:
+// t2a / ta2a / ti2a / video_ref). When is a manifest expression evaluated
+// against request.*; the first mode whose When is truthy wins. A mode with no
+// When is the default and matches every request that did not match an earlier
+// mode. Modes feed pricing tier matching (pack tier match.mode).
+type ManifestMode struct {
+	ID   string `json:"id"`
+	When any    `json:"when,omitempty"`
+	// Estimate declares how billable meters are predicted from request inputs
+	// before execution, keyed by meter name (e.g. "audio_out_seconds":
+	// "video_in_seconds" meaning output audio duration equals the input video
+	// duration). Used by pre-run quotes only; billing always uses usage.
+	Estimate map[string]string `json:"estimate,omitempty"`
 }
 
 type ManifestWorkflow struct {

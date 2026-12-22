@@ -44,9 +44,12 @@ func filterContentBlocks(blocks []map[string]any) []map[string]any {
 
 // Server is a stdio MCP server exposing a fixed tool subset.
 type Server struct {
-	Name            string
-	Version         string
-	Tools           []toolbox.Tool
+	Name    string
+	Version string
+	Tools   []toolbox.Tool
+	// Surface is the surface bound to this server ("" = none); it only changes
+	// the refusal message for tools outside the exposed set.
+	Surface         string
 	Handlers        map[string]Handler
 	ContentHandlers map[string]ContentHandler
 	In              io.Reader
@@ -181,6 +184,9 @@ func (s *Server) handle(ctx context.Context, msg *rpcMessage) map[string]any {
 			}
 		}
 		if !allowed {
+			if s.Surface != "" {
+				return fail(-32602, fmt.Sprintf("tool %q is not exposed by surface %q (run `vivat surface show %s`)", params.Name, s.Surface, s.Surface))
+			}
 			return fail(-32602, fmt.Sprintf("tool %q is not enabled in this pack (see vivat tools ls)", params.Name))
 		}
 		if rich, ok := s.ContentHandlers[params.Name]; ok {

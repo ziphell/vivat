@@ -22,3 +22,27 @@ jobs:
         run: go vet ./...
       - name: test
         run: go test ./...
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: install
+        working-directory: web
+        run: npm ci
+      - name: typecheck
+        working-directory: web
+        run: npm run typecheck
+      - name: build
+        working-directory: web
+        run: npm run build
+      - name: embedded dist is up to date
+        run: |
+          if [ -n "$(git status --porcelain internal/webui/dist)" ]; then
+            echo "internal/webui/dist is stale — run 'make web-build' and commit it"; git status --short internal/webui/dist; exit 1
+          fi

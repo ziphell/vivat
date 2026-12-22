@@ -14,12 +14,12 @@ Creators and coding agents work with a growing list of media providers — Volce
 
 vivat's position: **the CLI is the interface, and the local asset library is the authority.**
 
-- **One manifest per API.** `internal/manifests` holds 123 bundled protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code. Third-party agents can extend protocols at runtime: `vivat plugin init|validate|pack|add` creates a `.yingce-plugin` and installs it under `$VIVAT_HOME/plugins`, which is scanned on every command (no vivat upgrade needed).
+- **One manifest per API.** `internal/manifests` holds 124 bundled protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code. Third-party agents can extend protocols at runtime: `vivat plugin init|validate|pack|add` creates a `.yingce-plugin` and installs it under `$VIVAT_HOME/plugins`, which is scanned on every command (no vivat upgrade needed).
 - **Local-first, BYOK.** Provider keys live in `~/.vivat/config.json`; there is no vivat account and no relay. Object storage (Aliyun OSS / Tencent COS / Qiniu / Volcengine TOS / S3) is optional — only used when a protocol needs a public URL or you call `vivat asset url`.
 - **Everything is an asset.** Inputs and outputs are content-addressed under `~/.vivat` and referenced by id; background jobs remember their remote task id and can be resumed after a restart.
 - **Agent-native.** Every command speaks `--json` with stable exit codes. `vivat mcp` serves 8 fixed tools over stdio; `vivat skill install` drops a SKILL.md into your agent.
 - **Understand → edit → deliver.** Probe, frames/contact sheets, ASR → text + SRT, audio and beat detection run locally. Edits are a text timeline (TLML) with revisioned op batches, rendering/snapshot/storyboard, subtitles, FCPXML and 剪映 drafts.
-- **Local WebUI.** `vivat serve` embeds a browser console (Overview · Generate · Assets · Tasks · Timeline · Config) over the same `/api/*` the CLI uses.
+- **Local WebUI.** `vivat serve` embeds a React dashboard (Playground · Tools · Assets · Tasks · Timeline · Ops) over the same `/api/*` the CLI uses — schema-driven forms for every MCP tool, model/metadata-aware generation with quotes and budget, task control, and provider/config/plugin/surface/price/usage ops. Sources in `web/` (Vite + React + TS); the built bundle is embedded from `internal/webui/dist`.
 
 The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
 
@@ -37,6 +37,12 @@ vivat plugin init my-provider --capability text
 vivat plugin validate my-provider
 vivat plugin pack my-provider --out my-provider.yingce-plugin
 vivat plugin add my-provider.yingce-plugin
+
+# local cost audit: price packs are plain JSON under $VIVAT_HOME/prices
+vivat price add docs/pricing-packs/volcengine-ark-seed-audio.json
+vivat gen audio … --dry-run --json     # plan.quote: pre-run cost quote (exact | estimated)
+vivat gen audio … --max-cost 1.5       # refuse to run if the quote exceeds the cap
+vivat task show job_<id> --json        # job.quote + job.billing: cost, mode, normalized usage
 ```
 
 ## Product shape
@@ -45,8 +51,10 @@ vivat plugin add my-provider.yingce-plugin
 vivat            CLI client (--json, stable exit codes)
 vivat serve      local daemon + embedded WebUI (assets / tasks / timeline / config);
                  prints a /?token=… URL — /api/* needs Authorization: Bearer <token> (--no-auth disables)
-vivat mcp        MCP server (8 fixed tools: generate / understand / recording / image /
-                 asset / timeline / voices / models) + skill
+vivat mcp        MCP server (tools per pack/surface: generate / understand / recording / image /
+                 asset / timeline / voices / models) + skill; `--surface <name>` binds a narrowing preset
+vivat surface    named exposure presets: which tools, models and policies an entry point may use
+                 (`set/list/show/resolve/rm`; bind with `--surface` or `VIVAT_SURFACE`)
 vivat pack       capability packs (tool subset + skills + model defaults)
 vivat update     self-update from the channel manifest on dl.vivat-ai.com
 ```
@@ -63,17 +71,25 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 | Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/sheet/audio/beats` |
 | Local media | `image info/resize/thumbnail/crop/rotate/convert` |
 | Assets | `asset list/show/get/add/url`, `storage status/gc`, `draft`, `tmp` |
+| Cost audit | `price list/show/validate/add/remove/dir/test` (price packs in `$VIVAT_HOME/prices`) → `job.quote` / `job.billing` on tasks; `usage [--month]` cost report; `gen --max-cost` budget gate |
 | Timeline | `timeline create/state/apply/snapshot/storyboard/export/srt/check/vocabulary/preview/probe/beats/templates/fonts/fcpxml/jianying/components/subtitles` |
-| Agent surface | `mcp`, `skill print/install`, `tools ls/size/packs` |
+| Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install`, `tools ls/size/packs` (+ `--surface`) |
 | Operations | `doctor`, `status`, `init`, `config show/get/set/path`, `update`, `version` |
 
 ### WebUI (`vivat serve`)
 
-Overview · Generate · Assets · Tasks · Timeline · Config — every page calls the same `/api/*` the CLI uses. The **Config** page edits providers (add / edit / test / delete) and settings (browser, storage/OSS, tools) through `POST/PUT/DELETE /api/providers…` and `PUT/PATCH /api/config`; secrets are write-only and blank inputs keep stored values.
+The dashboard is a React app (Vite + TS, sources in `web/`, built to `internal/webui/dist` and embedded in the binary) served at `/`. It is a local workbench over the same `/api/*` the CLI uses:
 
-- **Assets**: browse the content-addressed library and upload files (browser file picker → `POST /api/assets`, or a local path via JSON).
-- **Generate**: prompt/model form with **dry run**; the image refs list accepts a local path, a URL, `asset:<id>` or the bare `asset_<id>` shown on asset cards, and an **image asset picker** appends `asset:<id>` for you.
-- **Timeline**: load a timeline directory, scrub + snapshot, storyboard, ops JSON dry-run/apply, export MP4/WebM/MP3.
+- **Overview** — status cards (providers / models / assets / tasks / surface / browser), doctor checks, quick actions.
+- **Playground** — pick a capability (image / video / audio / transcription / text) and a configured model (the catalog shows protocol name, capabilities, required-public-URL warning, protocol parameters and modes), fill the form (prompt, refs from the asset library, protocol fields, `provider_options`, `extra`), **Dry run / quote** to see the outgoing plan and the cost quote from installed price packs, or **Run** a background job and watch it poll to completion with asset previews, billing and variance vs quote.
+- **Tools** — the MCP tool catalog with forms generated from each tool's JSON schema (`POST /api/tool/<name>` runs the same handler agents call: understand, ask, recording probe/frames/beats, image ops, voices, task, asset, models, config, timeline, doctor).
+- **Assets** — previews for image/video/audio/text, browser upload, delete, copy `asset:<id>` ref, “use as ref” (jumps to Playground with the reference added), object-storage URL (`POST /api/assets/<id>/url`).
+- **Tasks** — live table + detail (stage, remote task id, quote/billing/variance, usage, error, result text, asset previews) with cancel / resume.
+- **Timeline** — preview, check, state, apply ops (with `expected_revision` and dry-run), snapshot, storyboard, export.
+- **Ops** — providers (add/edit/test/delete), settings (browser, storage/OSS, tools, model capabilities), plugins (list/remove), surfaces (resolved tool/model plane, remove), price packs, usage report (`GET /api/usage`), doctor. Secrets are write-only and blank inputs keep stored values.
+
+**Developing the UI:** `make web-install` once, then run `vivat serve --no-auth --port 11435` and `make web-dev` (Vite on :5173 proxies `/api` to the daemon — HMR + React DevTools). `make web-build` rebuilds `internal/webui/dist` (commit it so `go build` and releases need no node). Offline API reference: `GET /api/tools` (schemas), `POST /api/tool/<name>`, `GET /api/models`, `/api/usage`, `/api/plugins`, `/api/surfaces`, `/api/prices`, `/api/voices`.
+
 - **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames); `vivat asset url <srt asset>` materializes an asset to a fetchable object-storage URL (e.g. an SRT link for a video dubbing / translation API).
 
 ### Install
@@ -115,7 +131,7 @@ The landing page lives in [site/](site/README.md) (Cloudflare Worker static asse
 cmd/vivat/               CLI entry point
 internal/cli/            command dispatch, JSON envelopes, doctor, protocol inspection
 internal/config/         ~/.vivat/config.json (+ VIVAT_HOME)
-internal/manifests/      embedded protocol manifests (123 plugins)
+internal/manifests/      embedded protocol manifests (124 plugins)
 internal/protocol/       manifest-driven protocol engine (expression eval, adapter, validation, response mapping)
 internal/gen/ genbg/     generation pipeline (media refs, upload cache, background jobs, preflight)
 internal/assets/         content-addressed local asset library; materialize/ = OSS links; storage/ = backends
@@ -125,7 +141,9 @@ internal/timeline/       TLML model, ops, rendering, export (MP4/WebM/MP3), SRT,
 internal/subtitles/      SRT parse/format
 internal/voices/         embedded Doubao TTS 2.0 / 3.0 voice catalogs
 internal/render/ exportjob/ imageops/ browser/   Chromium rendering, export jobs, image transforms
-internal/mcp/ skill/ server/ webui/ toolbox/     MCP server, SKILL.md, local daemon + embedded WebUI, tool packs
+internal/mcp/ skill/ server/ webui/ toolbox/     MCP server, SKILL.md, local daemon + embedded WebUI (dist), tool packs
+internal/usage/          local cost-audit report shared by `vivat usage` and GET /api/usage
+web/                     dashboard sources (Vite + React + TS); `make web-build` → internal/webui/dist
 internal/update/         self-update (channel manifest, SHA-256 verified download, in-place replace)
 internal/outbound/       outbound HTTP policy (timeouts, proxy, SSRF guards)
 internal/kernel/         error codes and shared helpers

@@ -6,6 +6,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -23,10 +24,17 @@ func cmdStatus(e *env, args []string) int {
 	if cfgErr != nil {
 		out["configError"] = cfgErr.Error()
 	}
+	bound := surface.Active()
+	effective := cfg
+	if cfg != nil && bound != "" {
+		if view, verr := surface.NarrowConfig(cfg, bound); verr == nil {
+			effective = view
+		}
+	}
 	providers, models := 0, 0
-	if cfg != nil {
-		providers = len(cfg.Providers)
-		for _, p := range cfg.Providers {
+	if effective != nil {
+		providers = len(effective.Providers)
+		for _, p := range effective.Providers {
 			if len(p.Models) > 0 {
 				models += len(p.Models)
 			}
@@ -49,7 +57,12 @@ func cmdStatus(e *env, args []string) int {
 		disabled = cfg.Tools.Disabled
 	}
 	mcpTools := 0
-	if tools, err := toolbox.ResolveAvailable(platformPacks(cfg, "mcp"), disabled); err == nil {
+	if bound != "" && cfg != nil {
+		if res, rerr := surface.Resolve(cfg, bound, toolbox.DetectCapabilities()); rerr == nil {
+			mcpTools = len(res.Tools)
+		}
+		out["surface"] = bound
+	} else if tools, err := toolbox.ResolveAvailable(platformPacks(cfg, "mcp"), disabled); err == nil {
 		mcpTools = len(tools)
 	}
 	out["mcpTools"] = mcpTools
@@ -64,6 +77,9 @@ func cmdStatus(e *env, args []string) int {
 	fmt.Fprintf(e.out, "vivat %s\n", version.Version)
 	fmt.Fprintf(e.out, "home:       %s\n", home)
 	fmt.Fprintf(e.out, "config:     %s\n", config.Path())
+	if bound != "" {
+		fmt.Fprintf(e.out, "surface:    %s (bound)\n", bound)
+	}
 	fmt.Fprintf(e.out, "providers:  %d configured, %d models\n", providers, models)
 	fmt.Fprintf(e.out, "assets:     %v\n", out["assets"])
 	fmt.Fprintf(e.out, "tasks:      %v\n", out["tasks"])

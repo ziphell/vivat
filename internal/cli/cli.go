@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
@@ -27,6 +28,8 @@ const (
 type env struct {
 	out io.Writer
 	err io.Writer
+	// surface is the surface bound to this invocation ("" = none).
+	surface string
 }
 
 // Run executes the CLI with the given arguments and returns the process exit code.
@@ -37,6 +40,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		printHelp(e.err)
 		return ExitUsage
+	}
+	// --surface is a global flag: extract it from anywhere in the arguments
+	// (everything after "--" is left alone).
+	surfaceFlag, rest := surface.FromArgs(args)
+	args = rest
+	if len(args) == 0 {
+		printHelp(e.err)
+		return ExitUsage
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		printHelp(e.out)
+		return ExitOK
+	case "version", "-v", "--version":
+		return cmdVersion(e, args[1:])
+	}
+	if name := surface.ActiveFromEnv(surfaceFlag); name != "" {
+		if err := surface.Bind(name); err != nil {
+			fmt.Fprintln(e.err, err)
+			if surface.IsUnknownSurface(err) {
+				return ExitUsage
+			}
+			return ExitError
+		}
+		e.surface = name
+		defer surface.Reset()
 	}
 	switch args[0] {
 	case "-h", "--help", "help":
@@ -58,12 +87,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdProtocol(e, args[1:])
 	case "plugin":
 		return cmdPlugin(e, args[1:])
+	case "price":
+		return cmdPrice(e, args[1:])
 	case "provider":
 		return cmdProvider(e, args[1:])
 	case "config":
 		return cmdConfig(e, args[1:])
 	case "tools":
 		return cmdTools(e, args[1:])
+	case "surface":
+		return cmdSurface(e, args[1:])
 	case "mcp":
 		return cmdMCP(e, args[1:])
 	case "serve":
@@ -96,6 +129,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdImage(e, args[1:])
 	case "task":
 		return cmdTask(e, args[1:])
+	case "usage":
+		return cmdUsage(e, args[1:])
 	case "asset":
 		return cmdAsset(e, args[1:])
 	default:
@@ -124,7 +159,8 @@ Core commands:
   provider add|list|show|test|remove   Configure BYOK providers ("channels")
   config show [--json]      Show the redacted local config
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
-  mcp [--pack <name>]       Run the MCP stdio server (--print-config claude|codex|cursor|json)
+  surface list|show|resolve|set|rm   Named exposure presets: which tools, models and policies an entry point may use (bind with --surface <name> or VIVAT_SURFACE)
+  mcp [--pack <name>] [--surface <name>]   Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, 剪映 draft/OTIO
   storage status|gc [--dry-run]   Local usage (assets/jobs/tmp/export-jobs) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records
@@ -141,10 +177,13 @@ Core commands:
   recording probe|frames|sheet|audio|beats <media>   Inspect source video/audio/image: metadata, frames, contact sheet, audio track (mp3), beats
   image info|resize|thumbnail|crop|rotate|convert <ref>   Local image inspection and transforms (stored as assets)
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
+  price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
+  usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)
   help                      Show this help
 
 Environment:
   VIVAT_HOME              Data directory (default ~/.vivat)
+  VIVAT_SURFACE           Surface bound to this invocation (same as --surface <name>)
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 auth, 4 approval, 5 timeout, 6 capability
 `)

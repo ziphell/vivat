@@ -182,6 +182,25 @@ func (s *Store) BlobPath(id string) (string, error) {
 	return s.blobPath(asset.Sha256), nil
 }
 
+// Delete removes an asset's metadata and its content blob. Assets are
+// content-addressed (one id per sha256 prefix), so the blob belongs to this
+// asset alone.
+func (s *Store) Delete(id string) error {
+	asset, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(s.metaPath(id)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if asset.Sha256 != "" {
+		if err := os.Remove(s.blobPath(asset.Sha256)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
 // List returns all assets, newest first.
 func (s *Store) List() ([]Asset, error) {
 	entries, err := os.ReadDir(filepath.Join(s.Root, "meta"))

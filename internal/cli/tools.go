@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -38,6 +39,7 @@ type toolRow struct {
 	Name    string `json:"name"`
 	Pack    string `json:"pack"`
 	Title   string `json:"title,omitempty"`
+	Source  string `json:"source"`
 	Bytes   int    `json:"bytes"`
 	Enabled bool   `json:"enabled"`
 	Writes  bool   `json:"writesConfig,omitempty"`
@@ -62,37 +64,74 @@ func cmdTools(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
+		bound := surface.Active()
 		packs := platformPacks(cfg, *platform)
-		enabled, err := toolbox.ResolveAvailable(packs, cfg.Tools.Disabled)
-		if err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
+		var enabled []toolbox.Tool
+		enabledBytes := 0
+		maxSchemaBytes := 0
+		if bound != "" {
+			res, rerr := surface.Resolve(cfg, bound, toolbox.DetectCapabilities())
+			if rerr != nil {
+				fmt.Fprintln(e.err, rerr)
+				return ExitError
+			}
+			enabled = res.Tools
+			enabledBytes = res.Bytes
+			maxSchemaBytes = res.MaxSchemaBytes
+			if s, ok := cfg.Surfaces[bound]; ok && len(s.Tools.Packs) > 0 {
+				packs = s.Tools.Packs
+			}
+		} else {
+			var rerr error
+			enabled, rerr = toolbox.ResolveAvailable(packs, cfg.Tools.Disabled)
+			if rerr != nil {
+				fmt.Fprintln(e.err, rerr)
+				return ExitError
+			}
 		}
 		enabledSet := map[string]bool{}
+		enabledBytesByName := map[string]int{}
 		for _, t := range enabled {
 			enabledSet[t.Name] = true
+			enabledBytesByName[t.Name] = toolbox.SchemaBytes(t)
 		}
 		rows := make([]toolRow, 0, len(toolbox.Catalog()))
-		enabledBytes := 0
 		for _, t := range toolbox.Catalog() {
-			row := toolRow{Name: t.Name, Pack: t.Pack, Title: t.Title, Bytes: toolbox.SchemaBytes(t), Enabled: enabledSet[t.Name], Writes: t.WritesConfig}
+			bytes := toolbox.SchemaBytes(t)
+			if b, ok := enabledBytesByName[t.Name]; ok {
+				bytes = b
+			}
+			row := toolRow{Name: t.Name, Pack: t.Pack, Title: t.Title, Source: toolSource(t), Bytes: bytes, Enabled: enabledSet[t.Name], Writes: t.WritesConfig}
 			rows = append(rows, row)
-			if row.Enabled {
+			if bound == "" && row.Enabled {
 				enabledBytes += row.Bytes
 			}
 		}
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-tools@1", map[string]any{
+			payload := map[string]any{
 				"platform":     *platform,
 				"packs":        packs,
 				"count":        len(rows),
 				"enabled":      len(enabled),
 				"enabledBytes": enabledBytes,
 				"tools":        rows,
-			})
+			}
+			if bound != "" {
+				payload["surface"] = bound
+				payload["maxSchemaBytes"] = maxSchemaBytes
+			}
+			_ = writeJSON(e.out, "vivat.cli-tools@1", payload)
 			return ExitOK
 		}
-		fmt.Fprintf(e.out, "platform=%s packs=%s enabled=%d/%d (%d bytes of tool schema)\n\n", *platform, strings.Join(packs, ","), len(enabled), len(rows), enabledBytes)
+		if bound != "" {
+			budget := ""
+			if maxSchemaBytes > 0 {
+				budget = fmt.Sprintf(", max %d", maxSchemaBytes)
+			}
+			fmt.Fprintf(e.out, "surface=%s packs=%s enabled=%d/%d (%d bytes of tool schema%s)\n\n", bound, strings.Join(packs, ","), len(enabled), len(rows), enabledBytes, budget)
+		} else {
+			fmt.Fprintf(e.out, "platform=%s packs=%s enabled=%d/%d (%d bytes of tool schema)\n\n", *platform, strings.Join(packs, ","), len(enabled), len(rows), enabledBytes)
+		}
 		for _, r := range rows {
 			mark := " "
 			if r.Enabled {
@@ -133,6 +172,31 @@ func cmdTools(e *env, args []string) int {
 			if name == "all" {
 				total = bytes
 			}
+		}
+		bound := surface.Active()
+		if bound != "" {
+			cfg, err := config.Load()
+			if err != nil {
+				fmt.Fprintln(e.err, err)
+				return ExitError
+			}
+			res, err := surface.Resolve(cfg, bound, toolbox.DetectCapabilities())
+			if err != nil {
+				fmt.Fprintln(e.err, err)
+				return ExitError
+			}
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-tools-size@1", map[string]any{
+					"allBytes": total, "packs": sizes,
+					"surface": bound, "surfaceBytes": res.Bytes, "maxSchemaBytes": res.MaxSchemaBytes,
+				})
+				return ExitOK
+			}
+			for _, ps := range sizes {
+				fmt.Fprintf(e.out, "%-14s %5d B  %d tools\n", ps.Name, ps.Bytes, len(ps.Tools))
+			}
+			fmt.Fprintf(e.out, "surface %-14s %5d B  %d tools\n", bound, res.Bytes, len(res.Tools))
+			return ExitOK
 		}
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-tools-size@1", map[string]any{"allBytes": total, "packs": sizes})

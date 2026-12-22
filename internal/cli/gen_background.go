@@ -14,6 +14,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 // runGenAndPrint executes a generation request in-process and prints its result.
@@ -43,6 +44,9 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 		fmt.Fprintf(e.out, "plan: %s %s\n", result.Plan.Method, result.Plan.URL)
 		fmt.Fprintf(e.out, "provider=%s protocol=%s model=%s capability=%s\n",
 			result.Plan.Provider, result.Plan.Protocol, result.Plan.Model, result.Plan.Capability)
+		if result.Plan.Quote != nil {
+			fmt.Fprintf(e.out, "quote: %s\n", formatQuote(result.Plan.Quote))
+		}
 		if len(result.Plan.MediaTransports) > 0 {
 			parts := make([]string, 0, len(result.Plan.MediaTransports))
 			for _, kind := range protocol.MediaKinds {
@@ -140,6 +144,19 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		fmt.Fprintf(e.err, "request file capability %q does not match %q\n", spec.Capability, capability)
 		return ExitUsage
 	}
+	// The helper uses the surface recorded in the spec (not the inherited
+	// environment): the requesting process is authoritative.
+	surface.Reset()
+	if spec.Surface != "" {
+		if berr := surface.Bind(spec.Surface); berr != nil {
+			if jobID != "" {
+				markJobFailed(jobID, berr)
+			}
+			fmt.Fprintln(e.err, berr)
+			return ExitError
+		}
+		defer surface.Reset()
+	}
 	imageRefs, err := gen.ResolveMediaRefs(spec.ImageRefs, "image")
 	if err != nil {
 		if jobID != "" {
@@ -180,7 +197,7 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	providerID, modelID, err := gen.ResolveTarget(cfg, capability, spec.Provider, spec.Model)
+	providerID, modelID, err := surface.ResolveTarget(cfg, capability, spec.Provider, spec.Model)
 	if err != nil {
 		if jobID != "" {
 			markJobFailed(jobID, err)
@@ -221,6 +238,7 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		TranscriptFormat: spec.TranscriptFormat,
 		PollInterval:     pollInterval,
 		Timeout:          timeout,
+		MaxCostMicros:    spec.MaxCostMicros,
 		JobID:            jobID,
 	}, asJSON, srtOut)
 }

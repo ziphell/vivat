@@ -412,6 +412,17 @@ func ValidateManifest(manifest Manifest) error {
 				return fmt.Errorf("provider %q validation %d requires assert and message", provider.ID, ruleIndex)
 			}
 		}
+		seenModes := make(map[string]struct{}, len(provider.Modes))
+		for modeIndex, mode := range provider.Modes {
+			id := strings.TrimSpace(mode.ID)
+			if id == "" {
+				return fmt.Errorf("provider %q mode %d requires an id", provider.ID, modeIndex)
+			}
+			if _, dup := seenModes[id]; dup {
+				return fmt.Errorf("provider %q has duplicate mode %q", provider.ID, id)
+			}
+			seenModes[id] = struct{}{}
+		}
 		for kind, raw := range provider.MediaTransports {
 			if _, err := NormalizeMediaTransport(raw); err != nil {
 				return fmt.Errorf("provider %q mediaTransports.%s: %w", provider.ID, kind, err)
@@ -536,6 +547,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.MediaTransports = provider.MediaTransports
 	manifest.Metadata.ReferenceInputs = provider.ReferenceInputs
 	manifest.Metadata.AudioOperations = provider.AudioOperations
+	manifest.Metadata.Modes = provider.Modes
 	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
 	manifest.Metadata.IdempotentCreate = provider.IdempotentCreate
@@ -551,6 +563,7 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.AgentResponse = provider.AgentResponse
 	manifest.Auth = provider.Auth
 	manifest.Validations = provider.Validations
+	manifest.Modes = provider.Modes
 	return nil
 }
 

@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/ask"
-	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 func filesFromArgs(args map[string]any) []ask.FileSpec {
@@ -53,7 +53,7 @@ func handleAsk(ctx context.Context, args map[string]any) (string, bool) {
 	if prompt == "" {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": "prompt is required"}), true
 	}
-	cfg, err := config.Load()
+	cfg, err := surface.Load()
 	if err != nil {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": err.Error()}), true
 	}

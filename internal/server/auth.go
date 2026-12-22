@@ -22,6 +22,10 @@ type Options struct {
 	// `X-Vivat-Token: <token>`, `?token=<token>` or the `vivat_token` cookie
 	// (set by the WebUI after it reads the token from its own URL).
 	Token string
+	// Surface names a surface bound to this daemon ("" = unbound): every
+	// /api/* read sees only the surface's tools/models and config writes are
+	// refused when its policy disallows them.
+	Surface string
 }
 
 // TokenHeader and TokenCookie are the alternate places the daemon token may

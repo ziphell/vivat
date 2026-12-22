@@ -27,7 +27,10 @@ func InlineMode() bool {
 // Spec is the JSON request written for the helper process. References stay as
 // the original strings (path / URL / asset:<id>) and are resolved by the helper.
 type Spec struct {
-	Capability       string                    `json:"capability"`
+	Capability string `json:"capability"`
+	// Surface is the surface bound when the job was created; the helper
+	// rebinds it (the requesting process is authoritative, not the helper env).
+	Surface          string                    `json:"surface,omitempty"`
 	Protocol         string                    `json:"protocol,omitempty"`
 	Provider         string                    `json:"provider,omitempty"`
 	Model            string                    `json:"model,omitempty"`
@@ -51,6 +54,7 @@ type Spec struct {
 	SrtOut           string                    `json:"srt_out,omitempty"`
 	TimeoutSeconds   float64                   `json:"timeout_seconds,omitempty"`
 	PollIntervalSecs float64                   `json:"poll_interval_seconds,omitempty"`
+	MaxCostMicros    int64                     `json:"max_cost_micros,omitempty"`
 }
 
 // Dir is where helper specs and logs live ($VIVAT_HOME/tmp, TTL-cleaned).

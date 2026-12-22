@@ -24,6 +24,41 @@ type Config struct {
 	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
 	Tools     ToolsConfig         `json:"tools,omitempty"`
 	Browser   BrowserConfig       `json:"browser,omitempty"`
+	// Surfaces are named exposure presets: a narrowing view over the tool
+	// catalog, configured providers/models and policy (see ADR 0009).
+	Surfaces map[string]Surface `json:"surfaces,omitempty"`
+}
+
+// Surface is a named exposure preset. It only narrows what an entry point
+// (mcp / serve / CLI) may use; it never holds secrets.
+type Surface struct {
+	Description string        `json:"description,omitempty"`
+	Tools       SurfaceTools  `json:"tools,omitempty"`
+	Models      SurfaceModels `json:"models,omitempty"`
+	Policy      SurfacePolicy `json:"policy,omitempty"`
+}
+
+// SurfaceTools selects the tools a surface exposes: packs (or tool names),
+// extra tool names added on top, and tool names subtracted last.
+type SurfaceTools struct {
+	Packs   []string `json:"packs,omitempty"`
+	Include []string `json:"include,omitempty"`
+	Exclude []string `json:"exclude,omitempty"`
+}
+
+// SurfaceModels narrows the model plane. Omitted Providers = all configured
+// providers; omitted Allow = any model of the allowed providers.
+type SurfaceModels struct {
+	Providers []string          `json:"providers,omitempty"`
+	Allow     []string          `json:"allow,omitempty"`
+	Defaults  map[string]string `json:"defaults,omitempty"`
+}
+
+// SurfacePolicy can only narrow the global settings: effective allowConfig is
+// the global Tools.AllowConfig AND this value (unset inherits).
+type SurfacePolicy struct {
+	AllowConfig    *bool `json:"allowConfig,omitempty"`
+	MaxSchemaBytes int   `json:"maxSchemaBytes,omitempty"`
 }
 
 // BrowserConfig points at the Chromium binary used for media rendering.
@@ -196,6 +231,9 @@ func (c *Config) Redacted() *Config {
 			}
 			out.Auxiliary[role] = r
 		}
+	}
+	if len(c.Surfaces) > 0 {
+		out.Surfaces = c.Surfaces
 	}
 	return out
 }

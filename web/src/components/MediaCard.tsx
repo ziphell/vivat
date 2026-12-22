@@ -1,0 +1,97 @@
+import { useEffect, useState } from 'react';
+import { assetURL, extractAssetId, get, fmtBytes, fmtTime, type Asset } from '../api';
+
+/** Media surface for an asset (image/video/audio preview, text snippet). */
+export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string }) {
+  const [a, setA] = useState<Asset | null>(asset ?? null);
+  const [text, setText] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (asset) {
+      setA(asset);
+      return;
+    }
+    if (!id) {
+      setA(null);
+      return;
+    }
+    let cancel = false;
+    get('/api/assets/' + encodeURIComponent(id))
+      .then((r) => {
+        if (!cancel) setA(r.asset as Asset);
+      })
+      .catch((e) => {
+        if (!cancel) setErr(String(e?.message || e));
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [asset, id]);
+
+  useEffect(() => {
+    setText(null);
+    if (!a || a.mediaType !== 'text') return;
+    let cancel = false;
+    fetch(assetURL(a.id))
+      .then((r) => r.text())
+      .then((t) => {
+        if (!cancel) setText(t);
+      })
+      .catch(() => {});
+    return () => {
+      cancel = true;
+    };
+  }, [a]);
+
+  if (err) return <div className="media-stage"><div className="placeholder">error: {err}</div></div>;
+  if (!a) return <div className="media-stage"><div className="placeholder">loading {id || 'asset'}…</div></div>;
+  const url = assetURL(a.id);
+  switch (a.mediaType) {
+    case 'image':
+      return (
+        <div className="media-stage">
+          <img src={url} alt={a.id} />
+        </div>
+      );
+    case 'video':
+      return (
+        <div className="media-stage">
+          <video src={url} controls />
+        </div>
+      );
+    case 'audio':
+      return (
+        <div className="media-stage">
+          <audio src={url} controls />
+        </div>
+      );
+    case 'text':
+      return <pre className="text-preview">{text ?? '(loading text…)'}</pre>;
+    default:
+      return (
+        <div className="media-stage">
+          <div className="placeholder">{a.mime || 'binary'}</div>
+        </div>
+      );
+  }
+}
+
+/** One result card for a generated/stored asset id. */
+export function AssetResultCard({ id, asset }: { id: string; asset?: Asset }) {
+  const aid = extractAssetId(id);
+  return (
+    <div className="card media-card">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <span className="mono">{aid}</span>
+        {asset && <span className="badge">{asset.mediaType}</span>}
+      </div>
+      <MediaPreview id={aid} asset={asset} />
+      {asset && (
+        <div className="muted">
+          {asset.mime || ''} · {fmtBytes(asset.size)} · {fmtTime(asset.createdAt)}
+        </div>
+      )}
+    </div>
+  );
+}

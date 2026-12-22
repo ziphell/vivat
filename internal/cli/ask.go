@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/ask"
-	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 func cmdAsk(e *env, args []string) int {
@@ -52,7 +52,7 @@ func cmdAsk(e *env, args []string) int {
 			return ExitUsage
 		}
 	}
-	cfg, cerr := config.Load()
+	cfg, cerr := surface.Load()
 	if cerr != nil {
 		fmt.Fprintln(e.err, cerr)
 		return ExitError

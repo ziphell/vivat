@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
+	pathpkg "path"
 	"sort"
 	"strings"
 
@@ -15,7 +18,9 @@ import (
 	"github.com/vivat-ai/vivat/internal/doctor"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
 	"github.com/vivat-ai/vivat/internal/webui"
@@ -23,8 +28,9 @@ import (
 
 // Server is the local daemon HTTP handler.
 type Server struct {
-	mux   *http.ServeMux
-	token string
+	mux     *http.ServeMux
+	token   string
+	surface string
 }
 
 // New returns a server with all routes registered and no auth (historical
@@ -34,7 +40,7 @@ func New() *Server { return NewWithOptions(Options{}) }
 // NewWithOptions returns a server with all routes registered; a non-empty
 // Token enables /api/* authentication and Origin/Host guards (auth.go).
 func NewWithOptions(opts Options) *Server {
-	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token)}
+	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token), surface: strings.TrimSpace(opts.Surface)}
 	s.routes()
 	return s
 }
@@ -53,19 +59,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.Handler()
 func (s *Server) routes() {
 	m := s.mux
 	m.HandleFunc("/api/health", handleHealth)
-	m.HandleFunc("/api/status", handleStatus)
-	m.HandleFunc("/api/config", handleConfig)
-	m.HandleFunc("/api/providers", handleProviders)
-	m.HandleFunc("/api/providers/", handleProviderSubroutes)
+	m.HandleFunc("/api/status", s.handleStatus)
+	m.HandleFunc("/api/config", s.handleConfig)
+	m.HandleFunc("/api/providers", s.handleProviders)
+	m.HandleFunc("/api/providers/", s.handleProviderSubroutes)
 	m.HandleFunc("/api/protocols", handleProtocols)
-	m.HandleFunc("/api/models", handleModels)
-	m.HandleFunc("/api/tools", handleTools)
+	m.HandleFunc("/api/models", s.handleModels)
+	m.HandleFunc("/api/tools", s.handleTools)
 	m.HandleFunc("/api/assets", handleAssets)
-	m.HandleFunc("/api/assets/", handleAssetPath)
+	m.HandleFunc("/api/assets/", s.handleAssetPath)
 	m.HandleFunc("/api/tasks", handleTasks)
-	m.HandleFunc("/api/tasks/", handleTaskPath)
-	m.HandleFunc("/api/generate", handleGenerate)
+	m.HandleFunc("/api/tasks/", s.handleTaskPath)
+	m.HandleFunc("/api/generate", s.handleGenerate)
 	m.HandleFunc("/api/doctor", handleDoctor)
+	m.HandleFunc("/api/tool/", s.handleToolCall)
+	m.HandleFunc("/api/voices", handleVoicesAPI)
+	m.HandleFunc("/api/usage", handleUsageAPI)
+	m.HandleFunc("/api/prices", handlePricesAPI)
+	m.HandleFunc("/api/plugins", handlePlugins)
+	m.HandleFunc("/api/plugins/", s.handlePluginPath)
+	m.HandleFunc("/api/surfaces", s.handleSurfaces)
+	m.HandleFunc("/api/surfaces/", s.handleSurfacePath)
 	s.timelineRoutes()
 	m.HandleFunc("/", handleUI)
 }
@@ -86,9 +100,15 @@ func handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version.Version})
 }
 
-func handleStatus(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	home := config.Home()
 	cfg, _ := config.Load()
+	bound := s.surface
+	if cfg != nil && bound != "" {
+		if view, err := surface.NarrowConfig(cfg, bound); err == nil {
+			cfg = view
+		}
+	}
 	providers, models := 0, 0
 	disabled := []string(nil)
 	if cfg != nil {
@@ -106,14 +126,20 @@ func handleStatus(w http.ResponseWriter, _ *http.Request) {
 		taskCount = len(list)
 	}
 	mcpTools := 0
-	if tools, err := toolbox.ResolveAvailable(WebuiPacks(cfg, "mcp"), disabled); err == nil {
+	if bound != "" {
+		if raw, err := config.Load(); err == nil {
+			if res, rerr := surface.Resolve(raw, bound, toolbox.DetectCapabilities()); rerr == nil {
+				mcpTools = len(res.Tools)
+			}
+		}
+	} else if tools, err := toolbox.ResolveAvailable(WebuiPacks(cfg, "mcp"), disabled); err == nil {
 		mcpTools = len(tools)
 	}
 	browserPath := ""
 	if info := browser.Resolve(); info.Found {
 		browserPath = info.Path
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"version":    version.Version,
 		"home":       home,
 		"configPath": config.Path(),
@@ -123,7 +149,11 @@ func handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"tasks":      taskCount,
 		"mcpTools":   mcpTools,
 		"browser":    browserPath,
-	})
+	}
+	if bound != "" {
+		payload["surface"] = bound
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 // WebuiPacks resolves the pack list for a platform using config defaults.
@@ -140,25 +170,55 @@ func WebuiPacks(cfg *config.Config, platform string) []string {
 }
 
 type modelView struct {
-	ID                string   `json:"id"`
-	Provider          string   `json:"provider"`
-	Model             string   `json:"model"`
-	Protocol          string   `json:"protocol"`
-	Capabilities      []string `json:"capabilities,omitempty"`
-	RequiresPublicURL bool     `json:"requiresPublicUrl"`
+	ID                string                    `json:"id"`
+	Provider          string                    `json:"provider"`
+	Model             string                    `json:"model"`
+	Protocol          string                    `json:"protocol"`
+	ProtocolName      string                    `json:"protocolName,omitempty"`
+	Capabilities      []string                  `json:"capabilities,omitempty"`
+	RequiresPublicURL bool                      `json:"requiresPublicUrl"`
+	ProtocolParams    []protocol.Parameter      `json:"protocolParams,omitempty"`
+	ImageParameters   []protocol.ImageParameter `json:"imageParameters,omitempty"`
+	Modes             []protocol.ManifestMode   `json:"modes,omitempty"`
+	ReferenceInputs   []string                  `json:"referenceInputs,omitempty"`
+	AudioOperations   []string                  `json:"audioOperations,omitempty"`
+	InputCaps         *modelcaps.Caps           `json:"inputCaps,omitempty"`
 }
 
-func handleModels(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 	cfg, err := config.Load()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	bound := s.surface
+	allowPatterns := []string(nil)
+	if bound != "" {
+		if _, rerr := surface.Resolve(cfg, bound, toolbox.DetectCapabilities()); rerr != nil {
+			writeError(w, http.StatusBadRequest, rerr.Error())
+			return
+		}
+		view, nerr := surface.NarrowConfig(cfg, bound)
+		if nerr != nil {
+			writeError(w, http.StatusBadRequest, nerr.Error())
+			return
+		}
+		cfg = view
+		if def, ok := cfg.Surfaces[bound]; ok {
+			allowPatterns = def.Models.Allow
+		}
+	}
 	wantCap := strings.TrimSpace(r.URL.Query().Get("capability"))
 	wantModel := strings.TrimSpace(r.URL.Query().Get("model"))
 	type protoInfo struct {
-		caps      []protocol.Capability
-		publicURL bool
+		caps        []protocol.Capability
+		publicURL   bool
+		name        string
+		params      []protocol.Parameter
+		imageParams []protocol.ImageParameter
+		modes       []protocol.ManifestMode
+		refInputs   []string
+		audioOps    []string
 	}
 	cache := map[string]protoInfo{}
 	info := func(proto string) protoInfo {
@@ -167,8 +227,15 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 		}
 		var out protoInfo
 		if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
-			out.caps = adapter.Metadata().Categories
-			out.publicURL = adapter.Metadata().RequiresPublicMediaURLs
+			md := adapter.Metadata()
+			out.caps = md.Categories
+			out.publicURL = md.RequiresPublicMediaURLs
+			out.name = md.Name
+			out.params = md.Parameters
+			out.imageParams = md.ImageParameters
+			out.modes = md.Modes
+			out.refInputs = md.ReferenceInputs
+			out.audioOps = md.AudioOperations
 		}
 		cache[proto] = out
 		return out
@@ -194,6 +261,9 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 			if wantModel != "" && m != wantModel {
 				continue
 			}
+			if bound != "" && !surface.AllowModel(allowPatterns, id, m) {
+				continue
+			}
 			if wantCap != "" {
 				matched := false
 				for _, c := range caps {
@@ -206,13 +276,26 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 					continue
 				}
 			}
-			entries = append(entries, modelView{ID: id + "/" + m, Provider: id, Model: m, Protocol: proto, Capabilities: caps, RequiresPublicURL: pi.publicURL})
+			var inputCaps *modelcaps.Caps
+			for _, c := range pi.caps {
+				if c == protocol.CapabilityText {
+					mc := modelcaps.Resolve(cfg, id, m, proto)
+					inputCaps = &mc
+					break
+				}
+			}
+			entries = append(entries, modelView{
+				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
+				Capabilities: caps, RequiresPublicURL: pi.publicURL,
+				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: pi.modes,
+				ReferenceInputs: pi.refInputs, AudioOperations: pi.audioOps, InputCaps: inputCaps,
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(entries), "models": entries})
 }
 
-func handleTools(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTools(w http.ResponseWriter, r *http.Request) {
 	platform := strings.TrimSpace(r.URL.Query().Get("platform"))
 	if platform == "" {
 		platform = "webui"
@@ -222,21 +305,43 @@ func handleTools(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	packs := WebuiPacks(cfg, platform)
-	enabled, err := toolbox.ResolveAvailable(packs, cfg.Tools.Disabled)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	bound := s.surface
+	enabled, packs, enabledBytes, maxSchemaBytes, rerr := s.resolveEnabledTools(cfg, platform)
+	if rerr != nil {
+		writeError(w, http.StatusBadRequest, rerr.Error())
 		return
 	}
 	enabledSet := map[string]bool{}
 	for _, t := range enabled {
 		enabledSet[t.Name] = true
 	}
+	caps := toolbox.DetectCapabilities()
 	rows := make([]map[string]any, 0, len(toolbox.Catalog()))
 	for _, t := range toolbox.Catalog() {
-		rows = append(rows, map[string]any{"name": t.Name, "pack": t.Pack, "title": t.Title, "bytes": toolbox.SchemaBytes(t), "enabled": enabledSet[t.Name]})
+		src := t.Source
+		if src == "" {
+			src = "builtin"
+		}
+		row := map[string]any{
+			"name": t.Name, "pack": t.Pack, "title": t.Title, "description": t.Description,
+			"source": src, "bytes": toolbox.SchemaBytes(t), "enabled": enabledSet[t.Name],
+			"inputSchema": t.InputSchema, "writesConfig": t.WritesConfig,
+		}
+		if t.Requires != "" {
+			row["requires"] = t.Requires
+			if reason := toolbox.GateReason(t, caps); reason != "" {
+				row["gateReason"] = reason
+			}
+		}
+		rows = append(rows, row)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"platform": platform, "packs": packs, "enabled": len(enabled), "tools": rows})
+	payload := map[string]any{"platform": platform, "packs": packs, "enabled": len(enabled), "tools": rows}
+	if bound != "" {
+		payload["surface"] = bound
+		payload["enabledBytes"] = enabledBytes
+		payload["maxSchemaBytes"] = maxSchemaBytes
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func handleAssets(w http.ResponseWriter, r *http.Request) {
@@ -255,8 +360,8 @@ func handleAssets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "assets": list})
 }
 
-func handleAssetPath(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/api/assets/")
+func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/assets/"), "/")
 	if rest == "" {
 		writeError(w, http.StatusNotFound, "asset id is required")
 		return
@@ -283,12 +388,41 @@ func handleAssetPath(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 		return
 	}
-	asset, err := store.Get(rest)
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+	if strings.HasSuffix(rest, "/url") {
+		id := strings.TrimSuffix(rest, "/url")
+		if r.Method != http.MethodPost && r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		result := s.callTool(r.Context(), "vivat_asset", map[string]any{"action": "url", "id": id})
+		if !toolSucceeded(result) {
+			writeError(w, http.StatusBadRequest, toolError(result))
+			return
+		}
+		if data, ok := result["data"].(map[string]any); ok {
+			writeJSON(w, http.StatusOK, data)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"asset": asset})
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		asset, err := store.Get(rest)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"asset": asset})
+	case http.MethodDelete:
+		if err := store.Delete(rest); err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": rest})
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func handleTasks(w http.ResponseWriter, _ *http.Request) {
@@ -303,18 +437,79 @@ func handleTasks(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "tasks": list})
 }
 
-func handleTaskPath(w http.ResponseWriter, r *http.Request) {
-	id := strings.TrimPrefix(r.URL.Path, "/api/tasks/")
-	if id == "" {
+func (s *Server) handleTaskPath(w http.ResponseWriter, r *http.Request) {
+	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/tasks/"), "/")
+	if rest == "" {
 		writeError(w, http.StatusNotFound, "task id is required")
 		return
 	}
-	job, err := jobs.NewStore(config.Home()).Load(id)
-	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
-		return
+	id := rest
+	action := ""
+	if before, after, found := strings.Cut(rest, "/"); found {
+		id = before
+		action = after
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"task": job})
+	switch r.Method {
+	case http.MethodGet, http.MethodHead:
+		if action != "" {
+			writeError(w, http.StatusNotFound, "unknown task path")
+			return
+		}
+		job, err := jobs.NewStore(config.Home()).Load(id)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"task": job})
+	case http.MethodPost:
+		body := map[string]any{}
+		if r.Body != nil {
+			if data, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20)); len(strings.TrimSpace(string(data))) > 0 {
+				if err := json.Unmarshal(data, &body); err != nil {
+					writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+					return
+				}
+			}
+		}
+		if action == "" {
+			action, _ = body["action"].(string)
+		}
+		action = strings.TrimSpace(action)
+		if action == "" {
+			writeError(w, http.StatusBadRequest, `action is required: {"action":"cancel"|"resume"|"wait"}`)
+			return
+		}
+		args := map[string]any{"action": action, "id": id}
+		if v, ok := body["timeout_seconds"]; ok {
+			args["timeout_seconds"] = v
+		}
+		if v, ok := body["poll_interval_seconds"]; ok {
+			args["poll_interval_seconds"] = v
+		}
+		result := s.callTool(r.Context(), "vivat_task", args)
+		if !toolSucceeded(result) {
+			payload := map[string]any{"ok": false, "error": toolError(result)}
+			if data, ok := result["data"].(map[string]any); ok {
+				for k, v := range data {
+					if _, exists := payload[k]; !exists {
+						payload[k] = v
+					}
+				}
+			}
+			writeJSON(w, http.StatusOK, payload)
+			return
+		}
+		payload := map[string]any{"ok": true}
+		if data, ok := result["data"].(map[string]any); ok {
+			for k, v := range data {
+				payload[k] = v
+			}
+			payload["ok"] = true
+		}
+		writeJSON(w, http.StatusOK, payload)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
 }
 
 func argString(args map[string]any, key string) string {
@@ -348,7 +543,7 @@ func argBool(args map[string]any, key string) bool {
 	return v
 }
 
-func handleGenerate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "POST required")
 		return
@@ -400,7 +595,7 @@ func handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	providerID, modelID, err := gen.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
+	providerID, modelID, err := surface.ResolveTargetFor(cfg, s.surface, capability, argString(args, "provider"), argString(args, "model"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -486,9 +681,50 @@ func handleUI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "unknown API path")
 		return
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	serveWebUI(w, r)
+}
+
+var webContentTypes = map[string]string{
+	".html":  "text/html; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".css":   "text/css; charset=utf-8",
+	".json":  "application/json; charset=utf-8",
+	".svg":   "image/svg+xml",
+	".png":   "image/png",
+	".jpg":   "image/jpeg",
+	".ico":   "image/x-icon",
+	".woff2": "font/woff2",
+	".map":   "application/json",
+}
+
+// serveWebUI serves the embedded dashboard: the built React app
+// (internal/webui/dist) with an SPA fallback to index.html.
+func serveWebUI(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimPrefix(r.URL.Path, "/")
+	dist := webui.Dist()
+	if p == "" {
+		p = "index.html"
+	}
+	if info, err := fs.Stat(dist, p); err != nil || info.IsDir() {
+		p = "index.html" // SPA fallback
+	}
+	data, err := fs.ReadFile(dist, p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	ctype := webContentTypes[strings.ToLower(pathpkg.Ext(p))]
+	if ctype == "" {
+		ctype = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", ctype)
+	if strings.HasPrefix(p, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(webui.IndexHTML())
+	_, _ = w.Write(data)
 }
 
 var _ = context.Background

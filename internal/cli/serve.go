@@ -16,6 +16,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/server"
+	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 // DefaultServeAddr is the local daemon listen address.
@@ -82,7 +83,11 @@ func serveCmd(e *env, args []string, open bool) int {
 		return ExitError
 	}
 	baseURL := "http://" + ln.Addr().String()
+	bound := surface.Active()
 	fmt.Fprintf(e.out, "vivat server listening on %s\n", baseURL)
+	if bound != "" {
+		fmt.Fprintf(e.out, "surface: %s (tools/models narrowed; config writes follow the surface policy)\n", bound)
+	}
 	if token != "" {
 		fmt.Fprintf(e.out, "webui: %s\n", webURL(baseURL))
 		fmt.Fprintf(e.out, "api:   %s/api/status  (Authorization: Bearer <token>)\n", baseURL)
@@ -96,7 +101,7 @@ func serveCmd(e *env, args []string, open bool) int {
 			fmt.Fprintf(e.err, "open browser: %v\n", err)
 		}
 	}
-	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token})}
+	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound})}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	go func() {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/mcp"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -36,13 +37,44 @@ func cmdMCP(e *env, args []string) int {
 		return ExitError
 	}
 	selected := splitCSVList(append(append([]string{}, packs...), toolsets...))
-	if len(selected) == 0 {
-		selected = platformPacks(cfg, "mcp")
-	}
-	resolved, err := toolbox.ResolveAvailable(selected, cfg.Tools.Disabled)
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
+	bound := surface.Active()
+	var resolved []toolbox.Tool
+	if bound != "" {
+		res, serr := surface.Resolve(cfg, bound, toolbox.DetectCapabilities())
+		if serr != nil {
+			fmt.Fprintln(e.err, serr)
+			return ExitError
+		}
+		resolved = res.Tools
+		if len(selected) > 0 {
+			// Explicit --pack/--toolsets can only narrow the bound surface.
+			narrow, nerr := toolbox.Resolve(selected, nil)
+			if nerr != nil {
+				fmt.Fprintln(e.err, nerr)
+				return ExitError
+			}
+			wanted := map[string]bool{}
+			for _, t := range narrow {
+				wanted[t.Name] = true
+			}
+			filtered := resolved[:0]
+			for _, t := range resolved {
+				if wanted[t.Name] {
+					filtered = append(filtered, t)
+				}
+			}
+			resolved = filtered
+		}
+	} else {
+		if len(selected) == 0 {
+			selected = platformPacks(cfg, "mcp")
+		}
+		var rerr error
+		resolved, rerr = toolbox.ResolveAvailable(selected, cfg.Tools.Disabled)
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return ExitError
+		}
 	}
 	if explicit := splitCSVList(tools); len(explicit) > 0 {
 		wanted := map[string]bool{}
@@ -58,10 +90,10 @@ func cmdMCP(e *env, args []string) int {
 		resolved = filtered
 	}
 	if len(installAgents) > 0 {
-		return installMCPConfig(e, splitCSVList(installAgents), selected, cfg.Tools.AllowConfig, *asJSON)
+		return installMCPConfig(e, splitCSVList(installAgents), selected, bound, surface.ConfigWritesAllowed(cfg), *asJSON)
 	}
 	if *printConfig != "" {
-		return printMCPConfig(e, *printConfig, selected)
+		return printMCPConfig(e, *printConfig, selected, bound)
 	}
 	if *listTools {
 		for _, t := range resolved {
@@ -70,21 +102,30 @@ func cmdMCP(e *env, args []string) int {
 		return ExitOK
 	}
 	if *listSchemas {
-		if err := writeJSON(e.out, "vivat.cli-mcp-tools@1", map[string]any{
+		payload := map[string]any{
 			"packs": selected,
 			"count": len(resolved),
 			"tools": resolved,
-		}); err != nil {
+		}
+		if bound != "" {
+			payload["surface"] = bound
+		}
+		if err := writeJSON(e.out, "vivat.cli-mcp-tools@1", payload); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
 		return ExitOK
 	}
 	if len(resolved) == 0 {
-		fmt.Fprintln(e.err, "no tools enabled for this pack selection (see `vivat tools ls`)")
+		if bound != "" {
+			fmt.Fprintf(e.err, "surface %q exposes no available tools (see `vivat surface resolve %s`)\n", bound, bound)
+		} else {
+			fmt.Fprintln(e.err, "no tools enabled for this pack selection (see `vivat tools ls`)")
+		}
 		return ExitError
 	}
 	server := mcp.NewServer(resolved)
+	server.Surface = bound
 	server.In = os.Stdin
 	server.Out = os.Stdout
 	if err := server.Serve(context.Background()); err != nil {
@@ -94,8 +135,11 @@ func cmdMCP(e *env, args []string) int {
 	return ExitOK
 }
 
-func mcpClientArgs(selected []string) []string {
+func mcpClientArgs(selected []string, surfaceName string) []string {
 	args := []string{"mcp"}
+	if surfaceName != "" {
+		return append(args, "--surface", surfaceName)
+	}
 	defaults := toolbox.DefaultPlatformPacks["mcp"]
 	if strings.Join(selected, ",") != strings.Join(defaults, ",") && len(selected) > 0 {
 		args = append(args, "--pack", strings.Join(selected, ","))
@@ -103,7 +147,7 @@ func mcpClientArgs(selected []string) []string {
 	return args
 }
 
-func mcpExeArgs(selected []string) (string, []string) {
+func mcpExeArgs(selected []string, surfaceName string) (string, []string) {
 	exe, err := os.Executable()
 	if err != nil {
 		exe = "vivat"
@@ -111,11 +155,11 @@ func mcpExeArgs(selected []string) (string, []string) {
 	if resolved, err := filepath.Abs(exe); err == nil {
 		exe = resolved
 	}
-	return exe, mcpClientArgs(selected)
+	return exe, mcpClientArgs(selected, surfaceName)
 }
 
-func printMCPConfig(e *env, agent string, selected []string) int {
-	exe, args := mcpExeArgs(selected)
+func printMCPConfig(e *env, agent string, selected []string, surfaceName string) int {
+	exe, args := mcpExeArgs(selected, surfaceName)
 	switch strings.ToLower(strings.TrimSpace(agent)) {
 	case "claude", "claude-code", "cursor", "json":
 		entry := map[string]any{
@@ -147,8 +191,8 @@ func printMCPConfig(e *env, agent string, selected []string) int {
 	}
 }
 
-func installMCPConfig(e *env, agents []string, selected []string, allowConfig bool, asJSON bool) int {
-	exe, args := mcpExeArgs(selected)
+func installMCPConfig(e *env, agents []string, selected []string, surfaceName string, allowConfig bool, asJSON bool) int {
+	exe, args := mcpExeArgs(selected, surfaceName)
 	home, err := os.UserHomeDir()
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -184,6 +228,9 @@ func installMCPConfig(e *env, agents []string, selected []string, allowConfig bo
 	}
 	if asJSON {
 		payload := map[string]any{"installed": out, "allowConfig": allowConfig}
+		if surfaceName != "" {
+			payload["surface"] = surfaceName
+		}
 		if allowConfig {
 			payload["note"] = "tools.allowConfig is true: agents may add/remove providers via vivat_config"
 		}

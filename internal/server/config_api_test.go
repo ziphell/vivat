@@ -39,10 +39,10 @@ func TestConfigAPIProviderCRUD(t *testing.T) {
 	t.Setenv("TEST_KEY_ENV", "env-secret-key")
 	srv := New()
 
-	// the embedded WebUI ships the editable config forms
+	// the embedded WebUI ships the React dashboard shell at /
 	rec := doJSON(t, srv, http.MethodGet, "/", nil)
-	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `id="provForm"`) || !strings.Contains(rec.Body.String(), `id="cfgForm"`) || !strings.Contains(rec.Body.String(), `name="modelsCapabilities"`) {
-		t.Fatalf("webui config forms missing: %d", rec.Code)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `<title>vivat</title>`) || !strings.Contains(rec.Body.String(), `id="root"`) || !strings.Contains(rec.Body.String(), `/assets/`) {
+		t.Fatalf("webui shell missing: %d %s", rec.Code, rec.Body.String())
 	}
 	// protocol catalog for the provider form
 	rec = doJSON(t, srv, http.MethodGet, "/api/protocols", nil)

@@ -21,6 +21,9 @@ type Tool struct {
 	// Requires names an optional runtime capability ("browser") without which
 	// the tool is not advertised (see Gate).
 	Requires string `json:"requires,omitempty"`
+	// Source is "builtin" for the embedded catalog and "plugin" for a tool
+	// contributed by an installed plugin (empty is treated as builtin).
+	Source string `json:"source,omitempty"`
 }
 
 type object = map[string]any
@@ -83,6 +86,7 @@ func Catalog() []Tool {
 				"idempotency_key":   str("stable idempotency/cache key sent as request.extra.idempotencyKey where the protocol supports one; \"auto\" derives a stable key from the request content so a retry can hit the provider cache"),
 				"background":        boolProp("return the running job id immediately instead of waiting for the result (check it with vivat_task show / wait)"),
 				"timeout_seconds":   map[string]any{"type": "number", "description": "upstream request timeout in seconds (default 1800 = 30m)"},
+				"max_cost":          map[string]any{"type": "number", "description": "budget gate: refuse to run if the pre-execution cost quote (high bound for estimated quotes) exceeds this amount in the price-pack currency (e.g. CNY); requires a complete quote from an installed price pack; dry_run returns the quote in plan.quote"},
 			}, "capability"),
 		},
 		{
@@ -195,7 +199,7 @@ func Catalog() []Tool {
 			Name:        "vivat_task",
 			Pack:        "tasks",
 			Title:       "Track generation jobs",
-			Description: "List generation jobs, show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error) or block until a job finishes. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted.",
+			Description: "List generation jobs, show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error) or block until a job finishes. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs) and `billing` (cost computed from the provider usage after success).",
 			InputSchema: schema(object{
 				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task) or cancel"},
 				"id":                    str("job id (show / wait / resume / cancel)"),
@@ -368,6 +372,41 @@ var DefaultPlatformPacks = map[string][]string{
 	"cli":   {"all"},
 	"mcp":   {"core"},
 	"webui": {"all"},
+}
+
+// IsKnownName reports whether name resolves as a pack or tool name ("all"
+// and "*" included). It is used to validate surface definitions.
+func IsKnownName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	if name == "all" || name == "*" {
+		return true
+	}
+	if _, ok := corePacks[name]; ok {
+		return true
+	}
+	if _, ok := compositePacks[name]; ok {
+		return true
+	}
+	for _, t := range Catalog() {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// IsTool reports whether name is a catalog tool name.
+func IsTool(name string) bool {
+	name = strings.TrimSpace(name)
+	for _, t := range Catalog() {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // PackNames lists every pack name (core + composite) sorted.

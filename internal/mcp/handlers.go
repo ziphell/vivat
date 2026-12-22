@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -23,6 +24,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
 
@@ -31,6 +33,7 @@ func BuildHandlers() map[string]Handler {
 	return map[string]Handler{
 		"vivat_generate":   handleGenerate,
 		"vivat_understand": handleUnderstand,
+		"vivat_ask":        handleAsk,
 		"vivat_recording":  handleRecording,
 		"vivat_image":      handleImage,
 		"vivat_task":       handleTask,
@@ -165,7 +168,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
-	providerID, modelID, err := gen.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
+	providerID, modelID, err := surface.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
@@ -175,6 +178,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	}
 	idempotencyKey := strings.TrimSpace(argString(args, "idempotency_key"))
 	timeout := time.Duration(argFloat(args, "timeout_seconds", 0) * float64(time.Second))
+	maxCost := argFloat(args, "max_cost", 0)
+	if maxCost < 0 {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "max_cost must be zero or positive"}), true
+	}
 	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -196,6 +203,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Extra:            argObject(args, "extra"),
 		IdempotencyKey:   idempotencyKey,
 		DryRun:           dryRun,
+		MaxCostMicros:    int64(math.Round(maxCost * 1_000_000)),
 		TranscriptFormat: argString(args, "transcript_format"),
 		Timeout:          timeout,
 	}
@@ -387,7 +395,7 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		if id == "" {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action resume"}), true
 		}
-		cfg, cerr := config.Load()
+		cfg, cerr := surface.Load()
 		if cerr != nil {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": cerr.Error()}), true
 		}
@@ -453,7 +461,7 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		if id == "" {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action cancel"}), true
 		}
-		cfg, cerr := config.Load()
+		cfg, cerr := surface.Load()
 		if cerr != nil {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": cerr.Error()}), true
 		}
@@ -537,9 +545,16 @@ type mcpModelView struct {
 }
 
 func handleModels(_ context.Context, args map[string]any) (string, bool) {
-	cfg, err := config.Load()
+	cfg, err := surface.Load()
 	if err != nil {
 		return jsonPayload("vivat.mcp-models@1", map[string]any{"error": err.Error()}), true
+	}
+	bound := surface.Active()
+	allowPatterns := []string(nil)
+	if bound != "" {
+		if s, ok := cfg.Surfaces[bound]; ok {
+			allowPatterns = s.Models.Allow
+		}
 	}
 	wantCap := strings.TrimSpace(argString(args, "capability"))
 	wantModel := strings.TrimSpace(argString(args, "model"))
@@ -579,6 +594,9 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 		}
 		for _, m := range p.Models {
 			if wantModel != "" && m != wantModel {
+				continue
+			}
+			if bound != "" && !surface.AllowModel(allowPatterns, id, m) {
 				continue
 			}
 			if wantCap != "" {
@@ -754,8 +772,8 @@ func handleConfig(_ context.Context, args map[string]any) (string, bool) {
 		checks, okAll := providerTestChecks(cfg, id)
 		return jsonPayload("vivat.mcp-config@1", map[string]any{"id": id, "ok": okAll, "checks": checks}), !okAll
 	case "provider_add":
-		if !cfg.Tools.AllowConfig {
-			return fail("config writes are disabled: set tools.allowConfig=true in ~/.vivat/config.json to let agents add/remove providers")
+		if !surface.ConfigWritesAllowed(cfg) {
+			return fail(configWritesDisabledMessage())
 		}
 		id, created, err := addProviderFromArgs(cfg, args)
 		if err != nil {
@@ -763,8 +781,8 @@ func handleConfig(_ context.Context, args map[string]any) (string, bool) {
 		}
 		return jsonPayload("vivat.mcp-config@1", map[string]any{"id": id, "created": created, "provider": redactedProviderView(cfg, id)}), false
 	case "provider_remove":
-		if !cfg.Tools.AllowConfig {
-			return fail("config writes are disabled: set tools.allowConfig=true in ~/.vivat/config.json to let agents add/remove providers")
+		if !surface.ConfigWritesAllowed(cfg) {
+			return fail(configWritesDisabledMessage())
 		}
 		id := argString(args, "id")
 		if id == "" {
@@ -781,6 +799,13 @@ func handleConfig(_ context.Context, args map[string]any) (string, bool) {
 	default:
 		return fail(fmt.Sprintf("unknown action %q", action))
 	}
+}
+
+func configWritesDisabledMessage() string {
+	if name := surface.Active(); name != "" {
+		return fmt.Sprintf("config writes are disabled by surface %q (config writes need tools.allowConfig=true in ~/.vivat/config.json and the surface policy.allowConfig not false)", name)
+	}
+	return "config writes are disabled: set tools.allowConfig=true in ~/.vivat/config.json to let agents add/remove providers"
 }
 
 func addProviderFromArgs(cfg *config.Config, args map[string]any) (string, bool, error) {

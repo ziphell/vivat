@@ -1,6 +1,10 @@
-# 0006 — WebUI NLE (pending)
+# 0006 — WebUI NLE
 
-Status: **pending — decided, deliberately deferred** (2026-12-21).
+Status: **implemented (2026-12-22)** — in-page Canvas NLE inside the existing Timeline tab
+(no separate sub-app, no iframe preview); Go remains the only authority via ops/restore +
+revision CAS; the built-in Agent shares the same timeline via a side panel and
+`timeline_context`. The original deferred decision notes below are kept for history; see
+"Implementation (2026-12-22)" at the end.
 
 Today the WebUI's Timeline tab is **preview only**: a path input plus an iframe playing the
 timeline through the embedded Craft browser runtime (`/api/timeline/preview`). That HTML
@@ -90,3 +94,36 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
   `storyboard`, `export`, …
 - Preview serves bundle-relative media and `asset:` blobs. Clips pointing at **absolute paths
   outside the bundle** need the `/api/media` endpoint above before they play in a browser.
+
+
+## Implementation (2026-12-22)
+
+- Frontend: `web/src/nle/` — `NlePage.tsx` is rendered directly by the existing Timeline tab
+  (`web/src/pages/Timeline.tsx`), reusing the single Vite build, auth cookie, `api.ts`, Toast
+  and `app.css`. No separate entry/port/sub-app; no iframe preview.
+- In-page Canvas preview: vendored Craft shared timeline TS under `web/src/nle/timeline/`
+  (`canvas-compositor`, `document`, `overlay`, `render-clips`, `effects`, `blend`, `masks`,
+  `fonts`, `font-loader`, `motion-*`, `audio-effect*`, `preview/master-clock`,
+  `preview/realtime-audio-graph`) plus ported `preview/{PreviewStage,frame-source,geometry,playhead}`.
+  `adapter.ts` maps Go `Document` JSON → normalized Craft `EditDocument` read-only;
+  `usePreviewEngine.ts` wires frame-source pool, project fonts, motion workers, clock and audio.
+  Pinned upstream commit recorded in `web/src/nle/timeline/UPSTREAM.md`.
+- Timeline UI: `TimelineView.tsx` (ruler/playhead/zoom/tracks/clips/overlays, drag-move, edge
+  trim, add/delete/flag/reorder tracks) and `Inspector.tsx` (clip/overlay/track grouped fields).
+  Every gesture emits the same timeline ops as CLI/MCP through `POST /api/timeline/apply`
+  with `expected_revision`.
+- Undo/redo: client keeps Go Document snapshots; undo/redo calls `POST /api/timeline/restore`
+  (Go validates, bumps revision, prints TLML atomically). External/agent writes are detected
+  by polling `GET /api/timeline/revision`; 409 reloads and reports the conflict.
+- APIs added in `internal/server/timeline_nle_api.go`: `GET /api/timeline/doc`,
+  `GET /api/timeline/revision`, `POST /api/timeline/restore`, `GET /api/media?path=&timeline=`
+  (path-allowlisted local media with Range; `asset:` continues via `/api/assets/<id>/blob`).
+  Preview token resources (`/api/timeline/preview/<token>/bundle/...` and `/fonts/...`) are
+  reused directly by the Canvas frame-source/font/motion loaders.
+- Agent collaboration: `AgentSidebar.tsx` reuses background runs, approvals and cancel
+  endpoints inside the NLE page; `POST /api/agent/run` accepts `timeline_context`
+  (`path/revision/selection/playhead`) and injects a compact prefix into the prompt
+  (`internal/server/agent_timeline_context.go`). `vivat_timeline` tool results trigger an
+  immediate timeline refresh; human and agent writes both use revision CAS.
+- Legacy Timeline tooling (Raw ops / State / Snapshot / Storyboard / Export / iframe preview)
+  remains available in the Advanced section; CLI/MCP/Agent timeline behavior is unchanged.

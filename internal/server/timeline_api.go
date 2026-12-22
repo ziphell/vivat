@@ -24,7 +24,11 @@ import (
 func (s *Server) timelineRoutes() {
 	m := s.mux
 	m.HandleFunc("/api/timeline/state", handleTimelineState)
+	m.HandleFunc("/api/timeline/doc", handleTimelineDoc)
+	m.HandleFunc("/api/timeline/revision", handleTimelineRevision)
+	m.HandleFunc("/api/timeline/restore", handleTimelineRestore)
 	m.HandleFunc("/api/timeline/apply", handleTimelineApply)
+	m.HandleFunc("/api/media", handleTimelineMedia)
 	m.HandleFunc("/api/timeline/snapshot", handleTimelineSnapshot)
 	m.HandleFunc("/api/timeline/storyboard", handleTimelineStoryboard)
 	m.HandleFunc("/api/timeline/export", handleTimelineExport)

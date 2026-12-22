@@ -118,14 +118,15 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Session    string  `json:"session"`
-		Prompt     string  `json:"prompt"`
-		Yes        bool    `json:"yes"`
-		Background bool    `json:"background"`
-		MaxSteps   int     `json:"max_steps"`
-		MaxCost    float64 `json:"max_cost"`
-		Provider   string  `json:"provider"`
-		Model      string  `json:"model"`
+		Session         string                `json:"session"`
+		Prompt          string                `json:"prompt"`
+		Yes             bool                  `json:"yes"`
+		Background      bool                  `json:"background"`
+		MaxSteps        int                   `json:"max_steps"`
+		MaxCost         float64               `json:"max_cost"`
+		Provider        string                `json:"provider"`
+		Model           string                `json:"model"`
+		TimelineContext *agentTimelineContext `json:"timeline_context"`
 	}
 	if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20)); rerr != nil {
 		writeError(w, http.StatusBadRequest, "read body: "+rerr.Error())
@@ -139,6 +140,10 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(body.Prompt) == "" {
 		writeError(w, http.StatusBadRequest, "prompt is required")
 		return
+	}
+	prompt := body.Prompt
+	if prefix := formatTimelineContext(body.TimelineContext); prefix != "" {
+		prompt = prefix + "\n\n" + prompt
 	}
 	home := config.Home()
 	var sess *agent.Session
@@ -165,7 +170,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	if body.Background {
 		// Background run: returns immediately; approvals (unless yes=true) pause
 		// the run until POST /api/agent/runs/<id>/approvals/<id>/decision.
-		runHandle := s.startAgentRun(cfg, sess, opts, body.Yes, body.Prompt)
+		runHandle := s.startAgentRun(cfg, sess, opts, body.Yes, prompt)
 		writeJSON(w, http.StatusAccepted, map[string]any{
 			"ok": true, "run": runHandle.id, "session": sess.ID, "status": "running",
 		})
@@ -175,7 +180,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	opts.Approver = agent.AutoApprover{Allow: body.Yes}
 	opts.Emit = func(ev agent.Event) { events = append(events, ev) }
 	run := func() (*agent.Result, error) {
-		return agent.Run(r.Context(), cfg, opts, body.Prompt)
+		return agent.Run(r.Context(), cfg, opts, prompt)
 	}
 	var res *agent.Result
 	if s.surface != "" && surface.Active() != s.surface {

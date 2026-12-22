@@ -23,7 +23,7 @@ vivat's position: **the CLI is the interface, and the local asset library is the
 
 The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
 
-> **Status: `0.1.5`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. Deferred items (WebUI NLE, streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
+> **Status: `0.1.5`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. The WebUI now includes an in-page Canvas NLE with an Agent side panel. Deferred items (streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
 
 ```bash
 vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite
@@ -88,7 +88,7 @@ The dashboard is a React app (Vite + TS, sources in `web/`, built to `internal/w
 - **Tools** — the MCP tool catalog with forms generated from each tool's JSON schema (`POST /api/tool/<name>` runs the same handler agents call: understand, ask, recording probe/frames/beats, image ops, voices, task, asset, models, config, timeline, doctor).
 - **Assets** — previews for image/video/audio/text, browser upload, delete, copy `asset:<id>` ref, “use as ref” (jumps to Playground with the reference added), object-storage URL (`POST /api/assets/<id>/url`).
 - **Tasks** — live table + detail (stage, remote task id, quote/billing/variance, usage, error, result text, asset previews) with cancel / resume.
-- **Timeline** — preview, check, state, apply ops (with `expected_revision` and dry-run), snapshot, storyboard, export.
+- **Timeline (NLE)** — in-page Canvas NLE (no iframe, no sub-app): load a timeline path and edit directly over the Go-authoritative document — tracks/clips/overlays, ruler/playhead/zoom, drag-move, trim, split (`S`), delete/duplicate, canvas click-select + drag/resize overlay boxes, Inspector for clip/overlay/track fields, undo/redo via Go snapshots, in-page playback with audio graph/fonts/motion workers, Check/Export, plus the older raw-ops/state/snapshot/storyboard tools in Advanced. The same page has an **Agent** sidebar (background run + approvals + cancel + sessions) that sends `timeline_context` (path/revision/selection/playhead), refreshes the timeline after `vivat_timeline` writes, and shares revision CAS with human edits. New APIs: `GET /api/timeline/doc`, `GET /api/timeline/revision`, `POST /api/timeline/restore`, `GET /api/media?path=&timeline=` (path-allowlisted local media with Range).
 - **Ops** — providers (add/edit/test/delete), settings (browser, storage/OSS, tools, model capabilities), plugins (list/remove), surfaces (resolved tool/model plane, remove), price packs, usage report (`GET /api/usage`), doctor. Secrets are write-only and blank inputs keep stored values.
 - **Agent** — the built-in media agent (`vivat agent`) in the browser: session sidebar (select to resume, clone, delete with confirm), prompt composer with auto-approve / max_steps / max_cost, per-step event trace (tool calls, usage, approvals), transcript with inline previews of generated assets and a per-entry fork action. Runs the same loop as the CLI (background runs: `POST /api/agent/run {background:true}` → `GET /api/agent/runs/<id>`, `POST .../cancel`); **interactive approvals** — without auto-approve a paid/write tool call pauses the run and shows an approval card (approve once / always allow for this run / reject with optional reason; a rejection is returned to the model). Sessions live under `$VIVAT_HOME/sessions` (`GET/DELETE /api/agent/sessions/<id>`, `POST .../clone`, `POST .../fork`). Non-streaming output.
 
@@ -185,7 +185,7 @@ Architecture decisions are recorded in [docs/decisions/](docs/decisions/):
 - [0003 — Reference media transport: protocol declaration + provider override](docs/decisions/0003-reference-media-transport.md)
 - [0004 — Remote upload ids cached per tenant (credential fingerprint)](docs/decisions/0004-remote-upload-cache-scope.md)
 - [0005 — High-level understanding: Responses session + bounded media loop (planned)](docs/decisions/0005-understand-subagent-responses-session.md)
-- [0006 — WebUI NLE (pending: port the Craft NLE, host functions mapped to `/api/timeline/*`)](docs/decisions/0006-webui-nle.md)
+- [0006 — WebUI NLE (implemented: in-page Canvas NLE, Go-authoritative ops/restore, Agent sidebar)](docs/decisions/0006-webui-nle.md)
 - [0010 — Embedded media agent (CLI-first, Hermes/Pi/artemis-inspired, closed tool surface)](docs/decisions/0010-embedded-agent.md)
 - [0007 — CLI distribution and self-update via vivat-ai.com](docs/decisions/0007-cli-distribution-and-self-update.md)
 

@@ -61,14 +61,16 @@ func Catalog() []Tool {
 				"Every non-dry-run generation is recorded as a job task executed by a detached helper process; by default the call waits for the terminal record and returns the result, so a client timeout/cancellation cannot lose a paid synchronous response (the helper keeps running and the result stays on the job via vivat_task action=show/wait). " +
 				"Set background=true to return the job id immediately instead of waiting; the job tracks stage and remote task id and can be resumed with vivat_task action=resume or cancelled with action=cancel. " +
 				"Use dry_run=true to inspect the outgoing request without sending it (no job is recorded). " +
-				"Pass idempotency_key (or \"auto\" to derive a stable key from the request content): the same key + same request replays the existing job without calling the provider again, and is sent upstream where the protocol accepts an idempotency key; a different request under the same key is rejected. timeout_seconds defaults to 1800 (30m).",
+				"Pass idempotency_key (or \"auto\" to derive a stable key from the request content): the same key + same request replays the existing job without calling the provider again, and is sent upstream where the protocol accepts an idempotency key; a different request under the same key is rejected. For first/last-frame image-to-video pass first_frame_ref / last_frame_ref (or prefix image_refs entries with first_frame: / last_frame:). timeout_seconds defaults to 1800 (30m).",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
 				"model":             str("model id, or <provider>/<model>"),
 				"prompt":            str("prompt text (or transcript for transcription)"),
 				"instructions":      str("system instructions (text capability, where the protocol supports it)"),
-				"image_refs":        arrOf("string", "image references: local path | URL | asset:<id>"),
+				"image_refs":        arrOf("string", "image references: local path | URL | asset:<id>; prefix with first_frame: / last_frame: / reference_image: to set the media role (e.g. first_frame:./start.png)"),
+				"first_frame_ref":   str("first-frame image reference (local path | URL | asset:<id>); shorthand for an image_refs entry prefixed first_frame:"),
+				"last_frame_ref":    str("last-frame image reference (local path | URL | asset:<id>); shorthand for an image_refs entry prefixed last_frame:"),
 				"video_refs":        arrOf("string", "video references: local path | URL | asset:<id>"),
 				"audio_refs":        arrOf("string", "audio references: local path | URL | asset:<id>"),
 				"srt_refs":          arrOf("string", "subtitle references (SRT): local path | URL | asset:<id>; protocols that need public URLs (video dubbing) materialize them to object storage"),

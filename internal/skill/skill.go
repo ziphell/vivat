@@ -55,7 +55,7 @@ vivat ask "extract JSON fields" --file ./notes.txt --image asset:<id> --json   #
 vivat ask --thread llm-<handle> "summarize the last answer" --json            # shared thread continuation (system/model fixed)
 vivat config set models.capabilities.ds/deepseek-chat '{"inputs":["text","image","audio"],"audioMaxBytes":14000000,"audioMaxMs":1200000}'   # declare audio-capable cloud model
 vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --json
-vivat gen video --model ark-main/seedance-2.5 --prompt "..." --image-ref asset:<id> --dry-run
+vivat gen video --model ark-main/seedance-2.5 --prompt "..." --first-frame asset:<id> --dry-run
 vivat gen text --provider ds --model deepseek-chat --prompt "summarize this" --system "be brief"   # text models
 vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref asset:<id>  # multimodal understanding (native upload)
 vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --prompt "纯音乐，无人声。温暖舒缓的钢琴背景音乐…时长约 15 秒"   # Seed Audio 1.5: speech / dialogue / sfx / music
@@ -351,7 +351,7 @@ reject card). No external MCP client or shell tool is available to the built-in 
 
 1. **Generate an image**: pick a «<provider>/<model>» from «vivat models list» →
    «vivat gen image --model <provider>/<model> --prompt "…" --json» → read «assets[0].id».
-2. **Image-to-video**: «vivat gen video --image-ref asset:<id> --prompt "…"».
+2. **Image-to-video**: «vivat gen video --first-frame asset:<id> [--last-frame asset:<last>] --prompt "…"» — first/last frames get media roles «first_frame» / «last_frame»; plain «--ref» images are «reference_image» (prefix form «--ref first_frame:<ref>» also works). MCP «vivat_generate»: «first_frame_ref» / «last_frame_ref», or «image_refs» entries prefixed «first_frame:» / «last_frame:».
    **Text / understanding**: «vivat gen text --provider <p> --model <m> --prompt "…" [--ref asset:<id>] [--system "…"] --json» — the model output comes back in «text» (and «reasoning» where the protocol returns it) and is also stored as a text asset; multimodal-looking protocols (Gemini generateContent, Ark Responses, Qwen native, Kimi/DeepSeek/MiniMax chat) take image/video refs as «--ref»/«--video-ref».
 3. **Reuse / inspect**: «vivat asset show asset_<id> --json», «vivat task show <job>».
 4. **Video replication without the shell**: «vivat_recording probe <ref>» (facts + route menu) → «vivat_understand <ref>» (default replication analysis: shot list, style, audio, per-shot generation prompts + timeline plan; follow-up questions via thread) → generate assets with «vivat_generate» (image/video/audio/transcription) → «vivat_timeline» action «create» (MCP) / «vivat timeline create <dir>» → «apply» clips/overlays/audio/subtitles → «check» → «snapshot»/«storyboard» → «export» (mp4/webm/mp3) → handoff «jianying_otio»/«fcpxml» if needed. No shell is needed: asset ids flow between tools, frames/audio are extracted locally by Chromium, and all model work (ASR, vision, OCR via prompt) uses configured cloud providers.

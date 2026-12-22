@@ -77,8 +77,11 @@ func cmdGen(e *env, args []string) int {
 	timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m, minimum 30m is recommended), e.g. 45m")
 	maxCost := fs.Float64("max-cost", 0, "refuse to run if the pre-execution cost quote exceeds this amount (pack currency, e.g. CNY 元); requires a complete quote from an installed price pack")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
-	var refs, videoRefs, audioRefs, srtRefs, opts, extras stringList
-	fs.Var(&refs, "ref", "image reference: path | URL | asset:<id> (repeatable)")
+	var refs []string
+	var videoRefs, audioRefs, srtRefs, opts, extras stringList
+	fs.Var(roleRefFlag{values: &refs}, "ref", "image reference: path | URL | asset:<id> (repeatable; prefix first_frame:/last_frame:/reference_image: to set the role, e.g. first_frame:./start.png)")
+	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleFirstFrame}, "first-frame", "first-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref first_frame:<ref>)")
+	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleLastFrame}, "last-frame", "last-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref last_frame:<ref>)")
 	fs.Var(&videoRefs, "video-ref", "video reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&audioRefs, "audio-ref", "audio reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&srtRefs, "srt-ref", "subtitle reference (SRT): path | URL | asset:<id> (repeatable; materialized to a public URL for protocols that need it)")
@@ -87,6 +90,9 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&extras, "extra", "request extra k=v (repeatable)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
+			fs.SetOutput(e.out)
+			fmt.Fprintf(e.out, "usage: vivat gen %s [flags]\n", args[0])
+			fs.PrintDefaults()
 			return ExitOK
 		}
 		fmt.Fprintln(e.err, err)
@@ -213,7 +219,7 @@ func cmdGen(e *env, args []string) int {
 		Capability: string(capability), Surface: surface.Active(), Protocol: protocolID,
 		Provider: providerID, Model: modelID,
 		Prompt: text, Instructions: strings.TrimSpace(*system),
-		ImageRefs: []string(refs), VideoRefs: []string(videoRefs),
+		ImageRefs: refs, VideoRefs: []string(videoRefs),
 		AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,

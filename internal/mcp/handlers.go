@@ -152,7 +152,15 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
-	imageRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "image_refs"), "image")
+	var frameRefs []string
+	if v := strings.TrimSpace(argString(args, "first_frame_ref")); v != "" {
+		frameRefs = append(frameRefs, gen.MediaRoleFirstFrame+":"+v)
+	}
+	if v := strings.TrimSpace(argString(args, "last_frame_ref")); v != "" {
+		frameRefs = append(frameRefs, gen.MediaRoleLastFrame+":"+v)
+	}
+	imageRefArgs := append(frameRefs, argStringSlice(args, "image_refs")...)
+	imageRefs, err := gen.ResolveMediaRefs(imageRefArgs, "image")
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
@@ -237,7 +245,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	spec := genbg.Spec{
 		Capability: string(capability), Protocol: protocolID, Provider: providerID, Model: modelID,
 		Prompt: req.Prompt, Instructions: req.Instructions,
-		ImageRefs: argStringSlice(args, "image_refs"), VideoRefs: argStringSlice(args, "video_refs"),
+		ImageRefs: imageRefArgs, VideoRefs: argStringSlice(args, "video_refs"),
 		AudioRefs: argStringSlice(args, "audio_refs"), SrtRefs: argStringSlice(args, "srt_refs"),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,

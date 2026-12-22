@@ -19,6 +19,32 @@ type stringList []string
 func (s *stringList) String() string     { return strings.Join(*s, ",") }
 func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
 
+// roleRefFlag appends a reference to an ordered list, prefixing an optional
+// media role ("first_frame:" etc.) for dedicated keyframe flags.
+type roleRefFlag struct {
+	values *[]string
+	role   string
+}
+
+func (f roleRefFlag) String() string {
+	if f.values == nil {
+		return ""
+	}
+	return strings.Join(*f.values, ",")
+}
+
+func (f roleRefFlag) Set(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return fmt.Errorf("empty reference")
+	}
+	if f.role != "" {
+		v = f.role + ":" + v
+	}
+	*f.values = append(*f.values, v)
+	return nil
+}
+
 func newFlagSet(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)

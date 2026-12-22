@@ -55,7 +55,18 @@ func argFloat(args map[string]any, key string, def float64) float64 {
 var timelineBrowserAvailable = func() bool { return browser.Resolve().Found }
 
 func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
-	action := strings.ToLower(argString(args, "action"))
+	action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
+	// Craft timeline_tool verb aliases.
+	switch action {
+	case "component":
+		action = "components"
+	case "poster":
+		action = "snapshot"
+	case "subtitles":
+		action = "srt_export"
+	case "help":
+		action = "vocabulary"
+	}
 	if action == "vocabulary" || action == "vocab" {
 		fields := map[string]any{}
 		if data, err := json.Marshal(timeline.Vocabulary()); err == nil {

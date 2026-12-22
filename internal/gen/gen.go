@@ -51,7 +51,7 @@ type Request struct {
 	Quality         string
 	Duration        int
 	ImageCount      int
-	GenerateAudio   bool
+	GenerateAudio   *bool
 	Watermark       bool
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
@@ -667,7 +667,7 @@ func requestContentKey(req Request) string {
 		Quality         string
 		Duration        int
 		ImageCount      int
-		GenerateAudio   bool
+		GenerateAudio   *bool
 		Watermark       bool
 		ProviderOptions map[string]map[string]any
 		Extra           map[string]any

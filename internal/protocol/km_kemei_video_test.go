@@ -9,7 +9,7 @@ func TestKemeiVideoCreatePollAndCancel(t *testing.T) {
 	adapter := officialPackageAdapter(t, "km-kemei-video.yingce-plugin", "km-kemei-video")
 	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "kling-v3-omni", Prompt: "推开欧式古典大门，展现奇幻云海城堡", Duration: 5,
-		AspectRatio: "16:9", Resolution: "1080p", GenerateAudio: true, Watermark: false,
+		AspectRatio: "16:9", Resolution: "1080p", GenerateAudio: testBoolPtr(true), Watermark: false,
 		Images: []MediaReference{{URL: "https://cdn.example/first.png", Role: "first_frame", Order: 1}, {URL: "https://cdn.example/last.png", Role: "last_frame", Order: 2}},
 		Videos: []MediaReference{{URL: "https://cdn.example/ref.mp4", Role: "reference_video", Order: 1}},
 		ProviderOptions: map[string]map[string]any{"km-kemei-video": {

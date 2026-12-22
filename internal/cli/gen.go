@@ -61,7 +61,9 @@ func cmdGen(e *env, args []string) int {
 	quality := fs.String("quality", "", "quality tier")
 	duration := fs.Int("duration", 0, "video/audio duration in seconds")
 	count := fs.Int("count", 0, "image count")
-	generateAudio := fs.Bool("generate-audio", false, "generate audio track (video)")
+	var generateAudio *bool
+	fs.Var(optBoolFlag{value: &generateAudio}, "generate-audio", "generate audio track (video): omit to use the protocol/upstream default, --generate-audio or =true enables, =false disables")
+	fs.Var(negBoolFlag{value: &generateAudio}, "no-generate-audio", "disable audio generation explicitly (same as --generate-audio=false)")
 	watermark := fs.Bool("watermark", false, "request watermark (where supported)")
 	muteVideoRef := fs.Bool("mute-video-ref", false, "strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)")
 	dryRun := fs.Bool("dry-run", false, "print the outgoing request plan and exit")
@@ -183,7 +185,7 @@ func cmdGen(e *env, args []string) int {
 		Quality:          strings.TrimSpace(*quality),
 		Duration:         *duration,
 		ImageCount:       *count,
-		GenerateAudio:    *generateAudio,
+		GenerateAudio:    generateAudio,
 		Watermark:        *watermark,
 		ProviderOptions:  providerOptions,
 		Extra:            extra,

@@ -310,7 +310,9 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	if output.Quality == "" {
 		output.Quality = request.Quality
 	}
-	output.GenerateAudio = output.GenerateAudio || request.GenerateAudio
+	if request.GenerateAudio != nil {
+		output.GenerateAudio = request.GenerateAudio
+	}
 	output.Watermark = output.Watermark || request.Watermark
 	outputValue, _ := requestAsManifestValue(output)
 	providerOptionsValue, _ := requestAsManifestValue(request.ProviderOptions)
@@ -342,7 +344,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"aspectRatio":     request.AspectRatio,
 		"resolution":      request.Resolution,
 		"quality":         request.Quality,
-		"generateAudio":   request.GenerateAudio,
+		"generateAudio":   optionalBoolValue(request.GenerateAudio),
 		"watermark":       request.Watermark,
 		"operation":       request.Operation,
 		"output":          outputValue,
@@ -357,6 +359,16 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 // request.audios (e.g. maas-seed-audio-1-5). Reference audio comes first,
 // then an optional voice (extra.audioVoice, speaker://<id>). An explicit
 // extra.audioSlots always wins.
+// optionalBoolValue converts a tri-state *bool to an untyped nil/bool for
+// manifest template evaluation: nil means "unset" (so $ref yields nil and the
+// body key is omitted), false/true are explicit values.
+func optionalBoolValue(v *bool) any {
+	if v == nil {
+		return nil
+	}
+	return *v
+}
+
 func manifestRequestExtra(request GenerationRequest) map[string]any {
 	extra := request.Extra
 	if extra != nil {

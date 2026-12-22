@@ -10,7 +10,7 @@ import (
 func TestWeNewH3VideoBuildsTaskRequestAndPolls(t *testing.T) {
 	adapter := officialPackageAdapter(t, "wenew-h3-video.yingce-plugin", "wenew-h3-video")
 	request := GenerationRequest{
-		Model: "MiniMax-H3", Prompt: "<Picture 1>中的人物说话", Duration: 6, AspectRatio: "9:16", Resolution: "1080P", GenerateAudio: true,
+		Model: "MiniMax-H3", Prompt: "<Picture 1>中的人物说话", Duration: 6, AspectRatio: "9:16", Resolution: "1080P", GenerateAudio: testBoolPtr(true),
 		Images: []MediaReference{{URL: "https://cdn.example/second.png", Order: 2}, {URL: "https://cdn.example/first.png", Role: "reference_image", Order: 1}},
 		Audios: []MediaReference{{URL: "https://cdn.example/voice.mp3", Role: "reference_audio", Metadata: map[string]any{"durationMs": 6000}}},
 		ProviderOptions: map[string]map[string]any{"wenew-h3-video": {

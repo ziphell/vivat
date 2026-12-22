@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/config"
@@ -18,6 +19,55 @@ type stringList []string
 
 func (s *stringList) String() string     { return strings.Join(*s, ",") }
 func (s *stringList) Set(v string) error { *s = append(*s, v); return nil }
+
+// optBoolFlag is a tri-state boolean flag: absent leaves *value nil, a bare
+// flag (or =true) sets true, =false sets false. Implements IsBoolFlag so the
+// Go flag package accepts the bare form.
+type optBoolFlag struct {
+	value **bool
+}
+
+func (f optBoolFlag) String() string {
+	if f.value == nil || *f.value == nil {
+		return ""
+	}
+	return strconv.FormatBool(**f.value)
+}
+
+func (f optBoolFlag) Set(v string) error {
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return err
+	}
+	*f.value = &b
+	return nil
+}
+
+func (f optBoolFlag) IsBoolFlag() bool { return true }
+
+// negBoolFlag sets the tri-state value to false when present (bare flag) and
+// clears it for =false.
+type negBoolFlag struct {
+	value **bool
+}
+
+func (f negBoolFlag) String() string { return "" }
+
+func (f negBoolFlag) Set(v string) error {
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return err
+	}
+	if b {
+		falseValue := false
+		*f.value = &falseValue
+	} else {
+		*f.value = nil
+	}
+	return nil
+}
+
+func (f negBoolFlag) IsBoolFlag() bool { return true }
 
 // roleRefFlag appends a reference to an ordered list, prefixing an optional
 // media role ("first_frame:" etc.) for dedicated keyframe flags.

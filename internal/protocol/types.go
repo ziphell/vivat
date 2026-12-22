@@ -72,7 +72,7 @@ type OutputOptions struct {
 	Resolution    string         `json:"resolution,omitempty"`
 	Quality       string         `json:"quality,omitempty"`
 	FPS           float64        `json:"fps,omitempty"`
-	GenerateAudio bool           `json:"generateAudio,omitempty"`
+	GenerateAudio *bool          `json:"generateAudio,omitempty"`
 	Watermark     bool           `json:"watermark,omitempty"`
 	Format        string         `json:"format,omitempty"`
 	Options       map[string]any `json:"options,omitempty"`
@@ -100,7 +100,7 @@ type GenerationRequest struct {
 	AspectRatio     string                    `json:"aspectRatio,omitempty"`
 	Resolution      string                    `json:"resolution,omitempty"`
 	Quality         string                    `json:"quality,omitempty"`
-	GenerateAudio   bool                      `json:"generateAudio,omitempty"`
+	GenerateAudio   *bool                     `json:"generateAudio,omitempty"`
 	Watermark       bool                      `json:"watermark,omitempty"`
 	ImageCount      int                       `json:"imageCount,omitempty"`
 	Operation       string                    `json:"operation,omitempty"`

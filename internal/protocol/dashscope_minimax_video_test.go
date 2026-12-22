@@ -30,7 +30,7 @@ func TestDashscopeMiniMaxVideoCreate(t *testing.T) {
 	adapter := officialPackageAdapter(t, "dashscope-minimax-video.yingce-plugin", "dashscope-minimax-video")
 	request := dashscopeMiniMaxRequest()
 	request.Watermark = true
-	request.GenerateAudio = true
+	request.GenerateAudio = testBoolPtr(true)
 	request.ProviderOptions = map[string]map[string]any{"dashscope-minimax-video": {"seed": 42, "media": []any{map[string]any{"type": "feature", "url": "https://cdn.example/ignored.mp4"}}}}
 	spec, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: "https://workspace.cn-beijing.maas.aliyuncs.com", Request: request})
 	if err != nil {

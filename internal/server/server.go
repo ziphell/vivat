@@ -10,6 +10,7 @@ import (
 	"net/http"
 	pathpkg "path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -552,6 +553,23 @@ func argBool(args map[string]any, key string) bool {
 	return v
 }
 
+// argOptionalBool returns nil when the argument is absent (tri-state bool).
+func argOptionalBool(args map[string]any, key string) *bool {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch typed := v.(type) {
+	case bool:
+		return &typed
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(typed)); err == nil {
+			return &b
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "POST required")
@@ -646,7 +664,7 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		Quality:          argString(args, "quality"),
 		Duration:         argNum(args, "duration"),
 		ImageCount:       argNum(args, "count"),
-		GenerateAudio:    argBool(args, "generate_audio"),
+		GenerateAudio:    argOptionalBool(args, "generate_audio"),
 		Watermark:        argBool(args, "watermark"),
 		ProviderOptions:  providerOptions,
 		Extra:            extra,

@@ -231,8 +231,8 @@ func newAPIVideosAdapter() Adapter {
 	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
 		body := map[string]any{"model": r.Model, "prompt": r.Prompt, "seconds": strconv.Itoa(defaultInt(r.Duration, 6)), "aspect_ratio": defaultValue(r.AspectRatio, "16:9")}
 		copyIf(body, "resolution", r.Resolution)
-		if r.GenerateAudio {
-			body["generate_audio"] = true
+		if r.GenerateAudio != nil {
+			body["generate_audio"] = *r.GenerateAudio
 		}
 		if len(r.Images) > 0 {
 			body["image_urls"] = mediaValues(r.Images)
@@ -327,8 +327,8 @@ func arkVideosAdapter() Adapter {
 			content = append(content, map[string]any{"type": "audio_url", "audio_url": map[string]any{"url": mediaValue(audio)}, "role": "reference_audio"})
 		}
 		body := map[string]any{"model": r.Model, "content": content, "ratio": defaultValue(r.AspectRatio, "16:9"), "resolution": defaultValue(r.Resolution, "720p"), "duration": defaultInt(r.Duration, 5)}
-		if r.GenerateAudio {
-			body["generate_audio"] = true
+		if r.GenerateAudio != nil {
+			body["generate_audio"] = *r.GenerateAudio
 		}
 		if r.Watermark {
 			body["watermark"] = true
@@ -366,7 +366,7 @@ func geminiVeoAdapter() Adapter {
 			image := r.Images[0]
 			instance["image"] = map[string]any{"inlineData": map[string]any{"mimeType": dataMIME(image.DataURL), "data": dataPayload(image.DataURL)}}
 		}
-		body := map[string]any{"instances": []any{instance}, "parameters": compactMap(map[string]any{"aspectRatio": r.AspectRatio, "durationSeconds": r.Duration, "resolution": r.Resolution, "generateAudio": r.GenerateAudio})}
+		body := map[string]any{"instances": []any{instance}, "parameters": compactMap(map[string]any{"aspectRatio": r.AspectRatio, "durationSeconds": r.Duration, "resolution": r.Resolution, "generateAudio": optionalBoolValue(r.GenerateAudio)})}
 		return jsonSpec(http.MethodPost, "/v1beta/models/"+url.PathEscape(r.Model)+":predictLongRunning", body), nil
 	}
 	poll := func(c PollContext) (RequestSpec, error) {

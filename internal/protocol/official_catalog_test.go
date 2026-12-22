@@ -697,7 +697,7 @@ func TestOfficialMaxForAIVideoProfilesUseDocumentedFields(t *testing.T) {
 	}
 	request := GenerationRequest{
 		Model: "官转sd2.5", Prompt: "角色 @image1 动作 @video1 配音 @audio1", Duration: 6,
-		AspectRatio: "16:9", Resolution: "720p", GenerateAudio: false,
+		AspectRatio: "16:9", Resolution: "720p", GenerateAudio: testBoolPtr(false),
 		Images: []MediaReference{{URL: "https://cdn.example/image.png", Order: 1}},
 		Videos: []MediaReference{{URL: "https://cdn.example/video.mp4", Order: 1}},
 		Audios: []MediaReference{{URL: "https://cdn.example/audio.mp3", Order: 1}},

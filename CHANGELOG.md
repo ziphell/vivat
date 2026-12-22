@@ -1,5 +1,6 @@
 ## Unreleased
 
+- `GenerateAudio` 改为三态（`*bool`）：CLI `--generate-audio` / `--generate-audio=false` / `--no-generate-audio`，MCP `generate_audio` 缺省即 nil；未传时 manifest 模板里的 `request.generateAudio` 为 nil，`{"$ref":"request.generateAudio"}` 字段会被自动省略（交给协议/上游默认，如 Seedance 默认有声），显式 `false` 才发送 `false`；本地幂等摘要区分未设置/false/true；内置适配器（newapi-channel-2、volcengine-ark-video、gemini-veo）同步为仅在设置时发送字段。
 - SeedAudio TV2A/TAV2A 参考视频预静音：新增 CLI `--mute-video-ref` / MCP `mute_video_refs`（或 `--extra muteVideoRefs=true`）——请求前用 MediaBunny remux 无损去掉参考视频的全部音频轨，避免 SeedAudio 1.5 复现原视频里的说话（提示词压不住）；支持本地/`asset:` 等内联视频（URL 视频提示先用 `vivat recording mute` 本地处理），dry-run 不改动视频，标志不会泄漏到 provider `extra`；也可手动 `vivat recording mute ref.mp4 --out muted.mp4` 后传 `--video-ref muted.mp4`。
 
 ## 0.1.4 (2026-12-22)

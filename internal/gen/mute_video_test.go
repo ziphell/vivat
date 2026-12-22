@@ -49,3 +49,17 @@ func TestRequestContentKeyIncludesMuteVideoRefs(t *testing.T) {
 		t.Fatal("requestContentKey must differ when muteVideoRefs is set")
 	}
 }
+
+func TestRequestContentKeyDistinguishesGenerateAudioTriState(t *testing.T) {
+	base := Request{Capability: protocol.CapabilityVideo, ProviderID: "p", Model: "m", Prompt: "x"}
+	falseVal := false
+	trueVal := true
+	falseReq := base
+	falseReq.GenerateAudio = &falseVal
+	trueReq := base
+	trueReq.GenerateAudio = &trueVal
+	k0, kf, kt := requestContentKey(base), requestContentKey(falseReq), requestContentKey(trueReq)
+	if k0 == kf || k0 == kt || kf == kt {
+		t.Fatalf("content keys collide: nil=%s false=%s true=%s", k0, kf, kt)
+	}
+}

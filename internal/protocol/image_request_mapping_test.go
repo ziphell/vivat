@@ -102,7 +102,7 @@ func TestCommonImageConfigurationOwnsRangesButCannotChangeBindings(t *testing.T)
 func TestVideoWithoutParameterDescriptionsUsesExistingBody(t *testing.T) {
 	operation := ManifestOperation{Method: "POST", Path: "/videos", ContentType: "application/json", Body: map[string]any{"duration": map[string]any{"$ref": "request.duration"}, "ratio": map[string]any{"$ref": "request.aspectRatio"}, "resolution": map[string]any{"$ref": "request.resolution"}}}
 	a := mappingTestAdapter(operation, CapabilityVideo)
-	r := GenerationRequest{Capability: CapabilityVideo, Model: "fixture", Duration: 8, AspectRatio: "9:16", Resolution: "1080p", GenerateAudio: true}
+	r := GenerationRequest{Capability: CapabilityVideo, Model: "fixture", Duration: 8, AspectRatio: "9:16", Resolution: "1080p", GenerateAudio: testBoolPtr(true)}
 	spec, err := a.BuildCreate(context.Background(), RequestContext{Request: r})
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestVideoWithoutParameterDescriptionsUsesExistingBody(t *testing.T) {
 	}
 	a.manifest.Create.Body.(map[string]any)["audio"] = map[string]any{"$ref": "request.generateAudio"}
 	for _, enabled := range []bool{true, false} {
-		r.GenerateAudio = enabled
+		r.GenerateAudio = testBoolPtr(enabled)
 		spec, err := a.BuildCreate(context.Background(), RequestContext{Request: r})
 		if err != nil || manifestTestBody(t, spec)["audio"] != enabled {
 			t.Fatalf("audio mapping: %#v %v", spec, err)

@@ -71,6 +71,7 @@ vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> 
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en   # Seed Audio 1.5 video dubbing (auto translate + dub)
 vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref asset:<video> --srt-ref asset:<srt> --opt volcengine-ark-video-dubbing.target_language=ja   # dub by a target-language SRT (SRT materialized to an OSS URL)
 
+«--generate-audio» / «--no-generate-audio» (MCP «generate_audio») is tri-state: omit it to let the protocol/upstream default decide (Seedance/SeedAudio etc. default on), «--generate-audio=true» enables, «--generate-audio=false» or «--no-generate-audio» disables explicitly; request.generateAudio is absent from the manifest view when unset.
 vivat gen video --prompt "a cat" --background --json   # return the background task job id immediately (default gen waits for the task)
 vivat task list --json                         # generation jobs (status, stage, assets)
 vivat task show job_<id> --json                # stage / remoteTaskId / error; a dead running job reads interrupted

@@ -86,7 +86,7 @@ func TestMiniMaxVideoRejectsUndocumentedCombinations(t *testing.T) {
 
 func TestMiniMaxVideoAudioAndWatermark(t *testing.T) {
 	adapter := officialPackageAdapter(t, "minimax-video.yingce-plugin", "minimax-video")
-	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "MiniMax-H3-Max", Prompt: "test", AspectRatio: "16:9", Duration: 5, Resolution: "768P", GenerateAudio: true}})
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "MiniMax-H3-Max", Prompt: "test", AspectRatio: "16:9", Duration: 5, Resolution: "768P", GenerateAudio: testBoolPtr(true)}})
 	if err != nil {
 		t.Fatal(err)
 	}

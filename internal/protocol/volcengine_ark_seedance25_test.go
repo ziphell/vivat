@@ -41,7 +41,7 @@ func TestOfficialVolcengineArkSeedance25BuildsOfficialRequest(t *testing.T) {
 		Images:        []MediaReference{{URL: "https://cdn.example/second.png", Role: "reference_image", Order: 2}, {URL: "https://cdn.example/first.png", Role: "reference_image", Order: 1}},
 		Videos:        []MediaReference{{URL: "https://cdn.example/source.mp4", Role: "reference_video", Order: 1}},
 		Audios:        []MediaReference{{URL: "https://cdn.example/music.mp3", Role: "reference_audio", Order: 1}},
-		GenerateAudio: true,
+		GenerateAudio: testBoolPtr(true),
 		Watermark:     false,
 		ProviderOptions: map[string]map[string]any{seedance25Provider: {
 			"omni_reference_task_type": "reference",

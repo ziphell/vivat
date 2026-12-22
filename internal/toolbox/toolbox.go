@@ -79,7 +79,7 @@ func Catalog() []Tool {
 				"quality":           str("quality tier"),
 				"duration":          intProp("duration in seconds (video/audio)"),
 				"count":             intProp("number of images"),
-				"generate_audio":    boolProp("generate audio track (video)"),
+				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default (e.g. Seedance defaults on), false disables explicitly"),
 				"watermark":         boolProp("request watermark where supported"),
 				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},

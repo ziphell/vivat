@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,6 +66,24 @@ func argString(args map[string]any, key string) string {
 func argBool(args map[string]any, key string) bool {
 	v, _ := args[key].(bool)
 	return v
+}
+
+// argOptionalBool returns nil when the argument is absent, so callers can
+// distinguish omitted (use protocol/upstream default) from explicit false.
+func argOptionalBool(args map[string]any, key string) *bool {
+	v, ok := args[key]
+	if !ok || v == nil {
+		return nil
+	}
+	switch typed := v.(type) {
+	case bool:
+		return &typed
+	case string:
+		if b, err := strconv.ParseBool(strings.TrimSpace(typed)); err == nil {
+			return &b
+		}
+	}
+	return nil
 }
 
 func argInt(args map[string]any, key string) int {
@@ -205,7 +224,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Quality:          argString(args, "quality"),
 		Duration:         argInt(args, "duration"),
 		ImageCount:       argInt(args, "count"),
-		GenerateAudio:    argBool(args, "generate_audio"),
+		GenerateAudio:    argOptionalBool(args, "generate_audio"),
 		Watermark:        argBool(args, "watermark"),
 		ProviderOptions:  argProviderOptions(args),
 		Extra:            argObject(args, "extra"),

@@ -1,6 +1,9 @@
 package protocol
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestManifestTextMediaFormatAudioAliases(t *testing.T) {
 	cases := map[string]string{
@@ -73,6 +76,61 @@ func TestManifestInlineMediaMIMEHints(t *testing.T) {
 	for _, tc := range cases {
 		if got := manifestInlineMediaMIME("audio", tc.hint); got != tc.want {
 			t.Errorf("manifestInlineMediaMIME(audio, %q) = %q, want %q", tc.hint, got, tc.want)
+		}
+	}
+}
+
+func TestManifestGenerateAudioTriState(t *testing.T) {
+	manifest := []byte(`{
+		"apiVersion":"yingce.plugin/v1","id":"tristate-audio","version":"1.0.0","name":"Tristate Audio","author":"Test","documentation":"# T",
+		"contributes":{"providers":[{
+			"id":"tristate-audio","label":"Tristate","capabilities":["video"],"scopes":["canvas"],
+			"create":{"method":"POST","path":"/videos","contentType":"application/json","body":{"model":{"$ref":"request.model"},"generate_audio":{"$ref":"request.generateAudio"},"coalesced":{"$coalesce":[{"$ref":"request.generateAudio"},"default-on"]}}},
+			"response":{"status":"succeeded"}
+		}]}
+	}`)
+	adapter, err := LoadManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	falseVal := false
+	trueVal := true
+	cases := []struct {
+		name string
+		val  *bool
+		want bool // whether generate_audio is present
+	}{
+		{"omitted", nil, false},
+		{"explicit false", &falseVal, true},
+		{"explicit true", &trueVal, true},
+	}
+	for _, tc := range cases {
+		spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Capability: CapabilityVideo, Model: "m", GenerateAudio: tc.val}})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		body := spec.Body.(map[string]any)
+		v, exists := body["generate_audio"]
+		if exists != tc.want {
+			t.Fatalf("%s: generate_audio exists=%v (%v), want exists=%v", tc.name, exists, v, tc.want)
+		}
+		if exists && v != *tc.val {
+			t.Fatalf("%s: generate_audio = %v, want %v", tc.name, v, *tc.val)
+		}
+		coalesced := body["coalesced"]
+		switch {
+		case tc.val == nil:
+			if coalesced != "default-on" {
+				t.Fatalf("omitted coalesce = %v, want default-on", coalesced)
+			}
+		case *tc.val == false:
+			if coalesced != false {
+				t.Fatalf("explicit false coalesce = %v, want false", coalesced)
+			}
+		case *tc.val == true:
+			if coalesced != true {
+				t.Fatalf("explicit true coalesce = %v, want true", coalesced)
+			}
 		}
 	}
 }

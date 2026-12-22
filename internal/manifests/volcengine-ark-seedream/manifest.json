@@ -238,110 +238,526 @@
                 },
                 "else": {
                   "$omitEmpty": {
-                    "$switch": {
-                      "cases": [
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "auto"
-                            ]
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.aspectRatio"
+                                    }
+                                  }
+                                },
+                                "x"
+                              ]
+                            }
                           },
-                          "then": "2k"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "1:1"
-                            ]
-                          },
-                          "then": "2048x2048"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "4:3"
-                            ]
-                          },
-                          "then": "2304x1728"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "3:4"
-                            ]
-                          },
-                          "then": "1728x2304"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "16:9"
-                            ]
-                          },
-                          "then": "2560x1440"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "9:16"
-                            ]
-                          },
-                          "then": "1440x2560"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "3:2"
-                            ]
-                          },
-                          "then": "2496x1664"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "2:3"
-                            ]
-                          },
-                          "then": "1664x2496"
-                        },
-                        {
-                          "when": {
-                            "$eq": [
-                              {
-                                "$ref": "request.aspectRatio"
-                              },
-                              "21:9"
-                            ]
-                          },
-                          "then": "3024x1296"
+                          1
+                        ]
+                      },
+                      "then": {
+                        "$lower": {
+                          "$trim": {
+                            "$ref": "request.aspectRatio"
+                          }
                         }
-                      ],
-                      "default": {
-                        "$ref": "request.aspectRatio"
+                      },
+                      "else": {
+                        "$switch": {
+                          "cases": [
+                            {
+                              "when": {
+                                "$eq": [
+                                  {
+                                    "$lower": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$ref": "request.resolution"
+                                          },
+                                          "2k"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "1k"
+                                ]
+                              },
+                              "then": {
+                                "$switch": {
+                                  "cases": [
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "1:1"
+                                        ]
+                                      },
+                                      "then": "1024x1024"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "4:3"
+                                        ]
+                                      },
+                                      "then": "1152x864"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "3:4"
+                                        ]
+                                      },
+                                      "then": "864x1152"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "16:9"
+                                        ]
+                                      },
+                                      "then": "1424x800"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "9:16"
+                                        ]
+                                      },
+                                      "then": "800x1424"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "3:2"
+                                        ]
+                                      },
+                                      "then": "1248x832"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "2:3"
+                                        ]
+                                      },
+                                      "then": "832x1248"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "21:9"
+                                        ]
+                                      },
+                                      "then": "1568x672"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "",
+                                            "auto",
+                                            "adaptive"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "1k"
+                                    }
+                                  ],
+                                  "default": {
+                                    "$trim": {
+                                      "$ref": "request.aspectRatio"
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "when": {
+                                "$eq": [
+                                  {
+                                    "$lower": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$ref": "request.resolution"
+                                          },
+                                          "2k"
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  "1.5k"
+                                ]
+                              },
+                              "then": {
+                                "$switch": {
+                                  "cases": [
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "1:1"
+                                        ]
+                                      },
+                                      "then": "1536x1536"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "4:3"
+                                        ]
+                                      },
+                                      "then": "1792x1344"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "3:4"
+                                        ]
+                                      },
+                                      "then": "1344x1792"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "16:9"
+                                        ]
+                                      },
+                                      "then": "2048x1152"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "9:16"
+                                        ]
+                                      },
+                                      "then": "1152x2048"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "3:2"
+                                        ]
+                                      },
+                                      "then": "1872x1248"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "2:3"
+                                        ]
+                                      },
+                                      "then": "1248x1872"
+                                    },
+                                    {
+                                      "when": {
+                                        "$eq": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          "21:9"
+                                        ]
+                                      },
+                                      "then": "2352x1008"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.aspectRatio"
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "",
+                                            "auto",
+                                            "adaptive"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "1.5k"
+                                    }
+                                  ],
+                                  "default": {
+                                    "$trim": {
+                                      "$ref": "request.aspectRatio"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          ],
+                          "default": {
+                            "$switch": {
+                              "cases": [
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "1:1"
+                                    ]
+                                  },
+                                  "then": "2048x2048"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "4:3"
+                                    ]
+                                  },
+                                  "then": "2368x1776"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "3:4"
+                                    ]
+                                  },
+                                  "then": "1776x2368"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "16:9"
+                                    ]
+                                  },
+                                  "then": "2816x1584"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "9:16"
+                                    ]
+                                  },
+                                  "then": "1584x2816"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "3:2"
+                                    ]
+                                  },
+                                  "then": "2496x1664"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "2:3"
+                                    ]
+                                  },
+                                  "then": "1664x2496"
+                                },
+                                {
+                                  "when": {
+                                    "$eq": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      "21:9"
+                                    ]
+                                  },
+                                  "then": "3136x1344"
+                                },
+                                {
+                                  "when": {
+                                    "$in": [
+                                      {
+                                        "$lower": {
+                                          "$trim": {
+                                            "$ref": "request.aspectRatio"
+                                          }
+                                        }
+                                      },
+                                      [
+                                        "",
+                                        "auto",
+                                        "adaptive"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "2k"
+                                }
+                              ],
+                              "default": {
+                                "$trim": {
+                                  "$ref": "request.aspectRatio"
+                                }
+                              }
+                            }
+                          }
+                        }
                       }
                     }
                   }

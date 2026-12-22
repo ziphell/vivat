@@ -1,5 +1,6 @@
 ## Unreleased
 
+- 内置 Seedream 5.5 协议（`volcengine-ark-image` / `tokendance-ark-image`）的 `size` 映射现在按 `--resolution` 选择 1K/1.5K/2K 像素表（各比例对应官方档位像素，如 3:4 → 1k `864x1152` / 1.5k `1344x1792` / 2k `1776x2368`）；仅当未传 resolution 时默认 2K；显式像素 `1024x1024` 仍然原样透传；空/auto 比例输出档位字符串（`1k`/`1.5k`/`2k`）。
 - EXIF 方向：本地图片工具（`vivat image info|resize|thumbnail|crop|rotate|convert` / MCP `vivat_image`）现在解析 JPEG EXIF Orientation（1–8）：`info` 返回显示方向宽高与 `orientation` 字段；`Apply` 先按 EXIF 转正像素再做裁剪/缩放/旋转并重新编码（输出自动去掉旧 EXIF 方向）。
 - HEIC/HEIF：`assets` 扩展名表识别 `.heic`/`.heif` 为 `image/heic`；本地图片工具遇到 HEIC/HEIF 会给明确报错「not supported by local image tools — convert to JPEG or PNG first」，不再只报 `image: unknown format`。
 - 图片参数入口更清晰：`vivat gen image` 新增 `--size`（`--aspect-ratio` 的别名，接受比例 `3:4` 或像素 `1024x1024`；同时传两者报 usage 错）；`--aspect-ratio` / `--resolution` / `--quality` 帮助与 toolbox schema 明确「比例或像素尺寸 / 分辨率档位 / 画质档位（协议相关）」。

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.4 (2026-12-22)
 
 - Seed Audio 1.5 视频输入默认强制公网 URL：无论清单是否声明 `mediaTransports.video=url`（含外部插件 `maas-seed-audio-1-5`），`DefaultMediaTransport(video)` 对 SeedAudio 家族（`*seed-audio*`、`*-video-dubbing`、`volcengine-ark-audio`）一律返回 `url`（显式 `providers.<id>.transport.video` 覆盖仍然尊重；内置 Ark 清单在协议校验阶段仍会拒绝 inline 视频）。本地/`asset:` 视频会走 `storage.oss` 物化，未配置 OSS 时给出「配置 OSS 或直接传 http(s) URL」的明确报错；音频/图片仍保持 inline。
 - 协议 format/MIME 映射补齐：

@@ -15,7 +15,7 @@ description: Core workflow for making or editing media with vivat tools — asse
 
 ## Typical flows
 
-1. **Make a clip from nothing**: `vivat_models` (video/image) → `vivat_generate` (video, prompt, aspect_ratio, duration; `first_frame_ref` / `last_frame_ref` for keyframes, or `image_refs` prefixed `first_frame:` / `last_frame:`) → review assets → `vivat_task` show if backgrounded.
+1. **Make a clip from nothing**: `vivat_models` (video/image) → `vivat_generate` (video, prompt, aspect_ratio, duration; `first_frame_ref` / `last_frame_ref` for keyframes, or `image_refs` prefixed `first_frame=` / `last_frame=`) → review assets → `vivat_task` show if backgrounded.
 2. **Transcribe / subtitle**: `vivat_generate` capability `transcription` with `audio_refs` (or `video_refs`), `transcript_format: "both"` → returns text + SRT assets → feed the SRT asset to the timeline via `vivat_timeline` action `srt_import`.
 3. **Dub**: `vivat_generate` capability `video` with `video_refs` (+ optional `srt_refs`) and `provider_options` target_language on a dubbing protocol.
 4. **Understand before cutting**: `vivat_understand` on a video asset to get a summary or a structured plan; follow-ups use the returned `thread`.

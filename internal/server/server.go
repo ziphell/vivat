@@ -584,7 +584,14 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	imageRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "image_refs"), "image")
+	var frameRefs []string
+	if v := strings.TrimSpace(argString(args, "first_frame_ref")); v != "" {
+		frameRefs = append(frameRefs, gen.MediaRoleFirstFrame+"="+v)
+	}
+	if v := strings.TrimSpace(argString(args, "last_frame_ref")); v != "" {
+		frameRefs = append(frameRefs, gen.MediaRoleLastFrame+"="+v)
+	}
+	imageRefs, err := gen.ResolveMediaRefs(append(frameRefs, argStringSlice(args, "image_refs")...), "image")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return

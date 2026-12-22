@@ -37,14 +37,23 @@ func TestResolveMediaRefsRolePrefixes(t *testing.T) {
 	if refs[1].URL != "https://example.test/last.png" || refs[3].URL != "https://example.test/plain.png" {
 		t.Fatalf("url refs = %+v", refs)
 	}
-	// A role prefix is only meaningful for image references.
-	if _, err := ResolveMediaRef("first_frame:https://example.test/a.png", "video"); err == nil || !strings.Contains(err.Error(), "only supported for image") {
-		t.Fatalf("video role prefix err = %v", err)
+	// "role=" prefix (recommended) and "role:" prefix both work, for any media kind.
+	ref, err := ResolveMediaRef("last_frame=https://example.test/last.png", "image")
+	if err != nil || ref.Role != MediaRoleLastFrame || ref.URL != "https://example.test/last.png" {
+		t.Fatalf("role= image ref = %+v (%v)", ref, err)
+	}
+	vref, err := ResolveMediaRef("reference_video=https://example.test/clip.mp4", "video")
+	if err != nil || vref.Role != MediaRoleReferenceVideo || vref.Kind != "video" {
+		t.Fatalf("role= video ref = %+v (%v)", vref, err)
+	}
+	// A role-looking typo fails fast instead of being treated as a path.
+	if _, err := ResolveMediaRef("starrt=asset:asset_ab12", "image"); err == nil || !strings.Contains(err.Error(), `unknown media role "starrt"`) {
+		t.Fatalf("unknown role err = %v", err)
 	}
 	// Known-prefix-only parsing leaves drive-like paths and URLs alone.
 	for _, raw := range []string{"C:/imgs/a.png", "https://example.test/a.png", "asset:asset_ab12"} {
-		if role, value := splitMediaRefRole(raw); role != "" || value != raw {
-			t.Errorf("splitMediaRefRole(%q) = %q, %q", raw, role, value)
+		if role, value, err := splitMediaRefRole(raw); role != "" || value != raw || err != nil {
+			t.Errorf("splitMediaRefRole(%q) = %q, %q, %v", raw, role, value, err)
 		}
 	}
 }

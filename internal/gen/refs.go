@@ -15,36 +15,61 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-// Media reference role prefixes accepted for image references, e.g.
-// "first_frame:./start.png" or "last_frame:asset:asset_ab12...".
+// Media reference roles accepted as an optional "<role>=" (or "<role>:")
+// prefix on a reference string, e.g. "first_frame=asset:asset_ab12" or
+// "last_frame:./end.png".
 const (
 	MediaRoleFirstFrame     = "first_frame"
 	MediaRoleLastFrame      = "last_frame"
 	MediaRoleReferenceImage = "reference_image"
+	MediaRoleReferenceVideo = "reference_video"
+	MediaRoleReferenceAudio = "reference_audio"
 )
 
-var mediaRolePrefixes = []string{
-	MediaRoleFirstFrame + ":",
-	MediaRoleLastFrame + ":",
-	MediaRoleReferenceImage + ":",
+var knownMediaRoles = map[string]bool{
+	MediaRoleFirstFrame:     true,
+	MediaRoleLastFrame:      true,
+	MediaRoleReferenceImage: true,
+	MediaRoleReferenceVideo: true,
+	MediaRoleReferenceAudio: true,
 }
 
-// splitMediaRefRole splits an optional "<role>:" prefix off an image reference.
-// Only the known role prefixes are recognized so Windows drive paths and
-// schemeless paths pass through unchanged.
-func splitMediaRefRole(raw string) (role, value string) {
-	trimmed := strings.TrimSpace(raw)
-	for _, prefix := range mediaRolePrefixes {
-		if strings.HasPrefix(trimmed, prefix) {
-			return strings.TrimSuffix(prefix, ":"), strings.TrimSpace(strings.TrimPrefix(trimmed, prefix))
+func isRoleToken(s string) bool {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_') {
+			return false
 		}
 	}
-	return "", trimmed
+	return true
+}
+
+// splitMediaRefRole splits an optional "<role>=" (or legacy "<role>:") prefix
+// off a reference. Only whitelisted roles are recognized; an unknown
+// "<lowercase_token>=" prefix returns an error so role typos fail fast instead
+// of being treated as a file path (ResolveMediaRef still accepts a real file
+// whose name contains "=").
+func splitMediaRefRole(raw string) (role, value string, err error) {
+	trimmed := strings.TrimSpace(raw)
+	for name := range knownMediaRoles {
+		for _, sep := range []string{"=", ":"} {
+			prefix := name + sep
+			if strings.HasPrefix(trimmed, prefix) {
+				return name, strings.TrimSpace(strings.TrimPrefix(trimmed, prefix)), nil
+			}
+		}
+	}
+	if i := strings.IndexByte(trimmed, '='); i > 0 && isRoleToken(trimmed[:i]) {
+		return "", "", fmt.Errorf("unknown media role %q (want first_frame | last_frame | reference_image | reference_video | reference_audio)", trimmed[:i])
+	}
+	return "", trimmed, nil
 }
 
 // ResolveMediaRefs resolves a list of references (path | URL | asset:<id>,
-// with an optional first_frame: / last_frame: / reference_image: role prefix
-// on image references) into protocol media references for the given kind.
+// each with an optional "<role>=" / "<role>:" prefix such as
+// "first_frame=asset:<id>") into protocol media references for the given kind.
 func ResolveMediaRefs(values []string, kind string) ([]protocol.MediaReference, error) {
 	out := make([]protocol.MediaReference, 0, len(values))
 	for i, raw := range values {
@@ -59,18 +84,23 @@ func ResolveMediaRefs(values []string, kind string) ([]protocol.MediaReference, 
 }
 
 // ResolveMediaRef resolves one reference:
-//   - an optional "first_frame:" / "last_frame:" / "reference_image:" role
-//     prefix on image references sets MediaReference.Role (protocols that use
-//     first/last-frame image-to-video need it)
+//   - an optional "<role>=" / "<role>:" prefix (first_frame, last_frame,
+//     reference_image, reference_video, reference_audio) sets
+//     MediaReference.Role; protocols that map media.role (first/last-frame
+//     image-to-video, keyframe modes) rely on it
 //   - "asset:<id>" — or the bare id shown in the dashboard / asset list
 //     ("asset_ab12cd34ef56") — loads the asset from the local store and
 //     inlines it as a data URL
 //   - http(s)://... passes through as a URL
 //   - anything else is a local file path, inlined as a data URL
 func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
-	role, value := splitMediaRefRole(raw)
-	if role != "" && kind != "image" {
-		return protocol.MediaReference{}, fmt.Errorf("role prefix %q is only supported for image references", role)
+	role, value, rerr := splitMediaRefRole(raw)
+	if rerr != nil {
+		// A real local file whose name happens to contain "=" still wins.
+		if _, statErr := os.Stat(strings.TrimSpace(raw)); statErr != nil {
+			return protocol.MediaReference{}, rerr
+		}
+		role, value = "", strings.TrimSpace(raw)
 	}
 	if value == "" {
 		return protocol.MediaReference{}, fmt.Errorf("empty %s reference", kind)

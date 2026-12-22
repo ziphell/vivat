@@ -39,7 +39,7 @@ func (f roleRefFlag) Set(v string) error {
 		return fmt.Errorf("empty reference")
 	}
 	if f.role != "" {
-		v = f.role + ":" + v
+		v = f.role + "=" + v
 	}
 	*f.values = append(*f.values, v)
 	return nil

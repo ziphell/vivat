@@ -154,10 +154,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	}
 	var frameRefs []string
 	if v := strings.TrimSpace(argString(args, "first_frame_ref")); v != "" {
-		frameRefs = append(frameRefs, gen.MediaRoleFirstFrame+":"+v)
+		frameRefs = append(frameRefs, gen.MediaRoleFirstFrame+"="+v)
 	}
 	if v := strings.TrimSpace(argString(args, "last_frame_ref")); v != "" {
-		frameRefs = append(frameRefs, gen.MediaRoleLastFrame+":"+v)
+		frameRefs = append(frameRefs, gen.MediaRoleLastFrame+"="+v)
 	}
 	imageRefArgs := append(frameRefs, argStringSlice(args, "image_refs")...)
 	imageRefs, err := gen.ResolveMediaRefs(imageRefArgs, "image")

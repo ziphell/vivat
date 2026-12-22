@@ -44,4 +44,16 @@ func TestGenKeyframeRoleFlagsDryRun(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out.String(), "last_frame") {
 		t.Fatalf("inline role: code=%d out=%s err=%s", code, out.String(), errb.String())
 	}
+	// Canonical role= prefix form.
+	out.Reset()
+	errb.Reset()
+	code = run([]string{
+		"gen", "video", "--provider", "ark", "--model", "seedance-pro", "--prompt", "a cat",
+		"--ref", "first_frame=https://example.test/first.png",
+		"--ref", "last_frame=https://example.test/last.png",
+		"--dry-run", "--json",
+	}, &out, &errb)
+	if code != ExitOK || !strings.Contains(out.String(), "first_frame") || !strings.Contains(out.String(), "last_frame") {
+		t.Fatalf("role= refs: code=%d out=%s err=%s", code, out.String(), errb.String())
+	}
 }

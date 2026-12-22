@@ -1,6 +1,6 @@
 ## Unreleased
 
-- 首尾帧（image-to-video keyframes）CLI/MCP 支持：图片引用可带角色前缀 `first_frame:` / `last_frame:` / `reference_image:`（如 `--ref first_frame:./a.png`），CLI 新增 `--first-frame` / `--last-frame` 标志，MCP `vivat_generate` 新增 `first_frame_ref` / `last_frame_ref` 参数（旧的 `image_refs` 前缀写法也支持）；修复此前只能按顺序传图、协议侧所有图片都落成 `reference_image` 导致首尾帧模式失效的问题。另修复 `vivat gen <capability> -h` 不输出帮助的问题，并纠正 skill 示例里不存在的 `--image-ref`（应为 `--ref`）。
+- 首尾帧（image-to-video keyframes）CLI/MCP/Web 支持：引用可带角色前缀 `first_frame=` / `last_frame=` / `reference_image=` / `reference_video=` / `reference_audio=`（如 `--ref first_frame=./a.png`；旧式冒号写法 `first_frame:` 亦兼容），CLI 新增 `--first-frame` / `--last-frame` 标志，MCP `vivat_generate` 新增 `first_frame_ref` / `last_frame_ref` 参数，`/api/generate` 同步支持；修复此前只能按顺序传图、协议侧所有图片都落成 `reference_image` 导致首尾帧模式失效的问题。另修复 `vivat gen <capability> -h` 不输出帮助的问题，并纠正 skill 示例里不存在的 `--image-ref`（应为 `--ref`）。
 - 本地幂等账本：`vivat gen --idempotency-key <key|auto>` / MCP `vivat_generate idempotency_key` 现在也在本地识别——
   相同 key + 相同请求且已有 job（running/succeeded）时直接复用该 job，不新建任务也不调用上游（CLI/MCP 输出 `replayed: true`）；
   相同 key + 不同请求报幂等冲突（`ErrIdempotencyConflict`）；失败/取消/中断的 job 允许用同 key 重试。

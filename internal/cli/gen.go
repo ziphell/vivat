@@ -79,9 +79,9 @@ func cmdGen(e *env, args []string) int {
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs []string
 	var videoRefs, audioRefs, srtRefs, opts, extras stringList
-	fs.Var(roleRefFlag{values: &refs}, "ref", "image reference: path | URL | asset:<id> (repeatable; prefix first_frame:/last_frame:/reference_image: to set the role, e.g. first_frame:./start.png)")
-	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleFirstFrame}, "first-frame", "first-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref first_frame:<ref>)")
-	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleLastFrame}, "last-frame", "last-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref last_frame:<ref>)")
+	fs.Var(roleRefFlag{values: &refs}, "ref", "image reference: path | URL | asset:<id> (repeatable; prefix role=first_frame|last_frame|reference_image to set the media role, e.g. first_frame=./start.png)")
+	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleFirstFrame}, "first-frame", "first-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref first_frame=<ref>)")
+	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleLastFrame}, "last-frame", "last-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref last_frame=<ref>)")
 	fs.Var(&videoRefs, "video-ref", "video reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&audioRefs, "audio-ref", "audio reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&srtRefs, "srt-ref", "subtitle reference (SRT): path | URL | asset:<id> (repeatable; materialized to a public URL for protocols that need it)")

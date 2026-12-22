@@ -63,6 +63,7 @@ func cmdGen(e *env, args []string) int {
 	count := fs.Int("count", 0, "image count")
 	generateAudio := fs.Bool("generate-audio", false, "generate audio track (video)")
 	watermark := fs.Bool("watermark", false, "request watermark (where supported)")
+	muteVideoRef := fs.Bool("mute-video-ref", false, "strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)")
 	dryRun := fs.Bool("dry-run", false, "print the outgoing request plan and exit")
 	srtOut := fs.String("srt", "", "write a transcription result as an SRT file to this path")
 	transcriptFormat := ""
@@ -193,6 +194,12 @@ func cmdGen(e *env, args []string) int {
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
 		JobID:            *jobIDFlag,
+	}
+	if *muteVideoRef {
+		if req.Extra == nil {
+			req.Extra = map[string]any{}
+		}
+		req.Extra["muteVideoRefs"] = true
 	}
 	if !*dryRun {
 		reservation, rerr := gen.ReserveIdempotency(&req)

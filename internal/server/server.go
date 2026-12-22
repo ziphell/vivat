@@ -625,6 +625,12 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	extra, _ := args["extra"].(map[string]any)
+	if argBool(args, "mute_video_refs") || argBool(args, "mute_video_ref") {
+		if extra == nil {
+			extra = map[string]any{}
+		}
+		extra["muteVideoRefs"] = true
+	}
 	result, err := gen.Run(r.Context(), cfg, gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,

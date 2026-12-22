@@ -81,6 +81,7 @@ func Catalog() []Tool {
 				"count":             intProp("number of images"),
 				"generate_audio":    boolProp("generate audio track (video)"),
 				"watermark":         boolProp("request watermark where supported"),
+				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like dubbing.targetLanguage=en)"},
 				"dry_run":           boolProp("return the request plan without sending it"),

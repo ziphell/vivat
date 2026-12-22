@@ -1,3 +1,7 @@
+## Unreleased
+
+- SeedAudio TV2A/TAV2A 参考视频预静音：新增 CLI `--mute-video-ref` / MCP `mute_video_refs`（或 `--extra muteVideoRefs=true`）——请求前用 MediaBunny remux 无损去掉参考视频的全部音频轨，避免 SeedAudio 1.5 复现原视频里的说话（提示词压不住）；支持本地/`asset:` 等内联视频（URL 视频提示先用 `vivat recording mute` 本地处理），dry-run 不改动视频，标志不会泄漏到 provider `extra`；也可手动 `vivat recording mute ref.mp4 --out muted.mp4` 后传 `--video-ref muted.mp4`。
+
 ## 0.1.4 (2026-12-22)
 
 - Seed Audio 1.5 视频输入默认强制公网 URL：无论清单是否声明 `mediaTransports.video=url`（含外部插件 `maas-seed-audio-1-5`），`DefaultMediaTransport(video)` 对 SeedAudio 家族（`*seed-audio*`、`*-video-dubbing`、`volcengine-ark-audio`）一律返回 `url`（显式 `providers.<id>.transport.video` 覆盖仍然尊重；内置 Ark 清单在协议校验阶段仍会拒绝 inline 视频）。本地/`asset:` 视频会走 `storage.oss` 物化，未配置 OSS 时给出「配置 OSS 或直接传 http(s) URL」的明确报错；音频/图片仍保持 inline。

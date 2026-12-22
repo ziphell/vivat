@@ -425,6 +425,12 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		SecretKey:  p.SecretKey,
 		Headers:    p.Headers,
 	}
+	// Optional host-level preprocessing: strip audio tracks from inline video
+	// references before building the request (SeedAudio TV2A/TAV2A otherwise
+	// reproduces the original speech).
+	if err := muteVideoRefs(ctx, &req); err != nil {
+		return fail(err)
+	}
 	gr := buildGenerationRequest(req, adapter, baseURL)
 	h := host.New()
 

@@ -253,7 +253,7 @@ cited as «@音频1»…), «--ref» takes one reference image (TI2A, cannot mix
 format/rate (mp3 default, wav; prompt ≤ 10000 chars, clip ≤ 6 min). Seed Audio 1.5 also covers 参考视频生音频
 («--video-ref <file|asset:<id>|URL>» → content role «reference_video»; a local/asset video is materialized to an
 object-storage URL because only video must be a public URL while audio/images stay inline — the protocol
-manifest declares «mediaTransports.video=url»); with a reference video the default «include» becomes
+manifest declares «mediaTransports.video=url»); Seed Audio 1.5 TV2A/TAV2A reproduces speech from the reference video and a prompt cannot suppress it: pass «--mute-video-ref» (MCP «mute_video_refs=true») to strip the reference video's audio first (lossless MediaBunny remux), or pre-mute it with «vivat recording mute». With a reference video the default «include» becomes
 «["video_url","subtitles.srt"]» so the returned video (input video with the generated audio) and the SRT are
 stored as assets. Reference image is mutually exclusive with audio/video refs; text + audio + video is allowed. Audio separation is
 «volcengine-ark-audio-separate»: one «--audio-ref» recording → up to 6 tracks (speaker/sfx/bgm).

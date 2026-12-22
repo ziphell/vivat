@@ -215,6 +215,12 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		TranscriptFormat: argString(args, "transcript_format"),
 		Timeout:          timeout,
 	}
+	if argBool(args, "mute_video_refs") || argBool(args, "mute_video_ref") {
+		if req.Extra == nil {
+			req.Extra = map[string]any{}
+		}
+		req.Extra["muteVideoRefs"] = true
+	}
 	if !dryRun {
 		reservation, rerr := gen.ReserveIdempotency(&req)
 		if rerr != nil {

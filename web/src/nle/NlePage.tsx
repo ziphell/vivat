@@ -7,7 +7,7 @@ import { AdvancedTimelineTools } from './AdvancedTimelineTools';
 import { AgentSidebar } from './AgentSidebar';
 import { Inspector } from './Inspector';
 import { TimelineView } from './TimelineView';
-import { findSelected, type NleSelection } from './selection.ts';
+import { findSelected, sameSelection, type NleSelection } from './selection.ts';
 import { useTimelineDoc } from './useTimelineDoc.ts';
 import { usePreviewEngine } from './usePreviewEngine.ts';
 import { createPlayheadStore, PlayheadPreviewStage, PlayheadTimecode } from './preview/playhead.tsx';
@@ -32,13 +32,14 @@ export default function NlePage() {
     }
   });
   const [openPath, setOpenPath] = useState(pathDraft.trim());
-  const [selection, setSelection] = useState<NleSelection | null>(null);
+  const [selections, setSelections] = useState<NleSelection[]>([]);
+  const selection = selections.length > 0 ? selections[selections.length - 1]! : null;
   const [playing, setPlaying] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [checkBusy, setCheckBusy] = useState(false);
   const [checkResult, setCheckResult] = useState<any>(null);
   const [checkOpen, setCheckOpen] = useState(false);
-  const pendingBoxRef = useRef<{ id: string; box: { x: number; y: number; w: number; h: number } } | null>(null);
+  const pendingBoxesRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(new Map());
 
   const playheadStore = useMemo(() => createPlayheadStore(0), []);
   const state = useTimelineDoc(openPath);
@@ -62,8 +63,8 @@ export default function NlePage() {
 
   const docRef = useRef<GoDocument | null>(doc);
   docRef.current = doc;
-  const selectionRef = useRef<NleSelection | null>(selection);
-  selectionRef.current = selection;
+  const selectionsRef = useRef<NleSelection[]>(selections);
+  selectionsRef.current = selections;
 
   // Open the timeline: remember the path and reset selection/transport.
   const openTimeline = useCallback((raw?: string) => {
@@ -74,7 +75,7 @@ export default function NlePage() {
     }
     setPathDraft(next);
     setOpenPath(next);
-    setSelection(null);
+    setSelections([]);
     setPlaying(false);
     playheadStore.set(0);
     setCheckResult(null);
@@ -88,8 +89,27 @@ export default function NlePage() {
   }, [pathDraft, openPath, push, refresh, playheadStore]);
 
   useEffect(() => {
-    if (doc && selection && !findSelected(doc, selection)) setSelection(null);
-  }, [doc, selection]);
+    if (!doc || selections.length === 0) return;
+    const kept = selections.filter((item) => findSelected(doc, item) !== null);
+    if (kept.length !== selections.length) setSelections(kept);
+  }, [doc, selections]);
+
+  const handleSelect = useCallback((next: NleSelection | null, mode: 'replace' | 'toggle' = 'replace') => {
+    if (!next) {
+      setSelections([]);
+      return;
+    }
+    if (mode === 'toggle') {
+      setSelections((previous) => {
+        const exists = previous.some((item) => sameSelection(item, next));
+        if (exists) return previous.filter((item) => !sameSelection(item, next));
+        if (next.kind === 'track') return [next];
+        return [...previous.filter((item) => item.kind !== 'track'), next];
+      });
+    } else {
+      setSelections([next]);
+    }
+  }, []);
 
   const apply = useCallback(async (ops: Op[], _label: string): Promise<boolean> => {
     try {
@@ -121,38 +141,44 @@ export default function NlePage() {
     void refresh({ external: true }).catch((e) => push(errorText(e), 'err'));
   }, [refresh, push]);
 
-  const selectOverlayFromStage = useCallback((id: string | null) => {
-    if (!id) {
-      setSelection(null);
-      return;
-    }
+  const overlaySelectionFor = useCallback((id: string): NleSelection => {
     const track = docRef.current?.tracks.find((candidate) =>
       (candidate.overlays ?? []).some((overlay) => overlay.id === id),
     );
-    setSelection({ kind: 'overlay', id, trackId: track?.id ?? '' });
+    return { kind: 'overlay', id, trackId: track?.id ?? '' };
   }, []);
 
+  const selectOverlayFromStage = useCallback((id: string | null) => {
+    if (!id) {
+      setSelections([]);
+      return;
+    }
+    handleSelect(overlaySelectionFor(id), 'replace');
+  }, [handleSelect, overlaySelectionFor]);
+
+  const toggleOverlayFromStage = useCallback((id: string) => {
+    handleSelect(overlaySelectionFor(id), 'toggle');
+  }, [handleSelect, overlaySelectionFor]);
+
   const handleOverlayBox = useCallback((id: string, box: { x: number; y: number; w: number; h: number }) => {
-    pendingBoxRef.current = { id, box };
+    pendingBoxesRef.current.set(id, box);
   }, []);
 
   const handleOverlayBoxEnd = useCallback(async (): Promise<boolean> => {
-    const pending = pendingBoxRef.current;
-    pendingBoxRef.current = null;
-    if (!pending) return true;
-    return apply(
-      [{
-        op: 'update_overlay',
-        id: pending.id,
-        box: {
-          x: Math.min(1, Math.max(0, pending.box.x)),
-          y: Math.min(1, Math.max(0, pending.box.y)),
-          w: Math.min(1, Math.max(0.01, pending.box.w)),
-          h: Math.min(1, Math.max(0.01, pending.box.h)),
-        },
-      }],
-      'move overlay box',
-    );
+    const pending = [...pendingBoxesRef.current.entries()];
+    pendingBoxesRef.current.clear();
+    if (pending.length === 0) return true;
+    const ops: Op[] = pending.map(([id, box]) => ({
+      op: 'update_overlay',
+      id,
+      box: {
+        x: Math.min(1, Math.max(0, box.x)),
+        y: Math.min(1, Math.max(0, box.y)),
+        w: Math.min(1, Math.max(0.01, box.w)),
+        h: Math.min(1, Math.max(0.01, box.h)),
+      },
+    }));
+    return apply(ops, ops.length > 1 ? 'move overlay boxes' : 'move overlay box');
   }, [apply]);
 
   const seekBy = useCallback((delta: number) => {
@@ -188,6 +214,16 @@ export default function NlePage() {
         setPlaying((value) => !value);
         return;
       }
+      if (event.key === 'Home') {
+        event.preventDefault();
+        engine.seek(0);
+        return;
+      }
+      if (event.key === 'End') {
+        event.preventDefault();
+        engine.seek(durationOfGoDoc(currentDoc));
+        return;
+      }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
         event.preventDefault();
         const dir = event.key === 'ArrowLeft' ? -1 : 1;
@@ -195,43 +231,52 @@ export default function NlePage() {
         seekBy(dir * (event.shiftKey ? 1 : 1 / fps));
         return;
       }
-      const sel = selectionRef.current;
-      if (!sel || sel.kind === 'track') return;
+      const sels = selectionsRef.current.filter((item) => item.kind !== 'track');
+      if (sels.length === 0) return;
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (sel.kind === 'clip') {
-          const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
-          const op = clip ? removeClipOp(clip) : null;
-          if (op) {
-            event.preventDefault();
-            void apply([op], 'remove clip').then((ok) => ok && setSelection(null));
+        const ops: Op[] = [];
+        for (const sel of sels) {
+          if (sel.kind === 'clip') {
+            const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
+            const op = clip ? removeClipOp(clip) : null;
+            if (op) ops.push(op);
+          } else {
+            const overlay = currentDoc.tracks.flatMap((track) => track.overlays ?? []).find((item) => item.id === sel.id);
+            const op = overlay ? removeOverlayOp(overlay) : null;
+            if (op) ops.push(op);
           }
-        } else {
-          const overlay = currentDoc.tracks.flatMap((track) => track.overlays ?? []).find((item) => item.id === sel.id);
-          const op = overlay ? removeOverlayOp(overlay) : null;
-          if (op) {
-            event.preventDefault();
-            void apply([op], 'remove overlay').then((ok) => ok && setSelection(null));
-          }
+        }
+        if (ops.length > 0) {
+          event.preventDefault();
+          void apply(ops, sels.length > 1 ? 'remove selection' : 'remove item').then((ok) => ok && setSelections([]));
         }
         return;
       }
       if (event.key.toLowerCase() === 's' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (sel.kind !== 'clip') return;
-        const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
-        if (!clip) return;
-        const op = splitClipOp(clip, playheadStore.get());
-        if (op) {
+        const at = playheadStore.get();
+        const ops: Op[] = [];
+        for (const sel of sels) {
+          if (sel.kind !== 'clip') continue;
+          const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
+          const op = clip ? splitClipOp(clip, at) : null;
+          if (op) ops.push(op);
+        }
+        if (ops.length > 0) {
           event.preventDefault();
-          void apply([op], 'split clip');
+          void apply(ops, ops.length > 1 ? 'split clips' : 'split clip');
         }
       }
       if (event.key.toLowerCase() === 'd' && (event.ctrlKey || event.metaKey)) {
-        if (sel.kind !== 'clip') return;
-        const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
-        const op = clip ? duplicateClipOp(clip) : null;
-        if (op) {
+        const ops: Op[] = [];
+        for (const sel of sels) {
+          if (sel.kind !== 'clip') continue;
+          const clip = currentDoc.tracks.flatMap((track) => track.clips ?? []).find((item) => item.id === sel.id);
+          const op = clip ? duplicateClipOp(clip) : null;
+          if (op) ops.push(op);
+        }
+        if (ops.length > 0) {
           event.preventDefault();
-          void apply([op], 'duplicate clip');
+          void apply(ops, ops.length > 1 ? 'duplicate clips' : 'duplicate clip');
         }
       }
     };
@@ -391,14 +436,15 @@ export default function NlePage() {
                         playing={playing}
                         urlOf={engine.urlOf}
                         selectedOverlay={selection?.kind === 'overlay' ? selection.id : null}
-                        selectedOverlays={selection?.kind === 'overlay' ? [selection.id] : []}
+                        selectedOverlays={selections.filter((item) => item.kind === 'overlay').map((item) => item.id)}
                         onSelectOverlay={selectOverlayFromStage}
+                        onToggleOverlay={toggleOverlayFromStage}
                         motionOf={engine.motionOf}
                         fontFamilyOf={engine.fontFamilyOf}
                         onRenderError={engine.setRenderError}
                         onOverlayBox={handleOverlayBox}
                         onOverlayBoxEnd={handleOverlayBoxEnd}
-                        onOverlayDragCancel={() => { pendingBoxRef.current = null; }}
+                        onOverlayDragCancel={() => { pendingBoxesRef.current.clear(); }}
                         snap
                       />
                     ) : (
@@ -423,8 +469,8 @@ export default function NlePage() {
                 <TimelineView
                   doc={doc}
                   playheadStore={playheadStore}
-                  selected={selection}
-                  onSelect={setSelection}
+                  selections={selections}
+                  onSelect={handleSelect}
                   onSeek={engine.seek}
                   onApply={apply}
                   disabled={busy}

@@ -135,3 +135,9 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
 - Ruler and playhead-head scrub with snapping; Ctrl/Cmd+wheel zooms around the pointer; Shift+wheel scrolls horizontally; playback auto-follows the playhead.
 - Preview/Inspector row has a fixed height and notice/Check panels are floating, so selection, undo and notices never move the timeline under the pointer.
 - Browser regression: live overlay drag pixels before pointerup, snap to playhead, trim handle, cross-track clip move, Esc cancel, playhead drag, wheel zoom, and a fake-provider agent run paused at the approval card, approved, then refreshed the timeline to the new revision.
+
+### Multi-select and finishing shortcuts (2026-12-22)
+
+- Timeline selection is now a list (`NleSelection[]`), with Ctrl/Cmd/Shift-click toggling on blocks and the canvas; Delete / S / Ctrl+D operate on all selected clips/overlays.
+- Multi-selection group drag shares one snapped delta (`snapGroupMove`), paints every selected block/overlay optimistically until the Go apply resolves, and submits a single batch (`move_clip`/`update_overlay`); multi-overlay canvas drag commits every dragged box.
+- Right-click context menu on clips/overlays: Split at playhead, Trim start/end to playhead, Duplicate (clips), Delete; Fit zoom button and Home/End seek shortcuts.

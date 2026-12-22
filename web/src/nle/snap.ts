@@ -28,3 +28,23 @@ export function snapInterval(
   return { start, guide: null };
 }
 
+
+export function snapGroupMove(
+  members: readonly { at: number; duration: number }[],
+  delta: number,
+  targets: readonly number[],
+  threshold: number,
+): { delta: number; guide: number | null } {
+  let best: { correction: number; guide: number } | null = null;
+  for (const member of members) {
+    for (const edge of [member.at + delta, member.at + member.duration + delta]) {
+      const line = nearestSnap(edge, targets, threshold);
+      if (line === null) continue;
+      const correction = line - edge;
+      if (best === null || Math.abs(correction) < Math.abs(best.correction)) {
+        best = { correction, guide: line };
+      }
+    }
+  }
+  return best ? { delta: delta + best.correction, guide: best.guide } : { delta, guide: null };
+}

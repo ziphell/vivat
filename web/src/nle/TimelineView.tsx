@@ -3,9 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayheadStore } from './preview/playhead.tsx';
 import type { GoClip, GoDocument, GoOverlay, GoTrack } from './types.ts';
 import type { NleSelection } from './selection.ts';
-import { nearestSnap, snapInterval } from './snap.ts';
+import { selectedMovables, type MovableSelectionItem } from './selection.ts';
+import { nearestSnap, snapGroupMove, snapInterval } from './snap.ts';
 import {
   addTrackOp,
+  duplicateClipOp,
+  removeClipOp,
+  removeOverlayOp,
+  splitClipOp,
   clamp,
   clipLabel,
   clipSpeed,
@@ -24,8 +29,8 @@ import {
 export interface TimelineViewProps {
   doc: GoDocument;
   playheadStore: PlayheadStore;
-  selected: NleSelection | null;
-  onSelect: (selection: NleSelection | null) => void;
+  selections: NleSelection[];
+  onSelect: (selection: NleSelection | null, mode?: 'replace' | 'toggle') => void;
   onSeek: (time: number) => void;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
   disabled?: boolean;
@@ -120,8 +125,9 @@ interface BlockCallbacks {
   snapTargetsFor: (excludeIds: string[]) => number[];
   onGuide: (guide: number | null) => void;
   onDropTarget: (trackId: string | null) => void;
+  onSharedDrag: (activeId: string | null, delta: number | null) => void;
   findDropTrack: (clientX: number, clientY: number) => GoTrack | null;
-  onSelect: () => void;
+  onSelect: (toggle?: boolean) => void;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
 }
 
@@ -137,12 +143,12 @@ function beginBlockDrag(
     duration: number;
     minDelta: number;
     maxDelta: number;
+    group: MovableSelectionItem[];
     onDelta: (delta: number, targetTrack: GoTrack | null, guide: number | null) => void;
     onDone: (delta: number, targetTrack: GoTrack | null) => void;
   },
 ) {
   event.stopPropagation();
-  callbacks.onSelect();
   if (callbacks.disabled || event.button !== 0) return;
   event.preventDefault();
   const target = event.currentTarget as HTMLElement;
@@ -181,7 +187,7 @@ function beginBlockDrag(
     cancelled = true;
     finish();
     options.onDelta(0, null, null);
-    callbacks.onSelect();
+    callbacks.onSharedDrag(null, null);
     // Reset the block's local drag state by applying a zero delta.
     options.onDone(0, null);
   };
@@ -194,7 +200,25 @@ function beginBlockDrag(
     let delta = dxPx / callbacks.pxPerSecond;
     let guide: number | null = null;
     const suspendSnap = ev.altKey || !callbacks.snapEnabled;
-    if (mode === 'move') {
+    if (mode === 'move' && options.group.length > 1) {
+      const group = options.group;
+      const minStart = Math.min(...group.map((member) => member.at));
+      let nextDelta = Math.max(-minStart, delta);
+      if (!suspendSnap) {
+        const snapped = snapGroupMove(
+          group.map((member) => ({ at: member.at, duration: member.duration })),
+          nextDelta,
+          callbacks.snapTargetsFor(group.map((member) => member.id)),
+          threshold,
+        );
+        const clamped = Math.max(-minStart, snapped.delta);
+        if (clamped !== snapped.delta) guide = null;
+        else guide = snapped.guide;
+        nextDelta = clamped;
+      }
+      delta = nextDelta;
+      callbacks.onSharedDrag(options.id, delta);
+    } else if (mode === 'move') {
       const rawStart = Math.max(0, options.at + delta);
       let nextStart = rawStart;
       if (!suspendSnap) {
@@ -228,7 +252,7 @@ function beginBlockDrag(
       if (nextEnd - options.at <= MIN_CLIP_SECONDS + 1e-6 && guide !== null && Math.abs(guide - options.at) < edgeSnap) guide = null;
     }
     lastDelta = delta;
-    const dest = mode === 'move' ? callbacks.findDropTrack(ev.clientX, ev.clientY) : null;
+    const dest = mode === 'move' && options.group.length === 1 ? callbacks.findDropTrack(ev.clientX, ev.clientY) : null;
     lastTrack = dest && dest.id !== undefined ? dest : null;
     callbacks.onGuide(guide);
     callbacks.onDropTarget(lastTrack?.id ?? null);
@@ -240,6 +264,7 @@ function beginBlockDrag(
     finish();
     const changedTrack = lastTrack !== null;
     if (!moved || (Math.abs(lastDelta) < 0.002 && !changedTrack)) {
+      callbacks.onSharedDrag(null, null);
       options.onDelta(0, null, null);
       options.onDone(0, null);
       return;
@@ -258,11 +283,17 @@ function ClipBlock({
   track,
   callbacks,
   findDropTrack,
+  groupMembers,
+  sharedDrag,
+  onContextMenu,
 }: {
   clip: GoClip;
   track: GoTrack;
   callbacks: BlockCallbacks;
   findDropTrack: (clientX: number, clientY: number) => GoTrack | null;
+  groupMembers: MovableSelectionItem[];
+  sharedDrag: { activeId: string; delta: number } | null;
+  onContextMenu: (event: React.MouseEvent) => void;
 }) {
   const [drag, setDrag] = useState<BlockDragState | null>(null);
   const locked = track.locked === true || callbacks.disabled || !clip.id;
@@ -273,11 +304,22 @@ function ClipBlock({
   const inPoint = clip.in || 0;
 
   const begin = (event: React.PointerEvent, mode: 'move' | 'head' | 'tail') => {
-    if (locked) {
+    const toggle = event.metaKey || event.ctrlKey || event.shiftKey;
+    if (toggle) {
       event.stopPropagation();
-      callbacks.onSelect();
+      event.preventDefault();
+      callbacks.onSelect(true);
       return;
     }
+    if (locked) {
+      event.stopPropagation();
+      if (!callbacks.selected) callbacks.onSelect(false);
+      return;
+    }
+    if (!callbacks.selected) callbacks.onSelect(false);
+    const group = mode === 'move' && callbacks.selected && groupMembers.length > 0
+      ? groupMembers
+      : [{ kind: 'clip' as const, id, at: originalAt, duration: originalFor, trackId: track.id ?? '' }];
     const minDelta = mode === 'head'
       ? -Math.min(originalAt, clip.freeze ? originalAt : inPoint / speed)
       : mode === 'tail'
@@ -290,27 +332,56 @@ function ClipBlock({
       duration: originalFor,
       minDelta,
       maxDelta,
-        onDelta: (delta, targetTrack) => {
+      group,
+      onDelta: (delta, targetTrack) => {
         setDrag({ mode, delta, targetTrackId: targetTrack?.id ?? null });
       },
       onDone: (delta, targetTrack) => {
-        setDrag(null);
         const changedTrack = targetTrack !== null && targetTrack.id !== track.id;
-        if (Math.abs(delta) < 0.002 && !changedTrack) return;
+        if (Math.abs(delta) < 0.002 && !changedTrack) {
+          setDrag(null);
+          callbacks.onSharedDrag(null, null);
+          return;
+        }
         if (mode === 'move') {
+          if (group.length > 1) {
+            const ops: Op[] = [];
+            for (const member of group) {
+              const nextAt = Math.max(0, Math.round((member.at + delta) * 1000) / 1000);
+              if (member.kind === 'clip') ops.push({ op: 'move_clip', id: member.id, at: nextAt });
+              else ops.push({ op: 'update_overlay', id: member.id, at: nextAt });
+            }
+            if (ops.length > 0) {
+              void callbacks.onApply(ops, 'move selection').then(() => {
+                setDrag(null);
+                callbacks.onSharedDrag(null, null);
+              });
+            } else {
+              setDrag(null);
+              callbacks.onSharedDrag(null, null);
+            }
+            return;
+          }
           const nextAt = Math.max(0, originalAt + delta);
-          if (targetTrack && targetTrack.id && targetTrack.id !== track.id) {
-            void callbacks.onApply(
-              [{ op: 'move_clip', id, at: Math.round(nextAt * 1000) / 1000, trackId: targetTrack.id }],
-              'move clip to track',
-            );
+          const targetOp: Op | null = targetTrack && targetTrack.id && targetTrack.id !== track.id
+            ? { op: 'move_clip', id, at: Math.round(nextAt * 1000) / 1000, trackId: targetTrack.id }
+            : moveClipOp(clip, nextAt);
+          if (targetOp) {
+            void callbacks.onApply([targetOp], targetTrack && targetTrack.id && targetTrack.id !== track.id ? 'move clip to track' : 'move clip').then(() => {
+              setDrag(null);
+              callbacks.onSharedDrag(null, null);
+            });
           } else {
-            const op = moveClipOp(clip, nextAt);
-            if (op) void callbacks.onApply([op], 'move clip');
+            setDrag(null);
+            callbacks.onSharedDrag(null, null);
           }
         } else {
           const op = trimClipOp(clip, mode === 'head' ? 'head' : 'tail', delta);
-          if (op) void callbacks.onApply([op], 'trim clip');
+          if (op) {
+            void callbacks.onApply([op], 'trim clip').then(() => setDrag(null));
+          } else {
+            setDrag(null);
+          }
         }
       },
     });
@@ -328,13 +399,13 @@ function ClipBlock({
     } else {
       width = Math.max(8, width + drag.delta * callbacks.pxPerSecond);
     }
+  } else if (callbacks.selected && sharedDrag && sharedDrag.activeId !== id) {
+    left += sharedDrag.delta * callbacks.pxPerSecond;
   }
   const liveStart = drag && drag.mode !== 'tail' ? Math.max(0, originalAt + drag.delta) : originalAt;
   const liveEnd = drag && drag.mode === 'tail'
     ? originalAt + originalFor + drag.delta
-    : drag && drag.mode === 'head'
-      ? originalAt + originalFor
-      : originalAt + originalFor;
+    : originalAt + originalFor;
   const liveLabel = drag && drag.mode === 'move'
     ? `${clipLabel(clip)} · ${fmtClock(liveStart)}`
     : drag
@@ -345,12 +416,12 @@ function ClipBlock({
     <div
       className={`nle-block nle-clip ${(clip.src || '').match(/\.(png|jpe?g|webp|gif|avif|bmp)$/i) ? 'is-image' : 'is-video'} ${callbacks.selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${drag ? 'dragging' : ''}`}
       style={{ left, width }}
-      title={`${clip.id ?? ''} · ${clip.src ?? ''}\nDrag to move · edges to trim · Alt disables snap · Esc cancels`}
+      title={`${clip.id ?? ''} · ${clip.src ?? ''}\nDrag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables snap · Esc cancels`}
       data-clip-id={id}
       onPointerDown={(event) => begin(event, 'move')}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event); }}
       onClick={(event) => {
         event.stopPropagation();
-        callbacks.onSelect();
       }}
     >
       <span className="nle-block-label">{liveLabel}</span>
@@ -378,11 +449,17 @@ function OverlayBlock({
   track,
   callbacks,
   findDropTrack,
+  groupMembers,
+  sharedDrag,
+  onContextMenu,
 }: {
   overlay: GoOverlay;
   track: GoTrack;
   callbacks: BlockCallbacks;
   findDropTrack: (clientX: number, clientY: number) => GoTrack | null;
+  groupMembers: MovableSelectionItem[];
+  sharedDrag: { activeId: string; delta: number } | null;
+  onContextMenu: (event: React.MouseEvent) => void;
 }) {
   const [drag, setDrag] = useState<BlockDragState | null>(null);
   const locked = track.locked === true || callbacks.disabled || !overlay.id;
@@ -391,11 +468,22 @@ function OverlayBlock({
   const originalFor = overlay.for || 0;
 
   const begin = (event: React.PointerEvent, mode: 'move' | 'head' | 'tail') => {
-    if (locked) {
+    const toggle = event.metaKey || event.ctrlKey || event.shiftKey;
+    if (toggle) {
       event.stopPropagation();
-      callbacks.onSelect();
+      event.preventDefault();
+      callbacks.onSelect(true);
       return;
     }
+    if (locked) {
+      event.stopPropagation();
+      if (!callbacks.selected) callbacks.onSelect(false);
+      return;
+    }
+    if (!callbacks.selected) callbacks.onSelect(false);
+    const group = mode === 'move' && callbacks.selected && groupMembers.length > 0
+      ? groupMembers
+      : [{ kind: 'overlay' as const, id, at: originalAt, duration: originalFor, trackId: track.id ?? '' }];
     const minDelta = mode === 'head' ? -originalAt : mode === 'tail' ? -(originalFor - MIN_CLIP_SECONDS) : -originalAt;
     const maxDelta = mode === 'head' ? originalFor - MIN_CLIP_SECONDS : Number.POSITIVE_INFINITY;
     beginBlockDrag(event, mode, { ...callbacks, findDropTrack }, {
@@ -404,31 +492,65 @@ function OverlayBlock({
       duration: originalFor,
       minDelta,
       maxDelta,
-        onDelta: (delta, targetTrack) => {
+      group,
+      onDelta: (delta, targetTrack) => {
         setDrag({ mode, delta, targetTrackId: targetTrack?.id ?? null });
       },
       onDone: (delta, targetTrack) => {
-        setDrag(null);
         const changedTrack = targetTrack !== null && targetTrack.id !== track.id;
-        if (Math.abs(delta) < 0.002 && !changedTrack) return;
+        if (Math.abs(delta) < 0.002 && !changedTrack) {
+          setDrag(null);
+          callbacks.onSharedDrag(null, null);
+          return;
+        }
         if (mode === 'move') {
+          if (group.length > 1) {
+            const ops: Op[] = [];
+            for (const member of group) {
+              const nextAt = Math.max(0, Math.round((member.at + delta) * 1000) / 1000);
+              if (member.kind === 'clip') ops.push({ op: 'move_clip', id: member.id, at: nextAt });
+              else ops.push({ op: 'update_overlay', id: member.id, at: nextAt });
+            }
+            if (ops.length > 0) {
+              void callbacks.onApply(ops, 'move selection').then(() => {
+                setDrag(null);
+                callbacks.onSharedDrag(null, null);
+              });
+            } else {
+              setDrag(null);
+              callbacks.onSharedDrag(null, null);
+            }
+            return;
+          }
           const nextAt = Math.max(0, originalAt + delta);
           if (targetTrack && targetTrack.id && targetTrack.id !== track.id) {
-            const update = moveOverlayOp(overlay, nextAt);
+            const update: Op = { op: 'update_overlay', id, at: Math.round(nextAt * 1000) / 1000 };
             void callbacks.onApply(
-              [
-                { op: 'move_overlay', id, trackId: targetTrack.id },
-                ...(update ? [update] : []),
-              ],
+              [{ op: 'move_overlay', id, trackId: targetTrack.id }, update],
               'move overlay to track',
-            );
+            ).then(() => {
+              setDrag(null);
+              callbacks.onSharedDrag(null, null);
+            });
           } else {
             const op = moveOverlayOp(overlay, nextAt);
-            if (op) void callbacks.onApply([op], 'move overlay');
+            if (op) {
+              void callbacks.onApply([op], 'move overlay').then(() => {
+                setDrag(null);
+                callbacks.onSharedDrag(null, null);
+              });
+            } else {
+              setDrag(null);
+              callbacks.onSharedDrag(null, null);
+            }
           }
         } else {
           const op = trimOverlayOp(overlay, mode === 'head' ? 'head' : 'tail', delta);
-          if (op) void callbacks.onApply([op], 'trim overlay');
+          if (op) {
+            void callbacks.onApply([op], 'trim overlay').then(() => setDrag(null));
+          } else {
+            setDrag(null);
+          }
         }
       },
     });
@@ -445,6 +567,8 @@ function OverlayBlock({
     } else {
       width = Math.max(10, width + drag.delta * callbacks.pxPerSecond);
     }
+  } else if (callbacks.selected && sharedDrag && sharedDrag.activeId !== id) {
+    left += sharedDrag.delta * callbacks.pxPerSecond;
   }
   const liveStart = drag && drag.mode !== 'tail' ? Math.max(0, originalAt + drag.delta) : originalAt;
   const liveEnd = originalAt + originalFor + (drag && drag.mode === 'tail' ? drag.delta : 0);
@@ -456,12 +580,12 @@ function OverlayBlock({
     <div
       className={`nle-block nle-overlay kind-${overlay.kind} ${callbacks.selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${drag ? 'dragging' : ''}`}
       style={{ left, width }}
-      title={`${overlay.id ?? ''} · ${overlay.kind}\nDrag to move · edges to trim · Alt disables snap · Esc cancels`}
+      title={`${overlay.id ?? ''} · ${overlay.kind}\nDrag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables snap · Esc cancels`}
       data-overlay-id={id}
       onPointerDown={(event) => begin(event, 'move')}
+      onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); onContextMenu(event); }}
       onClick={(event) => {
         event.stopPropagation();
-        callbacks.onSelect();
       }}
     >
       <span className="nle-block-label">
@@ -488,7 +612,7 @@ function overlayExpectedTrackKind(kind: string): string {
 export function TimelineView({
   doc,
   playheadStore,
-  selected,
+  selections,
   onSelect,
   onSeek,
   onApply,
@@ -500,11 +624,14 @@ export function TimelineView({
   const [addKind, setAddKind] = useState('video');
   const [snapGuide, setSnapGuide] = useState<number | null>(null);
   const [dropTrackId, setDropTrackId] = useState<string | null>(null);
+  const [sharedDrag, setSharedDrag] = useState<{ activeId: string; delta: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; kind: 'clip' | 'overlay'; id: string; trackId: string } | null>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const pxRef = useRef(pxPerSecond);
   pxRef.current = pxPerSecond;
   const tracks = doc.tracks ?? [];
+  const movables = useMemo(() => selectedMovables(doc, selections), [doc, selections]);
   const total = Math.max(5, goDuration(doc));
   const laneWidth = Math.max(360, total * pxPerSecond + 120);
   const step = tickStep(pxPerSecond);
@@ -633,6 +760,35 @@ export function TimelineView({
     return () => el.removeEventListener('wheel', onWheel);
   }, []);
 
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.nle-context-menu')) return;
+      setContextMenu(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setContextMenu(null);
+    };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', onKey, true);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', onKey, true);
+    };
+  }, [contextMenu]);
+
+  const fitZoom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const usable = Math.max(200, el.clientWidth - 180);
+    const next = clamp(usable / Math.max(total, 0.5), 20, 240);
+    setPxPerSecond(Math.round(next));
+    window.requestAnimationFrame(() => {
+      el.scrollLeft = 0;
+    });
+  }, [total]);
+
   // Keep the playhead in view while playing.
   useEffect(() => {
     if (!playing) return;
@@ -690,6 +846,7 @@ export function TimelineView({
             style={{ width: 110 }}
           />
         </label>
+        <button type="button" className="sm" onClick={fitZoom} title="Fit timeline to width">Fit</button>
         <span className="nle-tl-divider" />
         <select value={addKind} onChange={(e) => setAddKind(e.target.value)} style={{ width: 'auto' }}>
           <option value="video">video track</option>
@@ -714,7 +871,7 @@ export function TimelineView({
         <div
           className="nle-tl-inner"
           style={{ width: `calc(var(--nle-head-w) + ${laneWidth}px)` }}
-          onPointerDown={() => onSelect(null)}
+          onPointerDown={() => onSelect(null, 'replace')}
         >
           <div className="nle-tl-ruler-row">
             <div className="nle-tl-corner">Tracks</div>
@@ -734,7 +891,7 @@ export function TimelineView({
           {tracks.map((track, trackIndex) => {
             const trackId = track.id ?? `${track.kind}-${trackIndex + 1}`;
             const label = trackDisplayLabel(track, tracks);
-            const trackSelected = selected?.kind === 'track' && selected.id === trackId;
+            const trackSelected = selections.some((item) => item.kind === 'track' && item.id === trackId);
             const isAudio = track.kind === 'audio';
             const isVideo = track.kind === 'video' || track.kind === 'image';
             return (
@@ -747,7 +904,7 @@ export function TimelineView({
                   className={`nle-track-head ${trackSelected ? 'selected' : ''} ${track.hidden ? 'is-hidden' : ''}`}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onSelect({ kind: 'track', id: trackId });
+                    onSelect({ kind: 'track', id: trackId }, 'replace');
                   }}
                 >
                   <div className="nle-track-title">
@@ -830,16 +987,28 @@ export function TimelineView({
                       clip={clip}
                       track={track}
                       findDropTrack={(x, y) => findClipDropTrack(x, y, track)}
+                      groupMembers={movables}
+                      sharedDrag={sharedDrag}
+                      onContextMenu={(event) => setContextMenu({ x: event.clientX, y: event.clientY, kind: 'clip', id: clip.id ?? '', trackId })}
                       callbacks={{
                         pxPerSecond,
-                        selected: selected?.kind === 'clip' && selected.id === clip.id,
+                        selected: selections.some((item) => item.kind === 'clip' && item.id === clip.id),
                         disabled: disabled === true,
                         snapEnabled: snap,
                         snapTargetsFor,
                         onGuide: setSnapGuide,
                         onDropTarget: setDropTrackId,
+                        onSharedDrag: (activeId, delta) => {
+                          setSharedDrag(activeId && delta !== null ? { activeId, delta } : null);
+                        },
                         findDropTrack: (x, y) => findClipDropTrack(x, y, track),
-                        onSelect: () => clip.id && onSelect({ kind: 'clip', id: clip.id, trackId }),
+                        onSelect: (toggle = false) => {
+                          if (!clip.id) return;
+                          const sel = { kind: 'clip' as const, id: clip.id, trackId };
+                          const already = selections.some((item) => item.kind === 'clip' && item.id === clip.id);
+                          if (toggle) onSelect(sel, 'toggle');
+                          else if (!already) onSelect(sel, 'replace');
+                        },
                         onApply,
                       }}
                     />
@@ -850,16 +1019,28 @@ export function TimelineView({
                       overlay={overlay}
                       track={track}
                       findDropTrack={(x, y) => findOverlayDropTrack(x, y, track, overlay.kind)}
+                      groupMembers={movables}
+                      sharedDrag={sharedDrag}
+                      onContextMenu={(event) => setContextMenu({ x: event.clientX, y: event.clientY, kind: 'overlay', id: overlay.id ?? '', trackId })}
                       callbacks={{
                         pxPerSecond,
-                        selected: selected?.kind === 'overlay' && selected.id === overlay.id,
+                        selected: selections.some((item) => item.kind === 'overlay' && item.id === overlay.id),
                         disabled: disabled === true,
                         snapEnabled: snap,
                         snapTargetsFor,
                         onGuide: setSnapGuide,
                         onDropTarget: setDropTrackId,
+                        onSharedDrag: (activeId, delta) => {
+                          setSharedDrag(activeId && delta !== null ? { activeId, delta } : null);
+                        },
                         findDropTrack: (x, y) => findOverlayDropTrack(x, y, track, overlay.kind),
-                        onSelect: () => overlay.id && onSelect({ kind: 'overlay', id: overlay.id, trackId }),
+                        onSelect: (toggle = false) => {
+                          if (!overlay.id) return;
+                          const sel = { kind: 'overlay' as const, id: overlay.id, trackId };
+                          const already = selections.some((item) => item.kind === 'overlay' && item.id === overlay.id);
+                          if (toggle) onSelect(sel, 'toggle');
+                          else if (!already) onSelect(sel, 'replace');
+                        },
                         onApply,
                       }}
                     />
@@ -885,6 +1066,70 @@ export function TimelineView({
           />
         </div>
       </div>
+      {contextMenu && (() => {
+        const at = playheadStore.get();
+        const clip = contextMenu.kind === 'clip'
+          ? (doc.tracks ?? []).flatMap((track) => track.clips ?? []).find((item) => item.id === contextMenu.id)
+          : undefined;
+        const overlay = contextMenu.kind === 'overlay'
+          ? (doc.tracks ?? []).flatMap((track) => track.overlays ?? []).find((item) => item.id === contextMenu.id)
+          : undefined;
+        const start = clip?.at ?? overlay?.at ?? 0;
+        const duration = clip?.for ?? overlay?.for ?? 0;
+        const end = start + duration;
+        const inside = at > start + 0.001 && at < end - 0.001;
+        const close = () => setContextMenu(null);
+        const trimStart = () => {
+          close();
+          if (!inside) return;
+          const op = clip ? trimClipOp(clip, 'head', at - start) : overlay ? trimOverlayOp(overlay, 'head', at - start) : null;
+          if (op) void onApply([op], 'trim to playhead');
+        };
+        const trimEnd = () => {
+          close();
+          if (!inside) return;
+          const op = clip ? trimClipOp(clip, 'tail', at - end) : overlay ? trimOverlayOp(overlay, 'tail', at - end) : null;
+          if (op) void onApply([op], 'trim to playhead');
+        };
+        const split = () => {
+          close();
+          const op = clip ? splitClipOp(clip, at) : null;
+          if (op) void onApply([op], 'split at playhead');
+        };
+        const duplicate = () => {
+          close();
+          const op = clip ? duplicateClipOp(clip) : null;
+          if (op) void onApply([op], 'duplicate clip');
+        };
+        const remove = () => {
+          close();
+          const op = clip ? removeClipOp(clip) : overlay ? removeOverlayOp(overlay) : null;
+          if (op) void onApply([op], clip ? 'remove clip' : 'remove overlay');
+        };
+        return (
+          <div
+            className="nle-context-menu"
+            style={{ left: Math.min(contextMenu.x, window.innerWidth - 190), top: Math.min(contextMenu.y, window.innerHeight - 220) }}
+            onPointerDown={(event) => event.stopPropagation()}
+          >
+            {clip && (
+              <>
+                <button type="button" disabled={!inside} onClick={split}>Split at playhead</button>
+                <button type="button" disabled={!inside} onClick={trimStart}>Trim start to playhead</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>Trim end to playhead</button>
+                <button type="button" onClick={duplicate}>Duplicate</button>
+              </>
+            )}
+            {overlay && (
+              <>
+                <button type="button" disabled={!inside} onClick={trimStart}>Trim start to playhead</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>Trim end to playhead</button>
+              </>
+            )}
+            <button type="button" className="danger" onClick={remove}>Delete</button>
+          </div>
+        );
+      })()}
     </div>
   );
 }

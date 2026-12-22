@@ -644,7 +644,7 @@ func extensionForMime(mimeType string) string {
 		return ".mp4"
 	case "audio/mpeg":
 		return ".mp3"
-	case "audio/wav", "audio/x-wav":
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return ".wav"
 	case "text/plain":
 		return ".txt"

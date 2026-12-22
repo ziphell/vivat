@@ -119,3 +119,24 @@ func TestManifestTextProjectionValidatesEveryPart(t *testing.T) {
 		})
 	}
 }
+
+func TestManifestTextMediaFormatAudioWaveAliases(t *testing.T) {
+	for _, m := range []string{"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"} {
+		if got := manifestTextMediaFormat(m); got != "wav" {
+			t.Fatalf("manifestTextMediaFormat(%q) = %q, want wav", m, got)
+		}
+	}
+	// A legacy asset still carrying audio/wave must project format=wav rather
+	// than dropping it through omitEmpty.
+	values := manifestRequestValues(GenerationRequest{
+		Capability: CapabilityText,
+		Messages: []Message{{Role: "user", Content: []any{
+			map[string]any{"type": "audio_url", "audio_url": "data:audio/wave;base64,UklGRg=="},
+		}}},
+	})
+	parts := values["textMessages"].([]any)[0].(map[string]any)["parts"].([]any)
+	part := parts[0].(map[string]any)
+	if part["valid"] != true || part["mimeType"] != "audio/wave" || part["format"] != "wav" {
+		t.Fatalf("audio part = %#v, want valid with format=wav", part)
+	}
+}

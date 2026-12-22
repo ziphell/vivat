@@ -52,6 +52,17 @@ func isGenericMime(m string) bool {
 	return false
 }
 
+// normalizeAudioMime maps the RIFF/WAVE MIME aliases onto audio/wav. Go's
+// http.DetectContentType reports audio/wave for RIFF/WAVE files, and some
+// clients send audio/vnd.wave; the rest of the pipeline only knows audio/wav.
+func normalizeAudioMime(m string) string {
+	switch strings.ToLower(strings.TrimSpace(m)) {
+	case "audio/wave", "audio/vnd.wave", "audio/x-wave", "audio/x-pn-wav":
+		return "audio/wav"
+	}
+	return m
+}
+
 // GuessMime picks a MIME type for an imported file: a specific declared type
 // wins, then content sniffing of the leading bytes, then the file extension.
 // It never returns an empty string (falls back to application/octet-stream).
@@ -59,7 +70,7 @@ func GuessMime(declared string, head []byte, name string) string {
 	if i := strings.Index(declared, ";"); i >= 0 {
 		declared = declared[:i]
 	}
-	declared = strings.TrimSpace(declared)
+	declared = normalizeAudioMime(declared)
 	if !isGenericMime(declared) {
 		return declared
 	}
@@ -68,6 +79,7 @@ func GuessMime(declared string, head []byte, name string) string {
 		if i := strings.Index(sniffed, ";"); i >= 0 {
 			sniffed = sniffed[:i]
 		}
+		sniffed = normalizeAudioMime(sniffed)
 		if !isGenericMime(sniffed) {
 			// http.DetectContentType reports every textual format as text/plain;
 			// a known text extension (.srt, .json, .md …) is more specific.
@@ -89,7 +101,7 @@ func GuessMime(declared string, head []byte, name string) string {
 // ExtForMime returns a file extension (with the dot) for a MIME type, or "".
 // Upload steps that validate the filename extension use it to name assets.
 func ExtForMime(mimeType string) string {
-	switch strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0])) {
+	switch normalizeAudioMime(strings.ToLower(strings.TrimSpace(strings.Split(mimeType, ";")[0]))) {
 	case "image/png":
 		return ".png"
 	case "image/jpeg":

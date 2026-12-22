@@ -630,7 +630,7 @@ func normalizeManifestInlineDataURL(value, kind, formatHint string) string {
 func manifestInlineMediaMIME(kind, formatHint string) string {
 	hint := strings.ToLower(strings.TrimSpace(formatHint))
 	switch hint {
-	case "image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/webm":
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/wave", "audio/ogg", "video/mp4", "video/webm":
 		return hint
 	case "image/jpg":
 		return "image/jpeg"

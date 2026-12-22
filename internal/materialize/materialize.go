@@ -438,7 +438,7 @@ func extForMime(mimeType string) string {
 		return ".mov"
 	case "audio/mpeg":
 		return ".mp3"
-	case "audio/wav", "audio/x-wav":
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return ".wav"
 	case "audio/mp4":
 		return ".m4a"

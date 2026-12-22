@@ -484,6 +484,9 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		} else {
 			up, merr := materialize.New(cfg)
 			if merr != nil {
+				if protocol.SeedAudioVideoRequiresPublicURL(md.ID) {
+					return fail(fmt.Errorf("media transport url (%s): Seed Audio video input only accepts public URLs for %d inline reference(s) but %w — configure storage.oss or pass an http(s) URL as the video reference", md.ID, urlInline, merr))
+				}
 				return fail(fmt.Errorf("media transport url (%s) needs object storage for %d inline reference(s) but %w — alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID))
 			}
 			if err := materializeRefs(ctx, up, &req); err != nil {

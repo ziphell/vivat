@@ -73,9 +73,23 @@ func (m Metadata) UploadKinds() []string {
 //     references; no object storage involved);
 //  2. object-storage URL when the protocol requires public media URLs;
 //  3. inline otherwise.
+//
+// SeedAudioVideoRequiresPublicURL reports whether a protocol belongs to the
+// Seed Audio 1.5 family whose video reference must be a public http(s) URL
+// (inline base64 video is rejected upstream).
+func SeedAudioVideoRequiresPublicURL(protocolID string) bool {
+	id := strings.ToLower(strings.TrimSpace(protocolID))
+	return strings.Contains(id, "seed-audio") || strings.HasSuffix(id, "-video-dubbing") || id == "volcengine-ark-audio" || id == "volcengine-ark-audio-separate"
+}
+
 func (m Metadata) DefaultMediaTransport(kind string) string {
 	if m.SupportsUpload(kind) {
 		return MediaTransportUpload
+	}
+	// Seed Audio 1.5 only accepts public video URLs; enforce it even when a
+	// platform-style manifest omitted the mediaTransports declaration.
+	if strings.EqualFold(strings.TrimSpace(kind), "video") && SeedAudioVideoRequiresPublicURL(m.ID) {
+		return MediaTransportURL
 	}
 	// A manifest may pin the transport for one kind (e.g. video=url when the
 	// provider only accepts public video URLs but takes audio/images inline).

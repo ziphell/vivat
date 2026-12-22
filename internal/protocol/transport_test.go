@@ -100,3 +100,34 @@ func TestResolveMediaTransport(t *testing.T) {
 		t.Fatalf("bogus err = %v", err)
 	}
 }
+
+func TestSeedAudioVideoRequiresPublicURL(t *testing.T) {
+	for _, id := range []string{
+		"maas-seed-audio-1-5",
+		"tokendance-seed-audio-1-5",
+		"tokendance-video-dubbing",
+		"volcengine-ark-video-dubbing",
+		"volcengine-ark-audio",
+	} {
+		md := Metadata{ID: id}
+		if got := md.DefaultMediaTransport("video"); got != MediaTransportURL {
+			t.Errorf("%s video default = %q, want url", id, got)
+		}
+		if got := md.DefaultMediaTransport("audio"); got != MediaTransportInline {
+			t.Errorf("%s audio default = %q, want inline", id, got)
+		}
+		if got, err := ResolveMediaTransport(map[string]string{"video": "inline"}, md, "video"); err != nil || got != MediaTransportInline {
+			t.Errorf("%s explicit inline override = %q, %v", id, got, err)
+		}
+		if got, err := ResolveMediaTransport(map[string]string{"video": "url"}, md, "video"); err != nil || got != MediaTransportURL {
+			t.Errorf("%s url override = %q, %v", id, got, err)
+		}
+	}
+	other := Metadata{ID: "openai-chat"}
+	if got := other.DefaultMediaTransport("video"); got != MediaTransportInline {
+		t.Fatalf("non-seed video default = %q, want inline", got)
+	}
+	if got, err := ResolveMediaTransport(map[string]string{"video": "inline"}, other, "video"); err != nil || got != MediaTransportInline {
+		t.Fatalf("non-seed inline override = %q, %v", got, err)
+	}
+}

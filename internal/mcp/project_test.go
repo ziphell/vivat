@@ -99,3 +99,33 @@ func TestProjectMCPTool(t *testing.T) {
 		t.Fatalf("export without browser = %s (err=%v)", text, isErr)
 	}
 }
+
+func TestProjectNamedStoreMCP(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	ctx := context.Background()
+	text, isErr := handleProject(ctx, map[string]any{"action": "create", "name": "我的短剧"})
+	if isErr || !strings.Contains(text, `"name":"我的短剧"`) || !strings.Contains(text, `"id":"project-`) {
+		t.Fatalf("create = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "list"})
+	if isErr || !strings.Contains(text, `"count":1`) || !strings.Contains(text, `"name":"我的短剧"`) {
+		t.Fatalf("list = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "state", "project": "我的短剧"})
+	if isErr || !strings.Contains(text, `"defaultTimeline":"main"`) {
+		t.Fatalf("state by name = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "timeline_create", "project": "我的短剧", "id": "vertical"})
+	if isErr || !strings.Contains(text, `"id":"vertical"`) {
+		t.Fatalf("timeline_create by project name = %s (err=%v)", text, isErr)
+	}
+	blocks, isErr := handleTimeline(ctx, map[string]any{"action": "state", "project": "我的短剧", "timeline": "vertical"})
+	if isErr || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"ok":true`) {
+		t.Fatalf("timeline state by project name = %v (err=%v)", blocks, isErr)
+	}
+	// duplicate name refused
+	text, isErr = handleProject(ctx, map[string]any{"action": "create", "name": "我的短剧"})
+	if !isErr || !strings.Contains(text, "already exists") {
+		t.Fatalf("duplicate create = %s (err=%v)", text, isErr)
+	}
+}

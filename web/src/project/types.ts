@@ -14,6 +14,7 @@ export interface ProjectTimelineInfo {
 
 export interface ProjectInfo {
   ok: boolean;
+  id: string;
   root: string;
   manifestPath: string;
   name: string;
@@ -28,4 +29,12 @@ export interface ProjectContext {
   manifest: string;
   defaultTimeline: string;
   timelines: { id: string; title: string; revision: number }[];
+}
+
+export interface ProjectListResponse {
+  ok: boolean;
+  storeDir: string;
+  count: number;
+  projects: ProjectInfo[];
+  warnings?: string[];
 }

@@ -224,3 +224,54 @@ func TestResolveNamedTimelines(t *testing.T) {
 		t.Fatalf("ambiguous err = %v", err)
 	}
 }
+
+func TestNamedProjectStore(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	p, err := CreateNamed("我的短剧", CreateOptions{Width: 320, Height: 180, FPS: 24})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Root == "" || filepath.Dir(p.Root) != StoreDir() {
+		t.Fatalf("project root %q not under store %q", p.Root, StoreDir())
+	}
+	id := filepath.Base(p.Root)
+	if id == "" || !strings.HasPrefix(id, "project-") {
+		t.Fatalf("slug for non-ascii name = %q", id)
+	}
+	// load by display name, id (case-insensitive) and manifest path
+	for _, ref := range []string{"我的短剧", id, strings.ToUpper(id), p.ManifestPath} {
+		got, lerr := Load(ref)
+		if lerr != nil || got.Root != p.Root {
+			t.Fatalf("Load(%q) = %+v, %v", ref, got, lerr)
+		}
+	}
+	// duplicate name refused
+	if _, err := CreateNamed("我的短剧", CreateOptions{}); !errors.Is(err, ErrExists) {
+		t.Fatalf("duplicate create err = %v", err)
+	}
+	// ASCII name uses ASCII slug
+	p2, err := CreateNamed("Series Show", CreateOptions{})
+	if err != nil || filepath.Base(p2.Root) != "series-show" {
+		t.Fatalf("ascii project = %+v, %v", p2, err)
+	}
+	infos, warnings, err := ListProjects()
+	if err != nil || len(warnings) != 0 || len(infos) != 2 {
+		t.Fatalf("ListProjects = %v warnings=%v err=%v", infos, warnings, err)
+	}
+	// timelines and named export resolution work through the project name
+	if _, err := CreateTimeline("我的短剧", "vertical", "竖版", CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ResolveTimeline("我的短剧", "vertical")
+	if err != nil || filepath.Base(ref.Dir) != "vertical" {
+		t.Fatalf("ResolveTimeline by name = %+v, %v", ref, err)
+	}
+	refs, _, err := ResolveNamedTimelines("我的短剧", []string{"竖版"}, false)
+	if err != nil || len(refs) != 1 || refs[0].Entry.ID != "vertical" {
+		t.Fatalf("ResolveNamedTimelines by project name = %+v, %v", refs, err)
+	}
+	// bare unknown name is refused (not treated as a relative path)
+	if _, err := Load("not-a-project"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown name err = %v", err)
+	}
+}

@@ -121,3 +121,36 @@ func TestProjectExportCLIValidation(t *testing.T) {
 		t.Fatal("export without names should fail")
 	}
 }
+
+func TestProjectStoreCLI(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	code, payload, raw := runCLIProject(t, "project", "create", "我的短剧", "--width", "320", "--height", "180", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-project@1" || payload["name"] != "我的短剧" || payload["id"] == "" {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	code, payload, raw = runCLIProject(t, "project", "list", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-projects@1" || payload["count"] != float64(1) {
+		t.Fatalf("list projects: %d %s", code, raw)
+	}
+	code, payload, raw = runCLIProject(t, "project", "list", "我的短剧", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-project@1" || payload["name"] != "我的短剧" {
+		t.Fatalf("list one: %d %s", code, raw)
+	}
+	code, _, raw = runCLIProject(t, "project", "timeline", "create", "我的短剧", "vertical", "--title", "竖版", "--json")
+	if code != ExitOK {
+		t.Fatalf("timeline create by name: %d %s", code, raw)
+	}
+	code, payload, raw = runCLIProject(t, "timeline", "state", "--project", "我的短剧", "--timeline", "vertical", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-timeline-state@1" {
+		t.Fatalf("timeline state by project name: %d %s", code, raw)
+	}
+	code, payload, raw = runCLIProject(t, "project", "export", "我的短剧", "missing", "--json")
+	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "available:") {
+		t.Fatalf("export unknown timeline by project name: %d %s", code, raw)
+	}
+	// duplicate project name refused
+	code, _, _ = runCLIProject(t, "project", "create", "我的短剧", "--json")
+	if code == ExitOK {
+		t.Fatal("duplicate project create should fail")
+	}
+}

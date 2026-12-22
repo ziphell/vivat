@@ -6,6 +6,8 @@
 package project
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -84,6 +87,7 @@ type TimelineInfo struct {
 // ProjectInfo is what /api/project and vivat project list return.
 type ProjectInfo struct {
 	OK              bool           `json:"ok"`
+	ID              string         `json:"id"`
 	Root            string         `json:"root"`
 	ManifestPath    string         `json:"manifestPath"`
 	Name            string         `json:"name"`
@@ -240,11 +244,10 @@ func validateManifest(root string, m *Manifest) error {
 	return nil
 }
 
-func loadUnlocked(rootArg string) (*Project, error) {
-	root, manifestPath, err := ResolveRoot(rootArg)
-	if err != nil {
-		return nil, err
-	}
+// StoreDir is where named vivat projects live ($VIVAT_HOME/projects/<slug>).
+func StoreDir() string { return filepath.Join(config.Home(), "projects") }
+
+func loadManifestAt(root, manifestPath string) (*Project, error) {
 	raw, err := os.ReadFile(manifestPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -260,6 +263,179 @@ func loadUnlocked(rootArg string) (*Project, error) {
 		return nil, err
 	}
 	return &Project{Root: root, ManifestPath: manifestPath, Manifest: m}, nil
+}
+
+func loadUnlocked(rootArg string) (*Project, error) {
+	root, manifestPath, err := resolveProjectArgUnlocked(rootArg)
+	if err != nil {
+		return nil, err
+	}
+	return loadManifestAt(root, manifestPath)
+}
+
+// resolveProjectArgUnlocked resolves a project reference: first a stored
+// project name or id ($VIVAT_HOME/projects), then an explicit/existing folder
+// or vivat.project.json path.
+func resolveProjectArgUnlocked(arg string) (root, manifestPath string, err error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return "", "", fmt.Errorf("%w: project name or path is required", ErrInvalid)
+	}
+	if p, found, ferr := findStoredProjectUnlocked(arg); ferr != nil {
+		return "", "", ferr
+	} else if found {
+		return p.Root, p.ManifestPath, nil
+	}
+	// Explicit/existing paths remain accepted (absolute paths, folders that
+	// exist, or a manifest file path). Bare names are resolved only from the
+	// project store so project naming never depends on the current directory.
+	if _, statErr := os.Stat(arg); statErr == nil || filepath.IsAbs(arg) || strings.ContainsAny(arg, `/\`) || filepath.Base(arg) == ManifestFileName || arg == "." || arg == ".." {
+		return ResolveRoot(arg)
+	}
+	return "", "", fmt.Errorf("%w: project %q not found (run `vivat project list` to see named projects)", ErrNotFound, arg)
+}
+
+func findStoredProjectUnlocked(arg string) (*Project, bool, error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return nil, false, nil
+	}
+	entries, err := os.ReadDir(StoreDir())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	var matches []*Project
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		root := filepath.Join(StoreDir(), entry.Name())
+		manifestPath := filepath.Join(root, ManifestFileName)
+		if _, statErr := os.Stat(manifestPath); statErr != nil {
+			continue
+		}
+		p, lerr := loadManifestAt(root, manifestPath)
+		if lerr != nil {
+			continue
+		}
+		if strings.EqualFold(entry.Name(), arg) || strings.EqualFold(strings.TrimSpace(p.Manifest.Name), arg) {
+			matches = append(matches, p)
+		}
+	}
+	if len(matches) == 0 {
+		return nil, false, nil
+	}
+	if len(matches) > 1 {
+		roots := make([]string, 0, len(matches))
+		for _, p := range matches {
+			roots = append(roots, p.Root)
+		}
+		return nil, false, fmt.Errorf("%w: project name %q matches several projects (%s); use a project id", ErrInvalid, arg, strings.Join(roots, ", "))
+	}
+	return matches[0], true, nil
+}
+
+// LookupStoredProject resolves a stored project by id or display name. It
+// returns found=false when no stored project matches.
+func LookupStoredProject(arg string) (*Project, bool, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	return findStoredProjectUnlocked(arg)
+}
+
+// ListProjects returns every named project under StoreDir sorted by name.
+func ListProjects() ([]ProjectInfo, []string, error) {
+	mu.Lock()
+	defer mu.Unlock()
+	entries, err := os.ReadDir(StoreDir())
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return []ProjectInfo{}, nil, nil
+		}
+		return nil, nil, err
+	}
+	out := make([]ProjectInfo, 0, len(entries))
+	warnings := make([]string, 0)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		root := filepath.Join(StoreDir(), entry.Name())
+		manifestPath := filepath.Join(root, ManifestFileName)
+		if _, statErr := os.Stat(manifestPath); statErr != nil {
+			continue
+		}
+		p, lerr := loadManifestAt(root, manifestPath)
+		if lerr != nil {
+			warnings = append(warnings, fmt.Sprintf("%s: %v", entry.Name(), lerr))
+			continue
+		}
+		out = append(out, p.Info())
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if strings.EqualFold(out[i].Name, out[j].Name) {
+			return out[i].ID < out[j].ID
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, warnings, nil
+}
+
+func storedSlug(name string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
+			b.WriteRune(r)
+			lastDash = false
+		case r == ' ' || r == '-' || r == '_':
+			if b.Len() > 0 && !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" || len(slug) > 48 {
+		sum := sha1.Sum([]byte(strings.TrimSpace(name)))
+		slug = "project-" + hex.EncodeToString(sum[:4])
+	}
+	return slug
+}
+
+// CreateNamed creates a new named project under $VIVAT_HOME/projects. Project
+// names are unique (case-insensitive) and can be used as the project reference
+// in every project/timeline/MCP command.
+func CreateNamed(name string, opts CreateOptions) (*Project, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("%w: project name is required", ErrInvalid)
+	}
+	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+		return nil, fmt.Errorf("%w: project name %q contains path characters", ErrInvalid, name)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if existing, found, ferr := findStoredProjectUnlocked(name); ferr != nil {
+		return nil, ferr
+	} else if found {
+		return nil, fmt.Errorf("%w: project %q already exists at %s", ErrExists, name, existing.Root)
+	}
+	store := StoreDir()
+	if err := os.MkdirAll(store, 0o755); err != nil {
+		return nil, err
+	}
+	slug := storedSlug(name)
+	root := filepath.Join(store, slug)
+	if _, err := os.Stat(root); err == nil {
+		return nil, fmt.Errorf("%w: project directory %s already exists", ErrExists, root)
+	}
+	// initUnlocked requires the lock already held by CreateNamed.
+	return initUnlocked(root, name, opts)
 }
 
 // Load reads and validates a project manifest.
@@ -336,6 +512,10 @@ func skeleton(opts CreateOptions) (*timeline.Document, error) {
 func Init(rootArg, name string, opts CreateOptions) (*Project, error) {
 	mu.Lock()
 	defer mu.Unlock()
+	return initUnlocked(rootArg, name, opts)
+}
+
+func initUnlocked(rootArg, name string, opts CreateOptions) (*Project, error) {
 	root, manifestPath, err := ResolveRoot(rootArg)
 	if err != nil {
 		return nil, err
@@ -569,7 +749,7 @@ func (p *Project) Info() ProjectInfo {
 	entries := append([]TimelineEntry(nil), p.Manifest.Timelines...)
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Order < entries[j].Order })
 	out := ProjectInfo{
-		OK: true, Root: p.Root, ManifestPath: p.ManifestPath,
+		OK: true, ID: filepath.Base(p.Root), Root: p.Root, ManifestPath: p.ManifestPath,
 		Name: p.Manifest.Name, DefaultTimeline: p.Manifest.DefaultTimeline,
 		Timelines: make([]TimelineInfo, 0, len(entries)),
 	}

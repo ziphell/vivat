@@ -7,7 +7,7 @@ import { AgentSidebar } from '../nle/AgentSidebar';
 import { createPlayheadStore, type PlayheadStore } from '../nle/preview/playhead.tsx';
 import type { NleSelection } from '../nle/selection.ts';
 import { ProjectBin } from './ProjectBin.tsx';
-import type { ProjectContext, ProjectInfo, ProjectTimelineInfo } from './types.ts';
+import type { ProjectContext, ProjectInfo, ProjectListResponse, ProjectTimelineInfo } from './types.ts';
 import './project.css';
 
 type DialogMode = 'new' | 'duplicate' | 'rename';
@@ -32,6 +32,8 @@ export default function ProjectsPage() {
     }
   });
   const [nameDraft, setNameDraft] = useState('');
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [storeDir, setStoreDir] = useState('');
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [standalonePath, setStandalonePath] = useState('');
   const [activeId, setActiveId] = useState('');
@@ -76,16 +78,43 @@ export default function ProjectsPage() {
     setError('');
     try {
       localStorage.setItem('vivat.projectPath', root);
+      localStorage.setItem('vivat.projectName', info.name);
+      localStorage.setItem('vivat.projectId', info.id || '');
       if (nextId) localStorage.setItem('vivat.projectActive.' + root, nextId);
     } catch {
       /* ignore */
     }
   };
 
-  const openProject = useCallback(async (raw: string, preferred?: string) => {
+  const loadProjects = useCallback(async () => {
+    try {
+      const r = await get<ProjectListResponse>('/api/projects');
+      setProjects(r.projects || []);
+      setStoreDir(r.storeDir || '');
+    } catch {
+      /* keep the current list; the next refresh retries */
+    }
+  }, []);
+
+  const openProjectByName = useCallback(async (name: string, preferred?: string) => {
+    const ref = name.trim();
+    if (!ref) return;
+    setLoading(true);
+    setError('');
+    try {
+      const info = await get<ProjectInfo>('/api/project?name=' + enc(ref));
+      rememberProject(info.root, info, preferred);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const openProjectPath = useCallback(async (raw: string, preferred?: string) => {
     const root = raw.trim();
     if (!root) {
-      setError('请输入项目目录（包含 vivat.project.json）或时间线路径');
+      setError('请输入项目文件夹路径或独立时间线路径');
       return;
     }
     setLoading(true);
@@ -104,6 +133,8 @@ export default function ProjectsPage() {
           try {
             localStorage.setItem('vivat.timelinePath', root);
             localStorage.removeItem('vivat.projectPath');
+            localStorage.removeItem('vivat.projectName');
+            localStorage.removeItem('vivat.projectId');
           } catch {
             /* ignore */
           }
@@ -119,35 +150,44 @@ export default function ProjectsPage() {
   }, []);
 
   useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  useEffect(() => {
     if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
-    let stored = '';
+    let storedName = '';
+    let storedPath = '';
     try {
-      stored = localStorage.getItem('vivat.projectPath') || localStorage.getItem('vivat.timelinePath') || '';
+      storedName = localStorage.getItem('vivat.projectName') || localStorage.getItem('vivat.projectId') || '';
+      storedPath = localStorage.getItem('vivat.projectPath') || localStorage.getItem('vivat.timelinePath') || '';
     } catch {
-      stored = '';
+      storedName = '';
+      storedPath = '';
     }
-    if (stored) void openProject(stored);
-  }, [openProject]);
+    if (storedName) void openProjectByName(storedName);
+    else if (storedPath) void openProjectPath(storedPath);
+  }, [openProjectByName, openProjectPath]);
 
   const createProject = async () => {
-    const root = pathDraft.trim();
-    if (!root) {
-      push('先输入新项目目录路径', 'err');
+    const name = nameDraft.trim();
+    if (!name) {
+      push('先输入项目名称', 'err');
       return;
     }
     setLoading(true);
     setError('');
     try {
       const info = await post<ProjectInfo>('/api/project', {
-        path: root,
-        name: nameDraft.trim() || undefined,
+        name,
         width: 1920,
         height: 1080,
         fps: 30,
       });
       rememberProject(info.root, info);
+      setPathDraft(info.root);
       setNameDraft('');
+      void loadProjects();
       push(`已创建项目 ${info.name}`, 'ok');
     } catch (e) {
       setError(errorText(e));
@@ -377,34 +417,81 @@ export default function ProjectsPage() {
   return (
     <div className="projects-page">
       <div className="projects-topbar">
+        <div className="projects-store-row">
+          <strong>项目</strong>
+          <div className="projects-store-list">
+            {projects.map((item) => (
+              <button
+                key={item.id || item.root}
+                type="button"
+                className={`project-pick ${project?.root === item.root ? 'active' : ''}`}
+                title={item.root}
+                onClick={() => void openProjectByName(item.name)}
+              >
+                <span>{item.name}</span>
+                <span className="muted">{item.timelines?.length ?? 0} 条时间线</span>
+              </button>
+            ))}
+            {projects.length === 0 && <span className="muted">暂无项目 — 在下方输入名称创建</span>}
+          </div>
+          <button type="button" className="sm ghost" onClick={() => void loadProjects()} title="刷新项目列表">↻</button>
+          {project && (
+            <button
+              type="button"
+              className="sm"
+              onClick={() => {
+                setProject(null);
+                setActiveId('');
+                setStandalonePath('');
+                setError('');
+                try {
+                  localStorage.removeItem('vivat.projectName');
+                  localStorage.removeItem('vivat.projectId');
+                  localStorage.removeItem('vivat.projectPath');
+                } catch {
+                  /* ignore */
+                }
+              }}
+            >
+              项目列表
+            </button>
+          )}
+        </div>
         <div className="projects-path-row">
           <label className="field grow">
-            <span className="lab">项目目录（含 vivat.project.json）或独立时间线路径</span>
-            <input
-              value={pathDraft}
-              onChange={(e) => setPathDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void openProject(pathDraft)}
-              placeholder="C:\path\to\my-series   or   ./my-series/vivat.project.json"
-            />
-          </label>
-          <label className="field" style={{ width: 190 }}>
-            <span className="lab">新项目名称（可选）</span>
+            <span className="lab">新建项目名称（项目按名称点名，存放在本地项目库）</span>
             <input
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
-              placeholder="我的短剧"
               onKeyDown={(e) => e.key === 'Enter' && void createProject()}
+              placeholder="我的短剧"
             />
           </label>
           <div className="projects-path-actions">
-            <button type="button" className="primary" disabled={loading} onClick={() => void openProject(pathDraft)}>
-              {loading ? 'Opening…' : 'Open'}
-            </button>
-            <button type="button" disabled={loading} onClick={() => void createProject()}>
-              New project
+            <button type="button" className="primary" disabled={loading} onClick={() => void createProject()}>
+              {loading ? '处理中…' : '创建项目'}
             </button>
           </div>
         </div>
+        <details className="projects-open-folder">
+          <summary className="muted">打开已有项目文件夹 / 独立时间线（高级）{storeDir ? ` · 项目库 ${storeDir}` : ''}</summary>
+          <div className="projects-path-row" style={{ marginTop: 6 }}>
+            <label className="field grow">
+              <span className="lab">文件夹路径（含 vivat.project.json）或独立时间线路径</span>
+              <input
+                value={pathDraft}
+                onChange={(e) => setPathDraft(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void openProjectPath(pathDraft)}
+                placeholder="C:\path\to\my-series   or   C:\path\to\cut"
+              />
+            </label>
+            <div className="projects-path-actions">
+              <button type="button" disabled={loading} onClick={() => void openProjectPath(pathDraft)}>
+                打开路径
+              </button>
+            </div>
+          </div>
+        </details>
         {error && <div className="nle-banner err">{error}</div>}
       </div>
 
@@ -413,7 +500,7 @@ export default function ProjectsPage() {
           <h2>Projects</h2>
           <p className="muted">
             一个项目包含多条时间线（tabs），共享 <code>media/</code>、<code>fonts/</code>、<code>templates/</code> 和项目 Agent 上下文。
-            打开已有项目目录，或输入新目录后点 <strong>New project</strong>。
+            点击上方项目名称打开已有项目，或输入名称后点 <strong>创建项目</strong>；项目保存在 <code>$VIVAT_HOME/projects</code>，所有命令都可用项目名点名。
           </p>
         </div>
       )}

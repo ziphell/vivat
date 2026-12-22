@@ -80,6 +80,7 @@ var toolPolicies = map[string]Policy{
 		Kind: KindRead,
 		ActionKinds: map[string]Kind{
 			"init":               KindWrite,
+			"create":             KindWrite,
 			"timeline_create":    KindWrite,
 			"timeline_duplicate": KindWrite,
 			"timeline_rename":    KindWrite,

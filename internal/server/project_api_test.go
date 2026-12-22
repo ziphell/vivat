@@ -181,3 +181,50 @@ func srvForTest(t *testing.T) *Server {
 	t.Helper()
 	return New()
 }
+
+func TestProjectStoreAPI(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	srv := New()
+	rec, payload := doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{
+		"name": "我的短剧", "width": 320, "height": 180, "fps": 24,
+	})
+	if rec.Code != http.StatusCreated || payload["name"] != "我的短剧" || payload["id"] == "" {
+		t.Fatalf("create by name: %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.HasPrefix(payload["root"].(string), project.StoreDir()) {
+		t.Fatalf("project root not in store: %v", payload["root"])
+	}
+	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/projects", nil)
+	if rec.Code != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("list projects: %d %s", rec.Code, rec.Body.String())
+	}
+	projects, _ := payload["projects"].([]any)
+	if len(projects) != 1 || projects[0].(map[string]any)["name"] != "我的短剧" {
+		t.Fatalf("projects = %v", payload["projects"])
+	}
+	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/project?name="+url.QueryEscape("我的短剧"), nil)
+	if rec.Code != http.StatusOK || payload["name"] != "我的短剧" {
+		t.Fatalf("get by name: %d %s", rec.Code, rec.Body.String())
+	}
+	id := payload["id"].(string)
+	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/project?id="+url.QueryEscape(id), nil)
+	if rec.Code != http.StatusOK || payload["id"] != id {
+		t.Fatalf("get by id: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{
+		"project": "我的短剧", "id": "vertical", "title": "竖版",
+	})
+	if rec.Code != http.StatusCreated || payload["timeline"].(map[string]any)["id"] != "vertical" {
+		t.Fatalf("timeline create by project name: %d %s", rec.Code, rec.Body.String())
+	}
+	// duplicate name -> 409
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{"name": "我的短剧"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate name = %d", rec.Code)
+	}
+	// missing name + path -> 400
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("missing name/path = %d", rec.Code)
+	}
+}

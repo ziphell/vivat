@@ -24,19 +24,46 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	if action == "" {
 		action = "state"
 	}
-	if action != "state" && action != "list" && strings.TrimSpace(root) == "" {
-		return fail("project is required (a folder containing vivat.project.json)")
-	}
 	switch action {
-	case "state", "list":
+	case "list", "projects":
+		projects, warnings, err := project.ListProjects()
+		if err != nil {
+			return fail(err.Error())
+		}
+		fields := map[string]any{"ok": true, "storeDir": project.StoreDir(), "count": len(projects), "projects": projects}
+		if len(warnings) > 0 {
+			fields["warnings"] = warnings
+		}
+		return jsonPayload("vivat.mcp-project@1", fields), false
+	case "create":
+		name := strings.TrimSpace(argString(args, "name"))
+		if name == "" {
+			name = strings.TrimSpace(root)
+		}
+		if name == "" {
+			return fail("create needs name (the new project name)")
+		}
+		p, err := project.CreateNamed(name, project.CreateOptions{
+			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
+		})
+		if err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", projectInfoFields(p.Info())), false
+	case "state":
 		if strings.TrimSpace(root) == "" {
-			return fail("project is required (a folder containing vivat.project.json)")
+			return fail("project is required (a project name/id or folder containing vivat.project.json; use action=list to list projects)")
 		}
 		info, err := project.List(root)
 		if err != nil {
 			return fail(err.Error())
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
+	}
+	if strings.TrimSpace(root) == "" {
+		return fail("project is required (a project name/id or folder containing vivat.project.json; use action=list to list projects)")
+	}
+	switch action {
 	case "init":
 		p, err := project.Init(root, argString(args, "name"), project.CreateOptions{
 			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
@@ -115,13 +142,14 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	case "export":
 		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (state|init|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
+		return fail(fmt.Sprintf("unknown action %q (list|state|create|init|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
 	}
 }
 
 func projectInfoFields(info project.ProjectInfo) map[string]any {
 	fields := map[string]any{
 		"ok":              true,
+		"id":              info.ID,
 		"root":            info.Root,
 		"manifestPath":    info.ManifestPath,
 		"name":            info.Name,

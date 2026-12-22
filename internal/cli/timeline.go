@@ -20,7 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-const timelineUsage = `target: <dir|index.tlml.html> OR --project <dir> --timeline <id> (vivat project)
+const timelineUsage = `target: <dir|index.tlml.html> OR --project <name> --timeline <id> (vivat project; <name> from vivat project list)
 usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]

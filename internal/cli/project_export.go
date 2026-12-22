@@ -467,6 +467,9 @@ func projectExportRootAndNames(pos []string) (string, []string, error) {
 	}
 	first := strings.TrimSpace(pos[0])
 	if first != "" {
+		if _, found, lerr := project.LookupStoredProject(first); lerr == nil && found {
+			return first, pos[1:], nil
+		}
 		if st, err := os.Stat(first); err == nil {
 			if st.IsDir() {
 				if _, merr := os.Stat(filepath.Join(first, project.ManifestFileName)); merr == nil {

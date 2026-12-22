@@ -43,12 +43,8 @@ func TimelineFidelity(doc *Document) FidelityReport {
 			features = append(features, FidelityFeature{Feature: feature, Count: count, How: how, Note: note})
 		}
 	}
-	trackNames := 0
 	mutedAudioTracks := 0
 	for _, track := range doc.Tracks {
-		if track.Name != "" {
-			trackNames++
-		}
 		if track.Kind == "audio" && track.Muted {
 			mutedAudioTracks++
 		}
@@ -98,7 +94,6 @@ func TimelineFidelity(doc *Document) FidelityReport {
 	}
 	push("track/clip timing (start, in, duration, speed windows)", len(clips), "native", "clip + gap on a track")
 	push("clip sources", len(clips), "native", "external media reference")
-	push("track names", trackNames, "native", "")
 	push("markers", len(doc.Markers), "approximable", "named points; depends on the NLE keeping them")
 	push("clip markers", clipMarkers, "approximable", "source-time notes; OTIO exports them as Marker.2")
 	push("clip takes", clipsWithTakes, "approximable", "alternate media references; depends on the NLE")

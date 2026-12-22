@@ -309,9 +309,6 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 		return fmt.Errorf("unknown track kind %q", kind)
 	}
 	track := Track{Kind: kind}
-	if name, ok := opString(op, "name"); ok {
-		track.Name = name
-	}
 	if hidden, ok := opBool(op, "hidden"); ok {
 		track.Hidden = hidden
 	}
@@ -540,7 +537,7 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 	} else {
 		trackIndex = clipTrack(doc, "video")
 		if trackIndex < 0 {
-			trackIndex = insertTrack(doc, Track{Kind: "video", Name: "main"})
+			trackIndex = insertTrack(doc, Track{Kind: "video"})
 		}
 	}
 	track := &doc.Tracks[trackIndex]

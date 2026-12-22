@@ -177,7 +177,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 	doc := &timeline.Document{
 		Width: width, Height: height, FPS: fps, Revision: 1,
 		Tracks: []timeline.Track{{
-			ID: "media", Kind: "video", Name: "media",
+			ID: "media", Kind: "video",
 			Clips: []timeline.Clip{{ID: "source", Src: local.Path, At: 0, For: duration}},
 		}},
 	}
@@ -606,7 +606,7 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 	doc := &timeline.Document{
 		Width: width, Height: height, FPS: fps, Revision: 1,
 		Tracks: []timeline.Track{{
-			ID: "media", Kind: "video", Name: "media",
+			ID: "media", Kind: "video",
 			Clips: []timeline.Clip{{ID: "source", Src: local.Path, At: 0, For: duration}},
 		}},
 	}
@@ -727,7 +727,7 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 	clip := timeline.Clip{ID: "source", Src: local.Path, At: 0, In: from, For: to - from}
 	doc := &timeline.Document{
 		Width: width, Height: height, FPS: fps, Revision: 1,
-		Tracks: []timeline.Track{{ID: "media", Kind: trackKind, Name: "media", Clips: []timeline.Clip{clip}}},
+		Tracks: []timeline.Track{{ID: "media", Kind: trackKind, Clips: []timeline.Clip{clip}}},
 	}
 	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
 		Doc: doc, DocumentPath: local.Path, Container: "mp3", AudioOnly: true, Timeout: 180 * time.Second,

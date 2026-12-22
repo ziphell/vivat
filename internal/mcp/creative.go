@@ -459,7 +459,7 @@ func timelineCreateMCP(args map[string]any) ([]map[string]any, bool) {
 	doc := &timeline.Document{
 		Width: width, Height: height, FPS: fps, Revision: 1,
 		Tracks: []timeline.Track{
-			{Kind: "video", Name: "main"},
+			{Kind: "video"},
 			{Kind: "caption"},
 		},
 	}

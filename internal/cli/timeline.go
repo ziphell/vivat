@@ -122,7 +122,7 @@ func timelineCreate(e *env, args []string) int {
 	doc := &timeline.Document{
 		Width: *width, Height: *height, FPS: *fps, Revision: 1,
 		Tracks: []timeline.Track{
-			{Kind: "video", Name: "main"},
+			{Kind: "video"},
 			{Kind: "caption"},
 		},
 	}
@@ -176,7 +176,6 @@ func timelineState(e *env, args []string) int {
 	}
 	type trackSummary struct {
 		Kind     string `json:"kind"`
-		Name     string `json:"name,omitempty"`
 		Clips    int    `json:"clips"`
 		Overlays int    `json:"overlays"`
 		Hidden   bool   `json:"hidden,omitempty"`
@@ -185,7 +184,7 @@ func timelineState(e *env, args []string) int {
 	clipList := make([]clipSummary, 0)
 	overlayList := make([]overlaySummary, 0)
 	for ti, t := range doc.Tracks {
-		tracks = append(tracks, trackSummary{Kind: t.Kind, Name: t.Name, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
+		tracks = append(tracks, trackSummary{Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
 		for _, c := range t.Clips {
 			clipList = append(clipList, clipSummary{ID: c.ID, Src: c.Src, At: c.At, For: c.For, Track: ti})
 		}

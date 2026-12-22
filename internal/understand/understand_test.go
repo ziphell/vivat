@@ -270,7 +270,7 @@ func TestUnderstandVideoFramesRoute(t *testing.T) {
 	writePNG(t, pngPath, 64, 64, color.RGBA{R: 10, G: 40, B: 220, A: 255})
 	doc := &timeline.Document{
 		Width: 64, Height: 64, FPS: 10, Revision: 1,
-		Tracks: []timeline.Track{{ID: "v", Kind: "video", Name: "v", Clips: []timeline.Clip{{ID: "c1", Src: pngPath, At: 0, For: 1}}}},
+		Tracks: []timeline.Track{{ID: "v", Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: pngPath, At: 0, For: 1}}}},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()

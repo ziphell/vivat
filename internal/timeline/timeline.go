@@ -34,7 +34,6 @@ type Document struct {
 type Track struct {
 	ID       string         `json:"id,omitempty"`
 	Kind     string         `json:"kind"` // video | audio | image | caption | text | graphics
-	Name     string         `json:"name,omitempty"`
 	Language string         `json:"language,omitempty"`
 	Style    map[string]any `json:"style,omitempty"`
 	Muted    bool           `json:"muted,omitempty"`

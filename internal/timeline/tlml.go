@@ -349,6 +349,7 @@ func (p *tlmlParser) parseTrackNode(node *tnode) (Track, error) {
 		return track, fmt.Errorf("unknown track kind %q", kind)
 	}
 	allowed := map[string]bool{
+		// "name" is accepted on legacy files but ignored: tracks have no custom names.
 		"kind": true, "id": true, "name": true, "lang": true, "muted": true, "solo": true, "locked": true, "hidden": true,
 	}
 	for name := range node.attrs {
@@ -376,7 +377,6 @@ func (p *tlmlParser) parseTrackNode(node *tnode) (Track, error) {
 		p.used[id] = true
 		track.ID = id
 	}
-	track.Name = strings.TrimSpace(node.attrs["name"])
 	track.Language = strings.TrimSpace(node.attrs["lang"])
 	for name, value := range node.attrs {
 		switch name {
@@ -1569,9 +1569,6 @@ func PrintTLML(doc *Document) string {
 		attrs := []string{fmt.Sprintf("kind=\"%s\"", escapeAttr(track.Kind))}
 		if track.ID != "" {
 			attrs = append(attrs, fmt.Sprintf("id=\"%s\"", escapeAttr(track.ID)))
-		}
-		if track.Name != "" {
-			attrs = append(attrs, fmt.Sprintf("name=\"%s\"", escapeAttr(track.Name)))
 		}
 		if track.Language != "" {
 			attrs = append(attrs, fmt.Sprintf("lang=\"%s\"", escapeAttr(track.Language)))

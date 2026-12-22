@@ -1,5 +1,6 @@
 ## Unreleased
 
+- 移除轨道自定义命名功能：`Track` 不再有 `Name`，`add_track` / `set_track` 不再接受或保存 `name`，`timeline state` 的轨道摘要不再输出 `name`，互操作保真报告去掉 `track names`；旧 TLML 文件里的 `<track name="…">` 仍可解析但会被忽略，写回/预览/导出不再输出轨道名（marker、clip marker、mask、document 的名称保留不变）。
 - timeline 工具面审计对齐：Craft `timeline_tool` 的 60 个 ops 已全部移植（另多 `set_opacity`、`set_overlay_animation`）；MCP `vivat_timeline` 增加 Craft 动词别名 `component`→`components`、`poster`→`snapshot`、`subtitles`→`srt_export`、`help`→`vocabulary`；toolbox 描述更新为完整 ops 列表。仍未移植 `list`（Craft 按 workspace 列举时间线；vivat 时间线按显式 path 访问，无 workspace 注册表）。
 - 上游请求/响应 trace：`vivat gen ... --trace` 或环境变量 `VIVAT_TRACE=1`（MCP/Agent 服务进程设置即可）会把每次第三方 HTTP 调用写成脱敏 JSONL 到 `$VIVAT_HOME/traces/<job>.jsonl`：包含 method/URL（敏感 query 掩码）、请求头（Authorization/API key/cookie 等替换为 `<redacted>`）、请求体与 multipart 文件摘要（data URL/base64 截断）、HTTP 状态/耗时/响应头/响应体（JSON 解析并截断长字符串与二进制，usage token 计数保留）、错误信息；CLI 结果/后台/错误输出与 MCP 结果返回 `trace` 路径，`vivat task resume` 会续写同一 trace 文件。
 ## 0.1.5 (2026-12-22)

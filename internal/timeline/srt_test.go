@@ -11,7 +11,7 @@ func srtTestDoc() *Document {
 	return &Document{
 		Width: 1080, Height: 1920, FPS: 30, Revision: 2,
 		Tracks: []Track{
-			{Kind: "video", Name: "main", Clips: []Clip{{ID: "c1", Src: "asset_abc", At: 0, For: 10}}},
+			{Kind: "video", Clips: []Clip{{ID: "c1", Src: "asset_abc", At: 0, For: 10}}},
 			{Kind: "caption"},
 		},
 	}

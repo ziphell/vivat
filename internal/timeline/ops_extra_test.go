@@ -50,7 +50,7 @@ func TestRichTLMLParseAndRoundTrip(t *testing.T) {
 		t.Fatalf("doc name/revision = %q/%d", doc.Name, doc.Revision)
 	}
 	v1 := doc.Tracks[0]
-	if v1.ID != "v1" || v1.Name != "Main" || !v1.Muted {
+	if v1.ID != "v1" || !v1.Muted {
 		t.Fatalf("track v1 = %+v", v1)
 	}
 	c1 := v1.Clips[0]
@@ -108,6 +108,9 @@ func TestRichTLMLParseAndRoundTrip(t *testing.T) {
 	}
 
 	printed := PrintTLML(doc)
+	if strings.Contains(printed, `name="Main"`) {
+		t.Fatalf("legacy track name was re-emitted: %s", printed)
+	}
 	for _, want := range []string{
 		`<title>rich</title>`, `timeline-runtime.js`, `<take src="b.mp4"/>`, `<clip-marker`, `<generation model="seedream"`,
 		`<automation>`, `<gain at="0s" value="0.2"/>`, `<ducking source-track="v2"`, `<effect preset="cinema"`,
@@ -258,8 +261,8 @@ func TestNewLookAndAudioOps(t *testing.T) {
 func TestNewTrackMarkerAndSubtitleOps(t *testing.T) {
 	doc := baseDoc(t)
 	next := applyOps(t, doc,
-		Op{"op": "add_track", "kind": "caption", "name": "English", "language": "en"},
-		Op{"op": "set_track", "trackId": "video-1", "locked": true, "name": "Main", "style": map[string]any{"color": "#fff"}},
+		Op{"op": "add_track", "kind": "caption", "language": "en"},
+		Op{"op": "set_track", "trackId": "video-1", "locked": true, "style": map[string]any{"color": "#fff"}},
 		Op{"op": "set_track_audio", "trackId": "video-1", "muted": true, "solo": true},
 		Op{"op": "rename", "name": "Episode 1"},
 		Op{"op": "add_marker", "time": 1.5, "name": "cue"},
@@ -274,7 +277,7 @@ func TestNewTrackMarkerAndSubtitleOps(t *testing.T) {
 		t.Fatalf("name = %q", next.Name)
 	}
 	v1 := next.Tracks[0]
-	if !v1.Locked || v1.Name != "Main" || !v1.Muted || !v1.Solo || v1.Style["color"] != "#fff" {
+	if !v1.Locked || !v1.Muted || !v1.Solo || v1.Style["color"] != "#fff" {
 		t.Fatalf("set_track = %+v", v1)
 	}
 	if len(next.Markers) != 2 || next.Markers[0].At != 0.5 || next.Markers[1].Name != "cue" {
@@ -286,7 +289,7 @@ func TestNewTrackMarkerAndSubtitleOps(t *testing.T) {
 			en = tr
 		}
 	}
-	if en.Kind != "caption" || en.Name != "English" || en.Language != "en" || len(en.Overlays) != 2 {
+	if en.Kind != "caption" || en.Language != "en" || len(en.Overlays) != 2 {
 		t.Fatalf("caption-2 = %+v", en)
 	}
 	first, second := en.Overlays[0], en.Overlays[1]

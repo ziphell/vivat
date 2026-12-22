@@ -19,7 +19,7 @@ func TestTimelineSRTMCP(t *testing.T) {
 	doc := &timeline.Document{
 		Width: 1080, Height: 1920, FPS: 30, Revision: 1,
 		Tracks: []timeline.Track{
-			{Kind: "video", Name: "main", Clips: []timeline.Clip{{ID: "c1", Src: "asset_abc", At: 0, For: 5}}},
+			{Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: "asset_abc", At: 0, For: 5}}},
 			{Kind: "caption"},
 		},
 	}

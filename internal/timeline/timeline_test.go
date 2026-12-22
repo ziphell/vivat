@@ -64,7 +64,7 @@ func TestParseTLML(t *testing.T) {
 		t.Fatalf("tracks = %d", len(doc.Tracks))
 	}
 	video := doc.Tracks[0]
-	if video.Kind != "video" || video.Name != "main" || len(video.Clips) != 2 {
+	if video.Kind != "video" || len(video.Clips) != 2 {
 		t.Fatalf("video track = %+v", video)
 	}
 	if video.Clips[0].ID != "hook" || video.Clips[0].At != 0 || video.Clips[0].For != 2 {

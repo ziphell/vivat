@@ -1104,11 +1104,6 @@ func opSetTrack(doc *Document, op Op) error {
 	}
 	track := &doc.Tracks[ti]
 	changed := false
-	if _, present := op["name"]; present {
-		name, _ := op["name"].(string)
-		track.Name = strings.TrimSpace(name)
-		changed = true
-	}
 	for _, key := range []string{"language", "lang"} {
 		if v, present := op[key]; present {
 			lang, _ := v.(string)
@@ -1157,7 +1152,7 @@ func opSetTrack(doc *Document, op Op) error {
 		}
 	}
 	if !changed {
-		return errors.New("set_track needs a name, language, style, locked, hidden, muted or solo")
+		return errors.New("set_track needs a language, style, locked, hidden, muted or solo")
 	}
 	return nil
 }

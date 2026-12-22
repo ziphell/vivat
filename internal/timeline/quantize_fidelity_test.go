@@ -62,7 +62,7 @@ func TestTimelineFidelityReport(t *testing.T) {
 		Markers: []Marker{{ID: "m", At: 1}},
 		Masks:   []Mask{{ID: "mask", ClipID: "c1", Shape: "ellipse", Opacity: 1}},
 		Tracks: []Track{
-			{Kind: "video", Name: "Main", Clips: []Clip{{
+			{Kind: "video", Clips: []Clip{{
 				ID: "c1", Src: "a.mp4", At: 0, For: 4, Volume: f64p(0.5),
 				Transform: map[string]any{"x": 0.1}, Effect: map[string]any{"preset": "cinema"},
 				Transition: map[string]any{"kind": "crossfade", "duration": 0.4},
@@ -75,9 +75,6 @@ func TestTimelineFidelityReport(t *testing.T) {
 	byFeature := map[string]FidelityFeature{}
 	for _, f := range report.Features {
 		byFeature[f.Feature] = f
-	}
-	if byFeature["track names"].Count != 1 || byFeature["track names"].How != "native" {
-		t.Fatalf("track names = %+v", byFeature["track names"])
 	}
 	if byFeature["clip sources"].Count != 1 || byFeature["clip sources"].How != "native" {
 		t.Fatalf("clip sources = %+v", byFeature["clip sources"])

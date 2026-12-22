@@ -68,7 +68,7 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	dir := t.TempDir()
 	writeTestPNG(t, filepath.Join(dir, "green.png"))
 	doc := &timeline.Document{Width: 32, Height: 32, FPS: 30, Revision: 1, Tracks: []timeline.Track{
-		{Kind: "video", Name: "main"},
+		{Kind: "video"},
 		{Kind: "caption"},
 	}}
 	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(doc)), 0o644); err != nil {

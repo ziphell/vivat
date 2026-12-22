@@ -17,7 +17,6 @@ type Summary struct {
 // TrackSummary is one track row.
 type TrackSummary struct {
 	Kind     string `json:"kind"`
-	Name     string `json:"name,omitempty"`
 	Clips    int    `json:"clips"`
 	Overlays int    `json:"overlays"`
 	Hidden   bool   `json:"hidden,omitempty"`
@@ -56,7 +55,7 @@ func (d *Document) Summary() Summary {
 		Overlays: make([]OverlaySummary, 0),
 	}
 	for ti, t := range d.Tracks {
-		s.Tracks = append(s.Tracks, TrackSummary{Kind: t.Kind, Name: t.Name, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
+		s.Tracks = append(s.Tracks, TrackSummary{Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
 		for _, c := range t.Clips {
 			s.Clips = append(s.Clips, ClipSummary{ID: c.ID, Src: c.Src, At: c.At, In: c.In, For: c.For, Track: ti})
 		}

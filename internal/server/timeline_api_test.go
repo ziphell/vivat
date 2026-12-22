@@ -58,7 +58,7 @@ func TestTimelineStateAndApplyAPI(t *testing.T) {
 	dir := t.TempDir()
 	writeServerPNG(t, filepath.Join(dir, "green.png"))
 	doc := &timeline.Document{Width: 32, Height: 32, FPS: 30, Revision: 1, Tracks: []timeline.Track{
-		{Kind: "video", Name: "main"}, {Kind: "caption"},
+		{Kind: "video"}, {Kind: "caption"},
 	}}
 	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
 		t.Fatal(err)
@@ -133,7 +133,7 @@ func TestTimelineRenderAPI(t *testing.T) {
 	dir := t.TempDir()
 	writeServerPNG(t, filepath.Join(dir, "green.png"))
 	doc := &timeline.Document{Width: 32, Height: 32, FPS: 30, Revision: 1, Tracks: []timeline.Track{
-		{Kind: "video", Name: "main", Clips: []timeline.Clip{{ID: "c1", Src: "green.png", At: 0, For: 1}}},
+		{Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: "green.png", At: 0, For: 1}}},
 	}}
 	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
 		t.Fatal(err)

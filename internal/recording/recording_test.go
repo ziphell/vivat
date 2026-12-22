@@ -104,8 +104,8 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 	doc := &timeline.Document{
 		Width: 64, Height: 64, FPS: 15, Revision: 1,
 		Tracks: []timeline.Track{
-			{ID: "v", Kind: "video", Name: "v", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 1}}},
-			{ID: "a", Kind: "audio", Name: "a", Clips: []timeline.Clip{{ID: "a1", Src: wav, At: 0, For: 1}}},
+			{ID: "v", Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 1}}},
+			{ID: "a", Kind: "audio", Clips: []timeline.Clip{{ID: "a1", Src: wav, At: 0, For: 1}}},
 		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

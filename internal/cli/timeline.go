@@ -15,11 +15,13 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-const timelineUsage = `usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
+const timelineUsage = `target: <dir|index.tlml.html> OR --project <dir> --timeline <id> (vivat project)
+usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]
@@ -45,50 +47,79 @@ func cmdTimeline(e *env, args []string) int {
 		fmt.Fprintln(e.err, timelineUsage)
 		return ExitUsage
 	}
+	rest, resolvedPath, rerr := extractProjectTimelineFlags(args)
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		if errors.Is(rerr, project.ErrInvalid) {
+			return ExitUsage
+		}
+		return ExitError
+	}
+	args = rest
+	if len(args) == 0 {
+		fmt.Fprintln(e.err, timelineUsage)
+		return ExitUsage
+	}
 	switch args[0] {
 	case "-h", "--help", "help":
 		fmt.Fprintln(e.out, timelineUsage)
 		return ExitOK
+	}
+	if resolvedPath != "" {
+		switch args[0] {
+		case "create", "new", "init", "vocabulary", "vocab", "probe", "templates", "template":
+			fmt.Fprintln(e.err, "timeline", args[0], "does not accept --project/--timeline")
+			return ExitUsage
+		}
+	}
+	sub := args[0]
+	subArgs := args[1:]
+	if resolvedPath != "" {
+		subArgs = injectTimelinePath(sub, subArgs, resolvedPath)
+	}
+	switch sub {
 	case "create", "new", "init":
-		return timelineCreate(e, args[1:])
+		return timelineCreate(e, subArgs)
 	case "state":
-		return timelineState(e, args[1:])
+		return timelineState(e, subArgs)
 	case "apply":
-		return timelineApply(e, args[1:])
+		return timelineApply(e, subArgs)
 	case "storyboard", "sheet":
-		return timelineStoryboard(e, args[1:])
+		return timelineStoryboard(e, subArgs)
 	case "export", "render":
-		return timelineExport(e, args[1:])
+		return timelineExport(e, subArgs)
 	case "snapshot", "shot", "poster":
-		return timelineSnapshot(e, args[1:])
+		return timelineSnapshot(e, subArgs)
 	case "srt", "subtitle":
-		return timelineSRT(e, args[1:])
+		return timelineSRT(e, subArgs)
 	case "subtitles":
-		return timelineSRTExport(e, args[1:])
+		return timelineSRTExport(e, subArgs)
 	case "check", "validate":
-		return timelineCheck(e, args[1:])
+		return timelineCheck(e, subArgs)
 	case "vocabulary", "vocab":
-		return timelineVocabulary(e, args[1:])
+		return timelineVocabulary(e, subArgs)
 	case "preview":
-		return timelinePreview(e, args[1:])
+		return timelinePreview(e, subArgs)
 	case "probe":
-		return timelineProbe(e, args[1:])
+		return timelineProbe(e, subArgs)
 	case "beats":
-		return timelineBeats(e, args[1:])
+		return timelineBeats(e, subArgs)
 	case "templates", "template":
-		return timelineTemplates(e, args[1:])
+		return timelineTemplates(e, subArgs)
 	case "fonts", "font":
-		return timelineFonts(e, args[1:])
+		return timelineFonts(e, subArgs)
 	case "fcpxml":
-		return timelineFcpxml(e, args[1:])
+		return timelineFcpxml(e, subArgs)
 	case "jianying":
-		return timelineJianying(e, args[1:])
+		return timelineJianying(e, subArgs)
 	case "jianying-otio", "jianying_otio":
-		return timelineJianyingOtio(e, args[1:])
+		return timelineJianyingOtio(e, subArgs)
 	case "components", "component":
-		return timelineComponents(e, args[1:])
+		return timelineComponents(e, subArgs)
 	default:
-		fmt.Fprintf(e.err, "unknown timeline subcommand %q\n%s\n", args[0], timelineUsage)
+		fmt.Fprintf(e.err, "unknown timeline subcommand %q", sub)
+		fmt.Fprintln(e.err)
+		fmt.Fprintln(e.err, timelineUsage)
 		return ExitUsage
 	}
 }

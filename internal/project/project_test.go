@@ -1,0 +1,175 @@
+package project
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+func TestInitLoadAndTimelineLifecycle(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "my-series")
+	p, err := Init(root, "我的短剧", CreateOptions{Width: 1280, Height: 720, FPS: 25})
+	if err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if p.Manifest.Kind != ManifestKind || p.Manifest.Name != "我的短剧" || p.Manifest.DefaultTimeline != "main" {
+		t.Fatalf("manifest = %+v", p.Manifest)
+	}
+	for _, sub := range []string{"main/" + timeline.DefaultSourceFile, "media", "fonts", "templates", "notes"} {
+		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(sub))); err != nil {
+			t.Fatalf("missing %s: %v", sub, err)
+		}
+	}
+	if _, err := Init(root, "again", CreateOptions{}); !errors.Is(err, ErrExists) {
+		t.Fatalf("duplicate init err = %v, want ErrExists", err)
+	}
+	load, err := Load(root)
+	if err != nil || len(load.Manifest.Timelines) != 1 {
+		t.Fatalf("load = %+v, %v", load, err)
+	}
+	ref, err := load.Timeline("main")
+	if err != nil || ref.Entry.ID != "main" || !strings.HasSuffix(ref.SourcePath, filepath.Join("main", "index.tlml.html")) {
+		t.Fatalf("timeline ref = %+v, %v", ref, err)
+	}
+	doc, _, err := timeline.Load(ref.SourcePath)
+	if err != nil || doc.Width != 1280 || doc.Height != 720 || doc.FPS != 25 {
+		t.Fatalf("skeleton = %+v, %v", doc, err)
+	}
+
+	// create another timeline
+	if _, err := CreateTimeline(root, "vertical", "竖版 9:16", CreateOptions{Width: 1080, Height: 1920, FPS: 30}); err != nil {
+		t.Fatalf("create timeline: %v", err)
+	}
+	for _, bad := range []string{"media", "fonts", "Bad_ID", "main"} {
+		if _, err := CreateTimeline(root, bad, "x", CreateOptions{}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("create %q err = %v, want ErrInvalid", bad, err)
+		}
+	}
+
+	// put a file into the timeline folder, duplicate must copy it
+	extra := filepath.Join(root, "vertical", "poster.png")
+	if err := os.WriteFile(extra, []byte("poster-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DuplicateTimeline(root, "vertical", "ep01", "第 1 集"); err != nil {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "ep01", "poster.png")); err != nil || string(got) != "poster-bytes" {
+		t.Fatalf("copied asset = %q, %v", got, err)
+	}
+	if _, err := DuplicateTimeline(root, "vertical", "ep01", "dup"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("duplicate existing id err = %v", err)
+	}
+
+	if _, err := RenameTimeline(root, "ep01", "第 1 集 · 初剪"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	info, err := List(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Timelines) != 3 {
+		t.Fatalf("timelines = %+v", info.Timelines)
+	}
+	foundRenamed := false
+	for _, tl := range info.Timelines {
+		if tl.ID == "ep01" {
+			foundRenamed = tl.Title == "第 1 集 · 初剪" && tl.Width == 1080 && tl.Height == 1920 && tl.Revision == 1
+		}
+	}
+	if !foundRenamed {
+		t.Fatalf("renamed timeline info = %+v", info.Timelines)
+	}
+
+	if _, err := SetDefault(root, "vertical"); err != nil {
+		t.Fatalf("set default: %v", err)
+	}
+	// removing default moves default to first remaining timeline
+	info, err = RemoveTimeline(root, "vertical")
+	if err != nil {
+		t.Fatalf("remove default: %v", err)
+	}
+	if info.DefaultTimeline == "vertical" || info.DefaultTimeline == "" {
+		t.Fatalf("default after remove = %q", info.DefaultTimeline)
+	}
+	if _, err := os.Stat(filepath.Join(root, "vertical")); !os.IsNotExist(err) {
+		t.Fatalf("removed timeline dir still exists: %v", err)
+	}
+	// removing down to one is allowed, the last is refused
+	if _, err := RemoveTimeline(root, "ep01"); err != nil {
+		t.Fatalf("remove ep01: %v", err)
+	}
+	if _, err := RemoveTimeline(root, info.DefaultTimeline); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("remove last err = %v", err)
+	}
+}
+
+func TestManifestValidationAndSafety(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "proj")
+	if _, err := Init(root, "P", CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest := func(m Manifest) {
+		raw, _ := json.Marshal(m)
+		if err := os.WriteFile(filepath.Join(root, ManifestFileName), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := Manifest{Kind: ManifestKind, SchemaVersion: 1, Name: "P", DefaultTimeline: "main", Timelines: []TimelineEntry{
+		{ID: "main", Title: "Main", Path: "main/index.tlml.html", Order: 0},
+	}}
+
+	cases := []struct {
+		name string
+		edit func(*Manifest)
+	}{
+		{"wrong kind", func(m *Manifest) { m.Kind = "other" }},
+		{"wrong schema", func(m *Manifest) { m.SchemaVersion = 2 }},
+		{"duplicate id", func(m *Manifest) { m.Timelines = append(m.Timelines, m.Timelines[0]) }},
+		{"escape path", func(m *Manifest) { m.Timelines[0].Path = "../outside/index.tlml.html" }},
+		{"absolute path", func(m *Manifest) { m.Timelines[0].Path = filepath.Join(root, "main", "index.tlml.html") }},
+		{"reserved path", func(m *Manifest) { m.Timelines[0].Path = "media/index.tlml.html" }},
+		{"missing default", func(m *Manifest) { m.DefaultTimeline = "nope" }},
+		{"no timelines", func(m *Manifest) { m.Timelines = nil }},
+	}
+	for _, tc := range cases {
+		m := base
+		m.Timelines = append([]TimelineEntry(nil), base.Timelines...)
+		tc.edit(&m)
+		writeManifest(m)
+		if _, err := Load(root); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: err = %v, want ErrInvalid", tc.name, err)
+		}
+	}
+	// valid manifest with default missing but omitted default gets filled from first
+	m := base
+	m.DefaultTimeline = ""
+	writeManifest(m)
+	info, err := Load(root)
+	if err != nil || info.Manifest.DefaultTimeline != "main" {
+		t.Fatalf("default fallback = %+v, %v", info, err)
+	}
+	// missing manifest
+	if _, err := Load(filepath.Join(t.TempDir(), "missing")); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing project err = %v", err)
+	}
+}
+
+func TestResolveRootAcceptsManifestPath(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "p2")
+	if _, err := Init(root, "P2", CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := ResolveTimeline(filepath.Join(root, ManifestFileName), "main")
+	if err != nil {
+		t.Fatalf("resolve manifest path: %v", err)
+	}
+	if !strings.HasSuffix(ref.SourcePath, filepath.Join("p2", "main", "index.tlml.html")) {
+		t.Fatalf("source = %s", ref.SourcePath)
+	}
+}

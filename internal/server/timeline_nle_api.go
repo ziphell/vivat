@@ -270,3 +270,29 @@ func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 	http.ServeContent(w, r, filepath.Base(candidate), info.ModTime(), f)
 }
+
+// handleTimelineProbeAPI answers GET /api/timeline/probe?path=<timeline>&src=<media>
+// with container metadata for adding project media to a timeline.
+func handleTimelineProbeAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "GET required")
+		return
+	}
+	timelineArg := strings.TrimSpace(r.URL.Query().Get("path"))
+	src := strings.TrimSpace(r.URL.Query().Get("src"))
+	if timelineArg == "" || src == "" {
+		writeError(w, http.StatusBadRequest, "path and src query parameters are required")
+		return
+	}
+	_, dir, err := timeline.ResolveSource(timelineArg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	info := timeline.ProbeResolved(dir, src)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "path": info.Path, "duration": info.Duration,
+		"width": info.Width, "height": info.Height, "fps": info.FPS,
+		"hasAudio": info.HasAudio, "message": info.Message,
+	})
+}

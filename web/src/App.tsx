@@ -7,10 +7,10 @@ import { OpsPage } from './pages/Ops';
 import { OverviewPage } from './pages/Overview';
 import { PlaygroundPage, type PendingRef } from './pages/Playground';
 import { TasksPage } from './pages/Tasks';
-import { TimelinePage } from './pages/Timeline';
+import ProjectsPage from './project/ProjectsPage';
 import { ToolsPage } from './pages/Tools';
 
-type Tab = 'overview' | 'playground' | 'agent' | 'tools' | 'assets' | 'tasks' | 'timeline' | 'ops';
+type Tab = 'overview' | 'playground' | 'agent' | 'tools' | 'assets' | 'tasks' | 'projects' | 'ops';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'playground', label: 'Playground' },
@@ -18,12 +18,13 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'tools', label: 'Tools' },
   { id: 'assets', label: 'Assets' },
   { id: 'tasks', label: 'Tasks' },
-  { id: 'timeline', label: 'Timeline' },
+  { id: 'projects', label: 'Projects' },
   { id: 'ops', label: 'Ops' },
 ];
 
 function initialTab(): Tab {
-  const h = location.hash.replace(/^#\/?/, '') as Tab;
+  const raw = location.hash.replace(/^#\/?/, '');
+  const h = (raw === 'timeline' ? 'projects' : raw) as Tab;
   return TABS.some((t) => t.id === h) ? h : 'overview';
 }
 
@@ -102,7 +103,7 @@ export function App() {
           {tab === 'tools' && <ToolsPage assets={assets} refreshAssets={refreshAssets} />}
           {tab === 'assets' && <AssetsPage assets={assets} refreshAssets={refreshAssets} onUseRef={useRefFromAssets} />}
           {tab === 'tasks' && <TasksPage />}
-          {tab === 'timeline' && <TimelinePage />}
+          {tab === 'projects' && <ProjectsPage />}
           {tab === 'ops' && <OpsPage />}
         </main>
       </div>

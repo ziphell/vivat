@@ -10,6 +10,16 @@ import type { Op } from './ops.ts';
 
 const enc = (value: string) => encodeURIComponent(value);
 
+interface TimelineHistoryCache {
+  undo: GoDocument[];
+  redo: GoDocument[];
+  revision: number;
+  doc?: GoDocument;
+}
+
+// Per-timeline history survives switching project tabs / unmounting the editor.
+const historyCache = new Map<string, TimelineHistoryCache>();
+
 export interface TimelineDocState {
   data: TimelineDocResponse | null;
   doc: GoDocument | null;
@@ -53,8 +63,9 @@ export function useTimelineDoc(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [undoStack, setUndoStack] = useState<GoDocument[]>([]);
-  const [redoStack, setRedoStack] = useState<GoDocument[]>([]);
+  const initialHistory = historyCache.get(timelinePath.trim());
+  const [undoStack, setUndoStack] = useState<GoDocument[]>(() => initialHistory?.undo ?? []);
+  const [redoStack, setRedoStack] = useState<GoDocument[]>(() => initialHistory?.redo ?? []);
   const dataRef = useRef<TimelineDocResponse | null>(null);
   dataRef.current = data;
   const busyRef = useRef(false);
@@ -108,6 +119,21 @@ export function useTimelineDoc(
         externalPendingRef.current = false;
         return;
       }
+      if (!previous) {
+        const cached = historyCache.get(trimmed);
+        if (cached && cached.revision !== result.revision) {
+          if (cached.doc) {
+            setUndoStack([...cached.undo.slice(-49), cached.doc]);
+            setRedoStack([]);
+          } else {
+            setUndoStack([]);
+            setRedoStack([]);
+          }
+        } else if (cached) {
+          setUndoStack(cached.undo);
+          setRedoStack(cached.redo);
+        }
+      }
       setData(result);
       dataRef.current = result;
       setError('');
@@ -129,8 +155,9 @@ export function useTimelineDoc(
     externalPendingRef.current = false;
     setData(null);
     dataRef.current = null;
-    setUndoStack([]);
-    setRedoStack([]);
+    const cached = historyCache.get(timelinePath.trim());
+    setUndoStack(cached?.undo ?? []);
+    setRedoStack(cached?.redo ?? []);
     setNotice('');
     setError('');
     void load(timelinePath);
@@ -141,8 +168,9 @@ export function useTimelineDoc(
     externalPendingRef.current = false;
     setData(null);
     dataRef.current = null;
-    setUndoStack([]);
-    setRedoStack([]);
+    const cached = historyCache.get(path.trim());
+    setUndoStack(cached?.undo ?? []);
+    setRedoStack(cached?.redo ?? []);
     setNotice('');
     changeSeqRef.current += 1;
     void load(path);
@@ -269,6 +297,17 @@ export function useTimelineDoc(
     setNotice('已重做。');
     return true;
   }, [redoStack, restore]);
+
+  useEffect(() => {
+    const key = timelinePath.trim();
+    if (!key || !data) return;
+    historyCache.set(key, {
+      undo: undoStack,
+      redo: redoStack,
+      revision: data.revision,
+      doc: data.doc,
+    });
+  }, [timelinePath, undoStack, redoStack, data]);
 
   // Poll the lightweight revision endpoint so CLI / MCP / agent writes appear
   // without a manual reload. Poll only when the tab is visible and no local

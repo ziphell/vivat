@@ -195,6 +195,23 @@ func ServePreviewResource(w http.ResponseWriter, r *http.Request, dir, filename,
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	// Project-shared templates live one level above a timeline folder (the
+	// project root beside vivat.project.json). Serve them through the same
+	// token when the timeline folder does not carry its own copy.
+	if !sourcePage && strings.HasPrefix(relSlash, "templates/") {
+		if st, err := os.Stat(full); err != nil || st.IsDir() {
+			parent := filepath.Dir(dir)
+			if _, merr := os.Stat(filepath.Join(parent, "vivat.project.json")); merr == nil {
+				candidate := filepath.Join(parent, target)
+				if rc, rerr := filepath.Rel(parent, candidate); rerr == nil && !strings.HasPrefix(rc, "..") && !filepath.IsAbs(rc) {
+					if pst, perr := os.Stat(candidate); perr == nil && !pst.IsDir() {
+						http.ServeFile(w, r, candidate)
+						return
+					}
+				}
+			}
+		}
+	}
 	if sourcePage {
 		data, err := os.ReadFile(full)
 		if err != nil {

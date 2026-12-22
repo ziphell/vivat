@@ -35,6 +35,7 @@ func (s *Server) timelineRoutes() {
 	m.HandleFunc("/api/timeline/preview", handleTimelinePreviewInfo)
 	m.HandleFunc("/api/timeline/preview/", handleTimelinePreviewFile)
 	m.HandleFunc("/api/timeline/check", handleTimelineCheck)
+	m.HandleFunc("/api/timeline/probe", handleTimelineProbeAPI)
 }
 
 type timelineStateResponse struct {

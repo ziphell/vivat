@@ -5,7 +5,8 @@ description: How to inspect and edit a vivat TLML timeline with vivat_timeline �
 
 # Timeline editing
 
-- The timeline source is a directory holding `index.tlml.html` (or the file itself). Always pass its `path`.
+- The timeline source is a directory holding `index.tlml.html` (or the file itself). Pass its `path`, or in a vivat project pass `project` (the project root or `vivat.project.json`) together with `timeline` (the timeline id).
+- A vivat project groups timelines and shared `media/`, `fonts/`, `templates/` and `notes/` beside `vivat.project.json`. Use `vivat_project` to inspect or manage timelines; inside a timeline reference shared media as `../media/<file>` and shared templates as `templates/<id>/`.
 - **Read before writing.** Call `vivat_timeline` action `state` → note `revision` and the ids of tracks / clips / overlays. Pass `expected_revision` with `apply` so a concurrent change is refused instead of overwritten.
 - **Ops are a JSON array** in `ops` (same ops as `vivat timeline apply`). Send small focused batches (add clip, trim clip, add subtitle, move overlay …), then read `state` again. `dry_run: true` previews the diff without writing.
 - **Track order is paint order**: later tracks paint above earlier ones. `add_track` without `at` lands above the tracks of its kind — a second video track sits above V1, graphics between video and captions, caption/text above their own kind, sound last.

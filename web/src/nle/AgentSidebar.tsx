@@ -4,6 +4,7 @@ import { errorText, useToast } from '../components/Toast';
 import { MediaPreview } from '../components/MediaCard';
 import type { PlayheadStore } from './preview/playhead.tsx';
 import type { NleSelection } from './selection.ts';
+import type { ProjectContext } from '../project/types.ts';
 
 interface SessionInfo {
   id: string;
@@ -73,6 +74,9 @@ export interface AgentSidebarProps {
   revision: number;
   selection: NleSelection | null;
   playheadStore: PlayheadStore;
+  timelineId?: string;
+  timelineTitle?: string;
+  projectContext?: ProjectContext | null;
   onTimelineChanged: () => void;
 }
 
@@ -106,6 +110,9 @@ export function AgentSidebar({
   revision,
   selection,
   playheadStore,
+  timelineId,
+  timelineTitle,
+  projectContext,
   onTimelineChanged,
 }: AgentSidebarProps) {
   const push = useToast();
@@ -124,8 +131,8 @@ export function AgentSidebar({
   const [approvalReason, setApprovalReason] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const contextRef = useRef({ path: timelinePath, revision, selection, playheadStore });
-  contextRef.current = { path: timelinePath, revision, selection, playheadStore };
+  const contextRef = useRef({ path: timelinePath, revision, selection, playheadStore, timelineId, timelineTitle, projectContext });
+  contextRef.current = { path: timelinePath, revision, selection, playheadStore, timelineId, timelineTitle, projectContext };
   const eventCursorRef = useRef(0);
 
   const loadSessions = useCallback(() => {
@@ -174,16 +181,36 @@ export function AgentSidebar({
     eventCursorRef.current = 0;
     const ctx = contextRef.current;
     try {
+      const timelineContext: Record<string, any> = {
+        path: ctx.path,
+        revision: ctx.revision,
+        playhead: ctx.playheadStore.get(),
+        ...(ctx.selection ? { selection: ctx.selection } : {}),
+      };
+      if (ctx.projectContext) {
+        timelineContext.vivat_project = {
+          root: ctx.projectContext.root,
+          name: ctx.projectContext.name,
+          manifest: ctx.projectContext.manifest,
+          default_timeline: ctx.projectContext.defaultTimeline,
+        };
+        const activeId = ctx.timelineId || ctx.projectContext.defaultTimeline || ctx.projectContext.timelines[0]?.id || '';
+        const activeTitle = ctx.timelineTitle
+          || ctx.projectContext.timelines.find((item) => item.id === activeId)?.title
+          || '';
+        timelineContext.vivat_timeline = {
+          id: activeId,
+          title: activeTitle,
+          path: ctx.path,
+          revision: ctx.revision,
+        };
+        timelineContext.vivat_timelines = ctx.projectContext.timelines;
+      }
       const body: Record<string, any> = {
         prompt: text,
         yes,
         background: true,
-        timeline_context: {
-          path: ctx.path,
-          revision: ctx.revision,
-          playhead: ctx.playheadStore.get(),
-          ...(ctx.selection ? { selection: ctx.selection } : {}),
-        },
+        timeline_context: timelineContext,
       };
       if (sessionId) body.session = sessionId;
       const r = await api('/api/agent/run', {
@@ -342,7 +369,7 @@ export function AgentSidebar({
           </select>
         </div>
         <div className="nle-agent-context muted">
-          时间线 rev {revision} · {selectedLabel} · {timelinePath || '未打开'}
+          {projectContext ? `${projectContext.name} · ` : ''}时间线 {timelineTitle || timelineId || ''} rev {revision} · {selectedLabel}
         </div>
       </div>
 

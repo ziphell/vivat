@@ -91,6 +91,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/agent/run", s.handleAgentRun)
 	m.HandleFunc("/api/agent/runs/", s.handleAgentRunPath)
 	s.timelineRoutes()
+	s.projectRoutes()
 	m.HandleFunc("/", handleUI)
 }
 

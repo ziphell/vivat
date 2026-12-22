@@ -1,0 +1,69 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestProjectMCPTool(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "series")
+	ctx := context.Background()
+
+	text, isErr := handleProject(ctx, map[string]any{"action": "init", "project": root, "name": "我的短剧"})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, "我的短剧") {
+		t.Fatalf("init = %s (err=%v)", text, isErr)
+	}
+	if _, err := os.Stat(filepath.Join(root, "vivat.project.json")); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "timeline_create", "project": root, "id": "vertical", "title": "竖版 9:16", "width": 1080, "height": 1920})
+	if isErr || !strings.Contains(text, `"vertical"`) {
+		t.Fatalf("timeline_create = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "timeline_duplicate", "project": root, "from": "main", "to": "ep01", "title": "第 1 集"})
+	if isErr || !strings.Contains(text, `"ep01"`) {
+		t.Fatalf("timeline_duplicate = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "state", "project": root})
+	var state struct {
+		OK        bool `json:"ok"`
+		Timelines []struct {
+			ID string `json:"id"`
+		} `json:"timelines"`
+	}
+	if err := json.Unmarshal([]byte(text), &state); err != nil || isErr || !state.OK || len(state.Timelines) != 3 {
+		t.Fatalf("state = %s (err=%v, parse=%v)", text, isErr, err)
+	}
+
+	// vivat_timeline addressed by project + timeline
+	blocks, isErr := handleTimeline(ctx, map[string]any{"action": "state", "project": root, "timeline": "ep01"})
+	if isErr || len(blocks) != 1 || !strings.Contains(blocks[0]["text"].(string), `"ok":true`) {
+		t.Fatalf("timeline state project+timeline = %v (err=%v)", blocks, isErr)
+	}
+	_, isErr = handleTimeline(ctx, map[string]any{"action": "state", "project": root})
+	if !isErr {
+		t.Fatal("project without timeline should error")
+	}
+	_, isErr = handleTimeline(ctx, map[string]any{"action": "state", "path": filepath.Join(root, "main"), "project": root, "timeline": "main"})
+	if !isErr {
+		t.Fatal("path + project both should error")
+	}
+	// rename / remove / default
+	text, isErr = handleProject(ctx, map[string]any{"action": "timeline_rename", "project": root, "id": "ep01", "title": "第 1 集 · 初剪"})
+	if isErr || !strings.Contains(text, "第 1 集 · 初剪") {
+		t.Fatalf("rename = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "set_default", "project": root, "id": "ep01"})
+	if isErr || !strings.Contains(text, `"defaultTimeline":"ep01"`) {
+		t.Fatalf("set_default = %s (err=%v)", text, isErr)
+	}
+	text, isErr = handleProject(ctx, map[string]any{"action": "timeline_remove", "project": root, "id": "vertical"})
+	if isErr || !strings.Contains(text, `"ok":true`) {
+		t.Fatalf("remove = %s (err=%v)", text, isErr)
+	}
+}

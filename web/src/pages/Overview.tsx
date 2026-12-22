@@ -3,7 +3,7 @@ import { get, type Asset, type Job } from '../api';
 import { JsonView } from '../components/JsonView';
 import { errorText } from '../components/Toast';
 
-type TabName = 'overview' | 'playground' | 'tools' | 'assets' | 'tasks' | 'timeline' | 'ops';
+type TabName = 'overview' | 'playground' | 'tools' | 'assets' | 'tasks' | 'projects' | 'ops';
 
 export function OverviewPage({ assets, onGoto }: { assets: Asset[]; onGoto: (tab: TabName) => void }) {
   const [status, setStatus] = useState<any>(null);
@@ -53,7 +53,7 @@ export function OverviewPage({ assets, onGoto }: { assets: Asset[]; onGoto: (tab
           <button onClick={() => onGoto('tools')}>Tools</button>
           <button onClick={() => onGoto('assets')}>Assets</button>
           <button onClick={() => onGoto('tasks')}>Tasks</button>
-          <button onClick={() => onGoto('timeline')}>Timeline</button>
+          <button onClick={() => onGoto('projects')}>Projects</button>
           <button onClick={() => onGoto('ops')}>Ops & Config</button>
         </div>
       </div>

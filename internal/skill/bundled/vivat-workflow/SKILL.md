@@ -21,3 +21,4 @@ description: Core workflow for making or editing media with vivat tools — asse
 4. **Understand before cutting**: `vivat_understand` on a video asset to get a summary or a structured plan; follow-ups use the returned `thread`.
 5. **Assemble**: `vivat_timeline` action `create` → `state` → `apply` (ops JSON) → `snapshot` / `storyboard` to check → `export` to render.
 6. **Inspect sources**: `vivat_recording` `probe` / `frames` / `beats` for metadata, stills and beat grid.
+7. **Multi-timeline projects**: `vivat_project` action `init` creates a project folder (`vivat.project.json`) holding shared `media/`, `fonts/`, `templates/` and `notes/`; `timeline_create` / `timeline_duplicate` / `timeline_rename` / `timeline_remove` / `set_default` manage its timelines. Address any timeline with `vivat_timeline` `project` + `timeline` instead of a path. The active ids are in the Agent context (`vivat_project`, `vivat_timeline`, `vivat_timelines`).

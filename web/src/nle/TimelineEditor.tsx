@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import './nle.css';
 import { get } from '../api';
 import { JsonView } from '../components/JsonView';
@@ -19,20 +19,46 @@ import {
   type Op,
 } from './ops.ts';
 import type { GoDocument } from './types.ts';
+import type { ProjectContext } from '../project/types.ts';
 
 const enc = (value: string) => encodeURIComponent(value);
 
-export default function NlePage() {
+export interface TimelineEditorProps {
+  timelinePath: string;
+  timelineId?: string;
+  timelineTitle?: string;
+  projectContext?: ProjectContext | null;
+  onProjectChanged?: () => void;
+  onRevisionChange?: (revision: number) => void;
+}
+
+export interface TimelineEditorHandle {
+  applyOps: (ops: Op[], label?: string) => Promise<boolean>;
+  getPlayhead: () => number;
+  getDoc: () => GoDocument | null;
+}
+
+interface EditorSession {
+  playhead: number;
+  selections: NleSelection[];
+}
+
+// Per-timeline UI state cached outside React so switching project tabs and
+// unmounting the active editor keeps playhead + selection (undo/redo stacks are
+// cached in useTimelineDoc).
+const editorSessionCache = new Map<string, EditorSession>();
+
+export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(function TimelineEditor({
+  timelinePath,
+  timelineId,
+  timelineTitle,
+  projectContext,
+  onProjectChanged,
+  onRevisionChange,
+}, ref) {
   const push = useToast();
-  const [pathDraft, setPathDraft] = useState(() => {
-    try {
-      return localStorage.getItem('vivat.timelinePath') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [openPath, setOpenPath] = useState(pathDraft.trim());
-  const [selections, setSelections] = useState<NleSelection[]>([]);
+  const initialSession = editorSessionCache.get(timelinePath);
+  const [selections, setSelections] = useState<NleSelection[]>(() => initialSession?.selections ?? []);
   const selection = selections.length > 0 ? selections[selections.length - 1]! : null;
   const [playing, setPlaying] = useState(false);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -41,7 +67,7 @@ export default function NlePage() {
   const [checkOpen, setCheckOpen] = useState(false);
   const pendingBoxesRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(new Map());
 
-  const playheadStore = useMemo(() => createPlayheadStore(0), []);
+  const playheadStore = useMemo(() => createPlayheadStore(initialSession?.playhead ?? 0), [timelinePath]);
   const pointerDownRef = useRef(false);
   useEffect(() => {
     const down = () => { pointerDownRef.current = true; };
@@ -64,7 +90,7 @@ export default function NlePage() {
     const tag = el.tagName;
     return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
   }, []);
-  const state = useTimelineDoc(openPath, isUserInteracting);
+  const state = useTimelineDoc(timelinePath, isUserInteracting);
   const {
     data,
     doc,
@@ -81,34 +107,34 @@ export default function NlePage() {
     redo,
     clearNotice,
   } = state;
-  const engine = usePreviewEngine(doc, openPath, revision, playheadStore, playing, setPlaying);
+  const engine = usePreviewEngine(doc, timelinePath, revision, playheadStore, playing, setPlaying);
 
   const docRef = useRef<GoDocument | null>(doc);
   docRef.current = doc;
   const selectionsRef = useRef<NleSelection[]>(selections);
   selectionsRef.current = selections;
 
-  // Open the timeline: remember the path and reset selection/transport.
-  const openTimeline = useCallback((raw?: string) => {
-    const next = (raw ?? pathDraft).trim();
-    if (!next) {
-      push('enter a timeline path first (directory holding index.tlml.html, or the file itself)', 'err');
-      return;
-    }
-    setPathDraft(next);
-    setOpenPath(next);
-    setSelections([]);
-    setPlaying(false);
-    playheadStore.set(0);
-    setCheckResult(null);
-    setCheckOpen(false);
-    try {
-      localStorage.setItem('vivat.timelinePath', next);
-    } catch {
-      /* ignore */
-    }
-    if (next === openPath) void refresh();
-  }, [pathDraft, openPath, push, refresh, playheadStore]);
+  // Cache playhead/selection per timeline so project tab switching preserves them.
+  useEffect(() => {
+    const key = timelinePath;
+    const update = () => {
+      const current = editorSessionCache.get(key) ?? { playhead: playheadStore.get(), selections: selectionsRef.current };
+      current.playhead = playheadStore.get();
+      editorSessionCache.set(key, current);
+    };
+    update();
+    return playheadStore.subscribe(update);
+  }, [timelinePath, playheadStore]);
+
+  useEffect(() => {
+    const current = editorSessionCache.get(timelinePath) ?? { playhead: playheadStore.get(), selections: [] };
+    current.selections = selections;
+    editorSessionCache.set(timelinePath, current);
+  }, [selections, timelinePath, playheadStore]);
+
+  useEffect(() => {
+    if (revision > 0) onRevisionChange?.(revision);
+  }, [revision, timelinePath, onRevisionChange]);
 
   useEffect(() => {
     if (!doc || selections.length === 0) return;
@@ -143,6 +169,12 @@ export default function NlePage() {
     }
   }, [applyOps, push]);
 
+  useImperativeHandle(ref, () => ({
+    applyOps: (ops: Op[], label = 'edit') => apply(ops, label),
+    getPlayhead: () => playheadStore.get(),
+    getDoc: () => docRef.current,
+  }), [apply, playheadStore]);
+
   const doUndo = useCallback(async () => {
     try {
       await undo();
@@ -160,8 +192,9 @@ export default function NlePage() {
   }, [redo, push]);
 
   const refreshFromAgent = useCallback(() => {
+    onProjectChanged?.();
     void refresh({ external: true }).catch((e) => push(errorText(e), 'err'));
-  }, [refresh, push]);
+  }, [refresh, push, onProjectChanged]);
 
   const overlaySelectionFor = useCallback((id: string): NleSelection => {
     const track = docRef.current?.tracks.find((candidate) =>
@@ -307,7 +340,7 @@ export default function NlePage() {
   }, [apply, doRedo, doUndo, engine, playheadStore, seekBy]);
 
   const doCheck = useCallback(async () => {
-    const path = openPath.trim();
+    const path = timelinePath.trim();
     if (!path) return;
     setCheckBusy(true);
     try {
@@ -319,7 +352,7 @@ export default function NlePage() {
     } finally {
       setCheckBusy(false);
     }
-  }, [openPath, push]);
+  }, [timelinePath, push]);
 
   const total = doc ? durationOfGoDoc(doc) : 0;
   const fps = doc?.fps || 30;
@@ -327,17 +360,16 @@ export default function NlePage() {
   return (
     <div className="nle-page">
       <div className="nle-topbar">
-        <div className="nle-path-field">
-          <input
-            value={pathDraft}
-            onChange={(e) => setPathDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') openTimeline();
-            }}
-            placeholder="C:\path\to\cut   or   ./cut/index.tlml.html"
-            title="Timeline path (directory holding index.tlml.html, or the file itself)"
-          />
-          <button type="button" className="primary sm" onClick={() => openTimeline()}>Open</button>
+        <div className="nle-editor-identity">
+          {projectContext ? (
+            <>
+              <span className="badge brand">{projectContext.name}</span>
+              <span className="nle-editor-timeline">{timelineTitle || timelineId || 'Timeline'}</span>
+              {timelineId && <code className="nle-editor-id">{timelineId}</code>}
+            </>
+          ) : (
+            <span className="nle-editor-timeline">Timeline</span>
+          )}
         </div>
         <div className="nle-topbar-meta">
           {data?.path && (
@@ -403,26 +435,6 @@ export default function NlePage() {
         </div>
       )}
 
-      {!openPath.trim() && (
-        <div className="nle-empty">
-          <h2>WebUI NLE</h2>
-          <p className="muted">
-            输入一个时间线目录（包含 <code>index.tlml.html</code>）或文件路径，直接预览、编辑并与内置 Agent 协同收尾。
-          </p>
-          <div className="nle-path-field">
-            <input
-              value={pathDraft}
-              onChange={(e) => setPathDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && openTimeline()}
-              placeholder="C:\path\to\cut"
-            />
-            <button type="button" className="primary" onClick={() => openTimeline()}>Open timeline</button>
-          </div>
-        </div>
-      )}
-
-      {openPath.trim() && (
-        <>
           <div className="nle-workspace">
             <div className="nle-main-col">
               <div className="nle-top-row">
@@ -507,7 +519,10 @@ export default function NlePage() {
 
             <div className="nle-side-col">
               <AgentSidebar
-                timelinePath={openPath}
+                timelinePath={timelinePath}
+                timelineId={timelineId}
+                timelineTitle={timelineTitle}
+                projectContext={projectContext}
                 revision={revision}
                 selection={selection}
                 playheadStore={playheadStore}
@@ -522,13 +537,11 @@ export default function NlePage() {
             onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
           >
             <summary>Advanced · Raw ops / State / Snapshot / Storyboard / Export</summary>
-            <AdvancedTimelineTools key={openPath} />
+            <AdvancedTimelineTools key={timelinePath} />
           </details>
-        </>
-      )}
     </div>
   );
-}
+});
 
 function durationOfGoDoc(doc: GoDocument): number {
   let end = 0;

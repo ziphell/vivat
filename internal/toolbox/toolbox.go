@@ -272,7 +272,7 @@ func Catalog() []Tool {
 			Name:  "vivat_timeline",
 			Pack:  "timeline",
 			Title: "Edit and render timelines",
-			Description: "Work with a timeline directory (index.tlml.html, TLML timeline-source@1). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
+			Description: "Work with one timeline: a timeline directory/source file (path) or a timeline inside a vivat project (project + timeline id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
 				"action=create makes a new timeline skeleton at path (width/height/fps, force=true overwrites; no browser needed); " +
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (full op list in vocabulary/state: add_track, remove_track, move_track, set_track, set_track_audio, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, cut_at, ripple_delete, close_gap, remove_gaps, freeze_frame, set_transform, set_opacity, set_crop, set_blend_mode, set_effect, set_keyframes, clear_keyframes, set_mask, clear_mask, set_speed, set_transition, clear_transition, add_overlay, update_overlay, remove_overlay, move_overlay, set_overlay_frame, set_overlay_animation, set_clip_animation, set_audio, set_fade, set_automation, clear_ducking, set_audio_effect, add_subtitles, clear_subtitles, shift_subtitles, replace_subtitle_text, dedupe_subtitles, style_subtitles, add_clip_take, set_clip_take, remove_clip_take, set_generation, add_clip_marker, update_clip_marker, remove_clip_marker, add_marker, rename_marker, remove_marker, rename, set_settings, cut_on_beats, apply_ducking, auto_edit, detach_audio), " +
@@ -295,6 +295,8 @@ func Catalog() []Tool {
 			InputSchema: schema(object{
 				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline directory (containing index.tlml.html) or path to the source file"),
+				"project":             str("vivat project folder containing vivat.project.json (use with timeline instead of path)"),
+				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
 				"ops":                 map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision":   intProp("for apply: abort unless the file is at this revision"),
 				"dry_run":             boolProp("for apply: compute the diff without writing the file"),
@@ -340,6 +342,32 @@ func Catalog() []Tool {
 			}, "action", "path"),
 		},
 		{
+			Name:  "vivat_project",
+			Pack:  "timeline",
+			Title: "Manage vivat projects and timelines",
+			Description: "A vivat project is a folder containing vivat.project.json with multiple timelines (TLML documents) and shared media/fonts/templates/notes. " +
+				"action=state lists the project manifest and timeline summaries (id, title, revision, duration, fps); " +
+				"action=init creates a project folder with a default main timeline (project, name, width, height, fps); " +
+				"action=timeline_create adds a timeline (id, title, width, height, fps); " +
+				"action=timeline_duplicate copies a timeline directory (from, to, title); " +
+				"action=timeline_rename updates a timeline title (id, title); " +
+				"action=timeline_remove removes a timeline except the last one (id); " +
+				"action=set_default sets defaultTimeline (id). " +
+				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
+			InputSchema: schema(object{
+				"action":  map[string]any{"type": "string", "enum": []string{"state", "init", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default"}, "description": "what to do"},
+				"project": str("project folder containing vivat.project.json, or the manifest file path"),
+				"name":    str("project name for action=init"),
+				"id":      str("timeline id for timeline_create / timeline_rename / timeline_remove / set_default"),
+				"title":   str("display title for timeline_create / timeline_duplicate / timeline_rename"),
+				"from":    str("source timeline id for timeline_duplicate"),
+				"to":      str("new timeline id for timeline_duplicate"),
+				"width":   intProp("timeline width in pixels for init / timeline_create"),
+				"height":  intProp("timeline height in pixels for init / timeline_create"),
+				"fps":     map[string]any{"type": "number", "description": "frame rate for init / timeline_create"},
+			}, "action", "project"),
+		},
+		{
 			Name:        "vivat_doctor",
 			Pack:        "doctor",
 			Title:       "Diagnose environment",
@@ -361,7 +389,7 @@ var corePacks = map[string][]string{
 	"assets":     {"vivat_asset"},
 	"models":     {"vivat_models", "vivat_voices"},
 	"config":     {"vivat_config"},
-	"timeline":   {"vivat_timeline"},
+	"timeline":   {"vivat_timeline", "vivat_project"},
 	"doctor":     {"vivat_doctor"},
 }
 

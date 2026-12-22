@@ -105,6 +105,14 @@ vivat tmp --json                                 # create an expendable scratch 
 vivat storage status --json                      # local assets/jobs/export-jobs/tmp + object-storage cache
 vivat storage gc --dry-run                       # OSS expired objects + tmp runs >24h + finished export jobs >7d
 
+# project: a folder holding vivat.project.json that groups timelines and shared media/fonts/templates/notes
+vivat project init series --name "我的短剧"
+vivat project timeline create series vertical --title "竖版 9:16" --width 1080 --height 1920
+vivat project timeline duplicate series main ep01 --title "第 1 集"   # copy a timeline directory
+vivat project timeline list series --json
+vivat project timeline default series vertical
+vivat timeline state --project series --timeline ep01 --json   # any timeline command accepts --project + --timeline
+
 # timeline: a directory holding index.tlml.html (TLML timeline-source@1)
 vivat timeline create cut --width 1080 --height 1920 --fps 30
 vivat timeline state cut --json                # tracks, clip/overlay ids, revision, duration
@@ -240,8 +248,8 @@ outside it fail resolution (errors list what is allowed), and «vivat_config» w
 «tools.allowConfig && surface.policy.allowConfig». «--pack»/«--tools» only narrow a bound
 surface. «vivat tools ls --surface <name>» previews the enabled set and its schema byte budget.
 
-MCP tools: «vivat_generate», «vivat_understand», «vivat_ask», «vivat_recording», «vivat_image», «vivat_task», «vivat_asset», «vivat_models», «vivat_voices», «vivat_timeline» (core; «vivat_ask» is the call_llm-style subtask door over text files + images sharing the same immutable thread store (llmthread) as understand; «vivat_asset» action=add imports local files; «vivat_understand» is the cloud-only high-level workflow — routes auto|frames-audio|audio|frames|transcript|transcript-frames, sampling auto|timeline|changes, fps, from/to window, frames 0-12|off, audio, thread; route selection uses facts + model capability declarations in models.capabilities.<provider>/<model> (inputs text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs), refusing explicit modes that do not fit with the missing reasons; prepared evidence is cached by signature and thread handles replay/branch history; «vivat_recording» is the local decoder: probe (metadata + understand route menu), frames (timeline/changes/auto, threshold, fps, from/to, first/last, include_ends, max_edge), sheet, audio (MP3 / from/to window), beats; «vivat_image» local image ops: info, resize, thumbnail, crop, rotate, convert;
-«vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state», «check», «vocabulary», «preview»,
+MCP tools: «vivat_generate», «vivat_understand», «vivat_ask», «vivat_recording», «vivat_image», «vivat_task», «vivat_asset», «vivat_models», «vivat_voices», «vivat_project», «vivat_timeline» (core; «vivat_ask» is the call_llm-style subtask door over text files + images sharing the same immutable thread store (llmthread) as understand; «vivat_asset» action=add imports local files; «vivat_understand» is the cloud-only high-level workflow — routes auto|frames-audio|audio|frames|transcript|transcript-frames, sampling auto|timeline|changes, fps, from/to window, frames 0-12|off, audio, thread; route selection uses facts + model capability declarations in models.capabilities.<provider>/<model> (inputs text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs), refusing explicit modes that do not fit with the missing reasons; prepared evidence is cached by signature and thread handles replay/branch history; «vivat_recording» is the local decoder: probe (metadata + understand route menu), frames (timeline/changes/auto, threshold, fps, from/to, first/last, include_ends, max_edge), sheet, audio (MP3 / from/to window), beats; «vivat_image» local image ops: info, resize, thumbnail, crop, rotate, convert;
+«vivat_project» manages a vivat project (a folder holding «vivat.project.json» that groups timelines and shared «media/», «fonts/», «templates/», «notes/»): actions «state», «init», «timeline_create», «timeline_duplicate», «timeline_rename», «timeline_remove», «set_default». «vivat_timeline» accepts «project» + «timeline» in place of a timeline path, and the active project/timeline ids also arrive in the Agent context prompt as «vivat_project», «vivat_timeline» and «vivat_timelines». «vivat_timeline» needs a Chromium browser and is hidden when none resolves — actions «state», «check», «vocabulary», «preview»,
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).

@@ -132,16 +132,18 @@ export function usePreviewEngine(
       return '/api/assets/' + encodeURIComponent(value.slice('asset:'.length)) + '/blob';
     }
     if (/^(https?:|data:|blob:)/i.test(value)) return value;
-    if (/^[A-Za-z]:[\\/]/.test(value) || value.startsWith('/') || value.startsWith('\\\\')) {
-      return (
-        '/api/media?path=' + encodeURIComponent(value) +
-        '&timeline=' + encodeURIComponent(timelinePath.trim())
-      );
+    // All local media goes through the timeline-reference allowlist proxy so
+    // project-shared sources (../media/foo.mp4) work as well as absolute paths.
+    const mediaUrl =
+      '/api/media?path=' + encodeURIComponent(value) +
+      '&timeline=' + encodeURIComponent(timelinePath.trim());
+    const clean = value.split(/[?#]/)[0] || '';
+    const ext = /\.([A-Za-z0-9]+)$/.exec(clean)?.[1]?.toLowerCase() || '';
+    if (/^(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$/.test(ext)) {
+      return mediaUrl + '#vivat.' + ext;
     }
-    if (!resources?.bundleBase) return null;
-    const encoded = value.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/');
-    return resources.bundleBase + encoded;
-  }, [resources, timelinePath]);
+    return mediaUrl;
+  }, [timelinePath]);
 
   // Audio: apply the document to the realtime graph whenever it changes.
   useEffect(() => {

@@ -105,6 +105,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdUI(e, args[1:])
 	case "browser":
 		return cmdBrowser(e, args[1:])
+	case "project":
+		return cmdProject(e, args[1:])
 	case "timeline":
 		return cmdTimeline(e, args[1:])
 	case "storage":
@@ -171,7 +173,8 @@ Core commands:
   surface list|show|resolve|set|rm   Named exposure presets: which tools, models and policies an entry point may use (bind with --surface <name> or VIVAT_SURFACE)
   mcp [--pack <name>] [--surface <name>]   Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
-  timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, 剪映 draft/OTIO
+  project init|list|show|timeline list|create|duplicate|rename|remove|default   Manage a vivat project (folder with vivat.project.json: multiple timelines + shared media/fonts/templates)
+  timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, draft/OTIO
   storage status|gc [--dry-run]   Local usage (assets/jobs/tmp/export-jobs) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc

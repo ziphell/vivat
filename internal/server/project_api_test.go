@@ -1,0 +1,177 @@
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/vivat-ai/vivat/internal/project"
+)
+
+func TestProjectAPI(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "series")
+	srv := New()
+
+	rec, payload := doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{
+		"path": root, "name": "我的短剧", "width": 1280, "height": 720, "fps": 25,
+	})
+	if rec.Code != http.StatusCreated || payload["name"] != "我的短剧" || payload["defaultTimeline"] != "main" {
+		t.Fatalf("project init: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, project.ManifestFileName)); err != nil {
+		t.Fatal(err)
+	}
+	// duplicate init → 409
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project", map[string]any{"path": root, "name": "x"})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate project: %d", rec.Code)
+	}
+	// GET project summary
+	rec, payload = doServerJSON(t, srv, http.MethodGet, "/api/project?path="+url.QueryEscape(root), nil)
+	if rec.Code != http.StatusOK || payload["ok"] != true || payload["name"] != "我的短剧" {
+		t.Fatalf("project get: %d %s", rec.Code, rec.Body.String())
+	}
+	tls, _ := payload["timelines"].([]any)
+	if len(tls) != 1 || tls[0].(map[string]any)["id"] != "main" {
+		t.Fatalf("timelines = %v", payload["timelines"])
+	}
+
+	// create timeline
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{
+		"path": root, "id": "vertical", "title": "竖版 9:16", "width": 1080, "height": 1920,
+	})
+	if rec.Code != http.StatusCreated || payload["ok"] != true {
+		t.Fatalf("timeline create: %d %s", rec.Code, rec.Body.String())
+	}
+	tl := payload["timeline"].(map[string]any)
+	if tl["id"] != "vertical" || tl["title"] != "竖版 9:16" {
+		t.Fatalf("timeline payload = %v", payload)
+	}
+	// reserved / duplicate id → 400
+	for _, id := range []string{"media", "vertical"} {
+		rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/create", map[string]any{"path": root, "id": id})
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("create %q status = %d", id, rec.Code)
+		}
+	}
+
+	// duplicate timeline with a local file copied
+	extra := filepath.Join(root, "vertical", "poster.bin")
+	if err := os.WriteFile(extra, []byte("poster"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/duplicate", map[string]any{
+		"path": root, "from": "vertical", "to": "ep01", "title": "第 1 集",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("duplicate: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "ep01", "poster.bin")); err != nil || string(got) != "poster" {
+		t.Fatalf("copied poster = %q, %v", got, err)
+	}
+
+	// rename
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/rename", map[string]any{
+		"path": root, "id": "ep01", "title": "第 1 集 · 初剪",
+	})
+	if rec.Code != http.StatusOK || payload["timeline"].(map[string]any)["title"] != "第 1 集 · 初剪" {
+		t.Fatalf("rename: %d %s", rec.Code, rec.Body.String())
+	}
+	// set default
+	rec, payload = doServerJSON(t, srv, http.MethodPut, "/api/project/default", map[string]any{"path": root, "id": "vertical"})
+	if rec.Code != http.StatusOK || payload["defaultTimeline"] != "vertical" {
+		t.Fatalf("default: %d %s", rec.Code, rec.Body.String())
+	}
+	// remove default → default falls back and dir is deleted
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "vertical"})
+	if rec.Code != http.StatusOK || payload["defaultTimeline"] == "vertical" {
+		t.Fatalf("remove: %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "vertical")); !os.IsNotExist(err) {
+		t.Fatalf("removed dir exists: %v", err)
+	}
+	// remove down to one, then removing the last → 400
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "ep01"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("remove ep01 = %d %s", rec.Code, rec.Body.String())
+	}
+	rec, _ = doServerJSON(t, srv, http.MethodPost, "/api/project/timeline/remove", map[string]any{"path": root, "id": "main"})
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("remove last = %d", rec.Code)
+	}
+	// unknown project → 404
+	rec, _ = doServerJSON(t, srv, http.MethodGet, "/api/project?path="+url.QueryEscape(filepath.Join(t.TempDir(), "nope")), nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("missing project = %d", rec.Code)
+	}
+	// GET required for project listing; POST create only
+	rec, _ = doServerJSON(t, srv, http.MethodGet, "/api/project/timeline/create", nil)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET create = %d", rec.Code)
+	}
+}
+
+func TestProjectSharedAssetsMediaAndTemplates(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	root := filepath.Join(t.TempDir(), "series")
+	if _, err := project.Init(root, "P", project.CreateOptions{Width: 320, Height: 180, FPS: 30}); err != nil {
+		t.Fatal(err)
+	}
+	// shared media in project root, referenced as ../media/green.png from main timeline
+	writeServerPNG(t, filepath.Join(root, "media", "green.png"))
+	doc := map[string]any{
+		"width": 32, "height": 32, "fps": 30, "revision": 1,
+		"tracks": []any{map[string]any{"kind": "video", "clips": []any{
+			map[string]any{"id": "c1", "src": "../media/green.png", "at": 0, "for": 1},
+		}}},
+	}
+	body, _ := json.Marshal(doc)
+	rec, payload := doServerJSON(t, srvForTest(t), http.MethodPost, "/api/timeline/restore", map[string]any{
+		"path": filepath.Join(root, "main"), "expected_revision": 1, "doc": json.RawMessage(body),
+	})
+	if rec.Code != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("write doc: %d %s", rec.Code, rec.Body.String())
+	}
+	// /api/media accepts the project-relative source
+	q := url.Values{}
+	q.Set("path", "../media/green.png")
+	q.Set("timeline", filepath.Join(root, "main"))
+	rec = doServerRequest(t, srvForTest(t), http.MethodGet, "/api/media?"+q.Encode())
+	if rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Fatalf("project media = %d %q", rec.Code, rec.Body.String())
+	}
+	// project-shared motion template is visible to preview resources and MotionSourcesFor
+	tpl := filepath.Join(root, "templates", "shared-card")
+	if err := os.MkdirAll(tpl, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tpl, "component.json"), []byte(`{"version":1,"contentParams":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.CraftMotion.define({})"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := srvForTest(t)
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/timeline/preview?path="+url.QueryEscape(filepath.Join(root, "main")), nil))
+	var info struct {
+		URL string `json:"url"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &info)
+	prefix := strings.TrimSuffix(info.URL, "/index.tlml.html")
+	rec = doServerRequest(t, srv, http.MethodGet, prefix+"/templates/shared-card/component.js")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CraftMotion") {
+		t.Fatalf("project template preview = %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+func srvForTest(t *testing.T) *Server {
+	t.Helper()
+	return New()
+}

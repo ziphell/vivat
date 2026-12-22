@@ -76,6 +76,17 @@ var toolPolicies = map[string]Policy{
 		Kind:        KindRead,
 		ActionKinds: map[string]Kind{"provider_add": KindWrite, "provider_remove": KindWrite},
 	},
+	"vivat_project": {
+		Kind: KindRead,
+		ActionKinds: map[string]Kind{
+			"init":               KindWrite,
+			"timeline_create":    KindWrite,
+			"timeline_duplicate": KindWrite,
+			"timeline_rename":    KindWrite,
+			"timeline_remove":    KindWrite,
+			"set_default":        KindWrite,
+		},
+	},
 	"vivat_timeline": {
 		Kind: KindRead,
 		ActionKinds: map[string]Kind{

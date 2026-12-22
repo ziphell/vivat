@@ -13,6 +13,20 @@ import (
 // (job.motionComponents): the built-in components plus any bundle templates
 // under <baseDir>/templates/<id>/component.js (+ component.json). Components
 // whose manifest sets "three": true also get the shared Three.js source.
+func motionTemplateRoots(baseDir string) []string {
+	if strings.TrimSpace(baseDir) == "" {
+		return nil
+	}
+	roots := []string{filepath.Join(baseDir, "templates")}
+	parent := filepath.Dir(filepath.Clean(baseDir))
+	if parent != "" && parent != filepath.Clean(baseDir) {
+		if _, err := os.Stat(filepath.Join(parent, "vivat.project.json")); err == nil {
+			roots = append(roots, filepath.Join(parent, "templates"))
+		}
+	}
+	return roots
+}
+
 func MotionSourcesFor(baseDir string) map[string]any {
 	loadTimelineData()
 	out := map[string]any{}
@@ -29,39 +43,40 @@ func MotionSourcesFor(baseDir string) map[string]any {
 	if strings.TrimSpace(baseDir) == "" {
 		return out
 	}
-	root := filepath.Join(baseDir, "templates")
-	_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || entry.Name() != "component.js" {
+	for _, root := range motionTemplateRoots(baseDir) {
+		_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || entry.Name() != "component.js" {
+				return nil
+			}
+			dir := filepath.Dir(path)
+			rel, rerr := filepath.Rel(root, dir)
+			if rerr != nil {
+				return nil
+			}
+			id := filepath.ToSlash(rel)
+			if id == "." || id == "" {
+				return nil
+			}
+			if _, exists := out[id]; exists {
+				return nil
+			}
+			code, cerr := os.ReadFile(path)
+			if cerr != nil {
+				return nil
+			}
+			source := map[string]any{"code": string(code)}
+			manifest := map[string]any{}
+			if raw, merr := os.ReadFile(filepath.Join(dir, "component.json")); merr == nil {
+				_ = json.Unmarshal(raw, &manifest)
+			}
+			source["manifest"] = motionRenderManifest(manifest)
+			if three, _ := manifest["three"].(bool); three {
+				source["threeCode"] = string(timelineThreeJS)
+			}
+			out[id] = source
 			return nil
-		}
-		dir := filepath.Dir(path)
-		rel, rerr := filepath.Rel(root, dir)
-		if rerr != nil {
-			return nil
-		}
-		id := filepath.ToSlash(rel)
-		if id == "." || id == "" {
-			return nil
-		}
-		if _, exists := out[id]; exists {
-			return nil
-		}
-		code, cerr := os.ReadFile(path)
-		if cerr != nil {
-			return nil
-		}
-		source := map[string]any{"code": string(code)}
-		manifest := map[string]any{}
-		if raw, merr := os.ReadFile(filepath.Join(dir, "component.json")); merr == nil {
-			_ = json.Unmarshal(raw, &manifest)
-		}
-		source["manifest"] = motionRenderManifest(manifest)
-		if three, _ := manifest["three"].(bool); three {
-			source["threeCode"] = string(timelineThreeJS)
-		}
-		out[id] = source
-		return nil
-	})
+		})
+	}
 	return out
 }
 
@@ -101,15 +116,18 @@ func MotionManifestFor(baseDir, id string) (map[string]any, bool) {
 	if baseDir == "" || id == "" {
 		return nil, false
 	}
-	raw, err := os.ReadFile(filepath.Join(baseDir, "templates", filepath.FromSlash(id), "component.json"))
-	if err != nil {
-		return nil, false
+	for _, root := range motionTemplateRoots(baseDir) {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(id), "component.json"))
+		if err != nil {
+			continue
+		}
+		manifest := map[string]any{}
+		if err := json.Unmarshal(raw, &manifest); err != nil {
+			continue
+		}
+		return manifest, true
 	}
-	manifest := map[string]any{}
-	if err := json.Unmarshal(raw, &manifest); err != nil {
-		return nil, false
-	}
-	return manifest, true
+	return nil, false
 }
 
 // MotionComponentIDs lists the component ids available for a bundle, sorted.

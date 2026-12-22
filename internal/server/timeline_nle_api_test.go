@@ -238,3 +238,33 @@ func TestFormatTimelineContext(t *testing.T) {
 		t.Fatal("empty context should format to empty string")
 	}
 }
+
+func TestFormatTimelineContextProject(t *testing.T) {
+	playhead := 3.25
+	got := formatTimelineContext(&agentTimelineContext{
+		Path: "C:/series/ep01/index.tlml.html", Revision: 7, Playhead: &playhead,
+		Selection:     map[string]any{"type": "clip", "id": "c1", "trackId": "video-1"},
+		VivatProject:  &agentVivatProject{Root: "C:/series", Name: "我的短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
+		VivatTimeline: &agentVivatTimeline{ID: "ep01", Title: "第 1 集", Path: "C:/series/ep01/index.tlml.html", Revision: 7},
+		VivatTimelines: []agentVivatTimelineSummary{
+			{ID: "main", Title: "主版本", Revision: 5},
+			{ID: "ep01", Title: "第 1 集", Revision: 7},
+		},
+	})
+	for _, want := range []string{
+		"[Vivat project]", "root: C:/series", "manifest: vivat.project.json", "name: 我的短剧",
+		`active timeline: ep01 "第 1 集" (rev 7)`,
+		`timelines: main "主版本" (rev 5); ep01 "第 1 集" (rev 7)`,
+		"selected: clip c1 on track video-1", "playhead: 3.25s",
+		"Use vivat_project and vivat_timeline with these ids",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("project context missing %q:\n%s", want, got)
+		}
+	}
+	for _, unwanted := range []string{"host", "NOT ", "workspace project"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("project context should stay positive, contains %q:\n%s", unwanted, got)
+		}
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/exportjob"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -122,11 +123,29 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineText(map[string]any{"ok": true, "count": len(list), "components": list}, false)
 	}
 	if action == "create" || action == "new" || action == "init" {
+		if argString(args, "project") != "" || argString(args, "timeline") != "" {
+			return timelineText(map[string]any{"ok": false, "error": "action=create takes path; use vivat_project action=timeline_create with project + id to add a timeline to a project"}, true)
+		}
 		return timelineCreateMCP(args)
 	}
 	path := argString(args, "path")
+	projectRoot := argString(args, "project")
+	timelineID := argString(args, "timeline")
+	if path != "" && (projectRoot != "" || timelineID != "") {
+		return timelineText(map[string]any{"ok": false, "error": "give either path, or project + timeline (not both)"}, true)
+	}
+	if path == "" && (projectRoot != "" || timelineID != "") {
+		if projectRoot == "" || timelineID == "" {
+			return timelineText(map[string]any{"ok": false, "error": "project and timeline must be given together (project folder + timeline id)"}, true)
+		}
+		ref, rerr := project.ResolveTimeline(projectRoot, timelineID)
+		if rerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": rerr.Error()}, true)
+		}
+		path = ref.SourcePath
+	}
 	if path == "" {
-		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html)"}, true)
+		return timelineText(map[string]any{"ok": false, "error": "path is required (timeline directory or index.tlml.html), or project + timeline"}, true)
 	}
 	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || (action == "check" && argBool(args, "render"))
 	if action == "export" {

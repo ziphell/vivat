@@ -18,6 +18,8 @@ var extMime = map[string]string{
 	".bmp":  "image/bmp",
 	".svg":  "image/svg+xml",
 	".avif": "image/avif",
+	".heic": "image/heic",
+	".heif": "image/heic",
 	".mp4":  "video/mp4",
 	".m4v":  "video/mp4",
 	".mov":  "video/quicktime",

@@ -21,15 +21,16 @@ import (
 
 // Info describes an image file.
 type Info struct {
-	Ref       string `json:"ref"`
-	AssetID   string `json:"assetId,omitempty"`
-	Path      string `json:"path"`
-	Mime      string `json:"mime"`
-	Format    string `json:"format"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Bytes     int64  `json:"bytes"`
-	MediaType string `json:"mediaType"`
+	Ref         string `json:"ref"`
+	AssetID     string `json:"assetId,omitempty"`
+	Path        string `json:"path"`
+	Mime        string `json:"mime"`
+	Format      string `json:"format"`
+	Width       int    `json:"width"`
+	Height      int    `json:"height"`
+	Bytes       int64  `json:"bytes"`
+	MediaType   string `json:"mediaType"`
+	Orientation int    `json:"orientation,omitempty"`
 }
 
 // Options selects one image transform.
@@ -63,15 +64,22 @@ func Inspect(ref string) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	f, err := os.Open(local.Path)
-	if err != nil {
-		return Info{}, err
+	raw, rerr := os.ReadFile(local.Path)
+	if rerr != nil {
+		return Info{}, rerr
 	}
-	defer f.Close()
-	cfg, format, err := image.DecodeConfig(f)
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(raw))
 	if err != nil {
+		if looksLikeHEIF(raw, local.Mime) {
+			return Info{}, fmt.Errorf("HEIC/HEIF image %s is not supported by local image tools — convert it to JPEG or PNG first", local.Path)
+		}
 		return Info{}, fmt.Errorf("decode image %s: %w", local.Path, err)
 	}
+	orientation := 1
+	if format == "jpeg" {
+		orientation = jpegOrientation(raw)
+	}
+	w, h := orientedDimensions(cfg.Width, cfg.Height, orientation)
 	mime := local.Mime
 	if mime == "" || !strings.HasPrefix(mime, "image/") {
 		switch format {
@@ -85,7 +93,7 @@ func Inspect(ref string) (Info, error) {
 	}
 	return Info{
 		Ref: local.Ref, AssetID: local.AssetID, Path: local.Path, Mime: mime, Format: format,
-		Width: cfg.Width, Height: cfg.Height, Bytes: local.Size, MediaType: "image",
+		Width: w, Height: h, Bytes: local.Size, MediaType: "image", Orientation: orientation,
 	}, nil
 }
 
@@ -112,8 +120,12 @@ func Apply(ref string, opts Options) (*Result, error) {
 	}
 	src, srcFormat, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
+		if looksLikeHEIF(raw, local.Mime) {
+			return nil, fmt.Errorf("HEIC/HEIF image %s is not supported by local image tools — convert it to JPEG or PNG first", local.Path)
+		}
 		return nil, fmt.Errorf("decode image: %w", err)
 	}
+	src = orientImage(src, info.Orientation)
 	out := src
 	format := strings.ToLower(strings.TrimSpace(opts.Format))
 	if format == "jpg" {
@@ -196,6 +208,22 @@ func Apply(ref string, opts Options) (*Result, error) {
 		Op: op, Info: info, Asset: asset, Path: blob,
 		Width: bounds.Dx(), Height: bounds.Dy(),
 	}, nil
+}
+
+// looksLikeHEIF detects ISO-BMFF HEIC/HEIF brands from the ftyp box or MIME.
+func looksLikeHEIF(data []byte, mime string) bool {
+	lower := strings.ToLower(strings.TrimSpace(mime))
+	if lower == "image/heic" || lower == "image/heif" || lower == "image/heic-sequence" || lower == "image/heif-sequence" {
+		return true
+	}
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		brand := strings.ToLower(strings.TrimSpace(string(data[8:12])))
+		switch brand {
+		case "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "heif":
+			return true
+		}
+	}
+	return false
 }
 
 func fitMaxEdge(w, h, maxEdge int) (int, int) {

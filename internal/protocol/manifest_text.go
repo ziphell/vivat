@@ -240,7 +240,7 @@ func manifestTextMediaFormat(mediaType string) string {
 		return "gif"
 	case "image/webp":
 		return "webp"
-	case "audio/mpeg":
+	case "audio/mpeg", "audio/mp3":
 		return "mp3"
 	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return "wav"

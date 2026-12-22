@@ -28,7 +28,7 @@ func TestManifestRequestValuesSynthesizesAudioSlots(t *testing.T) {
 	if first["kind"] != "audio" || first["uri"] != "https://example.test/ref.mp3" {
 		t.Fatalf("audio slot 0 = %#v", first)
 	}
-	if second["kind"] != "audio" || second["uri"] != "data:audio/mpeg;base64,AAAA" {
+	if second["kind"] != "audio" || second["uri"] != "data:audio/mp3;base64,AAAA" {
 		t.Fatalf("audio slot 1 = %#v", second)
 	}
 	if voice["kind"] != "voice" || voice["uri"] != "speaker://zh_female_x" {
@@ -66,5 +66,32 @@ func TestManifestRequestValuesSynthesizesAudioSlots(t *testing.T) {
 	})
 	if _, exists := values["extra"].(map[string]any)["audioSlots"]; exists {
 		t.Fatalf("unexpected audioSlots: %#v", values["extra"])
+	}
+}
+
+func TestManifestMediaValuesUsesAudioMp3DataURLHeader(t *testing.T) {
+	values := manifestMediaValues([]MediaReference{
+		{Kind: "audio", MIMEType: "audio/mpeg", DataURL: "data:audio/mpeg;base64,AAAA", Order: 0},
+		{Kind: "audio", MIMEType: "audio/mpeg", URL: "https://example.test/a.mp3", Order: 1},
+		{Kind: "audio", MIMEType: "audio/wav", DataURL: "data:audio/wav;base64,AAAA", Order: 2},
+	})
+	first := values[0].(map[string]any)
+	if first["value"] != "data:audio/mp3;base64,AAAA" || first["dataUrl"] != "data:audio/mp3;base64,AAAA" {
+		t.Fatalf("mp3 data URL not rewritten: %#v", first)
+	}
+	if first["url"] != "" || first["mimeType"] != "audio/mpeg" {
+		t.Fatalf("mp3 fields = %#v", first)
+	}
+	source := first["source"].(map[string]any)
+	if source["value"] != "data:audio/mp3;base64,AAAA" {
+		t.Fatalf("mp3 source = %#v", source)
+	}
+	second := values[1].(map[string]any)
+	if second["value"] != "https://example.test/a.mp3" {
+		t.Fatalf("url ref changed: %#v", second)
+	}
+	third := values[2].(map[string]any)
+	if third["value"] != "data:audio/wav;base64,AAAA" {
+		t.Fatalf("wav ref changed: %#v", third)
 	}
 }

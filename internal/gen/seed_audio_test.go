@@ -117,7 +117,7 @@ func TestSeedAudioGenerate(t *testing.T) {
 	}
 	refPart, _ := content[2].(map[string]any)
 	refURL, _ := refPart["audio_url"].(map[string]any)
-	if refPart["role"] != "reference_audio" || !strings.HasPrefix(refURL["url"].(string), "data:audio/mpeg;base64,") {
+	if refPart["role"] != "reference_audio" || !strings.HasPrefix(refURL["url"].(string), "data:audio/mp3;base64,") {
 		t.Fatalf("content[2] = %v", refPart)
 	}
 }
@@ -202,7 +202,7 @@ func TestSeedAudioSeparate(t *testing.T) {
 	}
 	part, _ := content[1].(map[string]any)
 	au, _ := part["audio_url"].(map[string]any)
-	if part["type"] != "audio_url" || part["role"] != "separate_audio" || !strings.HasPrefix(au["url"].(string), "data:audio/mpeg;base64,") {
+	if part["type"] != "audio_url" || part["role"] != "separate_audio" || !strings.HasPrefix(au["url"].(string), "data:audio/mp3;base64,") {
 		t.Fatalf("content[1] = %v", part)
 	}
 	ac, _ := body["audio_config"].(map[string]any)

@@ -805,8 +805,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 		}
 	}
-	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
-	out := &Result{Status: outcome.Status, Job: job, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
+	out := &Result{Status: outcome.Status, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning
@@ -814,6 +813,8 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	if out.Text == "" {
 		out.Text = transcriptText
 	}
+	// Persist the result payload in the same job save that marks the job
+	// succeeded, so a waiter never observes succeeded with an empty Result.
 	if data, merr := json.Marshal(map[string]any{
 		"status":        out.Status,
 		"text":          out.Text,
@@ -822,8 +823,9 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		"usage":         out.Usage,
 	}); merr == nil {
 		job.Result = data
-		_ = jobStore.Save(*job)
 	}
+	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
+	out.Job = job
 	return out, nil
 }
 

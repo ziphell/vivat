@@ -365,7 +365,7 @@ func manifestRequestExtra(request GenerationRequest) map[string]any {
 	}
 	var slots []any
 	for _, audio := range request.Audios {
-		value := defaultValue(audio.URL, audio.DataURL)
+		value := manifestDataURL(defaultValue(audio.URL, audio.DataURL))
 		if value == "" {
 			continue
 		}
@@ -425,7 +425,8 @@ func manifestMediaValues(values []MediaReference) []any {
 		if order == 0 && index > 0 {
 			order = index
 		}
-		resolved := defaultValue(value.URL, value.DataURL)
+		dataURLValue := manifestDataURL(value.DataURL)
+		resolved := defaultValue(value.URL, dataURLValue)
 		uploadID := ""
 		if value.Metadata != nil {
 			uploadID = manifestString(value.Metadata[MediaUploadIDKey])
@@ -434,7 +435,7 @@ func manifestMediaValues(values []MediaReference) []any {
 			"uploadId": uploadID,
 			"id":       value.ID,
 			"url":      value.URL,
-			"dataUrl":  value.DataURL,
+			"dataUrl":  dataURLValue,
 			"value":    resolved,
 			"kind":     value.Kind,
 			"role":     value.Role,
@@ -452,6 +453,17 @@ func manifestMediaValues(values []MediaReference) []any {
 		})
 	}
 	return result
+}
+
+// manifestDataURL rewrites MP3 data-URI headers to audio/mp3. Media keeps
+// the IANA type audio/mpeg internally, but Ark/MaaS-style gateways reject
+// data:audio/mpeg;... with HTTP 400 while accepting data:audio/mp3;... .
+func manifestDataURL(value string) string {
+	const oldPrefix = "data:audio/mpeg;"
+	if len(value) >= len(oldPrefix) && strings.EqualFold(value[:len(oldPrefix)], oldPrefix) {
+		return "data:audio/mp3;" + value[len(oldPrefix):]
+	}
+	return value
 }
 
 // MediaUploadIDKey 是宿主执行上传步骤后写入 MediaReference.Metadata 的上游素材 ID 键，

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- MP3 data URI 头兼容：manifest 请求投影（`request.audios` 的 `value`/`dataUrl`/`source.value` 以及自动合成的 `extra.audioSlots[].uri`）把 `data:audio/mpeg;...` 统一改写为 `data:audio/mp3;...`——Ark/MaaS 网关对 `audio/mpeg` data URI 返回 400、`audio/mp3` 通过（`audio/wav` 不变）；内部资产 MIME 仍保持 IANA `audio/mpeg`，原生文本/响应路径不受影响；`manifestTextMediaFormat` 兼容 `audio/mp3`。
+- 生成任务完成时把状态 succeeded 与 result 负载合并为同一次 job 落盘（之前分两次保存，等待者偶发看到 succeeded 但 result 为空，对应 `TestGenDefaultTaskizedWithHelper` 的 flaky）。
 - `vivat gen --extra` 支持点号路径嵌套：`--extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=<url>` 自动建/合并嵌套对象（JSON 对象值与点号子键可混用；空路径段或覆盖非对象值报错），MCP `extra` 本就接受嵌套对象。
 - MaaS 插件 `audioSlots` 兼容：manifest 请求投影在未显式提供 `extra.audioSlots` 时自动合成——`request.audios`（`--audio-ref`）→ `[{"kind":"audio","uri":<url|dataUrl>}]`，`extra.audioVoice` → `{"kind":"voice","uri":"speaker://<id>"}` 追加在后；显式 `audioSlots` 优先。`maas-seed-audio-1-5` 等按影策宿主口径写的插件因此可直接用 `--audio-ref` / `--extra audioVoice=`（分轨/翻配仍用 `--extra audioOperation=separate` / `--extra dubbing.targetLanguage=en`）。
 - skill/toolbox 文档补充 maas-seed-audio-1-5 用法与翻配视频需公网 URL（`vivat config set providers.<id>.transport.video url` + OSS；音频/图片参考保持 inline）。

@@ -18,6 +18,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/trace"
 	"github.com/vivat-ai/vivat/internal/uploadcache"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -35,7 +36,13 @@ type Provider struct {
 // Host performs protocol HTTP exchanges.
 type Host struct {
 	Client *http.Client
+	// Trace, when set, records redacted request/response summaries for every
+	// upstream HTTP exchange (VIVAT_TRACE=1).
+	Trace *trace.Logger
 }
+
+// SetTrace attaches an HTTP trace logger to the host.
+func (h *Host) SetTrace(logger *trace.Logger) { h.Trace = logger }
 
 // New returns a Host with a plain HTTP client. vivat is local-first: the user
 // configures the provider endpoints, so localhost and private networks are
@@ -119,18 +126,72 @@ func (h *Host) do(ctx context.Context, p Provider, spec protocol.RequestSpec) ([
 	if req.Header.Get("User-Agent") == "" {
 		req.Header.Set("User-Agent", "vivat/"+version.Version)
 	}
+
+	var traceRecord map[string]any
+	traceStart := time.Now()
+	if h.Trace != nil {
+		traceRecord = map[string]any{
+			"method":         method,
+			"url":            trace.MaskURL(requestURLValue),
+			"requestHeaders": trace.RedactHeaders(req.Header),
+		}
+		if len(spec.Files) > 0 {
+			files := make([]any, 0, len(spec.Files))
+			for _, file := range spec.Files {
+				files = append(files, map[string]any{
+					"field":     file.Name,
+					"filename":  file.Filename,
+					"mimeType":  file.MIMEType,
+					"reference": trace.SummarizeValue(map[string]any{"url": file.Reference.URL, "dataUrl": file.Reference.DataURL, "mimeType": file.Reference.MIMEType, "name": file.Reference.Name}, 0),
+				})
+			}
+			traceRecord["requestFiles"] = files
+		}
+		if spec.Body != nil {
+			traceRecord["requestBody"] = trace.SummarizeValue(spec.Body, 0)
+		}
+	}
+	emitTrace := func(status int, header http.Header, respType string, body []byte, err error) {
+		if traceRecord == nil || h.Trace == nil {
+			return
+		}
+		if status > 0 {
+			traceRecord["status"] = status
+		}
+		if header != nil {
+			traceRecord["responseHeaders"] = trace.RedactHeaders(header)
+		}
+		if respType != "" {
+			traceRecord["responseContentType"] = respType
+		}
+		if body != nil {
+			traceRecord["responseBody"] = trace.SummarizeBody(body, respType)
+		}
+		if err != nil {
+			traceRecord["error"] = err.Error()
+		}
+		traceRecord["durationMs"] = time.Since(traceStart).Milliseconds()
+		h.Trace.Event("http", traceRecord)
+	}
 	resp, err := h.Client.Do(req)
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("upstream request failed: %w", err)
+		wrapped := fmt.Errorf("upstream request failed: %w", err)
+		emitTrace(0, nil, "", nil, wrapped)
+		return nil, nil, "", wrapped
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, nil, "", fmt.Errorf("read upstream response: %w", err)
+		wrapped := fmt.Errorf("read upstream response: %w", err)
+		emitTrace(resp.StatusCode, resp.Header, resp.Header.Get("Content-Type"), nil, wrapped)
+		return nil, nil, "", wrapped
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, resp.Header, resp.Header.Get("Content-Type"), &HTTPError{StatusCode: resp.StatusCode, Message: extractErrorMessage(data)}
+		httpErr := &HTTPError{StatusCode: resp.StatusCode, Message: extractErrorMessage(data)}
+		emitTrace(resp.StatusCode, resp.Header, resp.Header.Get("Content-Type"), data, nil)
+		return nil, resp.Header, resp.Header.Get("Content-Type"), httpErr
 	}
+	emitTrace(resp.StatusCode, resp.Header, resp.Header.Get("Content-Type"), data, nil)
 	return data, resp.Header, resp.Header.Get("Content-Type"), nil
 }
 

@@ -25,6 +25,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
+	"github.com/vivat-ai/vivat/internal/trace"
 )
 
 // DefaultTimeout is the minimum default timeout for a generation request
@@ -433,6 +434,12 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	}
 	gr := buildGenerationRequest(req, adapter, baseURL)
 	h := host.New()
+	if trace.Enabled() && !req.DryRun && job.ID != "" {
+		if tl, terr := trace.New(trace.Path(home, job.ID)); terr == nil {
+			h.SetTrace(tl)
+			defer tl.Close()
+		}
+	}
 
 	// Decide how reference media reaches the provider, per media kind.
 	//
@@ -1006,6 +1013,12 @@ func Resume(ctx context.Context, cfg *config.Config, jobID string, opts ResumeOp
 		_ = jobStore.Save(job)
 	}
 	h := host.New()
+	if trace.Enabled() && job.ID != "" {
+		if tl, terr := trace.Append(trace.Path(home, job.ID)); terr == nil {
+			h.SetTrace(tl)
+			defer tl.Close()
+		}
+	}
 	outcome, err := h.Resume(ctx, provider, adapter, request, job.RemoteTaskID, job.ResultID, host.Options{
 		PollInterval: opts.PollInterval, Timeout: opts.Timeout, Progress: progress, OnTaskID: onTaskID,
 	})

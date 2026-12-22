@@ -26,6 +26,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/trace"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
 
@@ -320,9 +321,13 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		if status == "" {
 			status = jobs.StatusRunning
 		}
-		return jsonPayload("vivat.mcp-generate@1", map[string]any{
+		payload := map[string]any{
 			"ok": true, "background": true, "status": status, "job": placeholder, "log": logPath,
-		}), false
+		}
+		if trace.Enabled() {
+			payload["trace"] = trace.Path(config.Home(), jobID)
+		}
+		return jsonPayload("vivat.mcp-generate@1", payload), false
 	}
 
 	// Default: every generation is a task executed by the detached helper; the
@@ -467,7 +472,24 @@ func generateResultFields(result *gen.Result) map[string]any {
 	if result.Replayed {
 		fields["replayed"] = true
 	}
+	if result.Job != nil {
+		if tp := mcpTracePath(result.Job.ID); tp != "" {
+			fields["trace"] = tp
+		}
+	}
 	return fields
+}
+
+// mcpTracePath returns the trace JSONL path when a non-empty trace exists.
+func mcpTracePath(jobID string) string {
+	if strings.TrimSpace(jobID) == "" {
+		return ""
+	}
+	p := trace.Path(config.Home(), jobID)
+	if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Size() > 0 {
+		return p
+	}
+	return ""
 }
 
 func handleTask(ctx context.Context, args map[string]any) (string, bool) {

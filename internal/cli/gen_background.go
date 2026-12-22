@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/trace"
 )
 
 // runGenAndPrint executes a generation request in-process and prints its result.
@@ -88,6 +89,10 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 		}
 	}
 	paths := assetPathsFor(result.Assets)
+	tracePath := ""
+	if result.Job != nil {
+		tracePath = traceFileFor(result.Job.ID)
+	}
 	if asJSON {
 		payload := map[string]any{
 			"status": string(result.Status),
@@ -96,6 +101,9 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 		}
 		if len(paths) > 0 {
 			payload["assetPaths"] = paths
+		}
+		if tracePath != "" {
+			payload["trace"] = tracePath
 		}
 		if result.Replayed {
 			payload["replayed"] = true
@@ -137,6 +145,9 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 	}
 	if srtOut != "" {
 		fmt.Fprintf(e.out, "srt: %s\n", srtOut)
+	}
+	if tracePath != "" {
+		fmt.Fprintf(e.out, "trace: %s\n", tracePath)
 	}
 	if len(result.Assets) > 0 && len(paths) == 0 {
 		fmt.Fprintf(e.out, "next: vivat asset get %s --out <file>\n", result.Assets[0].ID)
@@ -353,15 +364,26 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		_ = store.Save(placeholder)
 	}
 	if background {
+		bgTrace := ""
+		if trace.Enabled() {
+			bgTrace = trace.Path(config.Home(), jobID)
+		}
 		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{
+			payload := map[string]any{
 				"ok": true, "background": true, "status": jobs.StatusRunning,
 				"job": placeholder, "log": logPath,
-			})
+			}
+			if bgTrace != "" {
+				payload["trace"] = bgTrace
+			}
+			_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "job %s: running (background) — %s/%s\n", jobID, req.ProviderID, req.Model)
 		fmt.Fprintf(e.out, "  log:  %s\n", logPath)
+		if bgTrace != "" {
+			fmt.Fprintf(e.out, "  trace: %s\n", bgTrace)
+		}
 		fmt.Fprintf(e.out, "  show: vivat task show %s\n  wait: vivat task wait %s\n", jobID, jobID)
 		return ExitOK
 	}
@@ -416,6 +438,18 @@ func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReserv
 	return waitGenJob(e, job.ID, *job, asJSON, srtOut, req.Timeout, true)
 }
 
+// traceFileFor returns the trace JSONL path when a non-empty trace exists.
+func traceFileFor(jobID string) string {
+	if strings.TrimSpace(jobID) == "" {
+		return ""
+	}
+	p := trace.Path(config.Home(), jobID)
+	if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Size() > 0 {
+		return p
+	}
+	return ""
+}
+
 // waitGenJob polls a job record until it reaches a terminal state and prints
 // the result. replayed marks results served from the idempotency ledger.
 func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut string, timeout time.Duration, replayed bool) int {
@@ -462,18 +496,32 @@ func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut 
 				msg += " (helper exited before finishing; `vivat task resume " + job.ID + "` continues polling when a remote task was recorded)"
 			}
 			if asJSON {
-				_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": msg, "job": job})
+				payload := map[string]any{"error": msg, "job": job}
+				if tp := traceFileFor(job.ID); tp != "" {
+					payload["trace"] = tp
+				}
+				_ = writeJSON(e.out, "vivat.cli-error@1", payload)
 			} else {
 				fmt.Fprintln(e.err, "error:", msg)
+				if tp := traceFileFor(job.ID); tp != "" {
+					fmt.Fprintln(e.err, "trace:", tp)
+				}
 			}
 			return ExitError
 		}
 		if !time.Now().Before(deadline) {
 			msg := fmt.Sprintf("job %s is still %s after %s — it was not cancelled; the helper keeps running (`vivat task show %s`)", job.ID, job.Status, (effectiveTimeout + 2*time.Minute).String(), job.ID)
 			if asJSON {
-				_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{"ok": false, "timedOut": true, "status": job.Status, "job": job, "error": msg})
+				payload := map[string]any{"ok": false, "timedOut": true, "status": job.Status, "job": job, "error": msg}
+				if tp := traceFileFor(job.ID); tp != "" {
+					payload["trace"] = tp
+				}
+				_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
 			} else {
 				fmt.Fprintln(e.err, msg)
+				if tp := traceFileFor(job.ID); tp != "" {
+					fmt.Fprintln(e.err, "trace:", tp)
+				}
 			}
 			return ExitTimeout
 		}

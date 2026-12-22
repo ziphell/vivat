@@ -343,6 +343,7 @@ Notes: session entries record per-step token usage («vivat session show» print
 Tool policy classes: read/local run automatically, write/spend require confirmation («--yes» in
 non-interactive runs; the WebUI pauses the run and shows an approve-once / always-for-this-run /
 reject card). No external MCP client or shell tool is available to the built-in agent.
+Debug upstream exchanges with «vivat gen ... --trace» or «VIVAT_TRACE=1»: each HTTP call is appended to «$VIVAT_HOME/traces/<job>.jsonl» as redacted JSONL (Authorization/API-key headers and credential fields replaced, data URLs/base64/binary truncated, status/duration/response summary kept); the gen result prints «trace: <path>» (JSON field «trace»).
 «vivat agent --help» lists all flags (multi-line prompts: pipe on stdin or end a REPL line with «\»).
 
 ## Progressive disclosure

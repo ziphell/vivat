@@ -80,6 +80,7 @@ func cmdGen(e *env, args []string) int {
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m, minimum 30m is recommended), e.g. 45m")
 	maxCost := fs.Float64("max-cost", 0, "refuse to run if the pre-execution cost quote exceeds this amount (pack currency, e.g. CNY 元); requires a complete quote from an installed price pack")
+	traceFlag := fs.Bool("trace", false, "write redacted raw upstream request/response trace JSONL to $VIVAT_HOME/traces/<job>.jsonl (same as VIVAT_TRACE=1)")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs []string
 	var videoRefs, audioRefs, srtRefs, opts, extras stringList
@@ -105,6 +106,9 @@ func cmdGen(e *env, args []string) int {
 	if len(fs.Args()) > 0 {
 		fmt.Fprintf(e.err, "unexpected positional arguments: %s\n", strings.Join(fs.Args(), " "))
 		return ExitUsage
+	}
+	if *traceFlag {
+		_ = os.Setenv("VIVAT_TRACE", "1")
 	}
 	if *background && *dryRun {
 		fmt.Fprintln(e.err, "--dry-run cannot be combined with --background")

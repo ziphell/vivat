@@ -1,3 +1,6 @@
+## Unreleased
+
+- 上游请求/响应 trace：`vivat gen ... --trace` 或环境变量 `VIVAT_TRACE=1`（MCP/Agent 服务进程设置即可）会把每次第三方 HTTP 调用写成脱敏 JSONL 到 `$VIVAT_HOME/traces/<job>.jsonl`：包含 method/URL（敏感 query 掩码）、请求头（Authorization/API key/cookie 等替换为 `<redacted>`）、请求体与 multipart 文件摘要（data URL/base64 截断）、HTTP 状态/耗时/响应头/响应体（JSON 解析并截断长字符串与二进制，usage token 计数保留）、错误信息；CLI 结果/后台/错误输出与 MCP 结果返回 `trace` 路径，`vivat task resume` 会续写同一 trace 文件。
 ## 0.1.5 (2026-12-22)
 
 - 内置 Seedream 5.5 协议（`volcengine-ark-image` / `tokendance-ark-image`）的 `size` 映射现在按 `--resolution` 选择 1K/1.5K/2K 像素表（各比例对应官方档位像素，如 3:4 → 1k `864x1152` / 1.5k `1344x1792` / 2k `1776x2368`）；仅当未传 resolution 时默认 2K；显式像素 `1024x1024` 仍然原样透传；空/auto 比例输出档位字符串（`1k`/`1.5k`/`2k`）。

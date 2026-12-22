@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -132,5 +133,27 @@ func TestManifestGenerateAudioTriState(t *testing.T) {
 				t.Fatalf("explicit true coalesce = %v, want true", coalesced)
 			}
 		}
+	}
+}
+
+func TestManifestPathRejectsEmptySegment(t *testing.T) {
+	manifest := []byte(`{
+		"apiVersion":"yingce.plugin/v1","id":"path-test","version":"1.0.0","name":"Path Test","author":"Test","documentation":"# T",
+		"contributes":{"providers":[{
+			"id":"path-test","label":"Path Test","capabilities":["audio"],"scopes":["user.custom-channel"],
+			"create":{"method":"POST","path":"/v1/things/{{voice}}/streaming","pathTemplate":{"$concat":["/v1/things/",{"$ref":"request.extra.voice"},"/streaming"]},"contentType":"application/json","body":{}},
+			"response":{"status":"succeeded"}
+		}]}
+	}`)
+	adapter, err := LoadManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Capability: CapabilityAudio}}); err == nil || !strings.Contains(err.Error(), "empty path segment") {
+		t.Fatalf("missing path param err = %v", err)
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Capability: CapabilityAudio, Extra: map[string]any{"voice": "v-1"}}})
+	if err != nil || spec.Path != "/v1/things/v-1/streaming" {
+		t.Fatalf("with path param = %q, %v", spec.Path, err)
 	}
 }

@@ -59,6 +59,9 @@ func buildManifestOperationWithEnv(operation ManifestOperation, auth ManifestAut
 	escapedModel := strings.ReplaceAll(url.PathEscape(request.Model), "%2F", "/")
 	path = strings.ReplaceAll(path, "{{model}}", escapedModel)
 	path = interpolateManifestString(path, env)
+	if strings.Contains(path, "//") {
+		return RequestSpec{}, fmt.Errorf("evaluated request path %q contains an empty path segment — a required path parameter (for example voice_id) is empty; pass it explicitly (e.g. --extra audioVoice=<id>)", path)
+	}
 	if !isRelativePath(path) {
 		return RequestSpec{}, fmt.Errorf("evaluated request path must be relative: %q", path)
 	}

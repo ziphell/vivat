@@ -1,5 +1,11 @@
 ## Unreleased
 
+- 用户反馈修复：
+  - `gen` 结果直接给出本地文件路径：CLI 文本输出每个资产后附绝对路径，`--json` 与 MCP `vivat_generate` 结果新增 `assetPaths: {assetId: path}`（不再必须再跑 `asset get`）。
+  - `gen` 同步等待时在 stderr 打印 job 阶段变化（`[job_x] submitted` / 队列阶段等，非 `--json` 模式），不再长时间无输出。
+  - manifest 请求路径出现空段（如 `text-to-speech//streaming`，voice_id 为空）时提前报错并提示补参数（如 `--extra audioVoice=<id>`），不再发出后拿到误导性 404。
+  - `timeline state` 的 `capabilities.ops` 列表补齐实际支持的全部操作（set_keyframes/mask/effect/fade/ducking/add_subtitles/auto_edit/detach_audio 等）；`vivat timeline --help` 不再报 unknown subcommand。
+  - `vivat status` 的 `browser` 字段改用与 `doctor` 相同的浏览器探测（返回实际路径/source/version，而非固定 `not-installed`），文本输出也显示 browser 行。
 - `GenerateAudio` 改为三态（`*bool`）：CLI `--generate-audio` / `--generate-audio=false` / `--no-generate-audio`，MCP `generate_audio` 缺省即 nil；未传时 manifest 模板里的 `request.generateAudio` 为 nil，`{"$ref":"request.generateAudio"}` 字段会被自动省略（交给协议/上游默认，如 Seedance 默认有声），显式 `false` 才发送 `false`；本地幂等摘要区分未设置/false/true；内置适配器（newapi-channel-2、volcengine-ark-video、gemini-veo）同步为仅在设置时发送字段。
 - SeedAudio TV2A/TAV2A 参考视频预静音：新增 CLI `--mute-video-ref` / MCP `mute_video_refs`（或 `--extra muteVideoRefs=true`）——请求前用 MediaBunny remux 无损去掉参考视频的全部音频轨，避免 SeedAudio 1.5 复现原视频里的说话（提示词压不住）；支持本地/`asset:` 等内联视频（URL 视频提示先用 `vivat recording mute` 本地处理），dry-run 不改动视频，标志不会泄漏到 provider `extra`；也可手动 `vivat recording mute ref.mp4 --out muted.mp4` 后传 `--video-ref muted.mp4`。
 

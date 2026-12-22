@@ -46,6 +46,9 @@ func cmdTimeline(e *env, args []string) int {
 		return ExitUsage
 	}
 	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Fprintln(e.out, timelineUsage)
+		return ExitOK
 	case "create", "new", "init":
 		return timelineCreate(e, args[1:])
 	case "state":
@@ -221,7 +224,7 @@ func timelineState(e *env, args []string) int {
 func timelineCapabilities() []string {
 	return []string{
 		"create", "state", "apply", "snapshot", "storyboard", "export",
-		"ops:add_track,remove_track,move_track,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,set_transform,set_opacity,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,set_settings",
+		"ops:add_track,remove_track,move_track,set_track,set_track_audio,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,cut_at,ripple_delete,close_gap,remove_gaps,freeze_frame,set_transform,set_opacity,set_crop,set_blend_mode,set_effect,set_keyframes,clear_keyframes,set_mask,clear_mask,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,move_overlay,set_overlay_frame,set_overlay_animation,set_clip_animation,set_audio,set_fade,set_automation,clear_ducking,set_audio_effect,add_subtitles,clear_subtitles,shift_subtitles,replace_subtitle_text,dedupe_subtitles,style_subtitles,add_clip_take,set_clip_take,remove_clip_take,set_generation,add_clip_marker,update_clip_marker,remove_clip_marker,add_marker,rename_marker,remove_marker,rename,set_settings,cut_on_beats,apply_ducking,auto_edit,detach_audio",
 	}
 }
 

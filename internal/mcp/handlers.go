@@ -409,6 +409,28 @@ func waitForGenerateJobMCP(ctx context.Context, store *jobs.Store, jobID string,
 	}
 }
 
+func mcpAssetPaths(list []assets.Asset) map[string]string {
+	store := assets.NewStore(config.Home())
+	out := make(map[string]string, len(list))
+	for _, a := range list {
+		if a.ID == "" {
+			continue
+		}
+		p, err := store.BlobPath(a.ID)
+		if err != nil || p == "" {
+			continue
+		}
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			p = abs
+		}
+		out[a.ID] = p
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func generateResultFields(result *gen.Result) map[string]any {
 	fields := map[string]any{}
 	if result == nil {
@@ -423,6 +445,9 @@ func generateResultFields(result *gen.Result) map[string]any {
 	}
 	if len(result.Assets) > 0 {
 		fields["assets"] = result.Assets
+		if paths := mcpAssetPaths(result.Assets); len(paths) > 0 {
+			fields["assetPaths"] = paths
+		}
 	}
 	if result.Status != "" {
 		fields["status"] = string(result.Status)

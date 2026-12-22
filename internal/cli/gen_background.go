@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
@@ -85,11 +87,15 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 			return ExitError
 		}
 	}
+	paths := assetPathsFor(result.Assets)
 	if asJSON {
 		payload := map[string]any{
 			"status": string(result.Status),
 			"job":    result.Job,
 			"assets": result.Assets,
+		}
+		if len(paths) > 0 {
+			payload["assetPaths"] = paths
 		}
 		if result.Replayed {
 			payload["replayed"] = true
@@ -123,15 +129,46 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 		}
 	}
 	for _, a := range result.Assets {
-		fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+		if p := paths[a.ID]; p != "" {
+			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s\n", a.ID, a.MediaType, a.Mime, a.Size, p)
+		} else {
+			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+		}
 	}
 	if srtOut != "" {
 		fmt.Fprintf(e.out, "srt: %s\n", srtOut)
 	}
-	if len(result.Assets) > 0 {
+	if len(result.Assets) > 0 && len(paths) == 0 {
 		fmt.Fprintf(e.out, "next: vivat asset get %s --out <file>\n", result.Assets[0].ID)
 	}
 	return ExitOK
+}
+
+// assetPathsFor maps stored asset ids to their local blob paths so callers do
+// not need a separate `vivat asset get` step to find the generated file.
+func assetPathsFor(list []assets.Asset) map[string]string {
+	if len(list) == 0 {
+		return nil
+	}
+	store := assets.NewStore(config.Home())
+	out := make(map[string]string, len(list))
+	for _, a := range list {
+		if a.ID == "" {
+			continue
+		}
+		p, err := store.BlobPath(a.ID)
+		if err != nil || p == "" {
+			continue
+		}
+		if abs, aerr := filepath.Abs(p); aerr == nil {
+			p = abs
+		}
+		out[a.ID] = p
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // runGenFromRequestFile is the helper-process path: it reads the JSON spec
@@ -388,6 +425,7 @@ func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut 
 		effectiveTimeout = gen.DefaultTimeout
 	}
 	deadline := time.Now().Add(effectiveTimeout + 2*time.Minute)
+	lastStage := ""
 	for {
 		job, lerr := store.Load(jobID)
 		if lerr != nil {
@@ -397,6 +435,10 @@ func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut 
 				fmt.Fprintln(e.err, lerr)
 			}
 			return ExitError
+		}
+		if !asJSON && job.Stage != "" && job.Stage != lastStage {
+			lastStage = job.Stage
+			fmt.Fprintf(e.err, "[%s] %s\n", job.ID, job.Stage)
 		}
 		switch job.Status {
 		case jobs.StatusSucceeded:

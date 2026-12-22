@@ -136,11 +136,11 @@ export default function NlePage() {
     pendingBoxRef.current = { id, box };
   }, []);
 
-  const handleOverlayBoxEnd = useCallback(() => {
+  const handleOverlayBoxEnd = useCallback(async (): Promise<boolean> => {
     const pending = pendingBoxRef.current;
     pendingBoxRef.current = null;
-    if (!pending) return;
-    void apply(
+    if (!pending) return true;
+    return apply(
       [{
         op: 'update_overlay',
         id: pending.id,
@@ -307,19 +307,23 @@ export default function NlePage() {
         </div>
       </div>
 
-      {error && <div className="nle-banner err">{error}</div>}
-      {notice && (
-        <div className="nle-banner info">
-          <span>{notice}</span>
-          <button type="button" className="sm ghost" onClick={clearNotice}>✕</button>
-        </div>
-      )}
-      {engine.fontWarning && <div className="nle-banner warn">字体：{engine.fontWarning}</div>}
-      {engine.renderError && <div className="nle-banner err">预览：{engine.renderError}</div>}
-      {engine.warnings.length > 0 && (
-        <div className="nle-banner warn nle-warnings">
-          <span>{engine.warnings.join('；')}</span>
-          <button type="button" className="sm ghost" onClick={engine.dismissWarnings}>✕</button>
+      {(error || notice || engine.fontWarning || engine.renderError || engine.warnings.length > 0) && (
+        <div className="nle-banners">
+          {error && <div className="nle-banner err">{error}</div>}
+          {notice && (
+            <div className="nle-banner info">
+              <span>{notice}</span>
+              <button type="button" className="sm ghost" onClick={clearNotice}>✕</button>
+            </div>
+          )}
+          {engine.fontWarning && <div className="nle-banner warn">字体：{engine.fontWarning}</div>}
+          {engine.renderError && <div className="nle-banner err">预览：{engine.renderError}</div>}
+          {engine.warnings.length > 0 && (
+            <div className="nle-banner warn nle-warnings">
+              <span>{engine.warnings.join('；')}</span>
+              <button type="button" className="sm ghost" onClick={engine.dismissWarnings}>✕</button>
+            </div>
+          )}
         </div>
       )}
       {checkOpen && checkResult && (
@@ -424,6 +428,7 @@ export default function NlePage() {
                   onSeek={engine.seek}
                   onApply={apply}
                   disabled={busy}
+                  playing={playing}
                 />
               ) : (
                 <div className="card nle-timeline-empty muted">

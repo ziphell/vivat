@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 )
 
@@ -686,6 +687,34 @@ func opMoveClip(doc *Document, op Op) error {
 	}
 	if at < 0 {
 		return errors.New("at must be >= 0")
+	}
+	if rawTrack, ok := op["trackId"]; ok {
+		trackID, _ := rawTrack.(string)
+		trackID = strings.TrimSpace(trackID)
+		if trackID != "" {
+			dest, err := trackIndexByID(doc, trackID)
+			if err != nil {
+				return err
+			}
+			if dest != ti {
+				source := &doc.Tracks[ti]
+				if destKind := doc.Tracks[dest].Kind; destKind == "caption" || destKind == "text" || destKind == "graphics" {
+					return fmt.Errorf("track %s (%s) cannot hold clips", trackID, destKind)
+				}
+				if doc.Tracks[dest].Kind != source.Kind {
+					return fmt.Errorf("clip %s cannot move from a %s track to a %s track", id, source.Kind, doc.Tracks[dest].Kind)
+				}
+				clip := source.Clips[ci]
+				clip.At = at
+				source.Clips = append(source.Clips[:ci], source.Clips[ci+1:]...)
+				destTrack := &doc.Tracks[dest]
+				destTrack.Clips = append(destTrack.Clips, clip)
+				sort.SliceStable(destTrack.Clips, func(i, j int) bool {
+					return destTrack.Clips[i].At < destTrack.Clips[j].At
+				})
+				return nil
+			}
+		}
 	}
 	doc.Tracks[ti].Clips[ci].At = at
 	return nil

@@ -57,7 +57,7 @@ export interface PreviewStageProps {
   fontFamilyOf?: (family: string | undefined) => string
   /** A box being dragged on the picture: published live, committed when the gesture ends. */
   onOverlayBox?: (id: string, box: OverlayBox) => void
-  onOverlayBoxEnd?: () => void
+  onOverlayBoxEnd?: () => void | boolean | Promise<boolean>
   /** Escape during a picture drag: revert the live preview to where the gesture began. */
   onOverlayDragCancel?: () => void
   /** Composition guides over the picture (thirds, safe frames). Preview only, never exported. */
@@ -172,6 +172,8 @@ export function PreviewStage({
   const [cursor, setCursor] = React.useState('default')
   /** Lines the box being dragged has snapped to, painted until the pointer is released. */
   const [guides, setGuides] = React.useState<SnapGuides>(NO_GUIDES)
+  /** Optimistic boxes while a drag is in flight, so the picture moves with the pointer. */
+  const [liveBoxes, setLiveBoxes] = React.useState<Record<string, OverlayBox>>({})
   /** Last reported paint failure, so a steady stream of good frames does not re-report null. */
   const renderErrorRef = React.useRef<string | null>(null)
 
@@ -208,11 +210,23 @@ export function PreviewStage({
     drawRef.current = async () => {
       pool.setPlaying(playing)
       try {
+        const paintedOverlays = Object.keys(liveBoxes).length > 0
+          ? overlays.map((overlay) => {
+              const box = liveBoxes[overlay.id]
+              return box ? { ...overlay, box } : overlay
+            })
+          : overlays
+        const paintedItems = Object.keys(liveBoxes).length > 0
+          ? items.map((item) => {
+              const box = liveBoxes[item.id]
+              return box ? { ...item, box } : item
+            })
+          : items
         await drawComposition({
           ctx,
           canvas,
           clips,
-          overlays,
+          overlays: paintedOverlays,
           time,
           pictureOf,
           overlayPictureOf,
@@ -226,7 +240,7 @@ export function PreviewStage({
             : selectedOverlay
               ? [selectedOverlay]
               : []
-        drawSelection(ctx, canvas, items, time, outlined, selectedOverlay, lockedIds)
+        drawSelection(ctx, canvas, paintedItems, time, outlined, selectedOverlay, lockedIds)
         drawSnapGuides(ctx, canvas, guides)
         if (renderErrorRef.current !== null) {
           renderErrorRef.current = null
@@ -255,7 +269,11 @@ export function PreviewStage({
         drawingRef.current = false
       }
     })()
-  }, [doc, clips, overlays, items, time, playing, urlOf, selectedOverlay, selectedOverlays, ready, motionOf, fontFamilyOf, showGuides, guides, onRenderError, lockedIds])
+  }, [doc, clips, overlays, items, time, playing, urlOf, selectedOverlay, selectedOverlays, ready, motionOf, fontFamilyOf, showGuides, guides, liveBoxes, onRenderError, lockedIds])
+
+  React.useEffect(() => {
+    setLiveBoxes({})
+  }, [doc])
 
   /** The selected overlay, when it is actually on screen at this moment. */
   const activeSelected = React.useMemo(() => {
@@ -346,7 +364,11 @@ export function PreviewStage({
     groupBoxes?: Array<{ id: string; box: OverlayBox }>,
   ) => {
     if (lockedIds.has(overlay.id)) return
-    event.currentTarget.setPointerCapture(event.pointerId)
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId)
+    } catch {
+      /* synthetic events do not carry an active pointer id */
+    }
     setGuides(NO_GUIDES)
     const canvas = event.currentTarget
     const pointerId = event.pointerId
@@ -361,7 +383,12 @@ export function PreviewStage({
       drag.current = null
       detach()
       setGuides(NO_GUIDES)
-      if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId)
+      setLiveBoxes({})
+      try {
+        if (canvas.hasPointerCapture(pointerId)) canvas.releasePointerCapture(pointerId)
+      } catch {
+        /* ignore */
+      }
       onOverlayDragCancel?.()
     }
     window.addEventListener('keydown', onEscape, true)
@@ -475,11 +502,13 @@ export function PreviewStage({
       const deltaX = target.x - left
       const deltaY = target.y - top
       for (const entry of held.group) {
-        onOverlayBox?.(entry.id, {
+        const nextBox = {
           ...entry.box,
           x: entry.box.x + deltaX,
           y: entry.box.y + deltaY,
-        })
+        }
+        onOverlayBox?.(entry.id, nextBox)
+        setLiveBoxes((previous) => ({ ...previous, [entry.id]: nextBox }))
       }
       return
     }
@@ -496,11 +525,13 @@ export function PreviewStage({
         SNAP_PX / Math.max(1, held.height),
       )
       onOverlayBox?.(held.id, snapped.box)
+      setLiveBoxes((previous) => ({ ...previous, [held.id]: snapped.box }))
       setGuides((previous) => (sameGuides(previous, snapped.guides) ? previous : snapped.guides))
       return
     }
     setGuides((previous) => (previous.x.length > 0 || previous.y.length > 0 ? NO_GUIDES : previous))
     onOverlayBox?.(held.id, box)
+    setLiveBoxes((previous) => ({ ...previous, [held.id]: box }))
   }
 
   const pointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -509,10 +540,27 @@ export function PreviewStage({
     held.detach()
     drag.current = null
     setGuides((previous) => (previous.x.length > 0 || previous.y.length > 0 ? NO_GUIDES : previous))
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
+    try {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId)
+      }
+    } catch {
+      /* ignore */
     }
-    onOverlayBoxEnd?.()
+    const ended = onOverlayBoxEnd?.()
+    if (ended && typeof (ended as Promise<boolean>).then === 'function') {
+      void (ended as Promise<boolean>)
+        .then((ok) => {
+          if (ok === false) setLiveBoxes({})
+        })
+        .catch(() => setLiveBoxes({}))
+    } else if (ended === false) {
+      setLiveBoxes({})
+    } else if (ended === undefined && onOverlayBoxEnd) {
+      // A caller that does not report completion: keep the optimistic frame only
+      // until the next task when its document update may arrive.
+      window.setTimeout(() => setLiveBoxes({}), 0)
+    }
   }
 
   const handleDoubleClick = (event: React.MouseEvent<HTMLCanvasElement>) => {

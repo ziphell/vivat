@@ -127,3 +127,11 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
   immediate timeline refresh; human and agent writes both use revision CAS.
 - Legacy Timeline tooling (Raw ops / State / Snapshot / Storyboard / Export / iframe preview)
   remains available in the Advanced section; CLI/MCP/Agent timeline behavior is unchanged.
+
+### Feel pass (2026-12-22)
+
+- Canvas overlay drag/resize paints optimistic boxes (`PreviewStage` liveBoxes) until the Go apply completes; failure clears the override.
+- Timeline drag/trim snaps to 0, the playhead and other clip/overlay edges (`web/src/nle/snap.ts`, Alt suspends), with a 3px drag threshold, Esc cancel, snap guide line and live start/end labels; compatible cross-track drops emit `move_clip {trackId}` (Go `opMoveClip` now accepts `trackId`) or `move_overlay` + `update_overlay`.
+- Ruler and playhead-head scrub with snapping; Ctrl/Cmd+wheel zooms around the pointer; Shift+wheel scrolls horizontally; playback auto-follows the playhead.
+- Preview/Inspector row has a fixed height and notice/Check panels are floating, so selection, undo and notices never move the timeline under the pointer.
+- Browser regression: live overlay drag pixels before pointerup, snap to playhead, trim handle, cross-track clip move, Esc cancel, playhead drag, wheel zoom, and a fake-provider agent run paused at the approval card, approved, then refreshed the timeline to the new revision.

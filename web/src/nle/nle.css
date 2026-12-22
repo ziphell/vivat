@@ -18,20 +18,20 @@
 .nle-main-col { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .nle-side-col { min-width: 0; }
 @media (max-width: 1120px) { .nle-workspace { grid-template-columns: 1fr; } }
-.nle-top-row { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: stretch; }
-@media (max-width: 900px) { .nle-top-row { grid-template-columns: 1fr; } }
+.nle-top-row { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 12px; align-items: stretch; height: 440px; }
+@media (max-width: 900px) { .nle-top-row { grid-template-columns: 1fr; height: auto; } .nle-preview-pane { height: 340px; } }
 .nle-top-row .card + .card { margin-top: 0; }
 
-.nle-preview-pane { display: flex; flex-direction: column; min-width: 0; padding: 10px; }
+.nle-preview-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; padding: 10px; }
 .nle-preview-head { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
-.nle-preview-stage { flex: 1; min-height: 260px; max-height: 430px; background: #0d0d10; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+.nle-preview-stage { flex: 1; min-height: 0; max-height: none; background: #0d0d10; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 .nle-preview-placeholder { padding: 40px; color: #aaa; font-size: 12px; }
-.nle-preview-wrap { position: relative; display: flex; width: 100%; height: 100%; min-height: 260px; max-height: 430px; align-items: center; justify-content: center; padding: 10px; }
+.nle-preview-wrap { position: relative; display: flex; width: 100%; height: 100%; min-height: 0; max-height: none; align-items: center; justify-content: center; padding: 10px; }
 .nle-preview-canvas { display: block; max-width: 100%; max-height: 100%; border-radius: 2px; background: #000; outline: 1px solid rgba(255,255,255,0.15); }
 .nle-frame-host { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0; pointer-events: none; }
 .nle-timecode { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 12px; }
 
-.nle-inspector-pane { padding: 10px; max-height: 468px; overflow: auto; }
+.nle-inspector-pane { padding: 10px; min-height: 0; height: 100%; max-height: none; overflow: auto; }
 .nle-inspector { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .nle-insp-empty { padding: 16px 4px; line-height: 1.6; }
 .nle-insp-section { border-top: 1px solid var(--line-soft); padding-top: 8px; }
@@ -119,3 +119,14 @@
 .nle-agent-collapsed { display: flex; justify-content: flex-end; }
 .nle-advanced { margin-top: 0; }
 .nle-advanced > summary { font-size: 12px; color: var(--muted); font-weight: 600; }
+
+.nle-playhead-hit { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -5px; z-index: 9; cursor: grab; touch-action: none; }
+.nle-playhead-hit:active { cursor: grabbing; }
+.nle-playhead-bar { position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: var(--brand); pointer-events: none; }
+.nle-playhead-bar::before { content: ''; position: absolute; top: 0; left: -4px; width: 10px; height: 10px; background: var(--brand); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.nle-snap-guide { position: absolute; top: 0; bottom: 0; width: 1px; background: #0ea5e9; z-index: 7; pointer-events: none; box-shadow: 0 0 0 1px rgba(14,165,233,0.18); }
+.nle-tl-lane.is-drop-target { background: #e8f2ff !important; box-shadow: inset 0 0 0 1px #7aa7e8; }
+
+.nle-banners { position: fixed; top: 62px; right: 18px; z-index: 80; display: flex; flex-direction: column; gap: 6px; width: min(440px, calc(100vw - 36px)); pointer-events: none; }
+.nle-banners > * { pointer-events: auto; box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+.nle-check-panel { position: fixed; top: 62px; right: 18px; z-index: 75; width: min(560px, calc(100vw - 36px)); max-height: 60vh; overflow: auto; box-shadow: 0 8px 28px rgba(0,0,0,0.18); background: var(--paper); }

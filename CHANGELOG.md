@@ -1,3 +1,14 @@
+## Unreleased
+
+- TokenDance 词元跳动网关协议插件 `tokendance`（27 providers）：OpenAI Chat Completions /
+  Responses、Anthropic Messages、Google GenerateContent、OpenAI Images、Ark Seedream、
+  DashScope Qwen Image、Seedance 视频任务、MiniMax 视频 / TTS、Kling 文生/图生视频、Seed Audio
+  1.0 / 1.5 / 音频分轨 / 视频翻配、Seed TTS 2.0/3.0、DeepSeek/Kling TTS、Qwen/Qwen3/DeepSeek
+  ASR（仅 HTTP，不含 WebSocket）、音潮歌曲生成/扩写/纯音乐/歌词生成（`yinchao:song`、
+  `yinchao:lyric-generate`）。统一网关 `https://tokendance.space/gateway`，各原生协议带对应
+  路径前缀（`/ark`、`/minimax`、`/kling`、`/alibaba`、`/deepseek`）。同步更新 plugin-packages
+  夹具；流式 JSON 音频解析把 `code=20000000` 视为正常结束帧。
+
 ## 0.1.1 (2026-12-21)
 
 - Runtime protocol plugins + CLI authoring:

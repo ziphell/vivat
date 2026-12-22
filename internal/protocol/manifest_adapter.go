@@ -192,7 +192,8 @@ func streamedJSONAudioCreateResult(body []byte, resultKind string, format string
 			return CreateResult{}, fmt.Errorf("流式音频合成失败：%s", message)
 		}
 		code := strings.ToLower(strings.TrimSpace(manifestString(firstNonNilPathValue(frame, "code", "status_code", "statusCode"))))
-		if code != "" && code != "0" && code != "ok" && code != "success" && code != "succeeded" {
+		// Seed TTS 2.0 uses code 20000000 as the terminal success frame.
+		if code != "" && code != "0" && code != "ok" && code != "success" && code != "succeeded" && code != "20000000" {
 			message := strings.TrimSpace(manifestString(firstNonNilPathValue(frame, "message", "msg", "error.message")))
 			if message == "" {
 				message = "上游返回失败状态"

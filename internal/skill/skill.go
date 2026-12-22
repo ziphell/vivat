@@ -62,6 +62,8 @@ vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref
 vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --prompt "纯音乐，无人声。温暖舒缓的钢琴背景音乐…时长约 15 秒"   # Seed Audio 1.5: speech / dialogue / sfx / music
 vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --opt volcengine-ark-audio.voice=zh_female_vv_uranus_bigtts --prompt "…@音频1…"   # reference audio / preset voice
 vivat gen audio --provider sep --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --prompt "从原音频分出两条音轨：①…；②…"   # audio separation (volcengine-ark-audio-separate)
+vivat gen audio --provider maas15 --model volcengine/doubao-seed-audio-1-5-261128 --prompt "拆分成人声、背景音乐、音效" --audio-ref asset:<id> --extra audioOperation=separate   # maas-seed-audio-1-5 plugin (audioSlots / audioOperation / dubbing live in request.extra)
+vivat gen audio --provider maas15 --model volcengine/doubao-seed-audio-1-5-261128 --video-ref asset:<id> --extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=https://…/s.srt   # dubbing (video/SRT need public URLs: vivat config set providers.<id>.transport.video url)
 vivat gen audio --provider dou2 --model seed-tts-2.0 --prompt "你好" --extra audioVoice=zh_female_vv_uranus_bigtts   # Doubao TTS 2.0 (doubao-voice-tts-2-0)
 vivat gen audio --provider dou3 --model doubao-seed-tts-3.0 --prompt "你好" --extra audioVoice=multi_female_tuanzi_v3_uranus_bigtts   # Doubao TTS 3.0 (doubao-voice-tts-3-0)
 
@@ -290,6 +292,7 @@ are rejected. Options: dialogue_enhancement off|low|medium|high, glossaries [{so
 with --srt-ref), include (default video_url + subtitles.srt + subtitles_source.srt), output_format. Outputs are
 stored as assets: the dubbed video, the dubbed audio, and the translated / source SRT files
 (application/x-subrip). Audio separation is «volcengine-ark-audio-separate» (one --audio-ref → up to 6 tracks).
+MaaS-style plugins (e.g. maas-seed-audio-1-5, whose manifest reads extra.audioSlots / extra.audioOperation / extra.dubbing): «--extra a.b.c=value» builds nested objects — «--extra audioOperation=separate», «--extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=<public SRT URL>»; when the API needs the input video as a public URL set the per-kind transport «vivat config set providers.<id>.transport.video url» (requires storage.oss) so video is materialized while audio/image refs stay inline; «--audio-ref» reaches the manifest as «request.audios» (media.value / media.role), so a manifest that falls back to request.audios works without hand-written audioSlots JSON.
 
 Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
 Generation jobs are tracked across restarts: each job record (jobs/<id>.json) stores the pid,

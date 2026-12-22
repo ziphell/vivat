@@ -1,5 +1,8 @@
 ## Unreleased
 
+- `vivat gen --extra` 支持点号路径嵌套：`--extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=<url>` 自动建/合并嵌套对象（JSON 对象值与点号子键可混用；空路径段或覆盖非对象值报错），MCP `extra` 本就接受嵌套对象。
+- MaaS 插件 `audioSlots` 兼容：manifest 请求投影在未显式提供 `extra.audioSlots` 时自动合成——`request.audios`（`--audio-ref`）→ `[{"kind":"audio","uri":<url|dataUrl>}]`，`extra.audioVoice` → `{"kind":"voice","uri":"speaker://<id>"}` 追加在后；显式 `audioSlots` 优先。`maas-seed-audio-1-5` 等按影策宿主口径写的插件因此可直接用 `--audio-ref` / `--extra audioVoice=`（分轨/翻配仍用 `--extra audioOperation=separate` / `--extra dubbing.targetLanguage=en`）。
+- skill/toolbox 文档补充 maas-seed-audio-1-5 用法与翻配视频需公网 URL（`vivat config set providers.<id>.transport.video url` + OSS；音频/图片参考保持 inline）。
 - 视频静音（无损去音轨）：新增 `vivat recording mute <video> [--out muted.mp4] [--container mp4|webm] [--json]` 与 MCP `vivat_recording action=mute`——在 Chromium 页面内用内嵌 mediabunny（1.65.2）remux，丢弃全部音频轨、视频编码包原样复制（不重编码、不走 timeline 渲染导出），输出无音轨 MP4/WebM 并入库为 video asset；源文件本身没有音轨时提示 already silent。
 - 协议响应补齐两处（影策 MaaS 插件对齐）：
   - 媒体 metadata 白名单新增 `type` / `language`，分轨结果的 `speaker/sfx/bgm/composite` 类型不再丢失；`gen` 落音频资产时把 `metadata.type` 写入 `asset.source.name`（如 `speaker`）便于在 CLI/WebUI 识别。

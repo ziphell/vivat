@@ -87,7 +87,7 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&srtRefs, "srt-ref", "subtitle reference (SRT): path | URL | asset:<id> (repeatable; materialized to a public URL for protocols that need it)")
 	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
-	fs.Var(&extras, "extra", "request extra k=v (repeatable)")
+	fs.Var(&extras, "extra", "request extra k=v (repeatable; a dotted key like dubbing.targetLanguage=en builds nested objects)")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(e.out)
@@ -284,7 +284,30 @@ func parseExtra(values []string) (map[string]any, error) {
 		if !ok || strings.TrimSpace(key) == "" {
 			return nil, fmt.Errorf("invalid --extra %q (want k=v)", raw)
 		}
-		out[strings.TrimSpace(key)] = parseJSONOrString(value)
+		parts := strings.Split(strings.TrimSpace(key), ".")
+		cur := out
+		for i, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				return nil, fmt.Errorf("invalid --extra key %q (empty path segment)", strings.TrimSpace(key))
+			}
+			if i == len(parts)-1 {
+				cur[part] = parseJSONOrString(value)
+				break
+			}
+			existing, exists := cur[part]
+			if !exists {
+				next := map[string]any{}
+				cur[part] = next
+				cur = next
+				continue
+			}
+			next, isMap := existing.(map[string]any)
+			if !isMap {
+				return nil, fmt.Errorf("invalid --extra %q: %q is already set to a non-object value", raw, strings.Join(parts[:i+1], "."))
+			}
+			cur = next
+		}
 	}
 	return out, nil
 }

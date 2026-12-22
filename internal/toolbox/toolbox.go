@@ -82,7 +82,7 @@ func Catalog() []Tool {
 				"generate_audio":    boolProp("generate audio track (video)"),
 				"watermark":         boolProp("request watermark where supported"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
-				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*)"},
+				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like dubbing.targetLanguage=en)"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
 				"idempotency_key":   str("local + upstream idempotency key: same key + same request replays the existing job (7d); same key + different request is rejected; \"auto\" derives a stable key from the request content; omit to always run a new job"),

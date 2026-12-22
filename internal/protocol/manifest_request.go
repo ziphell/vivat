@@ -346,9 +346,47 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"operation":       request.Operation,
 		"output":          outputValue,
 		"providerOptions": providerOptionsValue,
-		"extra":           request.Extra,
+		"extra":           manifestRequestExtra(request),
 		"dryRun":          request.DryRun,
 	}
+}
+
+// manifestRequestExtra returns request.Extra with a synthesized audioSlots
+// list for 影策/MaaS-style manifests that read extra.audioSlots instead of
+// request.audios (e.g. maas-seed-audio-1-5). Reference audio comes first,
+// then an optional voice (extra.audioVoice, speaker://<id>). An explicit
+// extra.audioSlots always wins.
+func manifestRequestExtra(request GenerationRequest) map[string]any {
+	extra := request.Extra
+	if extra != nil {
+		if _, exists := extra["audioSlots"]; exists {
+			return extra
+		}
+	}
+	var slots []any
+	for _, audio := range request.Audios {
+		value := defaultValue(audio.URL, audio.DataURL)
+		if value == "" {
+			continue
+		}
+		slots = append(slots, map[string]any{"kind": "audio", "uri": value})
+	}
+	if voice := strings.TrimSpace(manifestString(extra["audioVoice"])); voice != "" {
+		uri := voice
+		if !strings.HasPrefix(uri, "speaker://") {
+			uri = "speaker://" + uri
+		}
+		slots = append(slots, map[string]any{"kind": "voice", "uri": uri})
+	}
+	if len(slots) == 0 {
+		return extra
+	}
+	copied := make(map[string]any, len(extra)+1)
+	for k, v := range extra {
+		copied[k] = v
+	}
+	copied["audioSlots"] = slots
+	return copied
 }
 
 func hasSystemMessage(messages []Message) bool {

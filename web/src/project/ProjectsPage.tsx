@@ -22,7 +22,7 @@ interface ExportResultRow {
 
 const enc = (value: string) => encodeURIComponent(value);
 
-export default function ProjectsPage() {
+export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: boolean) => void }) {
   const push = useToast();
   const [nameDraft, setNameDraft] = useState('');
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
@@ -368,9 +368,30 @@ export default function ProjectsPage() {
   const contextForActive = editorContext && activeTimeline && editorContext.timelinePath === activeTimeline.path
     ? editorContext
     : null;
+  const nleActive = Boolean(project && activeTimeline);
+
+  useEffect(() => {
+    onNleChange?.(nleActive);
+    return () => {
+      if (nleActive) onNleChange?.(false);
+    };
+  }, [onNleChange, nleActive]);
+
+  const closeProject = () => {
+    setProject(null);
+    setActiveId('');
+    setError('');
+    try {
+      localStorage.removeItem('vivat.projectName');
+      localStorage.removeItem('vivat.projectId');
+    } catch {
+      /* ignore */
+    }
+  };
 
   return (
-    <div className="projects-page">
+    <div className={`projects-page${nleActive ? ' nle-mode' : ''}`}>
+      {!nleActive && (
       <div className="projects-topbar">
         <div className="projects-store-row">
           <strong>项目</strong>
@@ -391,21 +412,7 @@ export default function ProjectsPage() {
           </div>
           <button type="button" className="sm ghost" onClick={() => void loadProjects()} title="刷新项目列表">↻</button>
           {project && (
-            <button
-              type="button"
-              className="sm"
-              onClick={() => {
-                setProject(null);
-                setActiveId('');
-                setError('');
-                try {
-                  localStorage.removeItem('vivat.projectName');
-                  localStorage.removeItem('vivat.projectId');
-                } catch {
-                  /* ignore */
-                }
-              }}
-            >
+            <button type="button" className="sm" onClick={closeProject}>
               项目列表
             </button>
           )}
@@ -427,8 +434,10 @@ export default function ProjectsPage() {
           </div>
         </div>
         {storeDir && <div className="muted" style={{ fontSize: 11 }}>项目库：{storeDir}</div>}
-        {error && <div className="nle-banner err">{error}</div>}
       </div>
+      )}
+
+      {error && <div className="nle-banner err" style={nleActive ? { margin: '8px 14px 0' } : undefined}>{error}</div>}
 
       {!project && (
         <div className="nle-empty">
@@ -445,6 +454,7 @@ export default function ProjectsPage() {
           <div className="project-header card">
             <div className="project-title-row">
               <div className="project-title">
+                <button type="button" className="sm project-back-btn" onClick={closeProject} title="返回项目列表">← 项目列表</button>
                 <strong>{project.name}</strong>
                 <span className="badge">Project</span>
                 <code className="project-root" title={project.root}>{project.root}</code>

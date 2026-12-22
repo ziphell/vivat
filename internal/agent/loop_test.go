@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
@@ -537,5 +538,179 @@ func TestLoopReportPairsRemainingToolCalls(t *testing.T) {
 	}
 	if assistantCalls != 2 || results != 2 || !sawSkipped {
 		t.Fatalf("dangling tool calls: calls=%d results=%d skipped=%v entries=%+v", assistantCalls, results, sawSkipped, loaded.Entries)
+	}
+}
+
+func TestLoopRetriesTransientModelError(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	oldDelay := modelRetryDelay
+	modelRetryDelay = time.Millisecond
+	defer func() { modelRetryDelay = oldDelay }()
+	var calls int32
+	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			return nil, &host.HTTPError{StatusCode: 429, Message: "rate limited"}
+		}
+		return &agentllm.Result{Text: "recovered"}, nil
+	}
+	var events []Event
+	res, err := Run(context.Background(), testAgentConfig(), Options{
+		Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys",
+		Emit: func(ev Event) { events = append(events, ev) },
+	}, "hi")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.Text != "recovered" || atomic.LoadInt32(&calls) != 2 {
+		t.Fatalf("text=%q calls=%d", res.Text, calls)
+	}
+	sawRetry := false
+	for _, ev := range events {
+		if ev.Type == "retry" {
+			sawRetry = true
+		}
+	}
+	if !sawRetry {
+		t.Fatalf("no retry event: %+v", events)
+	}
+}
+
+func TestLoopDoesNotRetryClientError(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	var calls int32
+	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		atomic.AddInt32(&calls, 1)
+		return nil, &host.HTTPError{StatusCode: 400, Message: "bad request"}
+	}
+	if _, err := Run(context.Background(), testAgentConfig(), Options{Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys"}, "hi"); err == nil {
+		t.Fatal("expected error")
+	}
+	if atomic.LoadInt32(&calls) != 1 {
+		t.Fatalf("400 must not be retried; calls=%d", calls)
+	}
+}
+
+func TestLoopToolTimeout(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	slowTool := &toolBinding{
+		Name:     "slow_tool",
+		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindRead },
+		Execute: func(ctx context.Context, _ map[string]any) (string, bool) {
+			<-ctx.Done()
+			return `{"error":"gave up"}`, true
+		},
+	}
+	step := 0
+	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+		step++
+		if step == 1 {
+			return &agentllm.Result{ToolCalls: []agentllm.ToolCall{{ID: "c1", Name: "slow_tool", Arguments: "{}"}}}, nil
+		}
+		return &agentllm.Result{Text: "done"}, nil
+	}
+	r := &runner{
+		cfg: testAgentConfig(), home: home, session: s,
+		opts:  Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}, ToolTimeout: 25 * time.Millisecond},
+		table: map[string]*toolBinding{"slow_tool": slowTool}, order: []string{"slow_tool"},
+		maxSteps: 3, chatFn: fakeChat, providerID: "p", modelID: "m",
+	}
+	res, err := r.loop(context.Background(), "sys")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "ok" {
+		t.Fatalf("status = %q", res.Status)
+	}
+	loaded, _ := LoadSession(home, s.ID)
+	foundTimeout := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntryToolResult && e.IsError && strings.Contains(e.Content, "timed out") {
+			foundTimeout = true
+		}
+	}
+	if !foundTimeout {
+		t.Fatalf("tool timeout not recorded: %+v", loaded.Entries)
+	}
+}
+
+func TestLoopContextCompaction(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	// Seed enough old conversation to exceed a small budget.
+	for i := 0; i < 16; i++ {
+		role := "user"
+		if i%2 == 1 {
+			role = "assistant"
+		}
+		_, _ = s.Append(Entry{Type: EntryMessage, Role: role, Content: "OLDMARKER " + strings.Repeat("padding text ", 300)})
+	}
+	var calls int32
+	var lastNormal []agentllm.Message
+	fakeChat := func(_ context.Context, _ *config.Config, req agentllm.Request) (*agentllm.Result, error) {
+		atomic.AddInt32(&calls, 1)
+		if len(req.Tools) == 0 {
+			// summarization call
+			return &agentllm.Result{
+				Text:  "SUMMARY_KEEP_ASSET asset_abc123",
+				Usage: map[string]any{"prompt_tokens": float64(50), "completion_tokens": float64(10)},
+			}, nil
+		}
+		lastNormal = req.Messages
+		return &agentllm.Result{Text: "final answer"}, nil
+	}
+	var events []Event
+	res, err := Run(context.Background(), testAgentConfig(), Options{
+		Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys",
+		ContextBudgetTokens: 12000,
+		Emit:                func(ev Event) { events = append(events, ev) },
+	}, "continue the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "ok" || res.Text != "final answer" {
+		t.Fatalf("result = %+v", res)
+	}
+	sawCompaction := false
+	for _, ev := range events {
+		if ev.Type == "compaction" {
+			sawCompaction = true
+		}
+	}
+	if !sawCompaction {
+		t.Fatalf("no compaction event: %+v", events)
+	}
+	loaded, _ := LoadSession(home, s.ID)
+	summaryFound := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntrySummary && strings.Contains(e.Content, "SUMMARY_KEEP_ASSET") {
+			summaryFound = true
+			if e.UsageSource != "reported" {
+				t.Fatalf("summary usage source = %q", e.UsageSource)
+			}
+		}
+	}
+	if !summaryFound {
+		t.Fatalf("summary entry missing: %d entries", len(loaded.Entries))
+	}
+	// The next model request starts from the summary, not the old entries.
+	if len(lastNormal) == 0 {
+		t.Fatal("no normal model call captured")
+	}
+	joined := ""
+	for _, m := range lastNormal {
+		joined += m.Content
+	}
+	if !strings.Contains(joined, "SUMMARY_KEEP_ASSET") {
+		t.Fatalf("summary not in next request messages")
+	}
+	if strings.Contains(joined, "OLDMARKER") {
+		t.Fatalf("old entries should be beyond the summary window: calls=%d len=%d head=%.200q tail=%.200q", calls, len(joined), joined, joined[len(joined)-100:])
+	}
+	// The summary call's usage is added to the turn totals.
+	if in, _ := res.Usage["inputTokens"].(int64); in < 50 {
+		t.Fatalf("summary usage not counted: %#v", res.Usage)
 	}
 }

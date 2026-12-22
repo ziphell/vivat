@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/agentllm"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/skill"
@@ -21,6 +22,20 @@ import (
 
 // DefaultMaxSteps is the default hard cap on model steps per prompt.
 const DefaultMaxSteps = 30
+
+const (
+	// DefaultToolTimeout bounds one tool execution (a generation job may run
+	// for up to 30 minutes; local tools return immediately).
+	DefaultToolTimeout = 30 * time.Minute
+	// DefaultContextBudgetTokens triggers compaction when the next request's
+	// estimated input exceeds this token budget.
+	DefaultContextBudgetTokens = 60000
+	modelMaxAttempts           = 2
+)
+
+// modelRetryDelay is the pause between transient model-call retries (tests
+// lower it).
+var modelRetryDelay = time.Second
 
 // maxToolResultChars bounds a tool result kept in the session log and resent to
 // the model (the full tool output is clipped when recorded).
@@ -36,8 +51,13 @@ type Options struct {
 	// MaxCost is the run-level budget in yuan (price-pack currency); 0 = no cap.
 	MaxCost     float64
 	StepTimeout time.Duration
-	Approver    Approver
-	Emit        Emitter
+	// ToolTimeout bounds one tool execution; 0 = DefaultToolTimeout.
+	ToolTimeout time.Duration
+	// ContextBudgetTokens triggers summarization compaction when the next
+	// request estimate exceeds it; 0 = DefaultContextBudgetTokens.
+	ContextBudgetTokens int
+	Approver            Approver
+	Emit                Emitter
 	// FixedPrompt replaces the assembled system prompt (tests).
 	FixedPrompt string
 	// Chat overrides the model call (tests).
@@ -103,6 +123,12 @@ func Run(ctx context.Context, cfg *config.Config, opts Options, prompt string) (
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = DefaultMaxSteps
 	}
+	if opts.ToolTimeout <= 0 {
+		opts.ToolTimeout = DefaultToolTimeout
+	}
+	if opts.ContextBudgetTokens <= 0 {
+		opts.ContextBudgetTokens = DefaultContextBudgetTokens
+	}
 	providerID, modelID, err := surface.ResolveTarget(cfg, protocol.CapabilityText, opts.ProviderID, opts.Model)
 	if err != nil {
 		return nil, err
@@ -124,12 +150,6 @@ func Run(ctx context.Context, cfg *config.Config, opts Options, prompt string) (
 		r.maxMicros = int64(opts.MaxCost * 1_000_000)
 	}
 
-	if strings.TrimSpace(prompt) != "" {
-		if _, aerr := r.session.Append(Entry{Type: EntryMessage, Role: "user", Content: prompt}); aerr != nil {
-			return nil, aerr
-		}
-	}
-
 	systemPrompt := opts.FixedPrompt
 	if systemPrompt == "" {
 		memory, userText := ReadMemory(home)
@@ -146,12 +166,27 @@ func Run(ctx context.Context, cfg *config.Config, opts Options, prompt string) (
 			User:      userText,
 		})
 	}
+	// Compact long history before adding the new prompt, so the prompt itself
+	// stays in the message window (not folded into the summary).
+	if strings.TrimSpace(prompt) != "" || len(r.session.ActivePath()) > 0 {
+		r.maybeCompact(ctx, systemPrompt)
+	}
+	if strings.TrimSpace(prompt) != "" {
+		if _, aerr := r.session.Append(Entry{Type: EntryMessage, Role: "user", Content: prompt}); aerr != nil {
+			return nil, aerr
+		}
+	}
 	return r.loop(ctx, systemPrompt)
 }
 
 func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error) {
 	for step := 1; step <= r.maxSteps; step++ {
 		r.steps = step
+		if step > 1 {
+			// Mid-turn compaction (between tool steps); the pre-turn compaction
+			// ran before the user prompt was appended.
+			r.maybeCompact(ctx, systemPrompt)
+		}
 		req := agentllm.Request{
 			ProviderID: r.providerID,
 			Model:      r.modelID,
@@ -166,7 +201,7 @@ func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error)
 			return r.interrupt(ctx, ctx.Err(), req), nil
 		}
 		r.opts.Emit.emit(Event{Type: "step_start", Step: step})
-		res, err := r.chatFn(ctx, r.cfg, req)
+		res, err := r.callModel(ctx, req)
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
 				return r.interrupt(ctx, err, req), nil
@@ -341,10 +376,28 @@ func (r *runner) toolSchemas() []agentllm.Tool {
 	return out
 }
 
+// buildMessages converts the active conversation path into model messages. A
+// compaction summary entry starts a new window: entries before the last
+// summary are represented by that summary only.
 func (r *runner) buildMessages(systemPrompt string) []agentllm.Message {
 	msgs := make([]agentllm.Message, 0, len(r.session.Entries)+1)
 	msgs = append(msgs, agentllm.Message{Role: "system", Content: systemPrompt})
-	for _, e := range r.session.ActivePath() {
+	path := r.session.ActivePath()
+	start := 0
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i].Type == EntrySummary {
+			start = i
+			break
+		}
+	}
+	msgs = append(msgs, entryMessages(path[start:])...)
+	return msgs
+}
+
+// entryMessages maps session entries to canonical model messages.
+func entryMessages(entries []Entry) []agentllm.Message {
+	msgs := make([]agentllm.Message, 0, len(entries))
+	for _, e := range entries {
 		switch e.Type {
 		case EntryMessage:
 			switch e.Role {
@@ -366,7 +419,7 @@ func (r *runner) buildMessages(systemPrompt string) []agentllm.Message {
 		case EntryToolResult:
 			msgs = append(msgs, agentllm.Message{Role: "tool", ToolCallID: e.ToolCallID, Name: e.Name, Content: e.Content})
 		case EntrySummary:
-			msgs = append(msgs, agentllm.Message{Role: "user", Content: "(summary of earlier steps)\n" + e.Content})
+			msgs = append(msgs, agentllm.Message{Role: "user", Content: "(summary of earlier conversation)\n" + e.Content})
 		}
 	}
 	return msgs
@@ -466,7 +519,17 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 			return jsonError("approval denied by user: " + call.Name + " was not executed (rerun with --yes or approve it)"), true
 		}
 	}
-	content, isError := b.Execute(ctx, args)
+	toolCtx := ctx
+	var cancel context.CancelFunc
+	if r.opts.ToolTimeout > 0 {
+		toolCtx, cancel = context.WithTimeout(ctx, r.opts.ToolTimeout)
+		defer cancel()
+	}
+	content, isError := b.Execute(toolCtx, args)
+	if isError && toolCtx.Err() != nil && ctx.Err() == nil && strings.Contains(content, "deadline") == false {
+		// Surface the tool timeout even if the tool's own error text was terse.
+		content = jsonError(fmt.Sprintf("tool %s timed out after %s: %s", call.Name, r.opts.ToolTimeout, clipRunes(content, 300)))
+	}
 	if kind == toolbox.KindSpend && !isError && !isDryRun(call.Name, args) {
 		if micros := extractCostMicros(content); micros > 0 {
 			r.spentMicro += micros
@@ -576,4 +639,147 @@ func costFromValue(v any, depth int) int64 {
 		}
 	}
 	return 0
+}
+
+// callModel runs one model call with one retry for transient failures
+// (HTTP 429 / 5xx / network errors). Context cancellation and deadlines are
+// never retried.
+func (r *runner) callModel(ctx context.Context, req agentllm.Request) (*agentllm.Result, error) {
+	var lastErr error
+	for attempt := 1; attempt <= modelMaxAttempts; attempt++ {
+		res, err := r.chatFn(ctx, r.cfg, req)
+		if err == nil {
+			return res, nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if attempt >= modelMaxAttempts || !isRetryableModelError(err) {
+			return nil, err
+		}
+		r.opts.Emit.emit(Event{Type: "retry", Message: fmt.Sprintf("model call failed (attempt %d/%d): %v — retrying", attempt, modelMaxAttempts, err)})
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(modelRetryDelay):
+		}
+	}
+	return nil, lastErr
+}
+
+// isRetryableModelError reports whether a model-call error is worth one retry:
+// HTTP 429, HTTP 5xx, and generic transport errors (not HTTP 4xx).
+func isRetryableModelError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var httpErr *host.HTTPError
+	if errors.As(err, &httpErr) {
+		return httpErr.StatusCode == 429 || httpErr.StatusCode >= 500
+	}
+	// Errors wrapped by the outbound host as "upstream request failed: …" are
+	// transport-level (DNS, connection reset, timeout) and worth a retry.
+	return strings.Contains(err.Error(), "upstream request failed")
+}
+
+// estimateMessagesTokens approximates the request size in tokens (messages
+// plus tool schemas) using the same heuristic as the usage estimator.
+func estimateMessagesTokens(messages []agentllm.Message, tools []agentllm.Tool) int64 {
+	var b strings.Builder
+	for _, m := range messages {
+		b.WriteString(m.Content)
+		b.WriteByte('\n')
+		for _, c := range m.ToolCalls {
+			b.WriteString(c.Name)
+			b.WriteString(c.Arguments)
+		}
+		b.WriteByte('\n')
+	}
+	if len(tools) > 0 {
+		if data, err := json.Marshal(tools); err == nil {
+			b.Write(data)
+		}
+	}
+	return gen.EstimateTextTokens(b.String())
+}
+
+const compactSystemPrompt = "You compact an agent conversation transcript for continuation. " +
+	"Write a concise plain-text summary that preserves: the user's goal, decisions and constraints, " +
+	"facts learned (asset ids, job ids, file paths, model/provider names, costs, errors), what tools were called and their key outcomes, " +
+	"and what remains to be done. Do not invent details. Output only the summary."
+
+// maybeCompact summarizes the active conversation into a summary entry when
+// the next request would exceed the context token budget. The summary entry
+// becomes the new window start (buildMessages skips entries before it), and
+// the summarization call's usage is recorded on the summary entry.
+func (r *runner) maybeCompact(ctx context.Context, systemPrompt string) {
+	budget := int64(r.opts.ContextBudgetTokens)
+	if budget <= 0 {
+		return
+	}
+	path := r.session.ActivePath()
+	if len(path) < 2 {
+		return
+	}
+	if path[len(path)-1].Type == EntrySummary {
+		return // nothing new since the last compaction
+	}
+	msgs := r.buildMessages(systemPrompt)
+	est := estimateMessagesTokens(msgs, r.toolSchemas())
+	if est <= budget {
+		return
+	}
+	// Transcript for the summarizer: messages without the system prompt,
+	// clipped per message to keep the summarization call bounded.
+	var b strings.Builder
+	for _, m := range msgs {
+		if m.Role == "system" {
+			continue
+		}
+		b.WriteString(m.Role)
+		if m.Name != "" {
+			b.WriteString("(" + m.Name + ")")
+		}
+		b.WriteString(": ")
+		b.WriteString(clipRunes(m.Content, 4000))
+		if len(m.ToolCalls) > 0 {
+			if data, err := json.Marshal(m.ToolCalls); err == nil {
+				b.WriteString(" toolCalls=" + clipRunes(string(data), 2000))
+			}
+		}
+		b.WriteString("\n\n")
+	}
+	req := agentllm.Request{
+		ProviderID: r.providerID,
+		Model:      r.modelID,
+		Messages: []agentllm.Message{
+			{Role: "system", Content: compactSystemPrompt},
+			{Role: "user", Content: b.String()},
+		},
+		Timeout: r.opts.StepTimeout,
+	}
+	res, err := r.callModel(ctx, req)
+	if err != nil {
+		r.opts.Emit.emit(Event{Type: "error", Message: "context compaction failed: " + err.Error()})
+		return
+	}
+	summary := strings.TrimSpace(res.Text)
+	if summary == "" {
+		return
+	}
+	summary = clipRunes(summary, 12000)
+	usage, source := stepUsage(req, res)
+	r.addUsage(usage, source)
+	if _, aerr := r.session.Append(Entry{
+		Type: EntrySummary, Content: summary, Provider: res.Provider, Model: res.Model,
+		Usage: usage, UsageSource: source,
+	}); aerr != nil {
+		r.opts.Emit.emit(Event{Type: "error", Message: "record summary: " + aerr.Error()})
+		return
+	}
+	r.opts.Emit.emit(Event{
+		Type: "compaction", Step: r.steps,
+		Message: fmt.Sprintf("context budget exceeded (%d > %d tokens): compressed %d entries into a summary", est, budget, len(path)),
+	})
 }

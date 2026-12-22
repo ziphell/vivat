@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, fmtTime, get } from '../api';
+import { api, fmtTime, get, type Asset } from '../api';
+import { MediaPreview } from '../components/MediaCard';
 import { JsonView } from '../components/JsonView';
 import { errorText, useToast } from '../components/Toast';
 
@@ -68,6 +69,27 @@ function entryBadge(e: AgentEntry) {
   const cls = e.type === 'tool_result' ? (e.isError ? 'err' : '') : e.role === 'assistant' ? 'brand' : 'ok';
   const label = e.type === 'tool_result' ? `tool result · ${e.name || ''}` : e.role || e.type;
   return <span className={'badge ' + cls}>{label}</span>;
+}
+
+function extractAssets(content?: string): Asset[] {
+  if (!content) return [];
+  const text = content.trim();
+  if (!text.startsWith('{') && !text.startsWith('[')) return [];
+  try {
+    const data = JSON.parse(text);
+    const out: Asset[] = [];
+    const push = (a: any) => {
+      if (a && typeof a === 'object' && typeof a.id === 'string' && (a.mediaType || a.mime)) out.push(a as Asset);
+    };
+    if (Array.isArray(data.assets)) data.assets.forEach(push);
+    if (data.asset) push(data.asset);
+    if (data.job && Array.isArray(data.job.assets)) {
+      /* job.assets are ids only; nothing to preview without metadata */
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 export function AgentPage() {
@@ -246,6 +268,13 @@ export function AgentPage() {
                           {(ev.content || '').slice(0, 80)}
                         </summary>
                         <pre className="json">{ev.content || ''}</pre>
+                        {extractAssets(ev.content).length > 0 && (
+                          <div className="grid" style={{ marginTop: 6 }}>
+                            {extractAssets(ev.content).map((a) => (
+                              <MediaPreview key={a.id} asset={a} />
+                            ))}
+                          </div>
+                        )}
                       </details>
                     );
                   }
@@ -314,6 +343,13 @@ export function AgentPage() {
                     )}
                     {e.type === 'tool_result' && e.isError && (
                       <span className="badge err" style={{ marginTop: 4 }}>error · {e.durationMs}ms</span>
+                    )}
+                    {e.type === 'tool_result' && extractAssets(e.content).length > 0 && (
+                      <div className="grid" style={{ marginTop: 6 }}>
+                        {extractAssets(e.content).map((a) => (
+                          <MediaPreview key={a.id} asset={a} />
+                        ))}
+                      </div>
                     )}
                   </div>
                 ))}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -286,5 +287,67 @@ func TestAgentTimeoutCLI(t *testing.T) {
 	// A timeout records estimated input tokens in the final totals.
 	if !strings.Contains(out, `"totals"`) || !strings.Contains(out, `"estimated":true`) {
 		t.Fatalf("missing estimated usage totals: %s", out)
+	}
+}
+
+func TestAgentArgParsing(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var lastPrompt string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req map[string]any
+		_ = json.Unmarshal(body, &req)
+		mu.Lock()
+		lastPrompt = ""
+		for _, raw := range toAnySlice(req["messages"]) {
+			if m, ok := raw.(map[string]any); ok && m["role"] == "user" {
+				if content, _ := m["content"].(string); content != "" {
+					lastPrompt = content
+				}
+			}
+		}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	seedAgentProvider(t, "deepseek-chat", srv.URL)
+	got := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return lastPrompt
+	}
+
+	// Flags after a multi-word unquoted prompt.
+	if code, _, errOut := runCLIBuf("agent", "hello", "world", "--json", "--yes"); code != ExitOK {
+		t.Fatalf("multi-word prompt exit=%d err=%s", code, errOut)
+	} else if got() != "hello world" {
+		t.Fatalf("prompt = %q, want 'hello world'", got())
+	}
+	// Quotes, newlines and flag-looking words inside one quoted argument survive.
+	multiline := "line1\nline2 \"quoted\" --not-a-flag"
+	if code, _, errOut := runCLIBuf("agent", multiline, "--json", "--yes"); code != ExitOK {
+		t.Fatalf("multiline exit=%d err=%s", code, errOut)
+	} else if got() != multiline {
+		t.Fatalf("multiline prompt = %q, want %q", got(), multiline)
+	}
+	// "--" ends flag parsing so a prompt can start with a dash.
+	if code, _, errOut := runCLIBuf("agent", "--json", "--yes", "--", "-starts with dash", "second"); code != ExitOK {
+		t.Fatalf("dash prompt exit=%d err=%s", code, errOut)
+	} else if got() != "-starts with dash second" {
+		t.Fatalf("dash prompt = %q", got())
+	}
+	// --flag=value form.
+	if code, _, errOut := runCLIBuf("agent", "--json", "--yes", "--max-steps=2", "--max-cost=0.5", "hi"); code != ExitOK {
+		t.Fatalf("eq flags exit=%d err=%s", code, errOut)
+	}
+	// --help prints usage and exits 0.
+	if code, out, _ := runCLIBuf("agent", "--help"); code != ExitOK || !strings.Contains(out, "usage: vivat agent") || !strings.Contains(out, "--context-budget") {
+		t.Fatalf("help = %d %.80s", code, out)
+	}
+	// Unknown flags are a usage error.
+	if code, _, errOut := runCLIBuf("agent", "hi", "--bogus"); code != ExitUsage || !strings.Contains(errOut, "unknown flag") {
+		t.Fatalf("unknown flag = %d %s", code, errOut)
 	}
 }

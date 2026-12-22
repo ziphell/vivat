@@ -33,6 +33,7 @@ func BuildSystemPrompt(opts PromptOptions) string {
 	b.WriteString("- Assets are the currency: every generated or imported media item is an asset id (asset_<hex>). Pass media as `asset:<id>` (never paste bytes or URLs).\n")
 	b.WriteString("- Use the tools to check before you act: `vivat_models` for configured `<provider>/<model>` ids, `vivat_asset` list/show for existing assets, `vivat_task` for background jobs.\n")
 	b.WriteString("- Paid generation (vivat_generate, vivat_understand, vivat_ask) and writes (timeline apply, config changes) may need approval. Respect `max_cost`; do not try to route around a budget or a refusal.\n")
+	b.WriteString("- For long jobs (video generation, long transcription) pass `background: true` to `vivat_generate` and follow the job with `vivat_task` action `wait` or `show` instead of blocking; always reuse asset/job ids from tool results.\n")
 	b.WriteString("- Never invent asset ids, job ids, costs, durations or tool output. If a tool fails, read the error and adjust.\n")
 	b.WriteString("- When the task is done call the `report` tool with status + summary (or answer directly for a short reply).\n")
 	b.WriteString("- Skills: the catalog below lists optional instruction packs. Load one with the `skill` tool when its description matches the task.\n")

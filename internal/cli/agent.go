@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"strings"
-	"time"
 
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/config"
@@ -97,6 +96,10 @@ func agentEmitter(e *env, asJSON, quiet bool) agent.Emitter {
 			fmt.Fprintf(e.out, "← %s %s %dms %s\n", ev.Name, status, ev.DurationMs, strings.ReplaceAll(truncateLine(ev.Content, 160), "\n", " "))
 		case "error":
 			fmt.Fprintln(e.out, "error:", ev.Message)
+		case "retry":
+			fmt.Fprintln(e.out, "!", ev.Message)
+		case "compaction":
+			fmt.Fprintln(e.out, "•", ev.Message)
 		}
 	}
 }
@@ -113,26 +116,30 @@ func compactArgs(args map[string]any) string {
 }
 
 func cmdAgent(e *env, args []string) int {
-	fs := newFlagSet("agent")
-	sessionFlag := fs.String("session", "", "resume this session id")
-	resume := fs.Bool("resume", false, "resume the most recent session")
-	newFlag := fs.Bool("new", false, "start a new session (default when no --session/--resume is given)")
-	provider := fs.String("provider", "", "text provider (default: models.defaults.text)")
-	model := fs.String("model", "", "text model id or <provider>/<model>")
-	maxSteps := fs.Int("max-steps", agent.DefaultMaxSteps, "hard cap on model steps per prompt")
-	maxCost := fs.Float64("max-cost", 0, "run budget in price-pack currency (yuan); 0 = no cap")
-	timeout := fs.Duration("timeout", 0, "overall timeout for the whole invocation (0 = none), e.g. 10m")
-	stepTimeout := fs.Duration("step-timeout", 5*time.Minute, "timeout for one model call")
-	yes := fs.Bool("yes", false, "auto-approve paid/write tool calls (needed for non-interactive runs)")
-	asJSON := fs.Bool("json", false, "emit NDJSON events and a final vivat.cli-agent@1 envelope")
-	quiet := fs.Bool("quiet", false, "suppress the tool trace lines")
-	rest, err := parseWithLeadingPositional(fs, args)
-	if err != nil {
-		fmt.Fprintln(e.err, err)
+	opts, rest, perr := parseAgentArgs(args)
+	if perr != nil {
+		fmt.Fprintln(e.err, perr)
+		printAgentUsage(e.err)
 		return ExitUsage
+	}
+	if opts.help {
+		printAgentUsage(e.out)
+		return ExitOK
 	}
 	prompt := strings.TrimSpace(strings.Join(rest, " "))
 
+	sessionFlag := &opts.session
+	resume := &opts.resume
+	newFlag := &opts.newSession
+	provider := &opts.provider
+	model := &opts.model
+	maxSteps := &opts.maxSteps
+	maxCost := &opts.maxCost
+	timeout := &opts.timeout
+	stepTimeout := &opts.stepTimeout
+	yes := &opts.yes
+	asJSON := &opts.asJSON
+	quiet := &opts.quiet
 	cfg, cerr := surface.Load()
 	if cerr != nil {
 		fmt.Fprintln(e.err, cerr)
@@ -159,6 +166,7 @@ func cmdAgent(e *env, args []string) int {
 		approver.denyAll = true
 	}
 
+	var err error
 	var session *agent.Session
 	switch {
 	case *sessionFlag != "":
@@ -187,7 +195,8 @@ func cmdAgent(e *env, args []string) int {
 			ProviderID: *provider, Model: *model,
 			MaxSteps: *maxSteps, MaxCost: *maxCost,
 			StepTimeout: *stepTimeout,
-			Approver:    approver, Emit: emitter,
+			ToolTimeout: opts.toolTimeout, ContextBudgetTokens: opts.contextBudget,
+			Approver: approver, Emit: emitter,
 		}, text)
 	}
 
@@ -240,6 +249,16 @@ func cmdAgent(e *env, args []string) int {
 		if !ok {
 			fmt.Fprintln(e.out)
 			break
+		}
+		// A trailing backslash continues the prompt on the next line.
+		for strings.HasSuffix(line, "\\") {
+			line = strings.TrimSuffix(line, "\\")
+			fmt.Fprint(e.out, "..... ")
+			next, nok := readLine(reader)
+			if !nok {
+				break
+			}
+			line = line + "\n" + next
 		}
 		line = strings.TrimSpace(line)
 		if line == "" {
@@ -325,6 +344,7 @@ func handleAgentSlash(
 	case cmd == "/help":
 		fmt.Fprint(e.out, `/help              show this help
 /quit              exit
+\\ (line end)       continue on the next line (multi-line prompt)
 /new               start a new session
 /resume [id]       resume a session (lists sessions without an id)
 /session           show current session info

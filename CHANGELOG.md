@@ -1,5 +1,17 @@
 ## Unreleased
 
+- 内置 agent 常规使用硬化：
+  - 模型调用重试：429 / 5xx / 传输错误自动重试一次（退避 `modelRetryDelay`，`retry` 事件）；4xx 不重试。
+  - 上下文压缩：下一步请求估算超过 `--context-budget`（默认 60000 tokens）时用模型把当前会话压成 summary entry
+    （在追加新 prompt 前或工具步之间触发；buildMessages 从最后一条 summary 起算窗口；摘要调用 usage 计入本轮），
+    事件 `compaction`；避免长会话撞 context length。
+  - 工具执行超时：`--tool-timeout`（默认 30m）包住 Execute，超时返回错误 tool_result 并继续循环。
+  - 系统提示补充：长任务用 `vivat_generate background:true` + `vivat_task wait/show` 轮询。
+  - CLI 参数解析重写（`parseAgentArgs`）：flag 可出现在 prompt 前后任意位置（修掉多词 prompt 后跟 flag 被吞的问题），
+    支持 `--flag=value`、`--` 结束 flag（prompt 以 `-` 开头）、`--help/-h`、`-y/-q`、未知 flag 报 usage 错；
+    引号内换行/引号/假 flag 原样保留；REPL 行尾 `\` 续行；`--tool-timeout`/`--context-budget` 新 flag。
+  - WebUI Agent 页：tool_result 内联展示生成媒体预览（image/video/audio，解析 assets/asset）。
+  - 测试：重试/不重试 400、工具超时、上下文压缩窗口、CLI 参数解析矩阵；全量绿。
 - 内置 agent 优化（非流式）：
   - usage：`internal/agentllm` 从非流式响应体抽取 token 用量（chat-completion `usage` / claude `usage` /
     responses `usage` 映射 / gemini `usageMetadata`），写入 `agentllm.Result.Usage`；agent 每步记

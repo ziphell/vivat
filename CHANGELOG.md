@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.5 (2026-12-22)
 
 - 内置 Seedream 5.5 协议（`volcengine-ark-image` / `tokendance-ark-image`）的 `size` 映射现在按 `--resolution` 选择 1K/1.5K/2K 像素表（各比例对应官方档位像素，如 3:4 → 1k `864x1152` / 1.5k `1344x1792` / 2k `1776x2368`）；仅当未传 resolution 时默认 2K；显式像素 `1024x1024` 仍然原样透传；空/auto 比例输出档位字符串（`1k`/`1.5k`/`2k`）。
 - EXIF 方向：本地图片工具（`vivat image info|resize|thumbnail|crop|rotate|convert` / MCP `vivat_image`）现在解析 JPEG EXIF Orientation（1–8）：`info` 返回显示方向宽高与 `orientation` 字段；`Apply` 先按 EXIF 转正像素再做裁剪/缩放/旋转并重新编码（输出自动去掉旧 EXIF 方向）。

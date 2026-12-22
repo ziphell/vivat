@@ -7,7 +7,8 @@ import (
 
 func TestManifestRequestValuesSynthesizesAudioSlots(t *testing.T) {
 	values := manifestRequestValues(GenerationRequest{
-		Capability: CapabilityAudio,
+		Capability:    CapabilityAudio,
+		InterfaceType: "maas-seed-audio-1-5",
 		Audios: []MediaReference{
 			{Kind: "audio", URL: "https://example.test/ref.mp3"},
 			{Kind: "audio", DataURL: "data:audio/mpeg;base64,AAAA"},
@@ -67,6 +68,20 @@ func TestManifestRequestValuesSynthesizesAudioSlots(t *testing.T) {
 	if _, exists := values["extra"].(map[string]any)["audioSlots"]; exists {
 		t.Fatalf("unexpected audioSlots: %#v", values["extra"])
 	}
+
+	// Other protocols keep the standard audio/mpeg data URI header.
+	values = manifestRequestValues(GenerationRequest{
+		Capability:    CapabilityAudio,
+		InterfaceType: "acme-audio",
+		Audios:        []MediaReference{{Kind: "audio", DataURL: "data:audio/mpeg;base64,AAAA"}},
+	})
+	slots = values["extra"].(map[string]any)["audioSlots"].([]any)
+	if slots[0].(map[string]any)["uri"] != "data:audio/mpeg;base64,AAAA" {
+		t.Fatalf("non-seed protocol audioSlots rewritten: %#v", slots)
+	}
+	if audios := values["audios"].([]any); audios[0].(map[string]any)["value"] != "data:audio/mpeg;base64,AAAA" {
+		t.Fatalf("non-seed protocol media value rewritten: %#v", audios)
+	}
 }
 
 func TestManifestMediaValuesUsesAudioMp3DataURLHeader(t *testing.T) {
@@ -74,7 +89,7 @@ func TestManifestMediaValuesUsesAudioMp3DataURLHeader(t *testing.T) {
 		{Kind: "audio", MIMEType: "audio/mpeg", DataURL: "data:audio/mpeg;base64,AAAA", Order: 0},
 		{Kind: "audio", MIMEType: "audio/mpeg", URL: "https://example.test/a.mp3", Order: 1},
 		{Kind: "audio", MIMEType: "audio/wav", DataURL: "data:audio/wav;base64,AAAA", Order: 2},
-	})
+	}, true)
 	first := values[0].(map[string]any)
 	if first["value"] != "data:audio/mp3;base64,AAAA" || first["dataUrl"] != "data:audio/mp3;base64,AAAA" {
 		t.Fatalf("mp3 data URL not rewritten: %#v", first)
@@ -93,5 +108,10 @@ func TestManifestMediaValuesUsesAudioMp3DataURLHeader(t *testing.T) {
 	third := values[2].(map[string]any)
 	if third["value"] != "data:audio/wav;base64,AAAA" {
 		t.Fatalf("wav ref changed: %#v", third)
+	}
+	// Without the SeedAudio alias, the standard audio/mpeg header is kept.
+	plain := manifestMediaValues([]MediaReference{{Kind: "audio", MIMEType: "audio/mpeg", DataURL: "data:audio/mpeg;base64,AAAA"}}, false)
+	if got := plain[0].(map[string]any)["value"]; got != "data:audio/mpeg;base64,AAAA" {
+		t.Fatalf("non-seed audio data URL rewritten: %#v", got)
 	}
 }

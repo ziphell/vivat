@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,7 +122,18 @@ func resolveMediaRefValue(value, kind string) (protocol.MediaReference, error) {
 		return resolveAssetRef(id, kind)
 	}
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
-		return protocol.MediaReference{Kind: kind, URL: value}, nil
+		ref := protocol.MediaReference{Kind: kind, URL: value}
+		// Best-effort type/name from the URL path so multipart uploads and
+		// manifests can label URL references correctly (e.g. clip.mp3).
+		if parsed, perr := url.Parse(value); perr == nil && parsed.Path != "" {
+			if base := filepath.Base(parsed.Path); base != "" && base != "." && base != "/" {
+				if mimeType := assets.GuessMime("", nil, base); mimeType != "application/octet-stream" {
+					ref.MIMEType = mimeType
+					ref.Name = base
+				}
+			}
+		}
+		return ref, nil
 	}
 	data, err := os.ReadFile(value)
 	if err != nil {

@@ -40,7 +40,7 @@ func (a manifestAdapter) BuildUpload(_ context.Context, c RequestContext, media 
 	if a.manifest.Upload == nil {
 		return RequestSpec{}, fmt.Errorf("protocol %s has no upload operation", a.manifest.Metadata.ID)
 	}
-	values := manifestMediaValues([]MediaReference{media})
+	values := manifestMediaValues([]MediaReference{media}, manifestSeedAudioMP3Alias(c.Request))
 	return buildManifestOperationWithEnv(a.manifest.Upload.ManifestOperation, a.manifest.Auth, c.Request, "", map[string]any{"media": values[0]})
 }
 

@@ -105,3 +105,49 @@ func TestTranscriptionStoresSRTAsset(t *testing.T) {
 		t.Fatalf("ExtForMime(srt) = %q", ext)
 	}
 }
+
+func TestTranscriptionMultipartLabelsMp3(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var filename, contentType string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(8 << 20); err == nil {
+			if f, h, err := r.FormFile("file"); err == nil {
+				filename = h.Filename
+				contentType = h.Header.Get("Content-Type")
+				_, _ = io.Copy(io.Discard, f)
+				_ = f.Close()
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"language":"en","text":"hi","segments":[{"start":0,"end":1,"text":"hi"}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"asr": {Protocol: "openai-transcription", APIKey: "k", BaseURL: srv.URL, Models: []string{"whisper-1"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := ResolveMediaRefs([]string{"https://example.test/clip.mp3"}, "audio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refs[0].MIMEType != "audio/mpeg" || refs[0].Name != "clip.mp3" {
+		t.Fatalf("url ref inference = %+v", refs[0])
+	}
+	if _, err := Run(context.Background(), cfg, Request{
+		Capability: protocol.CapabilityTranscription,
+		ProviderID: "asr",
+		Model:      "whisper-1",
+		Audios: []protocol.MediaReference{{
+			Kind: "audio", MIMEType: "audio/mpeg", Name: "clip.mp3",
+			DataURL: EncodeDataURL("audio/mpeg", []byte("ID3fake-mp3")),
+		}},
+		Timeout: 20 * time.Second,
+	}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if filename != "clip.mp3" || contentType != "audio/mpeg" {
+		t.Fatalf("multipart file = %q (%q), want clip.mp3 (audio/mpeg)", filename, contentType)
+	}
+}

@@ -116,8 +116,22 @@
                   "$ref": "request.audios"
                 }
               },
-              "filename": "audio.wav",
-              "mimeType": "audio/wav"
+              "filename": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.audios.0.name"
+                  },
+                  "audio.wav"
+                ]
+              },
+              "mimeType": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.audios.0.mimeType"
+                  },
+                  "audio/wav"
+                ]
+              }
             }
           ]
         },

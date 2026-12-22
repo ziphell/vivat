@@ -323,6 +323,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	if request.Capability == CapabilityText {
 		textMessages, textInput = manifestTextValues(messages, request)
 	}
+	alias := manifestSeedAudioMP3Alias(request)
 	return map[string]any{
 		"textMessages":    textMessages,
 		"textInput":       textInput,
@@ -331,11 +332,11 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"prompt":          request.Prompt,
 		"instructions":    request.Instructions,
 		"messages":        messages,
-		"inputs":          manifestMediaValues(inputs),
-		"images":          manifestMediaValues(request.Images),
-		"videos":          manifestMediaValues(request.Videos),
-		"audios":          manifestMediaValues(request.Audios),
-		"subtitles":       manifestMediaValues(request.Subtitles),
+		"inputs":          manifestMediaValues(inputs, alias),
+		"images":          manifestMediaValues(request.Images, alias),
+		"videos":          manifestMediaValues(request.Videos, alias),
+		"audios":          manifestMediaValues(request.Audios, alias),
+		"subtitles":       manifestMediaValues(request.Subtitles, alias),
 		"imageCount":      request.ImageCount,
 		"duration":        request.Duration,
 		"aspectRatio":     request.AspectRatio,
@@ -364,8 +365,9 @@ func manifestRequestExtra(request GenerationRequest) map[string]any {
 		}
 	}
 	var slots []any
+	alias := manifestSeedAudioMP3Alias(request)
 	for _, audio := range request.Audios {
-		value := manifestDataURL(defaultValue(audio.URL, audio.DataURL))
+		value := manifestDataURL(defaultValue(audio.URL, audio.DataURL), alias)
 		if value == "" {
 			continue
 		}
@@ -418,14 +420,14 @@ func manifestModelID(request GenerationRequest) string {
 	return strings.ToLower(modelID)
 }
 
-func manifestMediaValues(values []MediaReference) []any {
+func manifestMediaValues(values []MediaReference, mp3Alias bool) []any {
 	result := make([]any, 0, len(values))
 	for index, value := range values {
 		order := value.Order
 		if order == 0 && index > 0 {
 			order = index
 		}
-		dataURLValue := manifestDataURL(value.DataURL)
+		dataURLValue := manifestDataURL(value.DataURL, mp3Alias)
 		resolved := defaultValue(value.URL, dataURLValue)
 		uploadID := ""
 		if value.Metadata != nil {
@@ -455,10 +457,27 @@ func manifestMediaValues(values []MediaReference) []any {
 	return result
 }
 
-// manifestDataURL rewrites MP3 data-URI headers to audio/mp3. Media keeps
-// the IANA type audio/mpeg internally, but Ark/MaaS-style gateways reject
-// data:audio/mpeg;... with HTTP 400 while accepting data:audio/mp3;... .
-func manifestDataURL(value string) string {
+// manifestSeedAudioMP3Alias reports whether the protocol expects MP3 data
+// URIs spelled with the non-standard audio/mp3 alias. Seed Audio 1.5 on Ark
+// and MaaS gateways reject data:audio/mpeg;... with HTTP 400; other
+// protocols keep the IANA audio/mpeg header.
+func manifestSeedAudioMP3Alias(request GenerationRequest) bool {
+	id := strings.ToLower(strings.TrimSpace(request.InterfaceType))
+	switch {
+	case strings.Contains(id, "seed-audio"):
+		return true
+	case id == "volcengine-ark-audio", id == "volcengine-ark-audio-separate", id == "volcengine-ark-video-dubbing":
+		return true
+	}
+	return false
+}
+
+// manifestDataURL rewrites MP3 data-URI headers to audio/mp3 when the
+// protocol wants that alias. Media keeps the IANA type audio/mpeg internally.
+func manifestDataURL(value string, mp3Alias bool) string {
+	if !mp3Alias {
+		return value
+	}
 	const oldPrefix = "data:audio/mpeg;"
 	if len(value) >= len(oldPrefix) && strings.EqualFold(value[:len(oldPrefix)], oldPrefix) {
 		return "data:audio/mp3;" + value[len(oldPrefix):]

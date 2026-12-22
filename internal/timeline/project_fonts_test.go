@@ -75,3 +75,25 @@ func TestProjectFontInjection(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectRootFontsWithManifest(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"main","timelines":[{"id":"main","title":"Main","path":"main/index.tlml.html"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fontsDir := filepath.Join(root, "fonts")
+	if err := os.MkdirAll(fontsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fontsDir, "noto-sans-sc.ttf"), []byte("font-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cut := filepath.Join(root, "main")
+	if err := os.MkdirAll(cut, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fonts, files := collectProjectFonts(cut)
+	if len(fonts) != 1 || fonts[0].Family != "noto-sans-sc" || files["noto-sans-sc.ttf"] == "" {
+		t.Fatalf("project root fonts = %+v, files = %v", fonts, files)
+	}
+}

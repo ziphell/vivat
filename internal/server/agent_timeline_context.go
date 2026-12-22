@@ -2,7 +2,10 @@ package server
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // agentVivatProject names the vivat project container in an agent context.
@@ -87,6 +90,16 @@ func formatTimelineContext(ctx *agentTimelineContext) string {
 			}
 			lines = append(lines, "timelines: "+strings.Join(parts, "; "))
 		}
+		if notesPath, excerpt, truncated := projectNotesExcerpt(ctx.VivatProject.Root); notesPath != "" {
+			lines = append(lines, "project notes: "+notesPath)
+			if excerpt != "" {
+				lines = append(lines, "project notes excerpt:")
+				lines = append(lines, excerpt)
+				if truncated {
+					lines = append(lines, "(truncated)")
+				}
+			}
+		}
 	} else {
 		lines = append(lines, "[Timeline context]")
 		lines = append(lines, "path: "+path)
@@ -104,6 +117,35 @@ func formatTimelineContext(ctx *agentTimelineContext) string {
 		lines = append(lines, "Use vivat_timeline with this path; pass expected_revision or re-read state on revision conflict.")
 	}
 	return strings.Join(lines, "\n")
+}
+
+const maxProjectNotesBytes = 2400
+
+// projectNotesExcerpt returns the path and a bounded excerpt of
+// <project>/notes/MEMORY.md when that file exists.
+func projectNotesExcerpt(root string) (path, excerpt string, truncated bool) {
+	root = strings.TrimSpace(root)
+	if root == "" {
+		return "", "", false
+	}
+	path = filepath.Join(root, "notes", "MEMORY.md")
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return "", "", false
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return path, "", false
+	}
+	text := strings.TrimSpace(string(data))
+	if len(text) <= maxProjectNotesBytes {
+		return path, text, false
+	}
+	cut := maxProjectNotesBytes
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return path, strings.TrimSpace(text[:cut]) + "…", true
 }
 
 func formatTimelineSelection(selection map[string]any) string {

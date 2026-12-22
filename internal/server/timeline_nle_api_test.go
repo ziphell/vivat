@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -266,5 +267,39 @@ func TestFormatTimelineContextProject(t *testing.T) {
 		if strings.Contains(got, unwanted) {
 			t.Fatalf("project context should stay positive, contains %q:\n%s", unwanted, got)
 		}
+	}
+}
+
+func TestFormatTimelineContextProjectNotes(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes", "MEMORY.md"), []byte("主角：小满\n风格：暖色胶片"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := formatTimelineContext(&agentTimelineContext{
+		Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1,
+		VivatProject:  &agentVivatProject{Root: root, Name: "短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
+		VivatTimeline: &agentVivatTimeline{ID: "main", Title: "主版本", Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1},
+	})
+	for _, want := range []string{
+		"project notes: " + filepath.Join(root, "notes", "MEMORY.md"),
+		"主角：小满", "风格：暖色胶片",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("notes context missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "truncated") {
+		t.Fatalf("short notes should not be truncated:\n%s", got)
+	}
+	long := strings.Repeat("长", 2000)
+	if err := os.WriteFile(filepath.Join(root, "notes", "MEMORY.md"), []byte(long), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, excerpt, truncated := projectNotesExcerpt(root)
+	if !truncated || len(excerpt) > maxProjectNotesBytes+len("…")*3 || !utf8.ValidString(excerpt) {
+		t.Fatalf("truncated excerpt invalid: len=%d valid=%v truncated=%v", len(excerpt), utf8.ValidString(excerpt), truncated)
 	}
 }

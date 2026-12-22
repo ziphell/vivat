@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post, put } from '../api';
 import { errorText, useToast } from '../components/Toast';
 import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
+import { AgentSidebar } from '../nle/AgentSidebar';
+import { createPlayheadStore, type PlayheadStore } from '../nle/preview/playhead.tsx';
+import type { NleSelection } from '../nle/selection.ts';
 import { ProjectBin } from './ProjectBin.tsx';
 import type { ProjectContext, ProjectInfo, ProjectTimelineInfo } from './types.ts';
 import './project.css';
@@ -31,6 +34,13 @@ export default function ProjectsPage() {
   const [dialogBusy, setDialogBusy] = useState(false);
   const editorRef = useRef<TimelineEditorHandle | null>(null);
   const autoOpenedRef = useRef(false);
+  const fallbackPlayhead = useMemo(() => createPlayheadStore(0), []);
+  const [editorContext, setEditorContext] = useState<{
+    timelinePath: string;
+    revision: number;
+    selection: NleSelection | null;
+    playheadStore: PlayheadStore;
+  } | null>(null);
 
   const rememberProject = (root: string, info: ProjectInfo, preferred?: string) => {
     let nextId = preferred || '';
@@ -288,6 +298,15 @@ export default function ProjectsPage() {
     void refreshProject();
   }, [refreshProject]);
 
+  const handleAgentTimelineChanged = useCallback(() => {
+    editorRef.current?.refreshFromAgent();
+    void refreshProject();
+  }, [refreshProject]);
+
+  const contextForActive = editorContext && activeTimeline && editorContext.timelinePath === activeTimeline.path
+    ? editorContext
+    : null;
+
   return (
     <div className="projects-page">
       <div className="projects-topbar">
@@ -401,6 +420,20 @@ export default function ProjectsPage() {
                 projectContext={projectContext}
                 onProjectChanged={handleProjectRenamed}
                 onRevisionChange={(rev) => handleRevisionChange(activeTimeline.id, rev)}
+                onContextChange={setEditorContext}
+                hideAgent
+              />
+            </div>
+            <div className="project-agent-col">
+              <AgentSidebar
+                timelinePath={activeTimeline.path}
+                timelineId={activeTimeline.id}
+                timelineTitle={activeTimeline.title}
+                projectContext={projectContext}
+                revision={activeTimeline.revision}
+                selection={contextForActive?.selection ?? null}
+                playheadStore={contextForActive?.playheadStore ?? fallbackPlayhead}
+                onTimelineChanged={handleAgentTimelineChanged}
               />
             </div>
           </div>

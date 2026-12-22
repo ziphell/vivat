@@ -10,7 +10,7 @@ import { TimelineView } from './TimelineView';
 import { findSelected, sameSelection, type NleSelection } from './selection.ts';
 import { useTimelineDoc } from './useTimelineDoc.ts';
 import { usePreviewEngine } from './usePreviewEngine.ts';
-import { createPlayheadStore, PlayheadPreviewStage, PlayheadTimecode } from './preview/playhead.tsx';
+import { createPlayheadStore, PlayheadPreviewStage, PlayheadTimecode, type PlayheadStore } from './preview/playhead.tsx';
 import {
   duplicateClipOp,
   removeClipOp,
@@ -30,12 +30,15 @@ export interface TimelineEditorProps {
   projectContext?: ProjectContext | null;
   onProjectChanged?: () => void;
   onRevisionChange?: (revision: number) => void;
+  hideAgent?: boolean;
+  onContextChange?: (context: { timelinePath: string; revision: number; selection: NleSelection | null; playheadStore: PlayheadStore }) => void;
 }
 
 export interface TimelineEditorHandle {
   applyOps: (ops: Op[], label?: string) => Promise<boolean>;
   getPlayhead: () => number;
   getDoc: () => GoDocument | null;
+  refreshFromAgent: () => void;
 }
 
 interface EditorSession {
@@ -55,6 +58,8 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
   projectContext,
   onProjectChanged,
   onRevisionChange,
+  hideAgent,
+  onContextChange,
 }, ref) {
   const push = useToast();
   const initialSession = editorSessionCache.get(timelinePath);
@@ -169,11 +174,21 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     }
   }, [applyOps, push]);
 
+  const refreshFromAgent = useCallback(() => {
+    onProjectChanged?.();
+    void refresh({ external: true }).catch((e) => push(errorText(e), 'err'));
+  }, [refresh, push, onProjectChanged]);
+
+  useEffect(() => {
+    onContextChange?.({ timelinePath, revision, selection, playheadStore });
+  }, [onContextChange, timelinePath, revision, selection, playheadStore]);
+
   useImperativeHandle(ref, () => ({
     applyOps: (ops: Op[], label = 'edit') => apply(ops, label),
     getPlayhead: () => playheadStore.get(),
     getDoc: () => docRef.current,
-  }), [apply, playheadStore]);
+    refreshFromAgent,
+  }), [apply, playheadStore, refreshFromAgent]);
 
   const doUndo = useCallback(async () => {
     try {
@@ -190,11 +205,6 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
       push(errorText(e), 'err');
     }
   }, [redo, push]);
-
-  const refreshFromAgent = useCallback(() => {
-    onProjectChanged?.();
-    void refresh({ external: true }).catch((e) => push(errorText(e), 'err'));
-  }, [refresh, push, onProjectChanged]);
 
   const overlaySelectionFor = useCallback((id: string): NleSelection => {
     const track = docRef.current?.tracks.find((candidate) =>
@@ -435,7 +445,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
         </div>
       )}
 
-          <div className="nle-workspace">
+          <div className={`nle-workspace${hideAgent ? ' no-side' : ''}`}>
             <div className="nle-main-col">
               <div className="nle-top-row">
                 <div className="nle-preview-pane card">
@@ -517,18 +527,20 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
               )}
             </div>
 
-            <div className="nle-side-col">
-              <AgentSidebar
-                timelinePath={timelinePath}
-                timelineId={timelineId}
-                timelineTitle={timelineTitle}
-                projectContext={projectContext}
-                revision={revision}
-                selection={selection}
-                playheadStore={playheadStore}
-                onTimelineChanged={refreshFromAgent}
-              />
-            </div>
+            {!hideAgent && (
+              <div className="nle-side-col">
+                <AgentSidebar
+                  timelinePath={timelinePath}
+                  timelineId={timelineId}
+                  timelineTitle={timelineTitle}
+                  projectContext={projectContext}
+                  revision={revision}
+                  selection={selection}
+                  playheadStore={playheadStore}
+                  onTimelineChanged={refreshFromAgent}
+                />
+              </div>
+            )}
           </div>
 
           <details

@@ -1,0 +1,78 @@
+package protocol
+
+import "testing"
+
+func TestManifestTextMediaFormatAudioAliases(t *testing.T) {
+	cases := map[string]string{
+		"audio/mpeg":      "mp3",
+		"audio/mp3":       "mp3",
+		"audio/x-mp3":     "mp3",
+		"audio/wav":       "wav",
+		"audio/x-wav":     "wav",
+		"audio/ogg":       "ogg",
+		"audio/opus":      "ogg",
+		"audio/x-opus":    "ogg",
+		"application/ogg": "ogg",
+		"audio/flac":      "flac",
+		"audio/pcm":       "pcm",
+		"audio/L16":       "pcm",
+		"audio/mp4":       "mp4",
+		"audio/x-m4a":     "mp4",
+		"audio/aac":       "aac",
+		"video/quicktime": "mov",
+	}
+	for mimeType, want := range cases {
+		if got := manifestTextMediaFormat(mimeType); got != want {
+			t.Errorf("manifestTextMediaFormat(%q) = %q, want %q", mimeType, got, want)
+		}
+	}
+}
+
+func TestManifestTextInputAudioFormats(t *testing.T) {
+	cases := []struct{ format, mime, wantFormat string }{
+		{"mp3", "audio/mpeg", "mp3"},
+		{"wav", "audio/wav", "wav"},
+		{"ogg", "audio/ogg", "ogg"},
+		{"opus", "audio/ogg", "ogg"},
+		{"ogg_opus", "audio/ogg", "ogg"},
+		{"flac", "audio/flac", "flac"},
+		{"m4a", "audio/mp4", "mp4"},
+		{"aac", "audio/aac", "aac"},
+		{"pcm", "audio/pcm", "pcm"},
+		{"webm", "audio/webm", "webm"},
+	}
+	for _, tc := range cases {
+		values := manifestRequestValues(GenerationRequest{
+			Capability: CapabilityText,
+			Messages: []Message{{Role: "user", Content: []any{
+				map[string]any{"type": "input_audio", "input_audio": map[string]any{"data": "AAAA", "format": tc.format}},
+			}}},
+		})
+		parts := values["textMessages"].([]any)[0].(map[string]any)["parts"].([]any)
+		part := parts[0].(map[string]any)
+		if part["valid"] != true || part["mimeType"] != tc.mime || part["format"] != tc.wantFormat {
+			t.Errorf("input_audio format %q -> %#v, want valid %s/%s", tc.format, part, tc.mime, tc.wantFormat)
+		}
+	}
+}
+
+func TestManifestInlineMediaMIMEHints(t *testing.T) {
+	cases := []struct{ hint, want string }{
+		{"ogg_opus", "audio/ogg"},
+		{"opus", "audio/ogg"},
+		{"pcm", "audio/pcm"},
+		{"l16", "audio/pcm"},
+		{"flac", "audio/flac"},
+		{"m4a", "audio/mp4"},
+		{"aac", "audio/aac"},
+		{"mp3", "audio/mpeg"},
+		{"audio/mp3", "audio/mpeg"},
+		{"wav", "audio/wav"},
+		{"", "audio/mpeg"},
+	}
+	for _, tc := range cases {
+		if got := manifestInlineMediaMIME("audio", tc.hint); got != tc.want {
+			t.Errorf("manifestInlineMediaMIME(audio, %q) = %q, want %q", tc.hint, got, tc.want)
+		}
+	}
+}

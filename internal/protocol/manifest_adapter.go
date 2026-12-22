@@ -635,12 +635,10 @@ func normalizeManifestInlineDataURL(value, kind, formatHint string) string {
 func manifestInlineMediaMIME(kind, formatHint string) string {
 	hint := strings.ToLower(strings.TrimSpace(formatHint))
 	switch hint {
-	case "image/png", "image/jpeg", "image/webp", "image/gif", "audio/mpeg", "audio/wav", "audio/wave", "audio/ogg", "video/mp4", "video/webm":
+	case "image/png", "image/jpeg", "image/webp", "image/gif", "video/mp4", "video/webm":
 		return hint
 	case "image/jpg":
 		return "image/jpeg"
-	case "audio/mp3":
-		return "audio/mpeg"
 	case "png":
 		return "image/png"
 	case "jpeg", "jpg":
@@ -649,10 +647,38 @@ func manifestInlineMediaMIME(kind, formatHint string) string {
 		return "image/webp"
 	case "gif":
 		return "image/gif"
+	case "audio/mpeg", "audio/mp3", "audio/x-mp3", "audio/mpeg3":
+		return "audio/mpeg"
+	case "audio/wav", "audio/wave", "audio/vnd.wave", "audio/x-wav":
+		return "audio/wav"
+	case "audio/ogg", "audio/opus", "audio/x-ogg", "audio/x-opus", "application/ogg":
+		return "audio/ogg"
+	case "audio/flac", "audio/x-flac":
+		return "audio/flac"
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
+		return "audio/mp4"
+	case "audio/aac", "audio/x-aac":
+		return "audio/aac"
+	case "audio/pcm", "audio/x-pcm", "audio/l16":
+		return "audio/pcm"
+	case "audio/webm":
+		return "audio/webm"
 	case "mp3", "mpeg":
 		return "audio/mpeg"
-	case "wav":
+	case "wav", "wave":
 		return "audio/wav"
+	case "ogg", "opus":
+		return "audio/ogg"
+	case "ogg_opus", "opus_ogg":
+		return "audio/ogg"
+	case "flac":
+		return "audio/flac"
+	case "aac":
+		return "audio/aac"
+	case "pcm", "l16":
+		return "audio/pcm"
+	case "m4a", "x-m4a":
+		return "audio/mp4"
 	case "mp4":
 		return "video/mp4"
 	case "webm":

@@ -115,7 +115,75 @@
                   {
                     "$ref": "request.extra.audioFormat"
                   },
-                  "wav"
+                  {
+                    "$if": {
+                      "condition": {
+                        "$in": [
+                          {
+                            "$lower": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.audios.0.mimeType"
+                                },
+                                ""
+                              ]
+                            }
+                          },
+                          [
+                            "audio/mpeg",
+                            "audio/mp3"
+                          ]
+                        ]
+                      },
+                      "then": "mp3",
+                      "else": {
+                        "$if": {
+                          "condition": {
+                            "$in": [
+                              {
+                                "$lower": {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.audios.0.mimeType"
+                                    },
+                                    ""
+                                  ]
+                                }
+                              },
+                              [
+                                "audio/ogg",
+                                "audio/opus"
+                              ]
+                            ]
+                          },
+                          "then": "ogg",
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$in": [
+                                  {
+                                    "$lower": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.audios.0.mimeType"
+                                        },
+                                        ""
+                                      ]
+                                    }
+                                  },
+                                  [
+                                    "audio/pcm"
+                                  ]
+                                ]
+                              },
+                              "then": "pcm",
+                              "else": "wav"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
                 ]
               }
             },

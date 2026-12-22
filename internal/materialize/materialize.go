@@ -433,7 +433,7 @@ func extForMime(mimeType string) string {
 		return ".webm"
 	case "video/quicktime":
 		return ".mov"
-	case "audio/mpeg":
+	case "audio/mpeg", "audio/mp3", "audio/x-mp3":
 		return ".mp3"
 	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return ".wav"

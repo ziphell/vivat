@@ -27,6 +27,9 @@ var extMime = map[string]string{
 	".wav":  "audio/wav",
 	".m4a":  "audio/mp4",
 	".ogg":  "audio/ogg",
+	".oga":  "audio/ogg",
+	".opus": "audio/ogg",
+	".weba": "audio/webm",
 	".flac": "audio/flac",
 	".aac":  "audio/aac",
 	".txt":  "text/plain",
@@ -118,14 +121,18 @@ func ExtForMime(mimeType string) string {
 		return ".mov"
 	case "video/webm":
 		return ".webm"
-	case "audio/mpeg":
+	case "audio/mpeg", "audio/mp3", "audio/x-mp3":
 		return ".mp3"
-	case "audio/wav", "audio/x-wav":
+	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return ".wav"
-	case "audio/mp4":
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
 		return ".m4a"
-	case "audio/ogg":
+	case "audio/ogg", "audio/opus", "audio/x-ogg", "audio/x-opus", "application/ogg":
 		return ".ogg"
+	case "audio/flac", "audio/x-flac":
+		return ".flac"
+	case "audio/aac", "audio/x-aac":
+		return ".aac"
 	case "text/plain":
 		return ".txt"
 	case "application/x-subrip", "text/srt", "application/srt":

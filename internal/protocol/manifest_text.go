@@ -155,11 +155,7 @@ func manifestTextPart(value any) map[string]any {
 		kind = "audio"
 		audio, _ := block["input_audio"].(map[string]any)
 		format := manifestString(audio["format"])
-		if format == "mp3" {
-			mimeType = "audio/mpeg"
-		} else if format == "wav" {
-			mimeType = "audio/wav"
-		}
+		mimeType = manifestAudioFormatMIME(format)
 		reference = "data:" + mimeType + ";base64," + manifestString(audio["data"])
 	default:
 		if kind == "" {
@@ -230,8 +226,30 @@ func manifestTextMediaURL(value any) string {
 	return text
 }
 
+func manifestAudioFormatMIME(format string) string {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "mp3", "mpeg":
+		return "audio/mpeg"
+	case "wav", "wave":
+		return "audio/wav"
+	case "ogg", "opus", "ogg_opus":
+		return "audio/ogg"
+	case "flac":
+		return "audio/flac"
+	case "m4a", "mp4", "x-m4a":
+		return "audio/mp4"
+	case "aac":
+		return "audio/aac"
+	case "pcm":
+		return "audio/pcm"
+	case "webm":
+		return "audio/webm"
+	}
+	return ""
+}
+
 func manifestTextMediaFormat(mediaType string) string {
-	switch mediaType {
+	switch strings.ToLower(strings.TrimSpace(mediaType)) {
 	case "image/jpeg":
 		return "jpeg"
 	case "image/png":
@@ -240,18 +258,20 @@ func manifestTextMediaFormat(mediaType string) string {
 		return "gif"
 	case "image/webp":
 		return "webp"
-	case "audio/mpeg", "audio/mp3":
+	case "audio/mpeg", "audio/mp3", "audio/x-mp3":
 		return "mp3"
 	case "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave":
 		return "wav"
-	case "audio/ogg":
+	case "audio/ogg", "audio/opus", "audio/x-ogg", "audio/x-opus", "application/ogg":
 		return "ogg"
 	case "audio/flac", "audio/x-flac":
 		return "flac"
-	case "audio/mp4":
+	case "audio/mp4", "audio/m4a", "audio/x-m4a":
 		return "mp4"
-	case "audio/aac":
+	case "audio/aac", "audio/x-aac":
 		return "aac"
+	case "audio/pcm", "audio/x-pcm", "audio/l16":
+		return "pcm"
 	case "audio/webm":
 		return "webm"
 	case "video/mp4":

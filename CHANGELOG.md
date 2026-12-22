@@ -1,5 +1,9 @@
 ## Unreleased
 
+- 协议 format/MIME 映射补齐：
+  - `manifestTextMediaFormat` / `input_audio.format` 覆盖 `audio/mp3`、`audio/x-mp3`、`audio/opus`、`ogg_opus`、`audio/flac`、`audio/pcm`/`L16`、`audio/x-m4a`、`audio/aac`、`audio/webm` 等别名；`manifestInlineMediaMIME` 响应内联提示补 `ogg_opus`/`opus`/`pcm`/`l16`/`flac`/`m4a`/`aac`，不再把 pcm/flac 等二进制音频误标成 `audio/mpeg`。
+  - `volcengine-transcription` 的 `audio.format` 不再默认写死 `wav`：按 `request.audios.0.mimeType` 推断 mp3 / ogg / pcm / wav（`--extra audioFormat=` 仍优先）。
+  - `assets.ExtForMime`、`cli/gen.go` 与 `materialize` 的扩展名映射补 `audio/mp3`/`x-mp3`/`opus`/`flac`/`aac`；`assets` 扩展名表补 `.oga`/`.opus`/`.weba`。
 - MP3 data URI 头兼容（仅 SeedAudio 系列）：manifest 请求投影（`request.audios` 的 `value`/`dataUrl`/`source.value` 以及自动合成的 `extra.audioSlots[].uri`）对 Seed Audio 协议（`*seed-audio*`、`volcengine-ark-audio` / `-audio-separate` / `-video-dubbing`）把 `data:audio/mpeg;...` 改写为 `data:audio/mp3;...`——TokenDance/Ark 实测 `audio/mp3` 通过、`audio/mpeg` 返回 400 `UnsupportedAudioFormat (supported audio subtypes: wav, mp3)`；其它协议仍用标准 `audio/mpeg`，内部资产 MIME 也保持 IANA `audio/mpeg`；`manifestTextMediaFormat` 兼容 `audio/mp3`。
 - ASR multipart 跟随真实输入：`openai-transcription` / `minimax-transcription` / `whisper-cpp-transcription` / `tokendance-deepseek-asr` 的文件名与 Content-Type 改取 `request.audios.0.name/mimeType`（缺失时回退 `audio.wav` / `audio/wav`），不再把 mp3 标成 `audio.wav`/`audio/wav`；URL 媒体引用（`--audio-ref https://…/x.mp3`）也会从路径扩展名推断 `Name`/`MIMEType`。
 - 生成任务完成时把状态 succeeded 与 result 负载合并为同一次 job 落盘（之前分两次保存，等待者偶发看到 succeeded 但 result 为空，对应 `TestGenDefaultTaskizedWithHelper` 的 flaky）。

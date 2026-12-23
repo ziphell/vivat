@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **motion 新增 2 个模板（内置 37→39）：`builtin/timeline-events` 与 `builtin/interview-split`**：
+  - `builtin/timeline-events` 时间轴/大事记：每行 `时间|标题|说明`（最多 6 条），`orientation=auto|horizontal|vertical`（横屏轴线横向生长、事件卡片上下交错；竖屏轴线向下生长、节点右侧展开）；`showDesc`、`showCards`、`duration`（展开时长，可设长让时间轴随播放逐步展开）；节点高亮当前事件。
+  - `builtin/interview-split` 双人访谈/播客分屏：`leftVideo`/`rightVideo` 两路视频纹理（`host.videoFrame`），`leftImage`/`rightImage` 兜底图，无素材时首字占位；`layout=auto|horizontal|vertical` 自动横/竖分屏；`speakers` 时间表（如 `left:0-2.2,right:2.2-4.6`）或 `highlight=left|right|none` 控制发言方高亮（边框发光、发言中标签、声波条，非发言方压暗 `dimInactive`），面板滑入 + 姓名/身份条。
+  - 同步：`motion-builtin.json` 39 项；skill/MCP 描述与示例；Craft runtime 与 WebUI dist 重建；Craft `builtin-motion.test.ts` 39 项。验证：timeline-events 横/竖版快照（含动画中途与完成态）；interview-split 横版（视频+兜底图）与竖版（两路视频）按 speakers 时间表切换高亮快照；Go/Craft 测试通过。
 - **motion 新增 6 个高频场景模板（内置 31→37）**：
   - `builtin/cta-endcard` 片尾关注引导卡：头像/名称/@handle/主文案/关注按钮（点击后变“已关注”+波纹）/互动数据（点赞/评论/分享图标 + 数值），可选暗色底板。
   - `builtin/comment-card` 评论 / 作者回复卡片：头像、昵称、时间、评论正文（自动换行 + 超出省略号）、点赞心形弹跳、嵌套作者回复；`style=dark|light`。

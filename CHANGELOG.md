@@ -1,5 +1,9 @@
-## Unreleased
+## 0.1.7 (2026-12-23)
 
+- **时间线隐藏轨道语义统一，导出时长与播放头边界修复**：
+  - `hidden` 只隐藏该轨道的画面，声音由 `muted` / `solo` / `volume` 控制：隐藏的视频轨道仍保留声音；隐藏的 overlay（graphics）轨道里带声的 `<media>` 仍会混入导出（导出任务新增 `audioOverlays` 列表，预览端与导出端一致地收集全部 overlay 声音）；旧版保存的隐藏音频轨道保持静音，WebUI/Inspector 的音频轨不再提供隐藏开关；隐藏轨道跳过字体策略检查、隐藏 overlay 不绘制选中框。
+  - 导出任务携带文档自身时长（隐藏轨道仍占时间线，片尾按黑场/静音补足到时间线长度）；预览标尺与文档时长一致（去掉 5 秒下限）、seek 与播放头按文档时长钳制并在剪辑变短时收回。
+  - 测试：`internal/timeline/hidden_test.go`（隐藏视频保留声音、隐藏音频轨静音、隐藏 overlay 的 `audioOverlays`）。
 - **热渲染 daemon 收尾：覆盖面、doctor 与孤儿浏览器防护**：
   - **更多命令走热 daemon**：`timeline check --render`（新 op `check_render`）、`timeline beats`（`audio_levels`）、`project export` 前台循环、`recording frames/sheet/audio/mute/beats`（`recording_frames`/`recording_sheet`/`recording_audio`/`recording_beats`/`recording_mute`）：JSON 结果走响应的 `result` 字段，sheet 图像走二进制负载；任何 daemon 不可用仍静默回退进程内渲染；`asset:` 引用原样透传、本地相对路径在 CLI 侧转绝对路径。
   - **doctor**：新增 `render-host` 检查项——运行中显示 `pid/port/protocol/version`（构建不一致会注明）；不可达的陈旧 sidecar 自动删除并说明。

@@ -1,5 +1,13 @@
 ## Unreleased
 
+- **WebUI 时间线（NLE）性能优化**：
+  - **资产视频流式 + Range**：`/api/assets/<id>/blob` 改为 `http.ServeContent` 流式输出（支持 `Range`/206、`Content-Range`、`ETag`），不再整文件 `Read` 进内存；WebUI 预览里 `asset:` 引用的视频拖动/seek/播放不再整段重下。
+  - **`/api/media` 引用集合缓存**：按时间线文件 mtime+size 缓存「该时间线引用的本地媒体」集合（上限 64 条，文件变更自动失效），视频 seek 触发的多次 Range 请求不再各自解析整份 TLML；同时给 `/api/media` 的 blob 请求省掉重复 `Load`。
+  - **快速 revision 轮询**：新增 `timeline.QuickRevision(file)` 只读文件头 32KB 里的 `<timeline revision="…">` 属性，`/api/timeline/revision`（NLE 每 2.5s 轮询）不再解析整份 TLML，读不到时回退 `Load`。
+  - **字体校验不再抖动**：`usePreviewEngine` 的字体加载/字形覆盖校验改为只在渲染文字或字体族变化时触发（`fontKey`），且校验期间保持就绪状态，拖动/裁剪/改色等编辑不再触发字体重校验与回退字体闪帧；相应移除未使用的 `revision` 参数。
+  - **项目页 3 秒轮询去抖**：`ProjectsPage.refreshProject` 仅在项目清单（名称/默认时间线/各时间线 id、title、path、revision）变化时才 `setProject`，避免每 3 秒无谓重渲染整棵 NLE 子树（编辑器、时间线视图、Agent 侧栏）。
+  - 说明：预览每帧绘制路径与 Craft 同源（`preview/PreviewStage.tsx`、`frame-source.ts`、`master-clock.ts` 等与 Craft 上游一致），本次优化集中在 vivat 自己的服务端与外壳。
+  - 测试：`internal/server/timeline_media_perf_test.go`（blob Range 206 / Content-Range / 尾部 Range、媒体引用缓存随文件编辑刷新、快速 revision）；浏览器实测 WebUI 时间线：`asset:` 视频 + 字幕正常载入、播放时间码实时推进（0→1.7s）、无报错。
 - **时间线导出/快照提速（解决 export 比 Craft 慢约 2 倍）**：
   - **进程内共享热浏览器**：`render` 新增 `Shared()`（进程级宿主：互斥的 `ensure`、会话存活检测 `Session.Alive()`、浏览器崩溃/被杀后自动重启，`Close()` 对共享宿主无效）与 `CloseShared()`；`vivat serve` 的时间线 snapshot/export/storyboard、MCP server 的 `vivat_timeline`/`vivat_recording`/`vivat_project export` 改用共享宿主，多次请求复用同一浏览器与已初始化的编码器（退出时关闭）。实测 daemon 二次快照 0.92s→0.13s、二次导出 2.08s→0.77s；MCP 同理。
   - **冷启动避免硬件编码初始化**：新建无头浏览器首次初始化硬件编码器约 1.3–1.5s（`VideoEncoder.isConfigSupported`/首次 `configure` 均会触发）；`Export` 对短/小任务（估算像素帧 ≤ 3.0e9，约 1080p30 48s 或 4K30 12s）在冷宿主上以 `--disable-accelerated-video-encode` 启动（软件编码启动约 50ms），已热会话保持原设置；长/大导出仍用硬件编码。实测合成 5s 1080×1920 导出 3.19s→1.77s、30s 内容导出 5.11s→4.30s。

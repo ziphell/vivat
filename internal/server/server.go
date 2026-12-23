@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	pathpkg "path"
 	"sort"
 	"strconv"
@@ -385,7 +386,18 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		data, err := store.Read(id)
+		blobPath, err := store.BlobPath(id)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		f, err := os.Open(blobPath)
+		if err != nil {
+			writeError(w, http.StatusNotFound, err.Error())
+			return
+		}
+		defer f.Close()
+		info, err := f.Stat()
 		if err != nil {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
@@ -395,8 +407,10 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 			contentType = "application/octet-stream"
 		}
 		w.Header().Set("Content-Type", contentType)
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(data)
+		w.Header().Set("ETag", `"`+asset.Sha256+`"`)
+		// ServeContent streams the file and answers Range requests, which
+		// browser <video> elements need to scrub/seek without re-downloading.
+		http.ServeContent(w, r, id, info.ModTime(), f)
 		return
 	}
 	if strings.HasSuffix(rest, "/url") {

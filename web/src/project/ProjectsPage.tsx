@@ -24,6 +24,16 @@ interface ExportResultRow {
 
 const enc = (value: string) => encodeURIComponent(value);
 
+/** Shallow comparison so the 3 s project poll does not re-render an unchanged tree. */
+function sameProjectInfo(a: ProjectInfo, b: ProjectInfo): boolean {
+  if (a.name !== b.name || a.root !== b.root || a.defaultTimeline !== b.defaultTimeline) return false;
+  if (a.timelines.length !== b.timelines.length) return false;
+  return a.timelines.every((tl, i) => {
+    const other = b.timelines[i];
+    return !!other && tl.id === other.id && tl.title === other.title && tl.path === other.path && tl.revision === other.revision;
+  });
+}
+
 export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: boolean) => void }) {
   const push = useToast();
   const { t } = useI18n();
@@ -163,7 +173,9 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     if (!current) return;
     try {
       const info = await get<ProjectInfo>('/api/project?id=' + enc(current.id || current.name));
-      setProject(info);
+      // Revision-only changes come through the editor's own revision callback;
+      // skip the state update entirely when nothing in the manifest changed.
+      setProject((previous) => (previous && sameProjectInfo(previous, info) ? previous : info));
       setActiveId((previous) => {
         if (previous && info.timelines.some((tl) => tl.id === previous)) return previous;
         const next = info.defaultTimeline || info.timelines[0]?.id || '';

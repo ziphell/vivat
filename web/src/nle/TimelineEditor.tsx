@@ -114,7 +114,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     redo,
     clearNotice,
   } = state;
-  const engine = usePreviewEngine(doc, timelinePath, revision, playheadStore, playing, setPlaying);
+  const engine = usePreviewEngine(doc, timelinePath, playheadStore, playing, setPlaying);
 
   const docRef = useRef<GoDocument | null>(doc);
   docRef.current = doc;

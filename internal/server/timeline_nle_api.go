@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -77,13 +78,21 @@ func handleTimelineRevision(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	doc, _, err := timeline.Load(file)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	revision, quickOK, qerr := timeline.QuickRevision(file)
+	if qerr != nil {
+		writeError(w, http.StatusBadRequest, qerr.Error())
 		return
 	}
+	if !quickOK {
+		doc, _, lerr := timeline.Load(file)
+		if lerr != nil {
+			writeError(w, http.StatusBadRequest, lerr.Error())
+			return
+		}
+		revision = doc.Revision
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "revision": doc.Revision, "modifiedAt": info.ModTime().UTC().Format(time.RFC3339Nano), "size": info.Size(),
+		"ok": true, "revision": revision, "modifiedAt": info.ModTime().UTC().Format(time.RFC3339Nano), "size": info.Size(),
 	})
 }
 
@@ -168,6 +177,46 @@ func handleTimelineRestore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, payload)
 }
 
+// Referenced-media sets are cached per timeline file and refreshed when the
+// file's mtime/size changes: a video seek fires many Range requests and each
+// one would otherwise re-parse the whole TLML document.
+type mediaRefCacheEntry struct {
+	modTime time.Time
+	size    int64
+	refs    map[string]bool
+}
+
+var (
+	mediaRefMu    sync.Mutex
+	mediaRefCache = map[string]mediaRefCacheEntry{}
+)
+
+func timelineReferencedMediaCached(file, dir string) (map[string]bool, error) {
+	info, err := os.Stat(file)
+	if err != nil {
+		return nil, err
+	}
+	key := normalizeServerMediaPath(file)
+	mediaRefMu.Lock()
+	if entry, ok := mediaRefCache[key]; ok && entry.modTime.Equal(info.ModTime()) && entry.size == info.Size() {
+		mediaRefMu.Unlock()
+		return entry.refs, nil
+	}
+	mediaRefMu.Unlock()
+	doc, _, err := timeline.Load(file)
+	if err != nil {
+		return nil, err
+	}
+	refs := timelineReferencedMedia(dir, doc)
+	mediaRefMu.Lock()
+	if len(mediaRefCache) > 64 {
+		mediaRefCache = map[string]mediaRefCacheEntry{}
+	}
+	mediaRefCache[key] = mediaRefCacheEntry{modTime: info.ModTime(), size: info.Size(), refs: refs}
+	mediaRefMu.Unlock()
+	return refs, nil
+}
+
 func normalizeServerMediaPath(path string) string {
 	cleaned := filepath.Clean(path)
 	if abs, err := filepath.Abs(cleaned); err == nil {
@@ -231,18 +280,13 @@ func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "path and timeline query parameters are required")
 		return
 	}
-	_, dir, err := timeline.ResolveSource(timelineArg)
+	file, dir, err := timeline.ResolveSource(timelineArg)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
-	}
-	doc, _, err := timeline.Load(dir)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
 	}
 	if strings.HasPrefix(path, "asset:") || strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
 		writeError(w, http.StatusForbidden, "only local media paths referenced by the timeline are served here")
@@ -253,7 +297,12 @@ func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 		candidate = filepath.Join(dir, filepath.FromSlash(candidate))
 	}
 	normalized := normalizeServerMediaPath(candidate)
-	if !timelineReferencedMedia(dir, doc)[normalized] {
+	refs, rerr := timelineReferencedMediaCached(file, dir)
+	if rerr != nil {
+		writeError(w, http.StatusBadRequest, rerr.Error())
+		return
+	}
+	if !refs[normalized] {
 		writeError(w, http.StatusForbidden, "media path is not referenced by this timeline")
 		return
 	}

@@ -51,7 +51,6 @@ export interface PreviewEngine {
 export function usePreviewEngine(
   goDoc: GoDocument | null,
   timelinePath: string,
-  revision: number,
   playheadStore: PlayheadStore,
   playing: boolean,
   setPlaying: (playing: boolean) => void,
@@ -191,17 +190,31 @@ export function usePreviewEngine(
   }), [resources]);
 
   // Load project fonts + validate glyph coverage before drawing text.
+  // Re-validate only when the rendered text or its font family changes (not on
+  // moves / trims / colour edits), and keep the previous ready state while
+  // checking so drawing is not interrupted by a frame of fallback fonts.
+  const renderItems = useMemo(() => (editDoc ? renderItemsOf(editDoc) : []), [editDoc]);
+  const renderItemsRef = useRef(renderItems);
+  renderItemsRef.current = renderItems;
+  const fontKey = useMemo(
+    () =>
+      renderItems
+        .filter((overlay) => (overlay.kind === 'text' || overlay.kind === 'caption') && (overlay.text ?? '').trim())
+        .map((overlay) => `${overlay.style?.fontFamily ?? ''}\u0000${overlay.text ?? ''}`)
+        .join('\u0001'),
+    [renderItems],
+  );
   useEffect(() => {
-    if (!editDoc || !resourceReady) {
+    if (!resourceReady) {
       setFontReady(false);
       return;
     }
     let cancelled = false;
-    setFontReady(false);
-    setFontWarning('');
-    void ensureTimelineFonts(renderItemsOf(editDoc), fontReader)
+    void ensureTimelineFonts(renderItemsRef.current, fontReader)
       .then(() => {
-        if (!cancelled) setFontReady(true);
+        if (cancelled) return;
+        setFontWarning('');
+        setFontReady(true);
       })
       .catch((error) => {
         if (cancelled) return;
@@ -211,7 +224,7 @@ export function usePreviewEngine(
     return () => {
       cancelled = true;
     };
-  }, [editDoc, fontReader, resourceReady, revision]);
+  }, [fontKey, fontReader, resourceReady]);
 
   const fontFamilyOf = useCallback((family: string | undefined): string => {
     if (fontReady) {

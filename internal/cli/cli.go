@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -55,6 +56,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	case "version", "-v", "--version":
 		return cmdVersion(e, args[1:])
+	case "__render-host":
+		// Hidden entry point for the warm render daemon (see internal/renderhost).
+		return renderhost.Serve()
 	}
 	if name := surface.ActiveFromEnv(surfaceFlag); name != "" {
 		if err := surface.Bind(name); err != nil {

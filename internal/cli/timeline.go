@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -431,17 +432,23 @@ func timelineStoryboard(e *env, args []string) int {
 		fmt.Fprintln(e.err, "usage: vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]")
 		return ExitUsage
 	}
-	host, err := render.New()
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	defer host.Close()
-	res, err := timeline.Storyboard(context.Background(), host, timeline.StoryboardOptions{
+	sbOpts := timeline.StoryboardOptions{
 		DocumentPath: rest[0], Every: *every, Start: *start, End: *end,
 		Columns: *columns, TileWidth: *tileWidth, Timeout: *timeout,
 		AllowFontFallback: *allowFontFallback,
-	})
+	}
+	// Prefer the warm render daemon; any daemon problem falls back to an
+	// in-process browser below.
+	res, handled, err := renderhost.TryStoryboard(context.Background(), sbOpts)
+	if !handled {
+		host, herr := render.New()
+		if herr != nil {
+			fmt.Fprintln(e.err, herr)
+			return ExitError
+		}
+		defer host.Close()
+		res, err = timeline.Storyboard(context.Background(), host, sbOpts)
+	}
 	if err != nil {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-timeline-storyboard@1", map[string]any{"ok": false, "error": err.Error()})
@@ -694,11 +701,24 @@ func timelineExport(e *env, args []string) int {
 		fmt.Fprintln(e.out, "ask `vivat timeline export --status <job id>` for the result")
 		return ExitOK
 	}
-	host, err := render.New()
-	if err != nil {
-		return fail(err.Error())
+	// The warm render daemon is tried first; a local browser is only started
+	// when the daemon is unavailable.
+	var localHost *render.Host
+	defer func() {
+		if localHost != nil {
+			localHost.Close()
+		}
+	}()
+	localExport := func(opts timeline.ExportOptions) (*timeline.ExportResult, error) {
+		if localHost == nil {
+			h, herr := render.New()
+			if herr != nil {
+				return nil, herr
+			}
+			localHost = h
+		}
+		return timeline.Export(context.Background(), localHost, opts)
 	}
-	defer host.Close()
 	type exportOutput struct {
 		Preset string                 `json:"preset"`
 		Result *timeline.ExportResult `json:"result,omitempty"`
@@ -726,11 +746,15 @@ func timelineExport(e *env, args []string) int {
 		if q != "" {
 			settings.Quality = q
 		}
-		res, xerr := timeline.Export(context.Background(), host, timeline.ExportOptions{
+		exportOpts := timeline.ExportOptions{
 			DocumentPath: rest[0], Container: container, Settings: settings,
 			Range: exportRange, AudioOnly: audioOnlyEffective, Timeout: *timeout,
 			AllowFontFallback: *allowFontFallback,
-		})
+		}
+		res, handled, xerr := renderhost.TryExport(context.Background(), exportOpts)
+		if !handled {
+			res, xerr = localExport(exportOpts)
+		}
 		if xerr != nil {
 			return fail(xerr.Error())
 		}
@@ -905,16 +929,21 @@ func timelineSnapshot(e *env, args []string) int {
 			sampleAt = target.At
 		}
 	}
-	host, err := render.New()
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	defer host.Close()
-	res, err := timeline.Snapshot(context.Background(), host, timeline.SnapshotOptions{
+	snapOpts := timeline.SnapshotOptions{
 		DocumentPath: rest[0], At: sampleAt, MaxEdge: *maxEdge, Timeout: *timeout,
 		AllowFontFallback: *allowFontFallback,
-	})
+	}
+	// Prefer the warm render daemon; fall back to an in-process browser.
+	res, handled, err := renderhost.TrySnapshot(context.Background(), snapOpts)
+	if !handled {
+		host, herr := render.New()
+		if herr != nil {
+			fmt.Fprintln(e.err, herr)
+			return ExitError
+		}
+		defer host.Close()
+		res, err = timeline.Snapshot(context.Background(), host, snapOpts)
+	}
 	if err != nil {
 		if *asJSON {
 			payload := map[string]any{"ok": false, "error": err.Error()}

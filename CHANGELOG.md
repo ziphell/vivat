@@ -1,5 +1,10 @@
 ## Unreleased
 
+- **CLI 热渲染 daemon（`internal/renderhost`，借鉴 agent-browser 的 client/daemon 模型）**：`vivat timeline export` / `snapshot` / `storyboard` 默认先试常驻热渲染宿主，多个 CLI 进程复用一个已启动的浏览器与已初始化的视频编码器。
+  - sidecar：`$VIVAT_HOME/render-host.json`（protocol、port、token、pid、version、commit、exe 路径 + 大小 + mtime、startedAt），原子写入（0600）。CLI 侧 `ensureDaemon`：sidecar 身份与当前二进制一致 → 直接复用；不一致（升级/重建）→ `POST /shutdown` 旧 daemon 并等端口关闭后重启；缺失 → 分离启动 `vivat __render-host`（Windows `HideWindow + CREATE_NO_WINDOW`，Unix `Setsid`），轮询 sidecar 就绪（最多 8s）。进程内渲染仍作为兜底：daemon 不可达 / 传输失败 → 清 stale sidecar、重启再试一次，仍失败则**静默回退到进程内路径**（结果不变）；daemon 上报的渲染错误按真实错误返回，不会回退重跑；测试二进制不会 spawn daemon。
+  - daemon：本进程持有 `render.Shared()` 热浏览器；loopback HTTP + Bearer token；`/render/snapshot|export|storyboard`（8 字节大端元数据长度 + JSON 元数据 + 原始二进制体）；`/health`、`/shutdown`；后写 sidecar 的 daemon 获胜、另一个检测到 sidecar 不再属于自己即退出（解决并发拉起）；空闲退出（`VIVAT_RENDER_DAEMON_IDLE`，默认 `10m`，`0`/`off` 禁用；每秒检查一次归属与空闲）；`VIVAT_RENDER_DAEMON=0|off|false|no` 完全禁用。
+  - 实测（1080×1920 合成 6s）：首次 export 2.14s（含拉起 daemon 与冷浏览器）→ 热 export 1.47s；snapshot 冷 ~1.1s → 热 0.25–0.28s；空闲 5s 后自动退出并删除 sidecar。
+  - 测试：`internal/renderhost/renderhost_test.go`（真实 HTTP 协议往返 snapshot/export/storyboard 负载与字段、daemon 渲染错误语义、禁用开关、死 daemon 回退与清 sidecar、空闲退出清 sidecar、sidecar 被接管后退出且不误删别人的文件）。
 - **低风险性能优化（续）**：
   - **编辑/撤销少一次往返与解析**：`POST /api/timeline/apply`（非 dry-run）与 `POST /api/timeline/restore` 的响应直接带上写入后的 `doc`，WebUI `useTimelineDoc` 优先采用（旧服务端无 `doc` 时仍回退 `GET /api/timeline/doc`）；每次拖动提交/属性修改/撤销/重做从「写请求 + 再拉整份文档并重新解析」变成单次请求。
   - **资产 blob 缓存头**：`/api/assets/<id>/blob` 增加 `Cache-Control: private, max-age=86400`（内容寻址 sha256 + ETag，可安全复用缓存）。

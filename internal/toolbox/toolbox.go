@@ -178,6 +178,38 @@ func Catalog() []Tool {
 			}, "action", "media"),
 		},
 		{
+			Name:  "vivat_video",
+			Pack:  "video",
+			Title: "Transform a single video",
+			Description: "Deterministic single-file video operations (no timeline needed), stored as assets (no bytes returned): " +
+				"action=probe reads container metadata (duration, size, fps, codec, audio); " +
+				"action=trim cuts [from, to] seconds (re-encoded via WebCodecs, clip placed from 0); " +
+				"action=split cuts at ascending `at` times (seconds) into consecutive video assets; " +
+				"action=compress re-encodes with width/height (aspect preserved when one side is omitted), fps, bitrate (kbps) and quality (low|medium|high|very-high), container mp4|webm; " +
+				"action=crop cuts a pixel rectangle x/y/w/h from the source frame, optional width/height resizes the cropped result; " +
+				"action=mute removes the audio track losslessly (MediaBunny remux, no video re-encode); " +
+				"action=extract_audio extracts the soundtrack (optional from/to window) as an MP3 asset. " +
+				"All actions except probe need the system Chromium render host (see vivat browser status). Outputs are stored in the asset library and the reply carries asset id, blob path, dimensions and duration.",
+			InputSchema: schema(object{
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "trim", "split", "compress", "crop", "mute", "extract_audio"}, "description": "what to do"},
+				"media":           str("video reference: asset:<id>, bare asset id, or local path"),
+				"from":            map[string]any{"type": "number", "description": "trim/extract_audio: window start in seconds"},
+				"to":              map[string]any{"type": "number", "description": "trim/extract_audio: window end in seconds (0 = to the end)"},
+				"at":              map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "split: ascending cut times in seconds"},
+				"width":           intProp("compress/trim/split/crop: output width in pixels (aspect preserved when height omitted)"),
+				"height":          intProp("compress/trim/split/crop: output height in pixels (aspect preserved when width omitted)"),
+				"fps":             map[string]any{"type": "number", "description": "compress/trim/split: output frame rate (0 = source)"},
+				"bitrate":         intProp("compress/trim/split: video bitrate in kbps"),
+				"quality":         map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "compress/trim/split: encoding quality"},
+				"container":       map[string]any{"type": "string", "enum": []string{"mp4", "webm"}, "description": "output container (default: keep source container family; mp4 for compress when source is not WebM)"},
+				"x":               intProp("crop: left edge in source pixels"),
+				"y":               intProp("crop: top edge in source pixels"),
+				"w":               intProp("crop: crop width in source pixels"),
+				"h":               intProp("crop: crop height in source pixels"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "whole operation timeout in seconds (default 1800)"},
+			}, "action", "media"),
+		},
+		{
 			Name:  "vivat_image",
 			Pack:  "image",
 			Title: "Inspect and transform images",
@@ -291,7 +323,7 @@ func Catalog() []Tool {
 				"action=vocabulary lists the TLML names and ops; " +
 				"action=preview starts a loopback HTTP preview server (served by the MCP process for its lifetime) and returns the http://127.0.0.1:<port>/index.tlml.html URL (runtime, fonts, templates, media, assets all same-origin); " +
 				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
-				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in + bundle templates/<id>); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
+				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in + bundle templates/<id>); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; add_overlay without a track picks a matching-kind track with room for its time range and inserts a new lane when all are busy (overlapping items auto-stack, no item-overlap), while trackId/track place it explicitly; action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
 				"Speech is orthogonal to the timeline: synthesize with vivat_generate (audio capability) and place the asset with apply add_clip; transcribe with vivat_generate (transcription capability, transcript_format srt gives an SRT asset) then apply add_subtitles (srt/path/cues; sourceClipId maps source seconds through a clip's in/start/duration/speed). " +
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Text fonts are commercial-safe catalog ids: a catalog font resolves from a project font file (fonts/<id>.ttf|otf) or the same font installed on this machine; restricted families (微软雅黑, 苹方…) are always refused, and action=fonts (with path) reports project-file and system-installed availability. " +
@@ -403,6 +435,7 @@ var corePacks = map[string][]string{
 	"ask":        {"vivat_ask"},
 	"recording":  {"vivat_recording"},
 	"image":      {"vivat_image"},
+	"video":      {"vivat_video"},
 	"tasks":      {"vivat_task"},
 	"assets":     {"vivat_asset"},
 	"models":     {"vivat_models", "vivat_voices"},
@@ -413,10 +446,10 @@ var corePacks = map[string][]string{
 
 // CompositePacks bundle core packs. "all" and "*" expand to every core pack.
 var compositePacks = map[string][]string{
-	"core":         {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline"},
+	"core":         {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline"},
 	"image-studio": {"generate", "understand", "ask", "image", "tasks", "assets", "models"},
-	"video-editor": {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline", "doctor"},
-	"all":          {"generate", "understand", "ask", "recording", "image", "tasks", "assets", "models", "timeline", "config", "doctor"},
+	"video-editor": {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "doctor"},
+	"all":          {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "config", "doctor"},
 }
 
 // DefaultPlatformPacks is the default pack list per entry point.

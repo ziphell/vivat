@@ -64,6 +64,10 @@ var toolPolicies = map[string]Policy{
 		Kind:        KindLocal,
 		ActionKinds: map[string]Kind{"info": KindRead, "inspect": KindRead},
 	},
+	"vivat_video": {
+		Kind:        KindLocal,
+		ActionKinds: map[string]Kind{"probe": KindRead, "info": KindRead},
+	},
 	"vivat_asset": {
 		Kind:        KindRead,
 		ActionKinds: map[string]Kind{"add": KindLocal, "url": KindLocal},

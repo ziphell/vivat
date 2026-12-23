@@ -134,6 +134,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdRecording(e, args[1:])
 	case "image":
 		return cmdImage(e, args[1:])
+	case "video":
+		return cmdVideo(e, args[1:])
 	case "task":
 		return cmdTask(e, args[1:])
 	case "usage":
@@ -193,6 +195,7 @@ Core commands:
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
   recording probe|frames|sheet|audio|mute|beats <media>   Inspect source video/audio/image: metadata, frames, contact sheet, audio track (mp3), mute (lossless audio-track removal), beats
   image info|resize|thumbnail|crop|rotate|convert <ref>   Local image inspection and transforms (stored as assets)
+  video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file video operations without a timeline (stored as assets)
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)

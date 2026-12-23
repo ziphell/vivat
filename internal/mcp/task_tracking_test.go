@@ -82,7 +82,7 @@ func TestTaskListSummaryAndPagination(t *testing.T) {
 	if strings.Contains(text, "secretResume") || strings.Contains(text, "heavy result") {
 		t.Fatalf("summary leaked heavy fields: %s", text)
 	}
-	full, isErr := handleTask(context.Background(), map[string]any{"action": "list", "full": true, "limit": 1, "since": "60m"})
+	full, isErr := handleTask(context.Background(), map[string]any{"action": "list", "full": true, "limit": 1, "since": "24h"})
 	if isErr || !strings.Contains(full, "heavy result") || !strings.Contains(full, `"total":`) {
 		t.Fatalf("full/since list = %s", full)
 	}

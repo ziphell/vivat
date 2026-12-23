@@ -1,0 +1,206 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/videoops"
+)
+
+func structFields(v any) map[string]any {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return map[string]any{}
+	}
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func argNumberSlice(args map[string]any, key string) []float64 {
+	if raw, ok := args[key].(string); ok {
+		out := make([]float64, 0)
+		for _, part := range strings.Split(raw, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			var f float64
+			if _, err := fmt.Sscanf(part, "%f", &f); err == nil {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+	return argFloatSlice(args, key)
+}
+
+func normalizeVideoAction(raw string) string {
+	a := strings.ToLower(strings.TrimSpace(raw))
+	a = strings.ReplaceAll(a, "-", "_")
+	switch a {
+	case "audio", "extractaudio", "extract":
+		return "extract_audio"
+	case "resize":
+		return "compress"
+	}
+	return a
+}
+
+func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
+	action := normalizeVideoAction(argString(args, "action"))
+	if action == "" {
+		action = "probe"
+	}
+	if action == "info" {
+		action = "probe"
+	}
+	ref := argString(args, "media")
+	if ref == "" {
+		ref = argString(args, "ref")
+	}
+	if ref == "" {
+		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "error": "media (asset:<id> or local path) is required"}), true
+	}
+	fail := func(err error) (string, bool) {
+		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "media": ref, "error": err.Error()}), true
+	}
+	renderOpts := videoops.RenderOptions{
+		Container:   argString(args, "container"),
+		Width:       argInt(args, "width"),
+		Height:      argInt(args, "height"),
+		FPS:         argFloat(args, "fps", 0),
+		BitrateKbps: argInt(args, "bitrate"),
+		Quality:     argString(args, "quality"),
+		Timeout:     timeoutSecondsFrom(args, 0),
+	}
+	withHost := func() (*render.Host, error) { return render.Shared() }
+	switch action {
+	case "probe":
+		p, err := recording.ProbeMedia(ref)
+		if err != nil && p == nil {
+			return fail(err)
+		}
+		payload := map[string]any{"ok": err == nil, "action": "probe", "media": ref, "probe": p}
+		if err != nil {
+			payload["error"] = err.Error()
+		}
+		return jsonPayload("vivat.mcp-video@1", payload), err != nil
+
+	case "trim":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := videoops.Trim(ctx, host, ref, videoops.TrimOptions{
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), RenderOptions: renderOpts,
+		})
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	case "compress":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := videoops.Compress(ctx, host, ref, renderOpts)
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	case "crop":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := videoops.Crop(ctx, host, ref, videoops.CropOptions{
+			X: argInt(args, "x"), Y: argInt(args, "y"), W: argInt(args, "w"), H: argInt(args, "h"),
+			RenderOptions: renderOpts,
+		})
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	case "split":
+		cuts := argNumberSlice(args, "at")
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := videoops.Split(ctx, host, ref, videoops.SplitOptions{At: cuts, RenderOptions: renderOpts})
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	case "mute":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := recording.Mute(ctx, host, ref, recording.MuteOptions{
+			Container: argString(args, "container"), Timeout: timeoutSecondsFrom(args, 0),
+		})
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	case "extract_audio":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := recording.AudioWithOptions(ctx, host, ref, recording.AudioOptions{
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0),
+		})
+		if err != nil {
+			return fail(err)
+		}
+		payload := structFields(res)
+		payload["ok"] = true
+		payload["action"] = action
+		payload["media"] = ref
+		return jsonPayload("vivat.mcp-video@1", payload), false
+
+	default:
+		return jsonPayload("vivat.mcp-video@1", map[string]any{
+			"ok": false, "action": action,
+			"error": fmt.Sprintf("unknown action %q (probe|trim|split|compress|crop|mute|extract_audio)", action),
+		}), true
+	}
+}

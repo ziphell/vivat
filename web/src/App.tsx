@@ -83,7 +83,6 @@ export function App() {
             <div className="brand">
               <img className="brand-lockup" src="/brand/logo-lockup.svg" alt="vivat" />
               <img className="brand-mark" src="/brand/logo-mark.svg" alt="vivat" />
-              <small>local workbench</small>
             </div>
             <nav className="side-nav" aria-label="WebUI navigation">
               {TABS.map((t) => (

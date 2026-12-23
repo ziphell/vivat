@@ -33904,55 +33904,128 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     };
   }
   var easeOut = (progress) => 1 - Math.pow(1 - progress, 3);
+  var ANIMATION_EASINGS = {
+    linear: (progress) => progress,
+    "ease-in": (progress) => progress * progress,
+    "ease-out": easeOut,
+    "ease-in-out": (progress) => progress < 0.5 ? 4 * progress * progress * progress : 1 - Math.pow(-2 * progress + 2, 3) / 2,
+    back: (progress) => {
+      if (progress <= 0) return 0;
+      if (progress >= 1) return 1;
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(progress - 1, 3) + c1 * Math.pow(progress - 1, 2);
+    }
+  };
   var SLIDE_DISTANCE = 0.2;
+  function overlayKeyframeStateAt(overlay, local) {
+    const identity = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 };
+    const list = overlay.keyframes;
+    if (!list || list.length === 0) return identity;
+    const frames = [];
+    let current = identity;
+    for (const key of list) {
+      current = {
+        x: key.x ?? current.x,
+        y: key.y ?? current.y,
+        scale: key.scale ?? current.scale,
+        rotate: key.rotate ?? current.rotate,
+        opacity: key.opacity ?? current.opacity
+      };
+      frames.push({ ...current, at: key.at, easing: key.easing ?? "linear" });
+    }
+    if (local <= frames[0].at) return frames[0];
+    const last = frames[frames.length - 1];
+    if (local >= last.at) return last;
+    let index = 0;
+    for (let i = 0; i < frames.length - 1; i++) {
+      if (local >= frames[i].at && local < frames[i + 1].at) {
+        index = i;
+        break;
+      }
+    }
+    const from = frames[index];
+    const to = frames[index + 1] ?? from;
+    const span = to.at - from.at;
+    const progress = span > 0 ? clamp2((local - from.at) / span, 0, 1) : 1;
+    const ease = ANIMATION_EASINGS[from.easing] ?? ANIMATION_EASINGS.linear;
+    const t = ease(progress);
+    return {
+      x: from.x + (to.x - from.x) * t,
+      y: from.y + (to.y - from.y) * t,
+      scale: from.scale + (to.scale - from.scale) * t,
+      rotate: from.rotate + (to.rotate - from.rotate) * t,
+      opacity: from.opacity + (to.opacity - from.opacity) * t
+    };
+  }
   function textAnimationAt(overlay, local) {
     const length = (overlay.text ?? "").length;
-    const idle = { opacity: 1, offsetX: 0, offsetY: 0, scale: 1, visible: length };
+    const key = overlayKeyframeStateAt(overlay, local);
+    const idle = { opacity: key.opacity, offsetX: key.x, offsetY: key.y, scale: key.scale, rotate: key.rotate, visible: length };
     const animation = overlay.animation;
-    if (!animation)
-      return idle;
+    if (!animation) return idle;
+    const ease = ANIMATION_EASINGS[animation.easing ?? "ease-out"] ?? easeOut;
     const inDuration = Math.max(0, animation.inDuration ?? 0.4);
     const outDuration = Math.max(0, animation.outDuration ?? 0.3);
-    const arrive = inDuration > 0 ? clamp2(local / inDuration, 0, 1) : 1;
+    const delay = Math.max(0, animation.delay ?? 0);
+    const arrive = local < delay ? 0 : inDuration > 0 ? clamp2((local - delay) / inDuration, 0, 1) : 1;
     const leave = outDuration > 0 ? clamp2((local - (overlay.duration - outDuration)) / outDuration, 0, 1) : 0;
-    const entered = easeOut(arrive);
-    const left = easeOut(leave);
-    const opacity = entered * (1 - left);
+    const entered = ease(arrive);
+    const enteredClamped = clamp2(entered, 0, 1);
+    const left = clamp2(ease(leave), 0, 1);
+    const opacity = enteredClamped * (1 - left);
+    const distance = clamp2(animation.distance ?? SLIDE_DISTANCE, 0, 1);
+    let offsetX = 0;
+    let offsetY = 0;
+    let scale = 1;
+    let rotate = 0;
+    let visible = length;
+    const texty = overlay.kind === "text" || overlay.kind === "caption";
     switch (animation.preset) {
       case "fade":
-        return { ...idle, opacity };
+        break;
       case "slide-left":
-        return {
-          ...idle,
-          opacity,
-          offsetX: -SLIDE_DISTANCE * (1 - entered) - SLIDE_DISTANCE * left
-        };
+        offsetX = -distance * (1 - entered) - distance * left;
+        break;
       case "slide-right":
-        return {
-          ...idle,
-          opacity,
-          offsetX: SLIDE_DISTANCE * (1 - entered) + SLIDE_DISTANCE * left
-        };
+        offsetX = distance * (1 - entered) + distance * left;
+        break;
       case "slide-up":
-        return {
-          ...idle,
-          opacity,
-          offsetY: -SLIDE_DISTANCE * (1 - entered) - SLIDE_DISTANCE * left
-        };
+        offsetY = -distance * (1 - entered) - distance * left;
+        break;
       case "slide-down":
-        return {
-          ...idle,
-          opacity,
-          offsetY: SLIDE_DISTANCE * (1 - entered) + SLIDE_DISTANCE * left
-        };
+        offsetY = distance * (1 - entered) + distance * left;
+        break;
       case "scale":
-        return { ...idle, opacity, scale: (0.6 + 0.4 * entered) * (1 - 0.2 * left) };
+        scale = (0.6 + 0.4 * entered) * (1 - 0.2 * left);
+        break;
       case "typewriter":
-        return { ...idle, opacity: 1 - left, visible: Math.round(entered * length) };
+        if (texty) visible = Math.round(enteredClamped * length);
+        break;
       default:
-        return idle;
+        break;
     }
+    const loop = animation.loop ?? "none";
+    if (loop !== "none" && local >= delay) {
+      const period = Math.max(0.2, animation.loopPeriod ?? 2);
+      const env = enteredClamped * (1 - left);
+      const phase = Math.PI * 2 * Math.max(0, local - delay) / period;
+      if (loop === "pulse") scale *= 1 + 0.06 * env * Math.sin(phase);
+      else if (loop === "float") offsetY += 0.025 * env * Math.sin(phase);
+      else if (loop === "sway") rotate += 3 * env * Math.sin(phase);
+      else if (loop === "spin") rotate += 360 * ((local - delay) / period) * enteredClamped;
+    }
+    const typeOpacity = animation.preset === "typewriter" && texty ? 1 - left : opacity;
+    return {
+      opacity: clamp2(typeOpacity * key.opacity, 0, 1),
+      offsetX: offsetX + key.x,
+      offsetY: offsetY + key.y,
+      scale: scale * key.scale,
+      rotate: rotate + key.rotate,
+      visible
+    };
   }
+
   function overlaysAt(overlays, time) {
     return overlays.filter((overlay) => time >= overlay.start && time < overlay.start + overlay.duration);
   }
@@ -34723,18 +34796,13 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     ctx.save();
     ctx.globalAlpha = (overlay.opacity ?? 1) * animation.opacity;
     ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
-    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1) {
+    const animationRotate = (style.rotate ?? 0) + animation.rotate;
+    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || animationRotate !== 0) {
       const centreX = x + width / 2;
       const centreY = y + height / 2;
       ctx.translate(centreX + animation.offsetX * width, centreY + animation.offsetY * height);
-      ctx.scale(animation.scale, animation.scale);
-      ctx.translate(-centreX, -centreY);
-    }
-    if (style.rotate) {
-      const centreX = x + width / 2;
-      const centreY = y + height / 2;
-      ctx.translate(centreX, centreY);
-      ctx.rotate(style.rotate * Math.PI / 180);
+      if (animationRotate !== 0) ctx.rotate(animationRotate * Math.PI / 180);
+      if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
       ctx.translate(-centreX, -centreY);
     }
     if (vertical) {
@@ -34815,13 +34883,14 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     });
     ctx.restore();
   }
-  function drawShapeOverlay(ctx, overlay, canvas) {
-    const box3 = overlay.box ?? { x: 0.1, y: 0.3, w: 0.8, h: 0.4 };
-    const x = box3.x * canvas.width;
-    const y = box3.y * canvas.height;
-    const width = box3.w * canvas.width;
-    const height = box3.h * canvas.height;
-    const opacity = overlay.opacity ?? 1;
+  function drawShapeOverlay(ctx, overlay, canvas, local = 0) {
+    const box = overlay.box ?? { x: 0.1, y: 0.3, w: 0.8, h: 0.4 };
+    const x = box.x * canvas.width;
+    const y = box.y * canvas.height;
+    const width = box.w * canvas.width;
+    const height = box.h * canvas.height;
+    const animation = textAnimationAt(overlay, local);
+    const opacity = (overlay.opacity ?? 1) * animation.opacity;
     if (!(opacity > 0) || !(width > 0) || !(height > 0))
       return;
     const shape = overlay.shape ?? "rect";
@@ -34829,13 +34898,15 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const hasFill = Boolean(overlay.gradient || overlay.fill);
     const fill = overlay.gradient ? gradientFill(ctx, overlay.gradient, x, y, width, height) : overlay.fill ?? "#ffffff";
     ctx.save();
-    ctx.globalAlpha = opacity;
+    ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
     ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
-    if (overlay.rotate) {
+    const rotate = (overlay.rotate ?? 0) + animation.rotate;
+    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || rotate !== 0) {
       const cx = x + width / 2;
       const cy = y + height / 2;
-      ctx.translate(cx, cy);
-      ctx.rotate(overlay.rotate * Math.PI / 180);
+      ctx.translate(cx + animation.offsetX * width, cy + animation.offsetY * height);
+      if (rotate !== 0) ctx.rotate(rotate * Math.PI / 180);
+      if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
       ctx.translate(-cx, -cy);
     }
     if (shape === "rect" || shape === "ellipse") {
@@ -34877,21 +34948,34 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     ctx.restore();
   }
-  function drawOverlayPicture(ctx, overlay, canvas, picture) {
-    const box3 = resolveOverlayBox(overlay);
-    const x = box3.x * canvas.width;
-    const y = box3.y * canvas.height;
-    const width = box3.w * canvas.width;
-    const height = box3.h * canvas.height;
+  function drawOverlayPicture(ctx, overlay, canvas, picture, local = 0) {
+    const box = resolveOverlayBox(overlay);
+    const x = box.x * canvas.width;
+    const y = box.y * canvas.height;
+    const width = box.w * canvas.width;
+    const height = box.h * canvas.height;
+    const animation = textAnimationAt(overlay, local);
     const scale = Math.min(width / picture.width, height / picture.height);
     const drawnWidth = picture.width * scale;
     const drawnHeight = picture.height * scale;
     const frame = overlay.frame;
     const radius = frame?.radius ? Math.min(width, height) * frame.radius : 0;
-    const alpha = Math.min(1, Math.max(0, overlay.opacity ?? 1));
+    const alpha = Math.min(1, Math.max(0, (overlay.opacity ?? 1) * animation.opacity));
+    if (!(alpha > 0)) return;
+    const centreX = x + width / 2;
+    const centreY = y + height / 2;
+    const applyAnimation = () => {
+      if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || animation.rotate !== 0) {
+        ctx.translate(centreX + animation.offsetX * width, centreY + animation.offsetY * height);
+        if (animation.rotate !== 0) ctx.rotate(animation.rotate * Math.PI / 180);
+        if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
+        ctx.translate(-centreX, -centreY);
+      }
+    };
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+    applyAnimation();
     if (frame) {
       roundedRect(ctx, x, y, width, height, radius);
       ctx.fillStyle = "#000000";
@@ -34906,6 +34990,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       ctx.save();
       ctx.globalAlpha = alpha;
       ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+      applyAnimation();
       ctx.strokeStyle = frame.color;
       ctx.lineWidth = frame.width;
       roundedRect(ctx, x + inset, y + inset, Math.max(1, width - inset * 2), Math.max(1, height - inset * 2), Math.max(0, radius - inset));
@@ -35197,7 +35282,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         continue;
       }
       if (overlay.kind === "shape") {
-        drawShapeOverlay(ctx, overlay, canvas);
+        drawShapeOverlay(ctx, overlay, canvas, local);
         continue;
       }
       if (overlay.kind === "motion") {
@@ -35207,7 +35292,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         const motionPicture = isThenable2(motionSource) ? await motionSource : motionSource;
         if (!motionPicture)
           continue;
-        drawOverlayPicture(ctx, overlay, canvas, motionPicture);
+        drawOverlayPicture(ctx, overlay, canvas, motionPicture, local);
         motionPicture.release?.();
         continue;
       }
@@ -35215,7 +35300,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       const picture = isThenable2(source) ? await source : source;
       if (!picture)
         continue;
-      drawOverlayPicture(ctx, overlay, canvas, picture);
+      drawOverlayPicture(ctx, overlay, canvas, picture, local);
       picture.release?.();
     }
   }

@@ -163,8 +163,9 @@ type Overlay struct {
 	BlendMode string         `json:"blendMode,omitempty"`
 	Volume    *float64       `json:"volume,omitempty"`
 	Muted     *bool          `json:"muted,omitempty"`
-	Animation map[string]any `json:"animation,omitempty"` // {preset, inDuration?, outDuration?}
-	Frame     map[string]any `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
+	Animation map[string]any   `json:"animation,omitempty"` // {preset, inDuration?, outDuration?, delay?, easing?, distance?, loop?, loopPeriod?}
+	Keyframes []map[string]any `json:"keyframes,omitempty"` // overlay timeline: [{at, x?, y?, scale?, rotate?, opacity?, easing?}]
+	Frame     map[string]any   `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
 
 	// Motion component items (kind=motion): a code-rendered template.
 	ComponentID      string         `json:"componentId,omitempty"`
@@ -647,6 +648,9 @@ func (d *Document) renderOverlays(baseDir string, hidden bool) []map[string]any 
 			}
 			if ov.Animation != nil {
 				item["animation"] = ov.Animation
+			}
+			if len(ov.Keyframes) > 0 {
+				item["keyframes"] = ov.Keyframes
 			}
 			switch kind {
 			case "motion":

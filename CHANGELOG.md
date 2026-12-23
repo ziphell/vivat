@@ -1,5 +1,12 @@
 ## Unreleased
 
+- **时间线 overlay 动画升级：所有 overlay 类型可动画 + 缓动/延迟/距离/循环 + overlay 关键帧时间轴**：
+  - **动画不再只作用于文字/字幕**：shape、media（PiP）、motion 组件同样应用动画预设（fade / slide-left|right|up|down / scale / typewriter；typewriter 对非文字类型退化为淡入）；新增 `delay`（入场前等待，等待期间隐藏）、`easing`（`ease-out` 默认、`linear`、`ease-in`、`ease-in-out`、`back` 回弹）、`distance`（滑动距离占 box 比例，默认 0.2）、`loop`（`none|pulse|float|sway|spin` 持续强调）与 `loopPeriod`（循环周期秒，默认 2）。
+  - **overlay 关键帧**：overlay 新增 `keyframes: [{at, x?, y?, scale?, rotate?, opacity?, easing?}]`（`at` 为相对 overlay 起点的秒数；`x/y` 为 box 宽高比例偏移、`rotate` 角度、`easing` 控制到下一关键帧的曲线，默认 linear；缺省字段沿用上一帧），与预设动画叠加组合（位移/旋转相加、scale/opacity 相乘）。ops：`add_overlay` / `update_overlay` 接受 `animation` 新字段与 `keyframes`（`clearKeyframes:true` 清除）；新增 `set_overlay_keyframes`（id, keyframes | clear:true）。
+  - **TLML**：新增属性 `animation-delay` / `animation-distance` / `animation-easing` / `animation-loop` / `animation-loop-period`，`keyframes="[{…}]"`（JSON 属性）；motion / shape / cue / title / media 均可携带；Go 解析/打印往返一致；`check` 报 `bad-animation` / `bad-overlay-keyframe`，拼写或用错枚举在 parse/apply 时即报清晰错误；vocabulary 增加 `animationEasings` / `animationLoops` 与 `set_overlay_keyframes`。
+  - **三套渲染器同步**：Go `RenderOverlays` 透传 `keyframes` 与全部动画字段；`web/src/nle/timeline/overlay.ts`、`canvas-compositor.ts`、`adapter.ts` 更新（WebUI 预览）；内嵌 `timeline-runtime.js` 从 Craft 源码用 esbuild 重建（含新 `builtin/glass-card-three`）；`timeline-snapshot-page.js` / `timeline-export-page.js` 同步替换动画求值、shape / picture / text 绘制与调用点；Craft 上游 `packages/shared/src/timeline/{overlay,canvas-compositor,builtin-motion,source}.ts` 同步（含 TLML 编译器解析/序列化新字段与预算调整），`bun test src/timeline/__tests__` 273 项全绿。
+  - 测试：`internal/timeline/overlay_anim_test.go`（TLML 往返、非法值校验、ops 排序/清除/坏值、RenderOverlays 载荷）；实测快照/导出像素验证。
+
 - **媒体工具面分层收口 + 视频原子层架构优化**：
   - **recording = 看，video = 改**：`vivat_recording` / MCP `vivat_recording` 文档收口为只读源媒体探查（`probe` / `frames` / `sheet` / `beats`）；`vivat recording audio|mute` 与 MCP `action=audio|mute` 仅保留为兼容别名（MCP 返回 `deprecated:true` + 指向 `vivat_video` 的 hint）；音轨抽取/去音轨的正式入口是 `vivat video extract-audio|mute`。
   - **无损 trim/split 快路径**：`internal/recording.Remux` 泛化 MediaBunny 无损重封装（`TrimStart/TrimEnd/DiscardAudio`），`video trim` / `video split` 默认走 packet-copy remux（不重编码、毫秒级、保留音轨），给定渲染选项或 `--reencode` / MCP `reencode=true` 时才走 WebCodecs 重编码。

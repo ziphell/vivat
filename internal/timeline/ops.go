@@ -257,6 +257,8 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 		return opSetOverlayFrame(doc, op)
 	case "set_overlay_animation":
 		return opSetOverlayAnimation(doc, op)
+	case "set_overlay_keyframes":
+		return opSetOverlayKeyframes(doc, op)
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
@@ -1315,6 +1317,13 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	} else if anim != nil {
 		ov.Animation = anim
 	}
+	if rawKf, has := op["keyframes"]; has {
+		kfs, kerr := keyframesFromValue(rawKf)
+		if kerr != nil {
+			return kerr
+		}
+		ov.Keyframes = kfs
+	}
 	if box, ok := opMap(op, "box"); ok {
 		b := &Box{X: 0, Y: 0, W: 0, H: 0}
 		if v, ok := toNumber(box["x"]); ok {
@@ -1396,6 +1405,15 @@ func opUpdateOverlay(doc *Document, op Op) error {
 		ov.Animation = nil
 	} else if anim != nil {
 		ov.Animation = anim
+	}
+	if rawKf, has := op["keyframes"]; has {
+		kfs, kerr := keyframesFromValue(rawKf)
+		if kerr != nil {
+			return kerr
+		}
+		ov.Keyframes = kfs
+	} else if opBoolTrue(op, "clearKeyframes") {
+		ov.Keyframes = nil
 	}
 	if style, ok := opMap(op, "style"); ok {
 		merged := map[string]any{}
@@ -1488,8 +1506,9 @@ func opBoolTrue(op Op, key string) bool {
 	return ok && v
 }
 
-// overlayAnimationOf reads an overlay animation object: {"preset": "fade",
-// "inDuration": 0.5, "outDuration": 0.3}. Only those three fields are stored.
+// overlayAnimationOf reads an overlay animation object: {"preset": "fade", "inDuration": 0.5,
+// "outDuration": 0.3, "delay": 0.2, "easing": "back", "distance": 0.3,
+// "loop": "pulse", "loopPeriod": 2}. Unknown fields and bad values are refused.
 func overlayAnimationOf(op Op) (map[string]any, error) {
 	m, ok := opMap(op, "animation")
 	if !ok {
@@ -1502,16 +1521,60 @@ func overlayAnimationOf(op Op) (map[string]any, error) {
 		}
 		out["preset"] = preset
 	}
-	for _, key := range []string{"inDuration", "outDuration"} {
+	for _, key := range []string{"inDuration", "outDuration", "delay", "distance", "loopPeriod"} {
 		if v, exists := m[key]; exists {
 			n, ok := toNumber(v)
-			if !ok || n < 0 {
-				return nil, fmt.Errorf("animation.%s must be a number >= 0", key)
+			if !ok {
+				return nil, fmt.Errorf("animation.%s must be a number", key)
 			}
 			out[key] = n
 		}
 	}
+	for _, key := range []string{"easing", "loop"} {
+		if v, exists := m[key]; exists {
+			s, ok := v.(string)
+			if !ok {
+				return nil, fmt.Errorf("animation.%s must be a string", key)
+			}
+			out[key] = s
+		}
+	}
+	for key := range m {
+		switch key {
+		case "preset", "inDuration", "outDuration", "delay", "distance", "easing", "loop", "loopPeriod":
+		default:
+			return nil, fmt.Errorf("unknown animation field %q (allowed: preset, inDuration, outDuration, delay, distance, easing, loop, loopPeriod)", key)
+		}
+	}
+	if err := validateOverlayAnimation(out); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+func opSetOverlayKeyframes(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, oi, err := findOverlay(doc, id)
+	if err != nil {
+		return err
+	}
+	if opBoolTrue(op, "clear") {
+		doc.Tracks[ti].Overlays[oi].Keyframes = nil
+		return nil
+	}
+	raw, has := op["keyframes"]
+	if !has {
+		return errors.New("set_overlay_keyframes needs keyframes or clear=true")
+	}
+	kfs, err := keyframesFromValue(raw)
+	if err != nil {
+		return err
+	}
+	doc.Tracks[ti].Overlays[oi].Keyframes = kfs
+	return nil
 }
 
 func opSetOverlayAnimation(doc *Document, op Op) error {

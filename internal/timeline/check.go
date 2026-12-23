@@ -135,6 +135,12 @@ func CheckFile(arg string) *CheckReport {
 	for ti, track := range doc.Tracks {
 		_ = ti
 		for _, ov := range track.Overlays {
+			if problem := overlayAnimationProblem(ov.Animation); problem != "" {
+				addIssue("error", "bad-animation", fmt.Sprintf("overlay %s: %s", ov.ID, problem))
+			}
+			if problem := overlayKeyframesProblem(ov.Keyframes); problem != "" {
+				addIssue("error", "bad-overlay-keyframe", fmt.Sprintf("overlay %s: %s", ov.ID, problem))
+			}
 			switch ov.Kind {
 			case "motion":
 				if track.Kind != "graphics" {

@@ -173,8 +173,14 @@ function mapOverlay(ov: GoOverlay, index: number): Record<string, unknown> {
       preset: animation.preset,
       ...(animation.inDuration !== undefined ? { inDuration: num(animation.inDuration) } : {}),
       ...(animation.outDuration !== undefined ? { outDuration: num(animation.outDuration) } : {}),
+      ...(animation.delay !== undefined ? { delay: num(animation.delay) } : {}),
+      ...(animation.easing !== undefined ? { easing: str(animation.easing) } : {}),
+      ...(animation.distance !== undefined ? { distance: num(animation.distance) } : {}),
+      ...(animation.loop !== undefined ? { loop: str(animation.loop) } : {}),
+      ...(animation.loopPeriod !== undefined ? { loopPeriod: num(animation.loopPeriod) } : {}),
     };
   }
+  if (Array.isArray(ov.keyframes) && ov.keyframes.length > 0) out.keyframes = ov.keyframes;
   const frame = obj(ov.frame);
   if (frame && num(frame.width) && num(frame.width)! > 0) {
     out.frame = {

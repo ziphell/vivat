@@ -89,6 +89,9 @@ func (p *tlmlParser) parseMotionNode(node *tnode) (Overlay, error) {
 	if err := p.overlayTiming(node, &ov); err != nil {
 		return ov, err
 	}
+	if err := p.parseOverlayAnimationInto(node, &ov); err != nil {
+		return ov, err
+	}
 	if v, ok := node.attrs["version"]; ok && strings.TrimSpace(v) != "" {
 		n, err := parseNumberValue(v)
 		if err != nil || n < 1 || n != math.Trunc(n) {
@@ -141,7 +144,8 @@ func (p *tlmlParser) parseMotionNode(node *tnode) (Overlay, error) {
 	}
 	for name := range node.attrs {
 		switch name {
-		case "id", "component", "version", "at", "for", "in", "x", "y", "w", "h", "opacity", "blend", "seed":
+		case "id", "component", "version", "at", "for", "in", "x", "y", "w", "h", "opacity", "blend", "seed",
+			"animation", "animation-in", "animation-out", "animation-delay", "animation-distance", "animation-easing", "animation-loop", "animation-loop-period", "keyframes":
 		default:
 			return ov, fmt.Errorf("unknown attribute %q on <%s>", name, node.name)
 		}
@@ -156,6 +160,9 @@ func (p *tlmlParser) parseShapeNode(node *tnode) (Overlay, error) {
 		return ov, err
 	}
 	if err := p.overlayTiming(node, &ov); err != nil {
+		return ov, err
+	}
+	if err := p.parseOverlayAnimationInto(node, &ov); err != nil {
 		return ov, err
 	}
 	box := &Box{X: 0, Y: 0, W: 1, H: 1}
@@ -219,7 +226,8 @@ func (p *tlmlParser) parseShapeNode(node *tnode) (Overlay, error) {
 	}
 	for name := range node.attrs {
 		switch name {
-		case "id", "at", "for", "x", "y", "w", "h", "shape", "fill", "gradient", "stroke", "radius", "rotate", "opacity", "blend":
+		case "id", "at", "for", "x", "y", "w", "h", "shape", "fill", "gradient", "stroke", "radius", "rotate", "opacity", "blend",
+			"animation", "animation-in", "animation-out", "animation-delay", "animation-distance", "animation-easing", "animation-loop", "animation-loop-period", "keyframes":
 		default:
 			return ov, fmt.Errorf("unknown attribute %q on <%s>", name, node.name)
 		}
@@ -259,6 +267,12 @@ func printMotionOverlay(ov Overlay) string {
 	}
 	if ov.Seed != nil {
 		push("seed", trimFloat(*ov.Seed))
+	}
+	for _, pair := range overlayAnimationAttrPairs(ov) {
+		push(pair[0], pair[1])
+	}
+	if raw, ok := overlayKeyframesAttr(ov); ok {
+		push("keyframes", raw)
 	}
 	open := "<motion " + strings.Join(attrs, " ")
 	if len(ov.Params) == 0 {
@@ -316,6 +330,12 @@ func printShapeOverlay(ov Overlay) string {
 	}
 	if ov.BlendMode != "" {
 		push("blend", ov.BlendMode)
+	}
+	for _, pair := range overlayAnimationAttrPairs(ov) {
+		push(pair[0], pair[1])
+	}
+	if raw, ok := overlayKeyframesAttr(ov); ok {
+		push("keyframes", raw)
 	}
 	return "<shape " + strings.Join(attrs, " ") + "/>"
 }

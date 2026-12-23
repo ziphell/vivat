@@ -83,6 +83,7 @@ export interface GoOverlay {
   volume?: number;
   muted?: boolean;
   animation?: Record<string, any>;
+  keyframes?: Record<string, any>[];
   frame?: Record<string, any>;
   componentId?: string;
   componentVersion?: number;

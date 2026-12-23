@@ -1165,29 +1165,17 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 		muted := parseBoolAttr(v)
 		ov.Muted = &muted
 	}
-	{
-		animation := map[string]any{}
-		if v, ok := node.attrs["animation"]; ok && strings.TrimSpace(v) != "" {
-			if !isTextAnimationName(v) {
-				return ov, fmt.Errorf("unknown animation %q on <%s>", v, node.name)
-			}
-			animation["preset"] = v
+	if anim, aerr := parseOverlayAnimationAttrs(node.attrs, fps); aerr != nil {
+		return ov, fmt.Errorf("%s: %w", node.name, aerr)
+	} else if anim != nil {
+		ov.Animation = anim
+	}
+	if raw, ok := node.attrs["keyframes"]; ok && strings.TrimSpace(raw) != "" {
+		kfs, kerr := parseOverlayKeyframesAttr(raw)
+		if kerr != nil {
+			return ov, fmt.Errorf("%s: %w", node.name, kerr)
 		}
-		for attr, key := range map[string]string{"animation-in": "inDuration", "animation-out": "outDuration"} {
-			if v, ok := node.attrs[attr]; ok && strings.TrimSpace(v) != "" {
-				t, err := parseTimeValue(v, fps)
-				if err != nil || t < 0 {
-					return ov, fmt.Errorf("%s %s: %q is invalid", node.name, attr, v)
-				}
-				animation[key] = t
-			}
-		}
-		if len(animation) > 0 {
-			if _, has := animation["preset"]; !has {
-				animation["preset"] = "fade"
-			}
-			ov.Animation = animation
-		}
+		ov.Keyframes = kfs
 	}
 	{
 		var width, radius float64
@@ -1233,6 +1221,7 @@ func (p *tlmlParser) parseOverlayNode(node *tnode, kind string) (Overlay, error)
 	for name := range node.attrs {
 		switch name {
 		case "id", "at", "for", "in", "opacity", "preset", "src", "x", "y", "w", "h", "blend", "volume", "muted", "animation", "animation-in", "animation-out",
+			"animation-delay", "animation-distance", "animation-easing", "animation-loop", "animation-loop-period", "keyframes",
 			"frame-width", "frame-color", "frame-radius":
 			continue
 		default:
@@ -2059,16 +2048,11 @@ func printOverlay(ov Overlay, trackKind string) string {
 	if ov.Muted != nil {
 		push("muted", fmt.Sprintf("%v", *ov.Muted))
 	}
-	if ov.Animation != nil {
-		if preset, _ := ov.Animation["preset"].(string); preset != "" {
-			push("animation", preset)
-		}
-		if v, ok := ov.Animation["inDuration"]; ok {
-			push("animation-in", formatTimeValue(toFloat(v)))
-		}
-		if v, ok := ov.Animation["outDuration"]; ok {
-			push("animation-out", formatTimeValue(toFloat(v)))
-		}
+	for _, pair := range overlayAnimationAttrPairs(ov) {
+		push(pair[0], pair[1])
+	}
+	if raw, ok := overlayKeyframesAttr(ov); ok {
+		push("keyframes", raw)
 	}
 	if ov.Frame != nil {
 		if v, ok := toNumber(ov.Frame["width"]); ok {

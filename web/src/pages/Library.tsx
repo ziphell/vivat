@@ -3,6 +3,7 @@ import { api, assetRef, assetURL, fmtBytes, get, type Asset, type Job } from '..
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { relTime, shortDuration } from '../ui/format';
+import { useI18n } from '../ui/i18n';
 import { Icon, mediaIcon } from '../ui/icons';
 
 type View = 'works' | 'tasks';
@@ -23,30 +24,32 @@ const CAP_LABEL: Record<string, string> = {
   text: '文本',
 };
 
-function assetLabel(a: Asset): string {
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
+function assetLabel(a: Asset, tr: Tr): string {
   const kind = a.source?.kind;
-  if (kind === 'generate') return a.source?.model || '生成';
-  if (kind === 'render') return '时间线渲染';
-  if (kind === 'upload' || kind === 'add' || kind === 'import') return '上传';
+  if (kind === 'generate') return a.source?.model || tr('生成');
+  if (kind === 'render') return tr('时间线渲染');
+  if (kind === 'upload' || kind === 'add' || kind === 'import') return tr('上传');
   if (a.source?.name) return a.source.name;
-  return CAP_LABEL[a.mediaType] || a.mediaType || '文件';
+  return CAP_LABEL[a.mediaType] ? tr(CAP_LABEL[a.mediaType]!) : a.mediaType || tr('文件');
 }
 
-function jobCost(t: Job): string {
-  if (t.billing && t.billing.cost && t.billing.status !== 'unpriced') {
-    return `${t.billing.cost} ${t.billing.currency || ''}`.trim() + (t.billing.status === 'partial' ? '（部分）' : '');
+function jobCost(j: Job, tr: Tr): string {
+  if (j.billing && j.billing.cost && j.billing.status !== 'unpriced') {
+    return `${j.billing.cost} ${j.billing.currency || ''}`.trim() + (j.billing.status === 'partial' ? tr('（部分）') : '');
   }
-  if (t.quote && t.quote.cost) return `~${t.quote.cost} ${t.quote.currency || ''}`.trim();
+  if (j.quote && j.quote.cost) return `~${j.quote.cost} ${j.quote.currency || ''}`.trim();
   return '';
 }
 
-function statusLabel(s: string): string {
+function statusLabel(s: string, tr: Tr): string {
   switch (s) {
-    case 'running': return '生成中';
-    case 'succeeded': return '完成';
-    case 'failed': return '失败';
-    case 'canceled': return '已取消';
-    case 'interrupted': return '已中断';
+    case 'running': return tr('生成中');
+    case 'succeeded': return tr('完成');
+    case 'failed': return tr('失败');
+    case 'canceled': return tr('已取消');
+    case 'interrupted': return tr('已中断');
     default: return s;
   }
 }
@@ -59,13 +62,14 @@ function dotClass(s: string): string {
 }
 
 function TileMedia({ asset }: { asset: Asset }) {
+  const { t } = useI18n();
   const url = assetURL(asset.id);
   if (asset.mediaType === 'image') return <img src={url} alt="" loading="lazy" />;
   if (asset.mediaType === 'video') {
     return (
       <>
         <video src={url + '#t=0.1'} muted playsInline preload="metadata" />
-        <span className="tile-kind">视频</span>
+        <span className="tile-kind">{t('视频')}</span>
       </>
     );
   }
@@ -73,7 +77,7 @@ function TileMedia({ asset }: { asset: Asset }) {
     return (
       <span className="tile-glyph">
         <Icon name="music" size={22} />
-        音频
+        {t('音频')}
       </span>
     );
   }
@@ -81,14 +85,14 @@ function TileMedia({ asset }: { asset: Asset }) {
     return (
       <span className="tile-glyph">
         <Icon name="text" size={22} />
-        文本
+        {t('文本')}
       </span>
     );
   }
   return (
     <span className="tile-glyph">
       <Icon name="folder" size={22} />
-      {asset.mime || '文件'}
+      {asset.mime || t('文件')}
     </span>
   );
 }
@@ -125,6 +129,7 @@ export function LibraryPage({
   onView: (v: View) => void;
 }) {
   const push = useToast();
+  const { t: tr } = useI18n();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -186,35 +191,35 @@ export function LibraryPage({
     if (!list.length) return;
     let ok = 0;
     for (const f of list) {
-      setUploading(`正在上传 ${f.name}（${fmtBytes(f.size)}）…`);
+      setUploading(tr('正在上传 {name}（{size}）…', { name: f.name, size: fmtBytes(f.size) }));
       try {
         const fd = new FormData();
         fd.append('file', f, f.name);
         await api('/api/assets', { method: 'POST', body: fd });
         ok += 1;
       } catch (e) {
-        push(`上传失败：${errorText(e)}`, 'err');
+        push(tr('上传失败：{err}', { err: errorText(e) }), 'err');
       }
     }
     setUploading('');
     if (ok) {
-      push(`已上传 ${ok} 个文件`, 'ok');
+      push(tr('已上传 {n} 个文件', { n: ok }), 'ok');
       refreshAssets();
     }
   };
 
   const copy = (text: string, label: string) => {
     navigator.clipboard?.writeText(text).then(
-      () => push(`已复制${label}`, 'ok'),
-      () => push('复制失败', 'err'),
+      () => push(tr('已复制{label}', { label }), 'ok'),
+      () => push(tr('复制失败'), 'err'),
     );
   };
 
   const removeAsset = async (a: Asset) => {
-    if (!confirm(`删除作品 ${a.id}？本地文件会一并移除。`)) return;
+    if (!confirm(tr('删除作品 {id}？本地文件会一并移除。', { id: a.id }))) return;
     try {
       await api('/api/assets/' + encodeURIComponent(a.id), { method: 'DELETE' });
-      push('已删除', 'ok');
+      push(tr('已删除'), 'ok');
       if (selectedId === a.id) setSelectedId('');
       refreshAssets();
     } catch (e) {
@@ -252,23 +257,23 @@ export function LibraryPage({
     <div className={`library-drop${dragging ? ' dragging' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">作品</h1>
+          <h1 className="page-title">{tr('作品')}</h1>
           <div className="page-sub">
-            {assets.length ? `${assets.length} 件作品` : '还没有作品'}
-            {runningCount ? ` · ${runningCount} 个任务进行中` : ''}
+            {assets.length ? tr('{n} 件作品', { n: assets.length }) : tr('还没有作品')}
+            {runningCount ? ` · ${tr('{n} 个任务进行中', { n: runningCount })}` : ''}
           </div>
         </div>
         <div className="page-actions">
-          <div className="seg" role="tablist" aria-label="视图">
+          <div className="seg" role="tablist" aria-label={tr('视图')}>
             <button type="button" role="tab" aria-selected={view === 'works'} className={view === 'works' ? 'active' : ''} onClick={() => onView('works')}>
-              作品
+              {tr('作品')}
             </button>
             <button type="button" role="tab" aria-selected={view === 'tasks'} className={view === 'tasks' ? 'active' : ''} onClick={() => onView('tasks')}>
-              任务{tasks.length ? ` ${tasks.length}` : ''}
+              {tasks.length ? tr('任务 {n}', { n: tasks.length }) : tr('任务')}
             </button>
           </div>
           <button type="button" onClick={() => fileRef.current?.click()} disabled={!!uploading}>
-            <Icon name="upload" size={14} /> {uploading ? '上传中…' : '上传'}
+            <Icon name="upload" size={14} /> {uploading ? tr('上传中…') : tr('上传')}
           </button>
           <input
             ref={fileRef}
@@ -289,24 +294,24 @@ export function LibraryPage({
             <div className="chips">
               {FILTERS.map((f) => (
                 <button key={f.id} type="button" className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-                  {f.label}
+                  {tr(f.label)}
                   {counts[f.id] ? ` ${counts[f.id]}` : ''}
                 </button>
               ))}
             </div>
             <span className="spacer" />
-            <input className="library-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索 模型 / 类型 / ID" aria-label="搜索作品" />
+            <input className="library-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('搜索 模型 / 类型 / ID')} aria-label={tr('搜索作品')} />
           </div>
 
           {assets.length === 0 ? (
             <div className="empty" style={{ minHeight: '46vh' }}>
               <Icon name="grid" size={26} />
-              <div className="empty-title">这里还很安静</div>
-              <div className="empty-hint">去「生成」做第一件作品；也可以把文件拖到这里，或点右上角上传。</div>
+              <div className="empty-title">{tr('这里还很安静')}</div>
+              <div className="empty-hint">{tr('去「生成」做第一件作品；也可以把文件拖到这里，或点右上角上传。')}</div>
             </div>
           ) : shown.length === 0 ? (
             <div className="empty" style={{ minHeight: '30vh' }}>
-              <div className="empty-hint">没有符合条件的作品。</div>
+              <div className="empty-hint">{tr('没有符合条件的作品。')}</div>
             </div>
           ) : (
             <div className="gallery">
@@ -316,7 +321,7 @@ export function LibraryPage({
                     <TileMedia asset={a} />
                   </div>
                   <div className="tile-caption">
-                    <span className="tile-name">{assetLabel(a)}</span>
+                    <span className="tile-name">{assetLabel(a, tr)}</span>
                     <span className="tile-meta">
                       {fmtBytes(a.size)} · {relTime(a.createdAt)}
                     </span>
@@ -332,40 +337,41 @@ export function LibraryPage({
         <>
           {tasks.length === 0 ? (
             <div className="empty" style={{ minHeight: '40vh' }}>
-              <div className="empty-title">还没有任务</div>
-              <div className="empty-hint">每次生成都会留下一条记录：状态、耗时与费用都在这里。</div>
+              <div className="empty-title">{tr('还没有任务')}</div>
+              <div className="empty-hint">{tr('每次生成都会留下一条记录：状态、耗时与费用都在这里。')}</div>
             </div>
           ) : (
             <div className="task-list">
-              {tasks.map((t) => {
-                const cost = jobCost(t);
-                const dur = shortDuration(t.createdAt, t.finishedAt || t.updatedAt);
+              {tasks.map((task) => {
+                const cost = jobCost(task, tr);
+                const dur = shortDuration(task.createdAt, task.finishedAt || task.updatedAt);
+                const capKey = CAP_LABEL[task.capability || ''];
                 return (
-                  <div className="task-row" key={t.id} title={t.id}>
-                    <span className={`status-dot ${dotClass(t.status)}`} />
+                  <div className="task-row" key={task.id} title={task.id}>
+                    <span className={`status-dot ${dotClass(task.status)}`} />
                     <div className="task-main">
                       <div className="task-title">
-                        {CAP_LABEL[t.capability || ''] || t.capability || t.kind || '任务'}
-                        <span className="mono">{t.model || t.provider || ''}</span>
+                        {capKey ? tr(capKey) : task.capability || task.kind || tr('任务')}
+                        <span className="mono">{task.model || task.provider || ''}</span>
                       </div>
-                      <div className={`task-sub${t.status === 'failed' ? ' err' : ''}`}>
-                        {relTime(t.createdAt)}
+                      <div className={`task-sub${task.status === 'failed' ? ' err' : ''}`}>
+                        {relTime(task.createdAt)}
                         {dur ? ` · ${dur}` : ''}
-                        {t.stage && t.status === 'running' ? ` · ${t.stage}` : ''}
-                        {t.error ? ` · ${t.error}` : ''}
+                        {task.stage && task.status === 'running' ? ` · ${task.stage}` : ''}
+                        {task.error ? ` · ${task.error}` : ''}
                       </div>
                     </div>
-                    {(t.assets || []).length > 0 && (
+                    {(task.assets || []).length > 0 && (
                       <div className="task-thumbs">
-                        {(t.assets || []).slice(0, 3).map((aid) => (
-                          <button key={aid} type="button" onClick={() => { setSelectedId(aid); onView('works'); }} title="查看作品">
+                        {(task.assets || []).slice(0, 3).map((aid) => (
+                          <button key={aid} type="button" onClick={() => { setSelectedId(aid); onView('works'); }} title={tr('查看作品')}>
                             <TaskThumb id={aid} />
                           </button>
                         ))}
                       </div>
                     )}
                     <div className="task-meta">
-                      <span>{statusLabel(t.status)}</span>
+                      <span>{statusLabel(task.status, tr)}</span>
                       {cost ? <span>{cost}</span> : null}
                     </div>
                   </div>
@@ -379,10 +385,10 @@ export function LibraryPage({
       {selected && (
         <>
           <div className="drawer-backdrop" onClick={() => setSelectedId('')} />
-          <aside className="drawer" aria-label="作品详情">
+          <aside className="drawer" aria-label={tr('作品详情')}>
             <header className="drawer-head">
-              <span className="drawer-kicker">{CAP_LABEL[selected.mediaType] || selected.mediaType || '文件'}</span>
-              <button type="button" className="icon-btn" onClick={() => setSelectedId('')} aria-label="关闭">
+              <span className="drawer-kicker">{CAP_LABEL[selected.mediaType] ? tr(CAP_LABEL[selected.mediaType]!) : selected.mediaType || tr('文件')}</span>
+              <button type="button" className="icon-btn" onClick={() => setSelectedId('')} aria-label={tr('关闭')}>
                 <Icon name="close" size={16} />
               </button>
             </header>
@@ -391,34 +397,34 @@ export function LibraryPage({
               <div className="drawer-actions">
                 {selected.mediaType !== 'other' && (
                   <button type="button" className="primary sm" onClick={() => useAsRef(selected)}>
-                    用作参考
+                    {tr('用作参考')}
                   </button>
                 )}
                 <a className="btn sm" href={assetURL(selected.id)} target="_blank" rel="noreferrer">
-                  <Icon name="external" size={13} /> 打开
+                  <Icon name="external" size={13} /> {tr('打开')}
                 </a>
-                <button type="button" className="sm" onClick={() => copy(assetRef(selected.id), '引用')}>
-                  <Icon name="copy" size={13} /> 复制引用
+                <button type="button" className="sm" onClick={() => copy(assetRef(selected.id), ` ${tr('引用')}`)}>
+                  <Icon name="copy" size={13} /> {tr('复制引用')}
                 </button>
                 <button type="button" className="sm danger" onClick={() => void removeAsset(selected)}>
-                  <Icon name="trash" size={13} /> 删除
+                  <Icon name="trash" size={13} /> {tr('删除')}
                 </button>
               </div>
               <dl className="meta-list">
-                <dt>资产 ID</dt>
+                <dt>{tr('资产 ID')}</dt>
                 <dd className="mono" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <span style={{ overflowWrap: 'anywhere' }}>{selected.id}</span>
-                  <button type="button" className="icon-btn sm" onClick={() => copy(selected.id, ' ID')} title="复制 ID">
+                  <button type="button" className="icon-btn sm" onClick={() => copy(selected.id, ' ID')} title={tr('复制 ID')}>
                     <Icon name="copy" size={12} />
                   </button>
                 </dd>
-                <dt>来源</dt>
-                <dd>{assetLabel(selected)}{selected.source?.provider ? ` · ${selected.source.provider}` : ''}</dd>
-                <dt>类型</dt>
+                <dt>{tr('来源')}</dt>
+                <dd>{assetLabel(selected, tr)}{selected.source?.provider ? ` · ${selected.source.provider}` : ''}</dd>
+                <dt>{tr('类型')}</dt>
                 <dd>{selected.mime || selected.mediaType}</dd>
-                <dt>大小</dt>
+                <dt>{tr('大小')}</dt>
                 <dd>{fmtBytes(selected.size)}</dd>
-                <dt>时间</dt>
+                <dt>{tr('时间')}</dt>
                 <dd>{relTime(selected.createdAt)}</dd>
               </dl>
             </div>

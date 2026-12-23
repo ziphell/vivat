@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { get } from '../api';
 import { errorText, useToast } from '../components/Toast';
+import { useI18n } from '../ui/i18n';
 import type { TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
 import type { GoDocument } from '../nle/types.ts';
 import type { RefObject } from 'react';
@@ -40,6 +41,7 @@ export function ProjectBin({
   editorRef: RefObject<TimelineEditorHandle | null>;
 }) {
   const push = useToast();
+  const { t } = useI18n();
   const [resources, setResources] = useState<ProjectResources | null>(null);
   const [busyFile, setBusyFile] = useState('');
   const [collapsed, setCollapsed] = useState(false);
@@ -60,7 +62,7 @@ export function ProjectBin({
     if (!editor || !file.name) return;
     const doc = editor.getDoc();
     if (!doc) {
-      push('当前时间线尚未加载', 'err');
+      push(t('当前时间线尚未加载'), 'err');
       return;
     }
     setBusyFile(file.name);
@@ -95,7 +97,7 @@ export function ProjectBin({
         ...(track?.id ? { trackId: track.id } : {}),
       });
       const ok = await editor.applyOps(ops, 'add project media');
-      if (ok) push(`已加入时间线：${file.name}`, 'ok');
+      if (ok) push(t('已加入时间线：{name}', { name: file.name }), 'ok');
     } catch (e) {
       push(errorText(e), 'err');
     } finally {
@@ -107,7 +109,7 @@ export function ProjectBin({
     return (
       <div className="project-bin-collapsed">
         <button type="button" className="sm" onClick={() => setCollapsed(false)}>
-          ▸ 项目素材
+          ▸ {t('项目素材')}
           {resources ? ` (${resources.media.length})` : ''}
         </button>
       </div>
@@ -117,19 +119,19 @@ export function ProjectBin({
   return (
     <div className="project-bin">
       <div className="project-bin-head">
-        <strong>项目素材</strong>
+        <strong>{t('项目素材')}</strong>
         <div className="row gap-sm">
-          <button type="button" className="sm ghost" onClick={load} title="刷新">↻</button>
-          <button type="button" className="sm ghost" onClick={() => setCollapsed(true)} title="折叠">✕</button>
+          <button type="button" className="sm ghost" onClick={load} title={t('刷新')}>↻</button>
+          <button type="button" className="sm ghost" onClick={() => setCollapsed(true)} title={t('折叠')}>✕</button>
         </div>
       </div>
-      {!resources && <div className="muted">暂无项目共享资源</div>}
+      {!resources && <div className="muted">{t('暂无项目共享资源')}</div>}
       {resources && (
         <>
           <div className="project-bin-section">
-            <div className="project-bin-title">媒体 media/</div>
+            <div className="project-bin-title">{t('媒体 media/')}</div>
             {resources.media.length === 0 ? (
-              <div className="muted">把素材放进项目 media/ 目录</div>
+              <div className="muted">{t('把素材放进项目 media/ 目录')}</div>
             ) : (
               resources.media.map((file) => (
                 <div key={file.name} className="project-bin-row">
@@ -142,16 +144,16 @@ export function ProjectBin({
                     disabled={Boolean(busyFile)}
                     onClick={() => void addMedia(file)}
                   >
-                    {busyFile === file.name ? '…' : '+ 时间线'}
+                    {busyFile === file.name ? '…' : t('+ 时间线')}
                   </button>
                 </div>
               ))
             )}
           </div>
           <div className="project-bin-section">
-            <div className="project-bin-title">字体 fonts/</div>
+            <div className="project-bin-title">{t('字体 fonts/')}</div>
             {resources.fonts.length === 0 ? (
-              <div className="muted">项目根 fonts/ 可放共享字体</div>
+              <div className="muted">{t('项目根 fonts/ 可放共享字体')}</div>
             ) : (
               <div className="project-bin-chips">
                 {resources.fonts.map((file) => <span key={file.name} className="badge">{file.name}</span>)}
@@ -159,9 +161,9 @@ export function ProjectBin({
             )}
           </div>
           <div className="project-bin-section">
-            <div className="project-bin-title">模块 templates/</div>
+            <div className="project-bin-title">{t('模块 templates/')}</div>
             {resources.templates.length === 0 ? (
-              <div className="muted">项目根 templates/ 可放共享 motion 模板</div>
+              <div className="muted">{t('项目根 templates/ 可放共享 motion 模板')}</div>
             ) : (
               <div className="project-bin-chips">
                 {resources.templates.map((file) => <span key={file.name} className="badge">{file.name}</span>)}
@@ -170,7 +172,7 @@ export function ProjectBin({
           </div>
           {resources.notes.length > 0 && (
             <div className="project-bin-section">
-              <div className="project-bin-title">笔记 notes/</div>
+              <div className="project-bin-title">{t('笔记 notes/')}</div>
               <div className="project-bin-chips">
                 {resources.notes.map((file) => <span key={file.name} className="badge">{file.name}</span>)}
               </div>

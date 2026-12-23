@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import { assetURL, extractAssetId, get, fmtBytes, fmtTime, type Asset } from '../api';
+import { useI18n } from '../ui/i18n';
 
 /** Media surface for an asset (image/video/audio preview, text snippet). */
 export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string }) {
+  const { t } = useI18n();
   const [a, setA] = useState<Asset | null>(asset ?? null);
   const [text, setText] = useState<string | null>(null);
   const [err, setErr] = useState('');
@@ -44,8 +46,8 @@ export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string 
     };
   }, [a]);
 
-  if (err) return <div className="media-stage"><div className="placeholder">无法载入：{err}</div></div>;
-  if (!a) return <div className="media-stage"><div className="placeholder">正在载入 {id || '作品'}…</div></div>;
+  if (err) return <div className="media-stage"><div className="placeholder">{t('无法载入：{err}', { err })}</div></div>;
+  if (!a) return <div className="media-stage"><div className="placeholder">{t('正在载入 {id}…', { id: id || t('作品') })}</div></div>;
   const url = assetURL(a.id);
   switch (a.mediaType) {
     case 'image':
@@ -67,7 +69,7 @@ export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string 
         </div>
       );
     case 'text':
-      return <pre className="text-preview">{text ?? '（正在载入文本…）'}</pre>;
+      return <pre className="text-preview">{text ?? t('（正在载入文本…）')}</pre>;
     default:
       return (
         <div className="media-stage">

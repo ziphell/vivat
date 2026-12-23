@@ -120,6 +120,8 @@ code, pre { font-family: var(--font-mono); }
 .sidebar-foot .status-dot { flex: none; }
 .sidebar-foot .ver { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-foot .icon-btn { width: 26px; height: 26px; }
+.sidebar-foot .lang-btn { width: auto; padding: 0 5px; font-size: 10px; font-weight: 600; letter-spacing: 0.02em; color: var(--ink-3); }
+.sidebar-foot .lang-btn:hover { color: var(--ink); }
 
 .app-main { flex: 1; min-width: 0; height: 100vh; overflow-y: auto; }
 .app-main-inner { width: 100%; max-width: 1240px; margin: 0 auto; padding: 40px 48px 88px; }
@@ -134,7 +136,7 @@ code, pre { font-family: var(--font-mono); }
   .side-nav button { justify-content: center; padding: 0; }
   .side-nav-label { display: none; }
   .sidebar-foot .ver { display: none; }
-  .sidebar-foot { padding: 10px 0 0; justify-content: center; }
+  .sidebar-foot { padding: 10px 0 0; justify-content: center; flex-wrap: wrap; gap: 4px; }
   .app-main-inner { padding: 24px 20px 72px; }
 }
 

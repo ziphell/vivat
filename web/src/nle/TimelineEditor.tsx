@@ -3,6 +3,7 @@ import './nle.css';
 import { get } from '../api';
 import { JsonView } from '../components/JsonView';
 import { errorText, useToast } from '../components/Toast';
+import { useI18n } from '../ui/i18n';
 import { AdvancedTimelineTools } from './AdvancedTimelineTools';
 import { AgentSidebar } from './AgentSidebar';
 import { Inspector } from './Inspector';
@@ -62,6 +63,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
   onContextChange,
 }, ref) {
   const push = useToast();
+  const { t } = useI18n();
   const initialSession = editorSessionCache.get(timelinePath);
   const [selections, setSelections] = useState<NleSelection[]>(() => initialSession?.selections ?? []);
   const selection = selections.length > 0 ? selections[selections.length - 1]! : null;
@@ -371,7 +373,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     <div className="nle-page">
       <div className="nle-topbar">
         <div className="nle-editor-identity">
-          {!projectContext && <span className="nle-editor-timeline">{timelineTitle || timelineId || '时间线'}</span>}
+          {!projectContext && <span className="nle-editor-timeline">{timelineTitle || timelineId || t('时间线')}</span>}
         </div>
         <div className="nle-topbar-meta">
           {data?.path && (
@@ -379,19 +381,19 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
               rev {revision}
             </span>
           )}
-          {loading && <span className="badge warn">载入中…</span>}
-          {busy && <span className="badge warn">写入中…</span>}
-          {error && <span className="badge err" title={error}>出错</span>}
+          {loading && <span className="badge warn">{t('载入中…')}</span>}
+          {busy && <span className="badge warn">{t('写入中…')}</span>}
+          {error && <span className="badge err" title={error}>{t('出错')}</span>}
         </div>
         <div className="nle-topbar-actions">
-          <button type="button" className="sm ghost" disabled={!canUndo || busy} onClick={() => void doUndo()} title="撤销（Ctrl/Cmd+Z）">
-            ↩ 撤销
+          <button type="button" className="sm ghost" disabled={!canUndo || busy} onClick={() => void doUndo()} title={t('撤销（Ctrl/Cmd+Z）')}>
+            ↩ {t('撤销')}
           </button>
-          <button type="button" className="sm ghost" disabled={!canRedo || busy} onClick={() => void doRedo()} title="重做（Ctrl/Cmd+Shift+Z）">
-            ↪ 重做
+          <button type="button" className="sm ghost" disabled={!canRedo || busy} onClick={() => void doRedo()} title={t('重做（Ctrl/Cmd+Shift+Z）')}>
+            ↪ {t('重做')}
           </button>
-          <button type="button" className="sm ghost" disabled={!doc || checkBusy} onClick={() => void doCheck()} title="检查时间线">
-            {checkBusy ? '检查中…' : '检查'}
+          <button type="button" className="sm ghost" disabled={!doc || checkBusy} onClick={() => void doCheck()} title={t('检查时间线')}>
+            {checkBusy ? t('检查中…') : t('检查')}
           </button>
           <button
             type="button"
@@ -402,9 +404,9 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
               const node = document.querySelector('.nle-advanced');
               node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
-            title="原始 ops、状态、快照、分镜与导出"
+            title={t('原始 ops、状态、快照、分镜与导出')}
           >
-            高级与导出
+            {t('高级与导出')}
           </button>
         </div>
       </div>
@@ -418,8 +420,8 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
               <button type="button" className="sm ghost" onClick={clearNotice}>✕</button>
             </div>
           )}
-          {engine.fontWarning && <div className="nle-banner warn">字体：{engine.fontWarning}</div>}
-          {engine.renderError && <div className="nle-banner err">预览：{engine.renderError}</div>}
+          {engine.fontWarning && <div className="nle-banner warn">{t('字体：{msg}', { msg: engine.fontWarning })}</div>}
+          {engine.renderError && <div className="nle-banner err">{t('预览：{msg}', { msg: engine.renderError })}</div>}
           {engine.warnings.length > 0 && (
             <div className="nle-banner warn nle-warnings">
               <span>{engine.warnings.join('；')}</span>
@@ -431,7 +433,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
       {checkOpen && checkResult && (
         <div className="nle-check-panel card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <strong>时间线检查</strong>
+            <strong>{t('时间线检查')}</strong>
             <button type="button" className="sm ghost" onClick={() => setCheckOpen(false)}>✕</button>
           </div>
           <JsonView value={checkResult} />
@@ -486,7 +488,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                       />
                     ) : (
                       <div className="muted nle-preview-placeholder">
-                        {loading ? '正在载入时间线…' : '尚未载入时间线'}
+                        {loading ? t('正在载入时间线…') : t('尚未载入时间线')}
                       </div>
                     )}
                   </div>
@@ -515,7 +517,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                 />
               ) : (
                 <div className="card nle-timeline-empty muted">
-                  {loading ? '正在载入时间线…' : '打开一条时间线开始剪辑。'}
+                  {loading ? t('正在载入时间线…') : t('打开一条时间线开始剪辑。')}
                 </div>
               )}
             </div>
@@ -541,7 +543,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
             open={advancedOpen}
             onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
           >
-            <summary>高级 · 原始 ops / 状态 / 快照 / 分镜 / 导出</summary>
+            <summary>{t('高级 · 原始 ops / 状态 / 快照 / 分镜 / 导出')}</summary>
             <AdvancedTimelineTools key={timelinePath} timelinePath={timelinePath} />
           </details>
     </div>

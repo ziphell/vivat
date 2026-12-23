@@ -4,6 +4,7 @@ import { JsonView } from '../components/JsonView';
 import { SchemaForm } from '../components/SchemaForm';
 import { errorText, useToast } from '../components/Toast';
 import { Icon } from '../ui/icons';
+import { useI18n } from '../ui/i18n';
 
 type Section = 'providers' | 'tools' | 'usage' | 'service' | 'config';
 
@@ -15,7 +16,9 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'config', label: '配置' },
 ];
 
-function parseJSONObject(text: string, name: string): Record<string, any> {
+type Tr = (key: string, vars?: Record<string, string | number>) => string;
+
+function parseJSONObject(text: string, name: string, tr: Tr): Record<string, any> {
   if (!text.trim()) return {};
   let v: any;
   try {
@@ -23,7 +26,7 @@ function parseJSONObject(text: string, name: string): Record<string, any> {
   } catch (e: any) {
     throw new Error(`${name}: ${e.message}`);
   }
-  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${name} 需要是 JSON 对象`);
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${name}: ${tr('需要 JSON 对象')}`);
   return v;
 }
 
@@ -61,6 +64,7 @@ const EMPTY_PROVIDER: ProviderForm = {
 
 function ProvidersSection() {
   const push = useToast();
+  const { t } = useI18n();
   const [providers, setProviders] = useState<any[]>([]);
   const [protocols, setProtocols] = useState<any[]>([]);
   const [form, setForm] = useState<ProviderForm>(EMPTY_PROVIDER);
@@ -108,27 +112,27 @@ function ProvidersSection() {
   };
 
   const save = async () => {
-    setState('保存中…');
+    setState(t('保存中…'));
     try {
       const id = form.id.trim();
-      if (!id) throw new Error('需要供应商名称');
-      if (!form.protocol.trim()) throw new Error('需要协议');
+      if (!id) throw new Error(t('需要供应商名称'));
+      if (!form.protocol.trim()) throw new Error(t('需要协议'));
       const body: Record<string, any> = {
         id,
         protocol: form.protocol.trim(),
         keyEnv: form.keyEnv.trim(),
         baseUrl: form.baseUrl.trim(),
         models: form.models.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean),
-        headers: parseJSONObject(form.headers, 'headers'),
-        transport: parseJSONObject(form.transport, 'transport'),
-        defaults: parseJSONObject(form.defaults, 'defaults'),
+        headers: parseJSONObject(form.headers, 'headers', t),
+        transport: parseJSONObject(form.transport, 'transport', t),
+        defaults: parseJSONObject(form.defaults, 'defaults', t),
         clearApiKey: form.clearApiKey,
         clearSecretKey: form.clearSecretKey,
       };
       if (form.apiKey.trim()) body.apiKey = form.apiKey.trim();
       if (form.secretKey.trim()) body.secretKey = form.secretKey.trim();
       const r = await post('/api/providers', body);
-      push((r.created ? '已创建 ' : '已更新 ') + r.provider.id, 'ok');
+      push(r.created ? t('已创建 {id}', { id: r.provider.id }) : t('已更新 {id}', { id: r.provider.id }), 'ok');
       setOpen(false);
       setEditing(false);
       setForm(EMPTY_PROVIDER);
@@ -140,23 +144,23 @@ function ProvidersSection() {
   };
 
   const test = async (id: string) => {
-    setState(`正在测试 ${id}…`);
+    setState(t('正在测试 {id}…', { id }));
     try {
       const r = await post('/api/providers/' + encodeURIComponent(id) + '/test', {});
       const detail = (r.checks || []).map((c: any) => `${c.name}=${c.status}${c.detail ? `（${c.detail}）` : ''}`).join('；');
-      const msg = `${id}：${r.ok ? '连接正常' : '连接失败'}${detail ? ' · ' + detail : ''}`;
+      const msg = (r.ok ? t('{id}：连接正常', { id }) : t('{id}：连接失败', { id })) + (detail ? ' · ' + detail : '');
       setState(msg);
       push(msg, r.ok ? 'ok' : 'err');
     } catch (e) {
-      setState('测试失败：' + errorText(e));
+      setState(t('测试失败：{err}', { err: errorText(e) }));
     }
   };
 
   const remove = async (id: string) => {
-    if (!confirm(`删除供应商 ${id}？`)) return;
+    if (!confirm(t('删除供应商 {id}？', { id }))) return;
     try {
       await del('/api/providers/' + encodeURIComponent(id));
-      push('已删除 ' + id, 'ok');
+      push(t('已删除 {id}', { id }), 'ok');
       load();
     } catch (e) {
       push(errorText(e), 'err');
@@ -166,35 +170,35 @@ function ProvidersSection() {
   return (
     <div className="settings-section">
       <div className="page-actions" style={{ justifyContent: 'space-between' }}>
-        <div className="muted">模型通过供应商（渠道）接入。密钥只保存在本机，界面不会再次显示。</div>
+        <div className="muted">{t('模型通过供应商（渠道）接入。密钥只保存在本机，界面不会再次显示。')}</div>
         <button type="button" onClick={startNew}>
-          <Icon name="plus" size={14} /> 添加供应商
+          <Icon name="plus" size={14} /> {t('添加供应商')}
         </button>
       </div>
 
       <div>
         {providers.map((p) => (
           <div className="provider-row" key={p.id}>
-            <span className={`status-dot ${p.hasApiKey || p.keyEnv ? 'ok' : 'warn'}`} title={p.hasApiKey ? '已保存密钥' : p.keyEnv ? `读取环境变量 ${p.keyEnv}` : '缺少密钥'} />
+            <span className={`status-dot ${p.hasApiKey || p.keyEnv ? 'ok' : 'warn'}`} title={p.hasApiKey ? t('已保存密钥') : p.keyEnv ? t('读取环境变量 {env}', { env: p.keyEnv }) : t('缺少密钥')} />
             <span className="provider-id">{p.id}</span>
             <div className="provider-meta">
               <span>
                 {p.protocol}
                 {p.baseUrl ? <> · <span className="mono">{p.baseUrl}</span></> : null}
               </span>
-              <span>{(p.models || []).join('、') || '未列出模型'}</span>
+              <span>{(p.models || []).join(t('、')) || t('未列出模型')}</span>
             </div>
             <div className="provider-actions">
-              <button type="button" className="sm ghost" onClick={() => void test(p.id)}>测试</button>
-              <button type="button" className="sm ghost" onClick={() => edit(p)}>编辑</button>
-              <button type="button" className="sm ghost danger" onClick={() => void remove(p.id)}>删除</button>
+              <button type="button" className="sm ghost" onClick={() => void test(p.id)}>{t('测试')}</button>
+              <button type="button" className="sm ghost" onClick={() => edit(p)}>{t('编辑')}</button>
+              <button type="button" className="sm ghost danger" onClick={() => void remove(p.id)}>{t('删除')}</button>
             </div>
           </div>
         ))}
         {providers.length === 0 && (
           <div className="empty" style={{ minHeight: '30vh' }}>
-            <div className="empty-title">还没有供应商</div>
-            <div className="empty-hint">添加一个渠道并填入 API Key，就可以开始生成。也可以在终端运行 <code>vivat init</code>。</div>
+            <div className="empty-title">{t('还没有供应商')}</div>
+            <div className="empty-hint">{t('添加一个渠道并填入 API Key，就可以开始生成。也可以在终端运行')} <code>vivat init</code>。</div>
           </div>
         )}
       </div>
@@ -204,19 +208,19 @@ function ProvidersSection() {
       {open && (
         <div className="panel" style={{ padding: 18, display: 'grid', gap: 14 }}>
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h3 style={{ fontSize: 14 }}>{editing ? `编辑供应商 · ${form.id}` : '添加供应商'}</h3>
-            <button type="button" className="icon-btn sm" onClick={() => setOpen(false)} aria-label="关闭">
+            <h3 style={{ fontSize: 14 }}>{editing ? t('编辑供应商 · {id}', { id: form.id }) : t('添加供应商')}</h3>
+            <button type="button" className="icon-btn sm" onClick={() => setOpen(false)} aria-label={t('关闭')}>
               <Icon name="close" size={14} />
             </button>
           </div>
           <div className="settings-grid">
             <label className="field">
-              <span className="lab">名称</span>
-              <input value={form.id} readOnly={editing} onChange={(e) => set({ id: e.target.value })} placeholder="例如 ark-main" />
+              <span className="lab">{t('名称')}</span>
+              <input value={form.id} readOnly={editing} onChange={(e) => set({ id: e.target.value })} placeholder={t('例如 ark-main')} />
             </label>
             <label className="field">
-              <span className="lab">协议</span>
-              <input list="protocolList" value={form.protocol} onChange={(e) => set({ protocol: e.target.value })} placeholder="例如 tokendance-ark-image" />
+              <span className="lab">{t('协议')}</span>
+              <input list="protocolList" value={form.protocol} onChange={(e) => set({ protocol: e.target.value })} placeholder={t('例如 tokendance-ark-image')} />
               <datalist id="protocolList">
                 {protocols.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -226,29 +230,29 @@ function ProvidersSection() {
               </datalist>
             </label>
             <label className="field span2">
-              <span className="lab">API 地址（Base URL）</span>
-              <input value={form.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="https://…（留空使用协议默认地址）" />
+              <span className="lab">{t('API 地址（Base URL）')}</span>
+              <input value={form.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder={t('https://…（留空使用协议默认地址）')} />
             </label>
             <label className="field">
               <span className="lab">API Key</span>
-              <input type="password" autoComplete="new-password" value={form.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={editing ? '留空则保持不变' : '粘贴密钥'} />
+              <input type="password" autoComplete="new-password" value={form.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={editing ? t('留空则保持不变') : t('粘贴密钥')} />
             </label>
             <label className="field">
-              <span className="lab">或读取环境变量</span>
-              <input value={form.keyEnv} onChange={(e) => set({ keyEnv: e.target.value })} placeholder="例如 ARK_API_KEY" />
+              <span className="lab">{t('或读取环境变量')}</span>
+              <input value={form.keyEnv} onChange={(e) => set({ keyEnv: e.target.value })} placeholder={t('例如 ARK_API_KEY')} />
             </label>
             <label className="field span2">
-              <span className="lab">模型列表</span>
-              <textarea rows={2} value={form.models} onChange={(e) => set({ models: e.target.value })} placeholder="每行或逗号分隔一个模型 ID" />
+              <span className="lab">{t('模型列表')}</span>
+              <textarea rows={2} value={form.models} onChange={(e) => set({ models: e.target.value })} placeholder={t('每行或逗号分隔一个模型 ID')} />
             </label>
           </div>
 
           <details>
-            <summary>高级</summary>
+            <summary>{t('高级')}</summary>
             <div className="settings-grid" style={{ marginTop: 10 }}>
               <label className="field">
-                <span className="lab">Secret Key（签名鉴权）</span>
-                <input type="password" autoComplete="new-password" value={form.secretKey} onChange={(e) => set({ secretKey: e.target.value })} placeholder={editing ? '留空则保持不变' : ''} />
+                <span className="lab">{t('Secret Key（签名鉴权）')}</span>
+                <input type="password" autoComplete="new-password" value={form.secretKey} onChange={(e) => set({ secretKey: e.target.value })} placeholder={editing ? t('留空则保持不变') : ''} />
               </label>
               <label className="field">
                 <span className="lab">Headers JSON</span>
@@ -263,17 +267,17 @@ function ProvidersSection() {
                 <textarea rows={2} value={form.defaults} onChange={(e) => set({ defaults: e.target.value })} placeholder='{"image":"model-id"}' />
               </label>
               <label className="row gap-sm">
-                <input type="checkbox" checked={form.clearApiKey} onChange={(e) => set({ clearApiKey: e.target.checked })} /> 清除已保存的 API Key
+                <input type="checkbox" checked={form.clearApiKey} onChange={(e) => set({ clearApiKey: e.target.checked })} /> {t('清除已保存的 API Key')}
               </label>
               <label className="row gap-sm">
-                <input type="checkbox" checked={form.clearSecretKey} onChange={(e) => set({ clearSecretKey: e.target.checked })} /> 清除已保存的 Secret Key
+                <input type="checkbox" checked={form.clearSecretKey} onChange={(e) => set({ clearSecretKey: e.target.checked })} /> {t('清除已保存的 Secret Key')}
               </label>
             </div>
           </details>
 
           <div className="row">
-            <button type="button" className="primary" onClick={() => void save()}>保存</button>
-            <button type="button" onClick={() => setOpen(false)}>取消</button>
+            <button type="button" className="primary" onClick={() => void save()}>{t('保存')}</button>
+            <button type="button" onClick={() => setOpen(false)}>{t('取消')}</button>
             {state && <span className="muted">{state}</span>}
           </div>
         </div>
@@ -286,6 +290,7 @@ function ProvidersSection() {
 
 function ToolsSection({ assets, refreshAssets }: { assets: Asset[]; refreshAssets: () => void }) {
   const push = useToast();
+  const { t } = useI18n();
   const [tools, setTools] = useState<ToolRow[]>([]);
   const [meta, setMeta] = useState<any>(null);
   const [sel, setSel] = useState('');
@@ -320,7 +325,7 @@ function ToolsSection({ assets, refreshAssets }: { assets: Asset[]; refreshAsset
     try {
       const r = await toolCall(sel, args);
       setRes(r);
-      push(r.isError ? `${sel} 失败` : `${sel} 完成`, r.isError ? 'err' : 'ok');
+      push(r.isError ? `${sel} · ${t('失败')}` : `${sel} · ${t('完成')}`, r.isError ? 'err' : 'ok');
       refreshAssets();
     } catch (e) {
       push(errorText(e), 'err');
@@ -333,37 +338,38 @@ function ToolsSection({ assets, refreshAssets }: { assets: Asset[]; refreshAsset
     <div className="settings-section" style={{ maxWidth: 'none' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="muted">
-          {meta?.enabled ?? '…'} 个可用工具{meta?.surface ? ` · 已绑定 surface ${meta.surface}` : ''} · 与 MCP / CLI 共用同一实现
+          {meta?.enabled ?? '…'} {t('个可用工具')}
+          {meta?.surface ? ` · ${t('已绑定 surface {s}', { s: meta.surface })}` : ''} · {t('与 MCP / CLI 共用同一实现')}
         </div>
         <label className="row gap-sm muted">
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 显示未启用的工具
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> {t('显示未启用的工具')}
         </label>
       </div>
       <div className="tool-split">
         <div>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" style={{ marginBottom: 8, height: 30, fontSize: 12.5 }} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('搜索工具')} aria-label={t('搜索工具')} style={{ marginBottom: 8, height: 30, fontSize: 12.5 }} />
           <div className="tool-list">
-            {shown.map((t) => (
+            {shown.map((item) => (
               <button
-                key={t.name}
+                key={item.name}
                 type="button"
-                className={`tool-item${sel === t.name ? ' active' : ''}${t.enabled ? '' : ' off'}`}
+                className={`tool-item${sel === item.name ? ' active' : ''}${item.enabled ? '' : ' off'}`}
                 onClick={() => {
-                  setSel(t.name);
+                  setSel(item.name);
                   setArgs({});
                   setRes(null);
                 }}
               >
-                <span className="t-name">{t.title || t.name}</span>
-                <span className="t-meta">{t.name}{!t.enabled ? ' · 未启用' : t.writesConfig ? ' · 写配置' : ''}</span>
+                <span className="t-name">{item.title || item.name}</span>
+                <span className="t-meta">{item.name}{!item.enabled ? ` · ${t('未启用')}` : item.writesConfig ? ` · ${t('写配置')}` : ''}</span>
               </button>
             ))}
-            {shown.length === 0 && <div className="muted" style={{ padding: 8 }}>没有匹配的工具。</div>}
+            {shown.length === 0 && <div className="muted" style={{ padding: 8 }}>{t('没有匹配的工具。')}</div>}
           </div>
         </div>
         <div>
           {!tool ? (
-            <div className="muted">选择一个工具。</div>
+            <div className="muted">{t('选择一个工具。')}</div>
           ) : (
             <div className="panel" style={{ padding: 18, display: 'grid', gap: 12 }}>
               <div>
@@ -377,22 +383,22 @@ function ToolsSection({ assets, refreshAssets }: { assets: Asset[]; refreshAsset
               <SchemaForm schema={tool.inputSchema} value={args} onChange={setArgs} assets={assets} />
               <div className="row">
                 <button type="button" className="primary" disabled={busy || !tool.enabled} onClick={() => void run()}>
-                  {busy ? '运行中…' : '运行'}
+                  {busy ? t('运行中…') : t('运行')}
                 </button>
-                <button type="button" onClick={() => { setArgs({}); setRes(null); }}>重置</button>
-                {!tool.enabled && <span className="muted">当前服务不可调用此工具</span>}
+                <button type="button" onClick={() => { setArgs({}); setRes(null); }}>{t('重置')}</button>
+                {!tool.enabled && <span className="muted">{t('当前服务不可调用此工具')}</span>}
               </div>
               {res && (
                 <div style={{ display: 'grid', gap: 8 }}>
                   <div className="row gap-sm">
                     <span className={`status-dot ${res.isError ? 'err' : 'ok'}`} />
-                    <span className="muted">{res.isError ? '失败' : '完成'}</span>
+                    <span className="muted">{res.isError ? t('失败') : t('完成')}</span>
                   </div>
                   {res.data?.error && <div style={{ color: 'var(--err)', fontSize: 12.5 }}>{res.data.error}</div>}
                   {res.data !== undefined ? <JsonView value={res.data} /> : <pre className="text">{res.text}</pre>}
                   {res.data !== undefined && typeof res.text === 'string' && res.text && (
                     <details>
-                      <summary>原始文本</summary>
+                      <summary>{t('原始文本')}</summary>
                       <pre className="text" style={{ marginTop: 6 }}>{res.text}</pre>
                     </details>
                   )}
@@ -415,6 +421,7 @@ function shiftMonth(ym: string, delta: number): string {
 }
 
 function UsageSection() {
+  const { t } = useI18n();
   const now = new Date();
   const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const [month, setMonth] = useState(thisMonth);
@@ -434,7 +441,7 @@ function UsageSection() {
     <div className="settings-section">
       <div className="row" style={{ justifyContent: 'space-between' }}>
         <div className="row gap-sm">
-          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, -1))} disabled={allTime} title="上个月" aria-label="上个月">
+          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, -1))} disabled={allTime} title={t('上个月')} aria-label={t('上个月')}>
             <Icon name="arrow-left" size={15} />
           </button>
           <span className="seg mini">
@@ -442,14 +449,14 @@ function UsageSection() {
               {month}
             </button>
             <button type="button" className={allTime ? 'active' : ''} onClick={() => setAllTime(true)}>
-              全部
+              {t('全部')}
             </button>
           </span>
-          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, 1))} disabled={allTime} title="下个月" aria-label="下个月">
+          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, 1))} disabled={allTime} title={t('下个月')} aria-label={t('下个月')}>
             <Icon name="chevron-right" size={15} />
           </button>
         </div>
-        <span className="muted">本地任务计费记录 · 不是账单</span>
+        <span className="muted">{t('本地任务计费记录 · 不是账单')}</span>
       </div>
 
       {report && (
@@ -461,16 +468,16 @@ function UsageSection() {
             </div>
             <div className="usage-side">
               <div>
-                <b>{report.jobs}</b>任务（{report.succeeded} 成功）
+                <b>{report.jobs}</b>{t('任务（{ok} 成功）', { ok: report.succeeded })}
               </div>
               <div>
-                <b>{report.priced}</b>已计价
+                <b>{report.priced}</b>{t('已计价')}
               </div>
               <div>
-                <b>{report.unpriced + report.unbilled}</b>未计价
+                <b>{report.unpriced + report.unbilled}</b>{t('未计价')}
               </div>
               <div>
-                <b>{report.window}</b>时间窗口
+                <b>{report.window}</b>{t('时间窗口')}
               </div>
             </div>
           </div>
@@ -480,7 +487,7 @@ function UsageSection() {
                 <div className="usage-row" key={it.key}>
                   <span className="mono">{it.key}</span>
                   <span>
-                    <span className="u-jobs">{it.jobs} 次{it.partial ? ` · ${it.partial} 部分` : ''}</span>
+                    <span className="u-jobs">{t('{n} 次', { n: it.jobs })}{it.partial ? ` · ${t('{n} 部分', { n: it.partial })}` : ''}</span>
                     <span className="u-cost">{it.cost} {report.currency}</span>
                   </span>
                 </div>
@@ -488,7 +495,7 @@ function UsageSection() {
             </div>
           ) : (
             <div className="empty" style={{ minHeight: '20vh' }}>
-              <div className="empty-hint">这个时间段还没有计费记录。</div>
+              <div className="empty-hint">{t('这个时间段还没有计费记录。')}</div>
             </div>
           )}
         </>
@@ -500,6 +507,7 @@ function UsageSection() {
 /* ── Service ───────────────────────────────────────────────────────────── */
 
 function ServiceSection({ assets }: { assets: Asset[] }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState<any>(null);
   const [doctor, setDoctor] = useState<any>(null);
   const [busy, setBusy] = useState(false);
@@ -520,39 +528,39 @@ function ServiceSection({ assets }: { assets: Asset[] }) {
   return (
     <div className="settings-section">
       <div className="settings-block">
-        <h3>本地服务</h3>
+        <h3>{t('本地服务')}</h3>
         <dl className="service-list">
-          <dt>版本</dt>
+          <dt>{t('版本')}</dt>
           <dd>{status?.version || '—'}</dd>
-          <dt>数据目录</dt>
+          <dt>{t('数据目录')}</dt>
           <dd className="mono">{status?.home || '—'}</dd>
-          <dt>配置文件</dt>
+          <dt>{t('配置文件')}</dt>
           <dd className="mono">{status?.configPath || '—'}</dd>
-          <dt>浏览器</dt>
-          <dd className="mono" style={{ fontSize: 11.5 }}>{status?.browser || '未找到'}</dd>
-          <dt>供应商 / 模型</dt>
-          <dd>{status ? `${status.providers} 个供应商 · ${status.models} 个模型` : '—'}</dd>
-          <dt>作品 / 任务</dt>
-          <dd>{assets.length} 件作品 · {status?.tasks ?? '—'} 个任务</dd>
-          <dt>工具</dt>
-          <dd>{status?.mcpTools ?? '—'} 个可用</dd>
+          <dt>{t('浏览器')}</dt>
+          <dd className="mono" style={{ fontSize: 11.5 }}>{status?.browser || t('未找到')}</dd>
+          <dt>{t('供应商 / 模型')}</dt>
+          <dd>{status ? t('{p} 个供应商 · {m} 个模型', { p: status.providers, m: status.models }) : '—'}</dd>
+          <dt>{t('作品 / 任务')}</dt>
+          <dd>{t('{a} 件作品 · {t} 个任务', { a: assets.length, t: status?.tasks ?? '—' })}</dd>
+          <dt>{t('工具')}</dt>
+          <dd>{status?.mcpTools ?? '—'} {t('个可用')}</dd>
         </dl>
       </div>
       <div className="settings-block">
         <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
-          <h3 style={{ margin: 0 }}>环境检查 {doctor && (doctor.ok ? <span className="badge ok">正常</span> : <span className="badge err">有问题</span>)}</h3>
+          <h3 style={{ margin: 0 }}>{t('环境检查')} {doctor && (doctor.ok ? <span className="badge ok">{t('正常')}</span> : <span className="badge err">{t('有问题')}</span>)}</h3>
           <button type="button" className="sm ghost" onClick={load} disabled={busy}>
-            <Icon name="refresh" size={13} /> {busy ? '检查中…' : '重新检查'}
+            <Icon name="refresh" size={13} /> {busy ? t('检查中…') : t('重新检查')}
           </button>
         </div>
         {checks.map((c, i) => (
           <div className="check-row" key={i}>
             <span className={`status-dot ${c.status === 'ok' ? 'ok' : c.status === 'fail' ? 'err' : 'warn'}`} style={{ marginTop: 5 }} />
             <span className="c-name">{c.name}</span>
-            <span className="c-detail">{c.detail || (c.status === 'ok' ? '正常' : '')}</span>
+            <span className="c-detail">{c.detail || (c.status === 'ok' ? t('正常') : '')}</span>
           </div>
         ))}
-        {checks.length === 0 && <div className="muted">正在检查…</div>}
+        {checks.length === 0 && <div className="muted">{t('正在检查…')}</div>}
       </div>
     </div>
   );
@@ -562,6 +570,7 @@ function ServiceSection({ assets }: { assets: Asset[] }) {
 
 function ConfigSection() {
   const push = useToast();
+  const { t } = useI18n();
   const [loaded, setLoaded] = useState<any>(null);
   const [cfgPath, setCfgPath] = useState('');
   const [state, setState] = useState('');
@@ -602,7 +611,7 @@ function ConfigSection() {
   const set = (patch: Record<string, any>) => setF((cur) => ({ ...cur, ...patch }));
 
   const save = async () => {
-    setState('保存中…');
+    setState(t('保存中…'));
     try {
       const split = (v: string) => v.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
       const oss = {
@@ -622,9 +631,9 @@ function ConfigSection() {
         try {
           caps = JSON.parse(capsRaw);
         } catch (e: any) {
-          throw new Error('模型能力：' + e.message);
+          throw new Error(t('模型能力：{err}', { err: e.message }));
         }
-        if (!caps || typeof caps !== 'object' || Array.isArray(caps)) throw new Error('模型能力需要是 JSON 对象');
+        if (!caps || typeof caps !== 'object' || Array.isArray(caps)) throw new Error(t('模型能力需要是 JSON 对象'));
       }
       const body = {
         browser: { path: f.browserPath.trim(), channel: f.browserChannel.trim() },
@@ -634,7 +643,7 @@ function ConfigSection() {
       };
       await put('/api/config', body);
       setState('');
-      push('配置已保存', 'ok');
+      push(t('配置已保存'), 'ok');
       load();
     } catch (e) {
       setState(errorText(e));
@@ -644,35 +653,35 @@ function ConfigSection() {
 
   return (
     <div className="settings-section">
-      <div className="muted">保存在 <code className="mono">{cfgPath || '…'}</code>。密钥只写不读，留空表示保持原值。</div>
+      <div className="muted">{t('保存在')} <code className="mono">{cfgPath || '…'}</code>{t('。密钥只写不读，留空表示保持原值。')}</div>
 
       <div className="settings-block">
-        <h3>浏览器渲染</h3>
+        <h3>{t('浏览器渲染')}</h3>
         <div className="settings-grid">
           <label className="field">
-            <span className="lab"> Chromium 路径</span>
-            <input value={f.browserPath || ''} onChange={(e) => set({ browserPath: e.target.value })} placeholder="自动检测" />
+            <span className="lab">{t('Chromium 路径')}</span>
+            <input value={f.browserPath || ''} onChange={(e) => set({ browserPath: e.target.value })} placeholder={t('自动检测')} />
           </label>
           <label className="field">
-            <span className="lab">通道</span>
+            <span className="lab">{t('通道')}</span>
             <input value={f.browserChannel || ''} onChange={(e) => set({ browserChannel: e.target.value })} placeholder="stable / beta / dev" />
           </label>
         </div>
       </div>
 
       <div className="settings-block">
-        <h3>存储</h3>
+        <h3>{t('存储')}</h3>
         <div className="settings-grid">
           <label className="field">
-            <span className="lab">后端</span>
+            <span className="lab">{t('后端')}</span>
             <select value={f.storageBackend || ''} onChange={(e) => set({ storageBackend: e.target.value })}>
-              <option value="">本地（默认）</option>
+              <option value="">{t('本地（默认）')}</option>
               <option value="local">local</option>
               <option value="oss">oss</option>
             </select>
           </label>
           <label className="field">
-            <span className="lab">OSS 提供商</span>
+            <span className="lab">{t('OSS 提供商')}</span>
             <input value={f.ossProvider || ''} onChange={(e) => set({ ossProvider: e.target.value })} placeholder="aliyun / s3 …" />
           </label>
           <label className="field">
@@ -685,64 +694,64 @@ function ConfigSection() {
           </label>
         </div>
         <details style={{ marginTop: 10 }}>
-          <summary>OSS 详细设置</summary>
+          <summary>{t('OSS 详细设置')}</summary>
           <div className="settings-grid" style={{ marginTop: 10 }}>
             <label className="field">
               <span className="lab">Endpoint</span>
               <input value={f.ossEndpoint || ''} onChange={(e) => set({ ossEndpoint: e.target.value })} />
             </label>
             <label className="field">
-              <span className="lab">公开访问地址</span>
+              <span className="lab">{t('公开访问地址')}</span>
               <input value={f.ossPublicBaseUrl || ''} onChange={(e) => set({ ossPublicBaseUrl: e.target.value })} />
             </label>
             <label className="field">
-              <span className="lab">路径前缀</span>
+              <span className="lab">{t('路径前缀')}</span>
               <input value={f.ossPathPrefix || ''} onChange={(e) => set({ ossPathPrefix: e.target.value })} placeholder="vivat/" />
             </label>
             <label className="field">
-              <span className="lab">对象有效期</span>
+              <span className="lab">{t('对象有效期')}</span>
               <input value={f.ossObjectTtl || ''} onChange={(e) => set({ ossObjectTtl: e.target.value })} placeholder="7d" />
             </label>
             <label className="field">
               <span className="lab">Access Key ID</span>
-              <input value={f.ossAccessKeyId || ''} autoComplete="off" onChange={(e) => set({ ossAccessKeyId: e.target.value })} placeholder="留空保持原值" />
+              <input value={f.ossAccessKeyId || ''} autoComplete="off" onChange={(e) => set({ ossAccessKeyId: e.target.value })} placeholder={t('留空保持原值')} />
             </label>
             <label className="field">
               <span className="lab">Access Key Secret</span>
-              <input type="password" autoComplete="new-password" value={f.ossAccessKeySecret || ''} onChange={(e) => set({ ossAccessKeySecret: e.target.value })} placeholder="留空保持原值" />
+              <input type="password" autoComplete="new-password" value={f.ossAccessKeySecret || ''} onChange={(e) => set({ ossAccessKeySecret: e.target.value })} placeholder={t('留空保持原值')} />
             </label>
           </div>
         </details>
       </div>
 
       <div className="settings-block">
-        <h3>工具</h3>
+        <h3>{t('工具')}</h3>
         <div className="settings-grid">
           <label className="field">
-            <span className="lab">停用的工具（逗号分隔）</span>
-            <input value={f.toolsDisabled || ''} onChange={(e) => set({ toolsDisabled: e.target.value })} placeholder="例如 vivat_delete" />
+            <span className="lab">{t('停用的工具（逗号分隔）')}</span>
+            <input value={f.toolsDisabled || ''} onChange={(e) => set({ toolsDisabled: e.target.value })} placeholder={t('例如 vivat_delete')} />
           </label>
           <label className="row gap-sm" style={{ alignSelf: 'end', paddingBottom: 8 }}>
-            <input type="checkbox" checked={!!f.toolsAllowConfig} onChange={(e) => set({ toolsAllowConfig: e.target.checked })} /> 允许工具修改配置
+            <input type="checkbox" checked={!!f.toolsAllowConfig} onChange={(e) => set({ toolsAllowConfig: e.target.checked })} /> {t('允许工具修改配置')}
           </label>
         </div>
       </div>
 
       <details className="settings-block" style={{ paddingTop: 0 }}>
-        <summary>模型能力（理解路由）</summary>
+        <summary>{t('模型能力（理解路由）')}</summary>
         <label className="field" style={{ marginTop: 10 }}>
-          <span className="lab">models.capabilities · 键为 &lt;provider&gt;/&lt;model&gt;，值形如 {'{'}inputs:[text,image,audio,video], maxImages{'}'}</span>
+          <span className="lab">{t('models.capabilities · 键为 <provider>/<model>，值形如 {inputs:[text,image,audio,video], maxImages}')}</span>
           <textarea rows={6} value={f.modelsCapabilities || ''} onChange={(e) => set({ modelsCapabilities: e.target.value })} />
         </label>
       </details>
 
       <div className="row">
-        <button type="button" className="primary" onClick={() => void save()}>保存配置</button>
+        <button type="button" className="primary" onClick={() => void save()}>{t('保存配置')}</button>
         {state && <span className="muted">{state}</span>}
       </div>
 
       <details className="settings-block">
-        <summary>当前生效的配置（已脱敏）</summary>
+        <summary>{t('当前生效的配置（已脱敏）')}</summary>
         <div style={{ marginTop: 10 }}>
           <JsonView value={loaded || {}} />
         </div>
@@ -764,19 +773,20 @@ export function SettingsPage({
   section?: string;
   onSection: (s: Section) => void;
 }) {
+  const { t } = useI18n();
   const active: Section = SECTIONS.some((s) => s.id === section) ? (section as Section) : 'providers';
   return (
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">设置</h1>
-          <div className="page-sub">供应商、工具、用量与本地服务。</div>
+          <h1 className="page-title">{t('设置')}</h1>
+          <div className="page-sub">{t('供应商、工具、用量与本地服务。')}</div>
         </div>
       </div>
-      <div className="settings-tabs" role="tablist" aria-label="设置分区">
+      <div className="settings-tabs" role="tablist" aria-label={t('设置分区')}>
         {SECTIONS.map((s) => (
           <button key={s.id} type="button" role="tab" aria-selected={active === s.id} className={active === s.id ? 'active' : ''} onClick={() => onSection(s.id)}>
-            {s.label}
+            {t(s.label)}
           </button>
         ))}
       </div>

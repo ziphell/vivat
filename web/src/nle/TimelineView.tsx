@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlayheadStore } from './preview/playhead.tsx';
+import { useI18n } from '../ui/i18n';
 import type { GoClip, GoDocument, GoOverlay, GoTrack } from './types.ts';
 import type { NleSelection } from './selection.ts';
 import { selectedMovables, type MovableSelectionItem } from './selection.ts';
@@ -285,6 +286,7 @@ function ClipBlock({
   sharedDrag: { activeId: string; delta: number } | null;
   onContextMenu: (event: React.MouseEvent) => void;
 }) {
+  const { t } = useI18n();
   const [drag, setDrag] = useState<BlockDragState | null>(null);
   const locked = track.locked === true || callbacks.disabled || !clip.id;
   const id = clip.id ?? '';
@@ -304,7 +306,7 @@ function ClipBlock({
     if (locked) {
       event.stopPropagation();
       if (!callbacks.selected) callbacks.onSelect(false);
-      callbacks.onLocked?.(track.locked ? '轨道已锁定（点轨道头 L 解锁）' : '当前正在写入，稍后再试');
+      callbacks.onLocked?.(track.locked ? t('轨道已锁定（点轨道头 L 解锁）') : t('当前正在写入，稍后再试'));
       return;
     }
     if (!callbacks.selected) callbacks.onSelect(false);
@@ -454,6 +456,7 @@ function OverlayBlock({
   sharedDrag: { activeId: string; delta: number } | null;
   onContextMenu: (event: React.MouseEvent) => void;
 }) {
+  const { t } = useI18n();
   const [drag, setDrag] = useState<BlockDragState | null>(null);
   const locked = track.locked === true || callbacks.disabled || !overlay.id;
   const id = overlay.id ?? '';
@@ -471,7 +474,7 @@ function OverlayBlock({
     if (locked) {
       event.stopPropagation();
       if (!callbacks.selected) callbacks.onSelect(false);
-      callbacks.onLocked?.(track.locked ? '轨道已锁定（点轨道头 L 解锁）' : '当前正在写入，稍后再试');
+      callbacks.onLocked?.(track.locked ? t('轨道已锁定（点轨道头 L 解锁）') : t('当前正在写入，稍后再试'));
       return;
     }
     if (!callbacks.selected) callbacks.onSelect(false);
@@ -616,6 +619,7 @@ export function TimelineView({
   playing,
   snap = true,
 }: TimelineViewProps) {
+  const { t } = useI18n();
   const [pxPerSecond, setPxPerSecond] = useState(72);
   const [addKind, setAddKind] = useState('video');
   const [snapGuide, setSnapGuide] = useState<number | null>(null);
@@ -879,7 +883,7 @@ export function TimelineView({
   const deleteTrack = (track: GoTrack) => {
     if (!track.id) return;
     const hasContent = (track.clips?.length ?? 0) > 0 || (track.overlays?.length ?? 0) > 0;
-    if (hasContent && !window.confirm(`删除轨道 ${trackDisplayLabel(track, tracks)}（${track.id}）以及轨道上的全部内容？`)) return;
+    if (hasContent && !window.confirm(t('删除轨道 {label}（{id}）以及轨道上的全部内容？', { label: trackDisplayLabel(track, tracks), id: track.id }))) return;
     void onApply([removeTrackOp(track.id)], 'remove track');
   };
 
@@ -890,7 +894,7 @@ export function TimelineView({
         <span className="muted">/ {fmtClock(total)}</span>
         <span className="nle-tl-divider" />
         <label className="nle-inline">
-          缩放
+          {t('缩放')}
           <input
             type="range"
             min={24}
@@ -901,14 +905,14 @@ export function TimelineView({
             style={{ width: 110 }}
           />
         </label>
-        <button type="button" className="sm ghost" onClick={fitZoom} title="让时间线适应宽度">适应</button>
+        <button type="button" className="sm ghost" onClick={fitZoom} title={t('让时间线适应宽度')}>{t('适应')}</button>
         <span className="nle-tl-divider" />
         <select value={addKind} onChange={(e) => setAddKind(e.target.value)} style={{ width: 'auto' }}>
-          <option value="video">视频轨</option>
-          <option value="audio">音频轨</option>
-          <option value="caption">字幕轨</option>
-          <option value="text">文字轨</option>
-          <option value="graphics">图形轨</option>
+          <option value="video">{t('视频轨')}</option>
+          <option value="audio">{t('音频轨')}</option>
+          <option value="caption">{t('字幕轨')}</option>
+          <option value="text">{t('文字轨')}</option>
+          <option value="graphics">{t('图形轨')}</option>
         </select>
         <button
           type="button"
@@ -916,13 +920,13 @@ export function TimelineView({
           disabled={disabled}
           onClick={() => void onApply([addTrackOp(addKind)], 'add track')}
         >
-          ＋ 轨道
+          {t('＋ 轨道')}
         </button>
         {lockHint ? (
           <span className="nle-lock-hint" role="status">{lockHint}</span>
         ) : (
           <span className="nle-tl-hint muted">
-            拖动块移动 · 拖两端裁剪 · 上下拖到兼容轨 · 拖轨道头排序 · 点/拖标尺定位 · Ctrl+滚轮缩放 · Alt 取消吸附 · Esc 取消拖动
+            {t('拖动块移动 · 拖两端裁剪 · 上下拖到兼容轨 · 拖轨道头排序 · 点/拖标尺定位 · Ctrl+滚轮缩放 · Alt 取消吸附 · Esc 取消拖动')}
           </span>
         )}
       </div>
@@ -933,7 +937,7 @@ export function TimelineView({
           onPointerDown={() => onSelect(null, 'replace')}
         >
           <div className="nle-tl-ruler-row">
-            <div className="nle-tl-corner">轨道</div>
+            <div className="nle-tl-corner">{t('轨道')}</div>
             <div
               className="nle-tl-ruler"
               ref={rulerRef}
@@ -1175,19 +1179,19 @@ export function TimelineView({
           >
             {clip && (
               <>
-                <button type="button" disabled={!inside} onClick={split}>在播放头处分割</button>
-                <button type="button" disabled={!inside} onClick={trimStart}>入点裁到播放头</button>
-                <button type="button" disabled={!inside} onClick={trimEnd}>出点裁到播放头</button>
-                <button type="button" onClick={duplicate}>复制一份</button>
+                <button type="button" disabled={!inside} onClick={split}>{t('在播放头处分割')}</button>
+                <button type="button" disabled={!inside} onClick={trimStart}>{t('入点裁到播放头')}</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>{t('出点裁到播放头')}</button>
+                <button type="button" onClick={duplicate}>{t('复制一份')}</button>
               </>
             )}
             {overlay && (
               <>
-                <button type="button" disabled={!inside} onClick={trimStart}>入点裁到播放头</button>
-                <button type="button" disabled={!inside} onClick={trimEnd}>出点裁到播放头</button>
+                <button type="button" disabled={!inside} onClick={trimStart}>{t('入点裁到播放头')}</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>{t('出点裁到播放头')}</button>
               </>
             )}
-            <button type="button" className="danger" onClick={remove}>删除</button>
+            <button type="button" className="danger" onClick={remove}>{t('删除')}</button>
           </div>
         );
       })()}

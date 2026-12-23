@@ -3,7 +3,10 @@ import { api, assetURL, get, type Asset } from '../api';
 import { errorText, useToast } from '../components/Toast';
 import { relTime, approxTokens } from '../ui/format';
 import { Icon } from '../ui/icons';
+import { useI18n } from '../ui/i18n';
 import { Markdown } from '../ui/markdown';
+
+const THINK_TOOL = '#thinking';
 
 interface SessionInfo {
   id: string;
@@ -191,12 +194,12 @@ function entryRows(entries: AgentEntry[]): { rows: ActRow[]; notes: string[] } {
           });
         });
       } else if (e.reasoning) {
-        rows.push({ key: e.id, tool: '思考', reasoning: e.reasoning, thinking: true, done: true });
+        rows.push({ key: e.id, tool: THINK_TOOL, reasoning: e.reasoning, thinking: true, done: true });
       }
     } else if (e.type === 'tool_result') {
       const target =
-        [...rows].reverse().find((r) => !r.done && r.tool !== '思考' && ((e.toolCallId && r.key === e.toolCallId) || (!e.toolCallId && r.tool === e.name))) ||
-        [...rows].reverse().find((r) => !r.done && r.tool !== '思考');
+        [...rows].reverse().find((r) => !r.done && r.tool !== THINK_TOOL && ((e.toolCallId && r.key === e.toolCallId) || (!e.toolCallId && r.tool === e.name))) ||
+        [...rows].reverse().find((r) => !r.done && r.tool !== THINK_TOOL);
       if (target) {
         target.done = true;
         target.result = e.content || '';
@@ -205,7 +208,7 @@ function entryRows(entries: AgentEntry[]): { rows: ActRow[]; notes: string[] } {
         target.assets = extractAssets(e.content);
       }
     } else if (e.type === 'interrupted') {
-      notes.push(e.content || '本轮已中断');
+      notes.push(e.content || '');
     }
   }
   return { rows, notes };
@@ -276,6 +279,7 @@ function ActivityBlock({
   open: boolean;
   onToggle: () => void;
 }) {
+  const { t } = useI18n();
   const tools = rows.filter((r) => !r.thinking);
   const failed = rows.some((r) => r.err) || notes.length > 0;
   const totalMs = rows.reduce((sum, r) => {
@@ -284,8 +288,10 @@ function ActivityBlock({
     return sum + (m[2] === 'ms' ? Number(m[1]) : Number(m[1]) * 1000);
   }, 0);
   const summary = live
-    ? `正在工作${tools.length ? ` · ${tools.length} 个工具` : ''}`
-    : `${rows.length ? (tools.length ? `活动 · ${tools.length} 个工具` : '活动') : '活动'}${totalMs >= 1000 ? ` · ${(totalMs / 1000).toFixed(totalMs < 10000 ? 1 : 0)}s` : ''}${failed ? ' · 有错误' : ''}`;
+    ? tools.length
+      ? t('正在工作 · {n} 个工具', { n: tools.length })
+      : t('正在工作')
+    : `${tools.length ? t('活动 · {n} 个工具', { n: tools.length }) : t('活动')}${totalMs >= 1000 ? ` · ${(totalMs / 1000).toFixed(totalMs < 10000 ? 1 : 0)}s` : ''}${failed ? t(' · 有错误') : ''}`;
   return (
     <details
       className="activity"
@@ -303,12 +309,12 @@ function ActivityBlock({
         {rows.map((r) => (
           <div className="act-step" key={r.key}>
             <div className="act-line">
-              <span className="act-tool">{r.tool}</span>
+              <span className="act-tool">{r.thinking ? t('思考') : r.tool}</span>
               <span className="act-args">{argsPreview(r.args)}</span>
               {r.err ? (
-                <span className="act-flag err">失败</span>
+                <span className="act-flag err">{t('失败')}</span>
               ) : !r.done && !live && !r.thinking ? (
-                <span className="act-flag">未完成</span>
+                <span className="act-flag">{t('未完成')}</span>
               ) : r.flag ? (
                 <span className="act-flag">{r.flag}</span>
               ) : null}
@@ -349,6 +355,7 @@ const SUGGESTIONS = [
 
 export function AgentPage() {
   const push = useToast();
+  const { t } = useI18n();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [sessionId, setSessionId] = useState('');
   const [entries, setEntries] = useState<AgentEntry[]>([]);
@@ -420,10 +427,10 @@ export function AgentPage() {
 
   const removeSession = async (s: SessionInfo, ev: MouseEvent) => {
     ev.stopPropagation();
-    if (!confirm('删除这段对话？此操作不可撤销。')) return;
+    if (!confirm(t('删除这段对话？此操作不可撤销。'))) return;
     try {
       await api('/api/agent/sessions/' + encodeURIComponent(s.id), { method: 'DELETE' });
-      push('已删除对话', 'ok');
+      push(t('已删除对话'), 'ok');
       if (sessionId === s.id) newChat();
       loadSessions();
     } catch (e) {
@@ -438,7 +445,7 @@ export function AgentPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ entry: entryId }),
       });
-      push('已从此处开启新分支', 'ok');
+      push(t('已从此处开启新分支'), 'ok');
       loadSessions();
       selectSession(r.id);
     } catch (e) {
@@ -512,7 +519,7 @@ export function AgentPage() {
             setErr(d.error);
             push(d.error, 'err');
           } else if (d.status === 'canceled') {
-            push('已停止', '');
+            push(t('已停止'), '');
           }
           loadSessions();
           if (d.session === sessionIdRef.current) loadDetail(d.session);
@@ -562,7 +569,7 @@ export function AgentPage() {
         headers: { 'content-type': 'application/json' },
         body: '{}',
       });
-      push('正在停止…', '');
+      push(t('正在停止…'), '');
     } catch (e) {
       push(errorText(e), 'err');
     }
@@ -592,9 +599,11 @@ export function AgentPage() {
 
   const usageLine = final
     ? [
-        `${final.steps} 步`,
-        final.toolCalls ? `${final.toolCalls} 个工具` : '',
-        final.usage ? `${approxTokens(final.usage.inputTokens)} 输入 · ${approxTokens(final.usage.outputTokens)} 输出` : '',
+        t('{n} 步', { n: final.steps }),
+        final.toolCalls ? t('{n} 个工具', { n: final.toolCalls }) : '',
+        final.usage
+          ? t('{in} 输入 · {out} 输出', { in: approxTokens(final.usage.inputTokens), out: approxTokens(final.usage.outputTokens) })
+          : '',
         final.reportStatus && final.reportStatus !== 'ok' ? `report: ${final.reportStatus}` : '',
       ]
         .filter(Boolean)
@@ -605,12 +614,12 @@ export function AgentPage() {
   if (!hasContent) {
     thread = (
       <div className="agent-empty">
-        <h2>有什么想做的？</h2>
-        <p>把目标告诉 vivat，它会自己挑选工具、生成作品、必要时先征求你的同意。</p>
+        <h2>{t('有什么想做的？')}</h2>
+        <p>{t('把目标告诉 vivat，它会自己挑选工具、生成作品、必要时先征求你的同意。')}</p>
         <div className="sample-prompts">
           {SUGGESTIONS.map((s) => (
             <button key={s} type="button" onClick={() => setPrompt(s)}>
-              {s}
+              {t(s)}
             </button>
           ))}
         </div>
@@ -637,8 +646,8 @@ export function AgentPage() {
                 <div className="chat-meta">
                   <span>{relTime(b.entry.at)}</span>
                   {sessionId && (
-                    <button type="button" className="link" onClick={() => void forkFromEntry(sessionId, b.entry.id)} title="从这条回复开始一段新对话">
-                      分支
+                    <button type="button" className="link" onClick={() => void forkFromEntry(sessionId, b.entry.id)} title={t('从这条回复开始一段新对话')}>
+                      {t('分支')}
                     </button>
                   )}
                 </div>
@@ -659,7 +668,7 @@ export function AgentPage() {
           }
           return (
             <div className="chat-assistant" key={b.entry.id}>
-              <div className="muted">{b.entry.content || '本轮已中断'}</div>
+              <div className="muted">{b.entry.content || t('本轮已中断')}</div>
             </div>
           );
         })}
@@ -668,7 +677,7 @@ export function AgentPage() {
 
         {final && (
           <div className="muted" style={{ fontSize: 11.5 }}>
-            {final.status === 'ok' ? '完成' : final.status}
+            {final.status === 'ok' ? t('完成') : final.status}
             {usageLine ? ` · ${usageLine}` : ''}
             {final.status === 'ok' && final.toolCalls > 0 ? '' : ''}
           </div>
@@ -682,16 +691,16 @@ export function AgentPage() {
     <div className="agent-page">
       <aside className="agent-sessions">
         <div className="agent-sessions-head">
-          <span className="agent-sessions-title">对话</span>
-          <button type="button" className="icon-btn sm" onClick={newChat} title="新对话" aria-label="新对话">
+          <span className="agent-sessions-title">{t('对话')}</span>
+          <button type="button" className="icon-btn sm" onClick={newChat} title={t('新对话')} aria-label={t('新对话')}>
             <Icon name="plus" size={15} />
           </button>
         </div>
         <div className="agent-session-list">
           {!sessionId && (
             <div className="session-item active">
-              <span className="s-title">新对话</span>
-              <span className="s-meta">发送第一条消息后保存</span>
+              <span className="s-title">{t('新对话')}</span>
+              <span className="s-meta">{t('发送第一条消息后保存')}</span>
             </div>
           )}
           {sessions.map((s) => (
@@ -704,32 +713,32 @@ export function AgentPage() {
               onKeyDown={(e) => e.key === 'Enter' && selectSession(s.id)}
               title={s.title || s.id}
             >
-              <span className="s-title">{s.title || '未命名对话'}</span>
+              <span className="s-title">{s.title || t('未命名对话')}</span>
               <span className="s-meta">
                 {relTime(s.updatedAt)}
                 {s.model ? ` · ${s.model}` : ''}
               </span>
-              <button type="button" className="s-del" onClick={(ev) => void removeSession(s, ev)} title="删除对话" aria-label="删除对话">
+              <button type="button" className="s-del" onClick={(ev) => void removeSession(s, ev)} title={t('删除对话')} aria-label={t('删除对话')}>
                 <Icon name="close" size={12} />
               </button>
             </div>
           ))}
         </div>
-        <div className="agent-sessions-foot">与 <code>vivat agent</code> 共用会话</div>
+        <div className="agent-sessions-foot">{t('与 vivat agent 共用会话')}</div>
       </aside>
 
       <section className="agent-main">
         <header className="agent-head">
           <div style={{ minWidth: 0 }}>
-            <div className="ah-title">{current?.title || (sessionId ? '对话' : '新对话')}</div>
+            <div className="ah-title">{current?.title || (sessionId ? t('对话') : t('新对话'))}</div>
             <div className="ah-meta">
               {current?.model || 'vivat agent'}
               {sessionId && current?.updatedAt ? ` · ${relTime(current.updatedAt)}` : ''}
             </div>
           </div>
           {sessionId && (
-            <button type="button" className="sm ghost" onClick={newChat} title="开始新对话">
-              <Icon name="plus" size={14} /> 新对话
+            <button type="button" className="sm ghost" onClick={newChat} title={t('新对话')}>
+              <Icon name="plus" size={14} /> {t('新对话')}
             </button>
           )}
         </header>
@@ -739,31 +748,31 @@ export function AgentPage() {
         <div className="agent-composer-wrap">
           {pendingApproval && (
             <div className="approval" style={{ marginBottom: 12 }}>
-              <span className="approval-kicker">需要你的许可</span>
+              <span className="approval-kicker">{t('需要你的许可')}</span>
               <div className="approval-title">
                 <span className="mono">
                   {pendingApproval.tool}
                   {pendingApproval.action ? ` · ${pendingApproval.action}` : ''}
                 </span>
-                <span className="badge warn">{pendingApproval.kind === 'spend' ? '付费操作' : '写入操作'}</span>
+                <span className="badge warn">{pendingApproval.kind === 'spend' ? t('付费操作') : t('写入操作')}</span>
               </div>
               {pendingApproval.summary && <div className="approval-summary">{pendingApproval.summary}</div>}
               <details>
-                <summary>查看参数</summary>
+                <summary>{t('查看参数')}</summary>
                 <pre className="json" style={{ marginTop: 6 }}>{JSON.stringify(pendingApproval.args || {}, null, 2)}</pre>
               </details>
               <div className="approval-actions">
                 <button type="button" className="primary sm" disabled={deciding} onClick={() => void decide('approve')}>
-                  允许一次
+                  {t('允许一次')}
                 </button>
                 <button type="button" className="sm" disabled={deciding} onClick={() => void decide('always')}>
-                  本次运行始终允许
+                  {t('本次运行始终允许')}
                 </button>
                 <button type="button" className="sm ghost danger" disabled={deciding} onClick={() => void decide('reject')}>
-                  拒绝
+                  {t('拒绝')}
                 </button>
                 <span className="spacer" />
-                <input value={approvalReason} onChange={(e) => setApprovalReason(e.target.value)} placeholder="备注（可选）" aria-label="备注" />
+                <input value={approvalReason} onChange={(e) => setApprovalReason(e.target.value)} placeholder={t('备注（可选）')} aria-label={t('备注')} />
               </div>
             </div>
           )}
@@ -773,10 +782,10 @@ export function AgentPage() {
           {(busy || runStatus) && !pendingApproval && (
             <div className="agent-status">
               <span className={`status-dot ${runStatus === 'waiting_approval' ? 'warn' : 'running'}`} />
-              <span>{runStatus === 'waiting_approval' ? '等待你的许可…' : '正在工作…'}</span>
+              <span>{runStatus === 'waiting_approval' ? t('等待你的许可…') : t('正在工作…')}</span>
               {busy && (
                 <button type="button" className="link" style={{ marginLeft: 'auto' }} onClick={() => void cancelRun()}>
-                  停止
+                  {t('停止')}
                 </button>
               )}
             </div>
@@ -784,16 +793,16 @@ export function AgentPage() {
 
           {optsOpen && (
             <div className="agent-opts" style={{ maxWidth: 760, margin: '0 auto 8px' }}>
-              <label title="自动批准付费与写入类工具调用">
-                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> 自动批准
+              <label title={t('自动批准付费与写入类工具调用')}>
+                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> {t('自动批准')}
               </label>
               <label>
-                步数上限
+                {t('步数上限')}
                 <input type="number" value={maxSteps} onChange={(e) => setMaxSteps(e.target.value)} />
               </label>
               <label>
-                预算（元）
-                <input type="text" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="不限" />
+                {t('预算（元）')}
+                <input type="text" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder={t('不限')} />
               </label>
             </div>
           )}
@@ -805,21 +814,21 @@ export function AgentPage() {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={onComposerKey}
-              placeholder="告诉 vivat 你想做什么…"
-              aria-label="消息"
+              placeholder={t('告诉 vivat 你想做什么…')}
+              aria-label={t('消息')}
             />
             <div className="agent-composer-foot">
               <button type="button" className="sm ghost" onClick={() => setOptsOpen((v) => !v)} aria-expanded={optsOpen}>
-                选项{yes ? ' · 自动批准' : ''}
+                {yes ? t('选项 · 自动批准') : t('选项')}
               </button>
-              <span className="hint">⌘/Ctrl + Enter 发送</span>
+              <span className="hint">{t('⌘/Ctrl + Enter 发送')}</span>
               <span className="spacer" />
               {busy ? (
                 <button type="button" className="sm danger" onClick={() => void cancelRun()}>
-                  <Icon name="stop" size={12} /> 停止
+                  <Icon name="stop" size={12} /> {t('停止')}
                 </button>
               ) : (
-                <button type="button" className="send-btn" disabled={!prompt.trim()} onClick={() => void run()} title="发送（⌘/Ctrl + Enter）" aria-label="发送">
+                <button type="button" className="send-btn" disabled={!prompt.trim()} onClick={() => void run()} title={t('发送（⌘/Ctrl + Enter）')} aria-label={t('发送')}>
                   <Icon name="send" size={15} />
                 </button>
               )}

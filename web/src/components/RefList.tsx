@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Asset } from '../api';
+import { useI18n } from '../ui/i18n';
 
 const ACCEPT: Record<string, string[]> = {
   image: ['image'],
@@ -29,6 +30,7 @@ export function RefList({
   accept?: string;
   hint?: string;
 }) {
+  const { t } = useI18n();
   const [manual, setManual] = useState('');
   const [pick, setPick] = useState('');
   const kinds = ACCEPT[accept] || ACCEPT.any;
@@ -52,15 +54,15 @@ export function RefList({
       <div className="ref-list">
         {values.map((v, i) => (
           <div className="ref-row" key={i}>
-            <input value={v} onChange={(e) => setAt(i, e.target.value)} placeholder="asset:<id>、本地路径或 URL" />
-            <button type="button" className="sm ghost" onClick={() => setAt(i, '')} title="移除">
+            <input value={v} onChange={(e) => setAt(i, e.target.value)} placeholder={t('asset:<id>、本地路径或 URL')} />
+            <button type="button" className="sm ghost" onClick={() => setAt(i, '')} title={t('移除')}>
               ✕
             </button>
           </div>
         ))}
         <div className="ref-row">
           <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{opts.length ? `从作品库选择（${opts.length}）` : '作品库里还没有可用的素材'}</option>
+            <option value="">{opts.length ? t('从作品库选择（{n}）', { n: opts.length }) : t('作品库里还没有可用的素材')}</option>
             {opts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.id} · {a.mediaType} · {a.mime || ''}
@@ -76,14 +78,14 @@ export function RefList({
               setPick('');
             }}
           >
-            ＋ 加入
+            {t('＋ 加入')}
           </button>
         </div>
         <div className="ref-row">
           <input
             value={manual}
             onChange={(e) => setManual(e.target.value)}
-            placeholder="或输入路径 / URL / asset:<id>"
+            placeholder={t('或输入路径 / URL / asset:<id>')}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -101,7 +103,7 @@ export function RefList({
               setManual('');
             }}
           >
-            ＋ 加入
+            {t('＋ 加入')}
           </button>
         </div>
       </div>

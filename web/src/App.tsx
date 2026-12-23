@@ -7,6 +7,7 @@ import { LibraryPage } from './pages/Library';
 import { SettingsPage } from './pages/Settings';
 import ProjectsPage from './project/ProjectsPage';
 import { Icon } from './ui/icons';
+import { useI18n } from './ui/i18n';
 
 type Tab = 'create' | 'agent' | 'library' | 'projects' | 'settings';
 
@@ -70,6 +71,7 @@ export function App() {
   const [status, setStatus] = useState<any>(null);
   const [pendingRefs, setPendingRefs] = useState<PendingRef[]>([]);
   const [theme, setTheme] = useState<Theme>(readTheme);
+  const { t, lang, toggleLang } = useI18n();
 
   useEffect(() => {
     applyTheme(theme);
@@ -136,25 +138,34 @@ export function App() {
               <img className="brand-lockup" src="/brand/logo-lockup.svg" alt="vivat" />
               <img className="brand-mark" src="/brand/logo-mark.svg" alt="vivat" />
             </div>
-            <nav className="side-nav" aria-label="主导航">
-              {NAV.map((t) => (
+            <nav className="side-nav" aria-label={t('主导航')}>
+              {NAV.map((item) => (
                 <button
-                  key={t.id}
+                  key={item.id}
                   type="button"
-                  className={tab === t.id ? 'active' : ''}
-                  onClick={() => go(t.id)}
-                  title={t.hint}
-                  aria-current={tab === t.id ? 'page' : undefined}
+                  className={tab === item.id ? 'active' : ''}
+                  onClick={() => go(item.id)}
+                  title={t(item.hint)}
+                  aria-current={tab === item.id ? 'page' : undefined}
                 >
-                  <Icon name={t.icon} />
-                  <span className="side-nav-label">{t.label}</span>
+                  <Icon name={item.icon} />
+                  <span className="side-nav-label">{t(item.label)}</span>
                 </button>
               ))}
             </nav>
             <div className="sidebar-foot">
-              <span className={`status-dot ${status ? 'ok' : 'err'}`} title={status ? '本地服务已连接' : '本地服务未连接'} />
-              <span className="ver" title={status?.home || ''}>{status?.version ? `vivat ${status.version}` : '离线'}</span>
-              <button type="button" className="icon-btn" onClick={cycleTheme} title={THEME_LABEL[theme]} aria-label={THEME_LABEL[theme]}>
+              <span className={`status-dot ${status ? 'ok' : 'err'}`} title={status ? t('本地服务已连接') : t('本地服务未连接')} />
+              <span className="ver" title={status?.home || ''}>{status?.version ? `vivat ${status.version}` : t('离线')}</span>
+              <button
+                type="button"
+                className="icon-btn lang-btn"
+                onClick={toggleLang}
+                title={t('切换语言')}
+                aria-label={t('切换语言')}
+              >
+                {lang === 'zh' ? 'EN' : '中文'}
+              </button>
+              <button type="button" className="icon-btn" onClick={cycleTheme} title={t(THEME_LABEL[theme])} aria-label={t(THEME_LABEL[theme])}>
                 <Icon name={THEME_ICON[theme]} size={15} />
               </button>
             </div>

@@ -16,6 +16,7 @@ import {
 } from './ops.ts';
 import { PROJECT_FONT_IDS } from './timeline/fonts.ts';
 import { TEXT_ANIMATIONS, TEXT_PRESETS } from './timeline/overlay.ts';
+import { useI18n } from '../ui/i18n';
 import { BLEND_MODES } from './timeline/blend.ts';
 import { EFFECT_PRESETS } from './timeline/effects.ts';
 
@@ -190,6 +191,7 @@ function ClipInspector({
   disabled: boolean;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
 }) {
+  const { p } = useI18n();
   const id = clip.id ?? '';
   const apply = (op: Op | null, label: string) => {
     if (op && id) void onApply([op], label);
@@ -237,7 +239,7 @@ function ClipInspector({
           <select value={clip.blendMode ?? 'normal'} disabled={disabled}
             onChange={(e) => apply({ op: 'set_blend_mode', id, mode: e.target.value }, 'set blend mode')}>
             {Object.entries(BLEND_MODES).map(([key, def]) => (
-              <option key={key} value={key}>{def.label}</option>
+              <option key={key} value={key}>{p(def.label)}</option>
             ))}
           </select>
         </Field>
@@ -293,7 +295,7 @@ function ClipInspector({
           <select value={String(effect.preset ?? 'none')} disabled={disabled}
             onChange={(e) => apply({ op: 'set_effect', id, preset: e.target.value }, 'set effect')}>
             {Object.entries(EFFECT_PRESETS).map(([key, def]) => (
-              <option key={key} value={key}>{def.label}</option>
+              <option key={key} value={key}>{p(def.label)}</option>
             ))}
           </select>
         </Field>
@@ -337,6 +339,7 @@ function OverlayInspector({
   disabled: boolean;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
 }) {
+  const { p } = useI18n();
   const id = overlay.id ?? '';
   const apply = (patch: Record<string, unknown>, label: string) => {
     if (!id) return;
@@ -379,7 +382,7 @@ function OverlayInspector({
               onChange={(e) => apply({ preset: e.target.value }, 'update preset')}>
               <option value="">(none)</option>
               {Object.entries(TEXT_PRESETS).map(([key, def]) => (
-                <option key={key} value={key}>{def.label}</option>
+                <option key={key} value={key}>{p(def.label)}</option>
               ))}
             </select>
           </Field>
@@ -450,7 +453,7 @@ function OverlayInspector({
           <select value={overlay.blendMode ?? 'normal'} disabled={disabled}
             onChange={(e) => applyOp({ op: 'set_blend_mode', id, mode: e.target.value }, 'set blend mode')}>
             {Object.entries(BLEND_MODES).map(([key, def]) => (
-              <option key={key} value={key}>{def.label}</option>
+              <option key={key} value={key}>{p(def.label)}</option>
             ))}
           </select>
         </Field>
@@ -537,7 +540,7 @@ function OverlayInspector({
               }}>
               <option value="">(none)</option>
               {Object.entries(TEXT_ANIMATIONS).map(([key, def]) => (
-                <option key={key} value={key}>{def.label}</option>
+                <option key={key} value={key}>{p(def.label)}</option>
               ))}
             </select>
           </Field>
@@ -616,13 +619,14 @@ function TrackInspector({
 }
 
 export function Inspector({ doc, selected, selection, onApply, disabled }: InspectorProps) {
+  const { t } = useI18n();
   void doc;
   const entity = selected ?? findSelected(doc, selection);
   if (!entity) {
     return (
       <div className="nle-inspector">
         <div className="nle-insp-empty muted">
-          选择时间线上的 clip、overlay 或轨道查看属性；也可以直接在预览画面上点击/拖动 overlay。
+          {t('选择时间线上的 clip、overlay 或轨道查看属性；也可以直接在预览画面上点击/拖动 overlay。')}
         </div>
       </div>
     );

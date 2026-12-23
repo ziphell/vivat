@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, fmtTime, get, type Asset } from '../api';
 import { errorText, useToast } from '../components/Toast';
+import { useI18n } from '../ui/i18n';
 import { MediaPreview } from '../components/MediaCard';
 import type { PlayheadStore } from './preview/playhead.tsx';
 import type { NleSelection } from './selection.ts';
@@ -98,11 +99,11 @@ function extractAssets(content?: string): Asset[] {
   }
 }
 
-function describeSelection(selection: NleSelection | null): string {
-  if (!selection) return '当前没有选中对象';
-  if (selection.kind === 'clip') return `clip ${selection.id}（轨道 ${selection.trackId}）`;
-  if (selection.kind === 'overlay') return `overlay ${selection.id}（轨道 ${selection.trackId}）`;
-  return `轨道 ${selection.id}`;
+function describeSelection(selection: NleSelection | null, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  if (!selection) return t('当前没有选中对象');
+  if (selection.kind === 'clip') return t('clip {id}（轨道 {track}）', { id: selection.id, track: selection.trackId });
+  if (selection.kind === 'overlay') return t('overlay {id}（轨道 {track}）', { id: selection.id, track: selection.trackId });
+  return t('轨道 {id}', { id: selection.id });
 }
 
 export function AgentSidebar({
@@ -116,6 +117,7 @@ export function AgentSidebar({
   onTimelineChanged,
 }: AgentSidebarProps) {
   const push = useToast();
+  const { t } = useI18n();
   const [sessions, setSessions] = useState<SessionInfo[]>([]);
   const [sessionId, setSessionId] = useState('');
   const [entries, setEntries] = useState<AgentEntry[]>([]);
@@ -324,10 +326,10 @@ export function AgentSidebar({
 
   const askAboutSelection = () => {
     if (!selection) {
-      push('先在时间线或预览里选择一个对象', 'err');
+      push(t('先在时间线或预览里选择一个对象'), 'err');
       return;
     }
-    setPrompt(`请根据当前选中的${describeSelection(selection)}修改：`);
+    setPrompt(t('请根据当前选中的{sel}修改：', { sel: describeSelection(selection, t) }));
   };
 
   if (collapsed) {
@@ -341,7 +343,7 @@ export function AgentSidebar({
     );
   }
 
-  const selectedLabel = describeSelection(selection);
+  const selectedLabel = describeSelection(selection, t);
 
   return (
     <div className="nle-agent">
@@ -369,7 +371,7 @@ export function AgentSidebar({
           </select>
         </div>
         <div className="nle-agent-context muted">
-          {projectContext ? `${projectContext.name} · ` : ''}时间线 {timelineTitle || timelineId || ''} rev {revision} · {selectedLabel}
+          {projectContext ? `${projectContext.name} · ` : ''}{t('时间线 {title} rev {rev} · {sel}', { title: timelineTitle || timelineId || '', rev: revision, sel: selectedLabel })}
         </div>
       </div>
 
@@ -466,20 +468,20 @@ export function AgentSidebar({
 
       <div className="nle-agent-composer">
         <div className="nle-agent-quick">
-          <button type="button" className="sm" onClick={askAboutSelection}>修改选中内容</button>
+          <button type="button" className="sm" onClick={askAboutSelection}>{t('修改选中内容')}</button>
           <button
             type="button"
             className="sm"
-            onClick={() => setPrompt(`请检查当前时间线（${timelinePath}）并告诉我有什么问题/建议：`)}
+            onClick={() => setPrompt(t('请检查当前时间线（{path}）并告诉我有什么问题/建议：', { path: timelinePath }))}
           >
-            检查时间线
+            {t('检查时间线')}
           </button>
         </div>
         <textarea
           rows={3}
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="让 Agent 修改当前时间线，例如：把选中的片段裁到 3 秒，并加一行字幕"
+          placeholder={t('让 Agent 修改当前时间线，例如：把选中的片段裁到 3 秒，并加一行字幕')}
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') void run();
           }}
@@ -490,7 +492,7 @@ export function AgentSidebar({
             <span>auto-approve</span>
           </label>
           <span className="nle-tl-hint muted">
-            {runStatus === 'waiting_approval' ? 'waiting approval…' : busy ? 'running…' : 'Ctrl+Enter 发送'}
+            {runStatus === 'waiting_approval' ? t('等待批准…') : busy ? t('运行中…') : t('Ctrl+Enter 发送')}
           </span>
           <span className="spacer" />
           {busy && <button type="button" className="sm danger" onClick={cancelRun}>Cancel</button>}

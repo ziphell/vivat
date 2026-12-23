@@ -1,19 +1,22 @@
 /** Small formatting helpers shared across the UI. */
 
+import { getLang } from './i18n';
+
 export function relTime(iso?: string): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (isNaN(d.getTime())) return iso;
   const diff = Date.now() - d.getTime();
+  const zh = getLang() === 'zh';
   const sec = Math.round(diff / 1000);
-  if (sec < 45) return '刚刚';
+  if (sec < 45) return zh ? '刚刚' : 'just now';
   const min = Math.round(sec / 60);
-  if (min < 60) return `${min} 分钟前`;
+  if (min < 60) return zh ? `${min} 分钟前` : `${min}m ago`;
   const hr = Math.round(min / 60);
-  if (hr < 24) return `${hr} 小时前`;
+  if (hr < 24) return zh ? `${hr} 小时前` : `${hr}h ago`;
   const day = Math.round(hr / 24);
-  if (day === 1) return '昨天';
-  if (day < 7) return `${day} 天前`;
+  if (day === 1) return zh ? '昨天' : 'yesterday';
+  if (day < 7) return zh ? `${day} 天前` : `${day}d ago`;
   const now = new Date();
   const sameYear = d.getFullYear() === now.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');

@@ -13,6 +13,7 @@ import {
 import { RefList } from '../components/RefList';
 import { errorText, useToast } from '../components/Toast';
 import { Icon } from '../ui/icons';
+import { useI18n } from '../ui/i18n';
 import { Markdown } from '../ui/markdown';
 
 type Cap = 'image' | 'video' | 'audio' | 'transcription' | 'text';
@@ -86,6 +87,7 @@ function JsonObjectArea({
   onChange: (v: Record<string, any> | undefined) => void;
   placeholder?: string;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(value ? JSON.stringify(value, null, 2) : '');
   const [err, setErr] = useState('');
   return (
@@ -106,7 +108,7 @@ function JsonObjectArea({
           try {
             const parsed = JSON.parse(text);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              setErr('需要 JSON 对象');
+              setErr(t('需要 JSON 对象'));
               return;
             }
             setErr('');
@@ -122,6 +124,7 @@ function JsonObjectArea({
 }
 
 function AspectPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const { t } = useI18n();
   const preset = ASPECTS.includes(value);
   const [custom, setCustom] = useState(preset || !value ? '' : value);
   useEffect(() => {
@@ -129,16 +132,16 @@ function AspectPicker({ value, onChange }: { value: string; onChange: (v: string
   }, [value]);
   return (
     <div className="mini-field">
-      <span>比例</span>
+      <span>{t('比例')}</span>
       <div className="row nowrap gap-sm">
-        <div className="aspect-chips" role="group" aria-label="画面比例">
+        <div className="aspect-chips" role="group" aria-label={t('画面比例')}>
           {ASPECTS.map((a) => (
             <button
               key={a}
               type="button"
               className={value === a ? 'on' : ''}
               onClick={() => onChange(value === a ? '' : a)}
-              title={`${a}${value === a ? '（再点一次清除）' : ''}`}
+              title={value === a ? t('{a}（再点一次清除）', { a }) : a}
             >
               {a}
             </button>
@@ -147,7 +150,7 @@ function AspectPicker({ value, onChange }: { value: string; onChange: (v: string
         <input
           className="w-custom"
           value={custom}
-          placeholder="自定义"
+          placeholder={t('自定义')}
           onChange={(e) => {
             const v = e.target.value.trim();
             setCustom(v);
@@ -160,6 +163,7 @@ function AspectPicker({ value, onChange }: { value: string; onChange: (v: string
 }
 
 function StageAsset({ item }: { item: ResultAsset }) {
+  const { t } = useI18n();
   const [a, setA] = useState<Asset | null>(item.asset ?? null);
   const [text, setText] = useState<string | null>(null);
   const [err, setErr] = useState('');
@@ -191,8 +195,8 @@ function StageAsset({ item }: { item: ResultAsset }) {
     };
   }, [a]);
 
-  if (err) return <div className="stage-placeholder">无法读取作品：{err}</div>;
-  if (!a) return <div className="stage-placeholder">正在载入作品…</div>;
+  if (err) return <div className="stage-placeholder">{t('无法读取作品：{err}', { err })}</div>;
+  if (!a) return <div className="stage-placeholder">{t('正在载入作品…')}</div>;
   const url = assetURL(a.id);
   switch (a.mediaType) {
     case 'image':
@@ -210,7 +214,7 @@ function StageAsset({ item }: { item: ResultAsset }) {
     default:
       return (
         <div className="stage-placeholder">
-          <a href={url} target="_blank" rel="noreferrer">打开文件（{a.mime || a.mediaType}）</a>
+          <a href={url} target="_blank" rel="noreferrer">{t('打开文件（{mime}）', { mime: a.mime || a.mediaType })}</a>
         </div>
       );
   }
@@ -246,6 +250,8 @@ export function CreatePage({
   onGotoSettings: () => void;
 }) {
   const push = useToast();
+  const { t } = useI18n();
+  const capLabel = (c: Cap) => t(CAP_LABEL[c]);
   const [cap, setCap] = useState<Cap>('image');
   const [models, setModels] = useState<ModelEntry[]>([]);
   const [modelId, setModelId] = useState('');
@@ -303,7 +309,7 @@ export function CreatePage({
       return next;
     });
     setRefsOpen(true);
-    push(`已加入 ${pendingRefs.length} 个参考`, 'ok');
+    push(t('已加入 {n} 个参考', { n: pendingRefs.length }), 'ok');
     consumePendingRefs();
   }, [pendingRefs, consumePendingRefs, push]);
 
@@ -323,10 +329,10 @@ export function CreatePage({
       for (const id of ids) {
         try {
           const r = await get('/api/tasks/' + encodeURIComponent(id));
-          const t = r.task as Job;
-          if (!t || !TERMINAL.has(t.status)) continue;
+          const job = r.task as Job;
+          if (!job || !TERMINAL.has(job.status)) continue;
           if (stopped) return;
-          const idsOut = t.assets || [];
+          const idsOut = job.assets || [];
           const metas = await Promise.all(
             idsOut.map((aid) =>
               get('/api/assets/' + encodeURIComponent(aid))
@@ -340,19 +346,19 @@ export function CreatePage({
                 ? it
                 : {
                     ...it,
-                    status: t.status === 'succeeded' ? 'succeeded' : t.status === 'canceled' ? 'canceled' : 'failed',
+                    status: job.status === 'succeeded' ? 'succeeded' : job.status === 'canceled' ? 'canceled' : 'failed',
                     assets: metas,
-                    text: (t.result as any)?.text || '',
-                    error: t.status === 'succeeded' ? '' : t.error || (t.status === 'canceled' ? '已取消' : '生成失败'),
+                    text: (job.result as any)?.text || '',
+                    error: job.status === 'succeeded' ? '' : job.error || (job.status === 'canceled' ? t('已取消') : t('生成失败')),
                     finishedAt: Date.now(),
                   },
             ),
           );
-          if (t.status === 'succeeded') {
-            push('生成完成', 'ok');
+          if (job.status === 'succeeded') {
+            push(t('生成完成'), 'ok');
             refreshAssets();
-          } else if (t.status !== 'canceled') {
-            push('生成失败：' + (t.error || t.status), 'err');
+          } else if (job.status !== 'canceled') {
+            push(t('生成失败：{err}', { err: job.error || job.status }), 'err');
           }
         } catch {
           /* keep polling; the next tick retries */
@@ -363,7 +369,7 @@ export function CreatePage({
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [runningKey, refreshAssets, push]);
+  }, [runningKey, refreshAssets, push, t]);
 
   const buildArgs = (dryRun: boolean): Record<string, any> | null => {
     if (!model) return null;
@@ -391,7 +397,7 @@ export function CreatePage({
     return args;
   };
 
-  const toolError = (r: ToolResult) => (r.data && (r.data.error || r.data.message)) || r.error || r.text || '请求失败';
+  const toolError = (r: ToolResult) => (r.data && (r.data.error || r.data.message)) || r.error || r.text || t('请求失败');
 
   const dryRun = async () => {
     const args = buildArgs(true);
@@ -402,13 +408,13 @@ export function CreatePage({
     try {
       const r = await toolCall('vivat_generate', args);
       if (r.isError) {
-        setQuote('无法预估');
+        setQuote(t('无法预估'));
         setError(toolError(r));
       } else {
         const q = r.data?.plan?.quote || null;
-        if (q && q.cost) setQuote(`预估 ${q.cost} ${q.currency || ''}${q.status === 'partial' ? '（部分）' : ''}`);
-        else if (q) setQuote(`无法估价（${q.status || 'unpriced'}）`);
-        else setQuote('已生成请求计划');
+        if (q && q.cost) setQuote(t('预估 {cost} {cur}', { cost: q.cost, cur: q.currency || '' }) + (q.status === 'partial' ? t('（部分）') : ''));
+        else if (q) setQuote(t('无法估价（{status}）', { status: q.status || 'unpriced' }));
+        else setQuote(t('已生成请求计划'));
       }
     } catch (e) {
       setError(errorText(e));
@@ -443,7 +449,7 @@ export function CreatePage({
       if (background) {
         if (r.isError) {
           patchResult(localId, { status: 'failed', error: toolError(r), finishedAt: Date.now() });
-          push('生成失败', 'err');
+          push(t('生成失败'), 'err');
           return;
         }
         const j = r.data?.job as Job | undefined;
@@ -463,7 +469,7 @@ export function CreatePage({
       } else {
         if (r.isError) {
           patchResult(localId, { status: 'failed', error: toolError(r), finishedAt: Date.now() });
-          push('生成失败', 'err');
+          push(t('生成失败'), 'err');
           return;
         }
         const list: Asset[] = r.data?.assets || [];
@@ -473,7 +479,7 @@ export function CreatePage({
           text: r.data?.text || '',
           finishedAt: Date.now(),
         });
-        push('生成完成', 'ok');
+        push(t('生成完成'), 'ok');
         refreshAssets();
       }
     } catch (e) {
@@ -512,25 +518,25 @@ export function CreatePage({
     const accept = a.mediaType === 'text' ? 'srt' : a.mediaType;
     addRef(accept, assetRef(a.id));
     setRefsOpen(true);
-    push('已加入参考', 'ok');
+    push(t('已加入参考'), 'ok');
   };
 
   const copyText = (text: string, label: string) => {
     navigator.clipboard?.writeText(text).then(
-      () => push(`已复制${label}`, 'ok'),
-      () => push('复制失败', 'err'),
+      () => push(t('已复制{label}', { label }), 'ok'),
+      () => push(t('复制失败'), 'err'),
     );
   };
 
   const statusText = (item: ResultItem): string => {
-    if (item.status === 'running') return '生成中';
-    if (item.status === 'failed') return '失败';
-    if (item.status === 'canceled') return '已取消';
+    if (item.status === 'running') return t('生成中');
+    if (item.status === 'failed') return t('失败');
+    if (item.status === 'canceled') return t('已取消');
     const parts: string[] = [];
     if (item.model) parts.push(item.model);
     const a = item.assets?.[0]?.asset;
     if (a) {
-      parts.push(`${a.mediaType === 'image' ? '图像' : a.mediaType === 'video' ? '视频' : a.mediaType === 'audio' ? '音频' : a.mediaType || '文件'}`);
+      parts.push(t(a.mediaType === 'image' ? '图像' : a.mediaType === 'video' ? '视频' : a.mediaType === 'audio' ? '音频' : '文件'));
       parts.push(fmtBytesShort(a.size));
     }
     if (item.finishedAt && item.createdAt) {
@@ -544,14 +550,14 @@ export function CreatePage({
     <div>
       <div className="page-head">
         <div>
-          <h1 className="page-title">生成</h1>
-          <div className="page-sub">写下你想看到的画面、声音或文字。</div>
+          <h1 className="page-title">{t('生成')}</h1>
+          <div className="page-sub">{t('写下你想看到的画面、声音或文字。')}</div>
         </div>
       </div>
 
       <div className="create-grid">
         <div className="create-left">
-          <div className="seg" role="tablist" aria-label="能力">
+          <div className="seg" role="tablist" aria-label={t('能力')}>
             {CAPS.map((c) => (
               <button
                 key={c.id}
@@ -565,23 +571,23 @@ export function CreatePage({
                   setError('');
                 }}
               >
-                {c.label}
+                {t(c.label)}
               </button>
             ))}
           </div>
 
           {models.length === 0 ? (
             <div className="panel empty">
-              <div className="empty-title">还没有可用于{CAP_LABEL[cap]}的模型</div>
-              <div className="empty-hint">在设置里添加供应商，或在配置中为这个能力指定一个模型。</div>
-              <button type="button" className="sm" onClick={onGotoSettings}>去设置</button>
+              <div className="empty-title">{t('还没有可用于{cap}的模型', { cap: capLabel(cap) })}</div>
+              <div className="empty-hint">{t('在设置里添加供应商，或在配置中为这个能力指定一个模型。')}</div>
+              <button type="button" className="sm" onClick={onGotoSettings}>{t('去设置')}</button>
             </div>
           ) : (
             <>
               <div className="composer-box">
                 <div>
                   <select
-                    aria-label="模型"
+                    aria-label={t('模型')}
                     value={modelId}
                     onChange={(e) => {
                       setModelId(e.target.value);
@@ -603,14 +609,14 @@ export function CreatePage({
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder={
                     cap === 'image'
-                      ? '描述你想生成的画面…'
+                      ? t('描述你想生成的画面…')
                       : cap === 'video'
-                        ? '描述镜头、动作与氛围…'
+                        ? t('描述镜头、动作与氛围…')
                         : cap === 'audio'
-                          ? '输入要朗读的文字，或描述想要的音乐…'
+                          ? t('输入要朗读的文字，或描述想要的音乐…')
                           : cap === 'transcription'
-                            ? '转写会读取下面的音频或视频参考；可以在更多选项里调整输出格式。'
-                            : '写下你想问或想写的内容…'
+                            ? t('转写会读取下面的音频或视频参考；可以在更多选项里调整输出格式。')
+                            : t('写下你想问或想写的内容…')
                   }
                   rows={4}
                 />
@@ -623,33 +629,33 @@ export function CreatePage({
                       <span className="ref-chip" key={field + ref} title={ref}>
                         {a?.mediaType === 'image' && <img src={assetURL(a.id)} alt="" />}
                         <span>{refLabel(ref)}</span>
-                        <button type="button" onClick={() => removeRef(field, ref)} aria-label="移除参考">
+                        <button type="button" onClick={() => removeRef(field, ref)} aria-label={t('移除参考')}>
                           <Icon name="close" size={12} />
                         </button>
                       </span>
                     );
                   })}
                   <button type="button" className="ref-add" onClick={() => setRefsOpen((v) => !v)}>
-                    ＋ 参考{refCount ? `（${refCount}）` : ''}
+                    {refCount ? t('＋ 参考（{n}）', { n: refCount }) : t('＋ 参考')}
                   </button>
                 </div>
 
                 {refsOpen && (
                   <div className="refs-panel">
                     <div className="ref-block">
-                      <span className="ref-block-title">图像参考</span>
+                      <span className="ref-block-title">{t('图像参考')}</span>
                       <RefList values={refs.image_refs} onChange={(v) => setRefs({ ...refs, image_refs: v })} assets={assets} accept="image" />
                     </div>
                     <div className="ref-block">
-                      <span className="ref-block-title">视频参考</span>
+                      <span className="ref-block-title">{t('视频参考')}</span>
                       <RefList values={refs.video_refs} onChange={(v) => setRefs({ ...refs, video_refs: v })} assets={assets} accept="video" />
                     </div>
                     <div className="ref-block">
-                      <span className="ref-block-title">音频参考</span>
+                      <span className="ref-block-title">{t('音频参考')}</span>
                       <RefList values={refs.audio_refs} onChange={(v) => setRefs({ ...refs, audio_refs: v })} assets={assets} accept="audio" />
                     </div>
                     <div className="ref-block">
-                      <span className="ref-block-title">字幕 / 文本参考</span>
+                      <span className="ref-block-title">{t('字幕 / 文本参考')}</span>
                       <RefList values={refs.srt_refs} onChange={(v) => setRefs({ ...refs, srt_refs: v })} assets={assets} accept="srt" />
                     </div>
                   </div>
@@ -659,17 +665,17 @@ export function CreatePage({
                   <div className="composer-params">
                     <AspectPicker value={aspect} onChange={setAspect} />
                     <label className="mini-field">
-                      <span>尺寸</span>
+                      <span>{t('尺寸')}</span>
                       <input className="w-mid" value={resolution} onChange={(e) => setResolution(e.target.value)} placeholder={cap === 'image' ? '1024x1024' : '720p'} />
                     </label>
                     {cap === 'image' ? (
                       <label className="mini-field">
-                        <span>数量</span>
+                        <span>{t('数量')}</span>
                         <input className="w-num" type="number" min={1} value={count} onChange={(e) => setCount(e.target.value)} placeholder="1" />
                       </label>
                     ) : (
                       <label className="mini-field">
-                        <span>时长（秒）</span>
+                        <span>{t('时长（秒）')}</span>
                         <input className="w-num" type="number" min={0} value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="5" />
                       </label>
                     )}
@@ -678,24 +684,24 @@ export function CreatePage({
                 {cap === 'transcription' && (
                   <div className="composer-params">
                     <label className="mini-field">
-                      <span>输出格式</span>
+                      <span>{t('输出格式')}</span>
                       <select value={transcriptFormat} onChange={(e) => setTranscriptFormat(e.target.value)}>
-                        <option value="">全部（文本 + SRT）</option>
-                        <option value="text">仅文本</option>
-                        <option value="srt">仅 SRT</option>
+                        <option value="">{t('全部（文本 + SRT）')}</option>
+                        <option value="text">{t('仅文本')}</option>
+                        <option value="srt">{t('仅 SRT')}</option>
                       </select>
                     </label>
                   </div>
                 )}
 
                 <div className="composer-foot">
-                  <button type="button" className="link" onClick={dryRun} disabled={busy || !model} title="只计算请求与费用，不调用上游">
-                    预估
+                  <button type="button" className="link" onClick={dryRun} disabled={busy || !model} title={t('只计算请求与费用，不调用上游')}>
+                    {t('预估')}
                   </button>
                   {quote && <span className="quote">{quote}</span>}
                   <span className="spacer" />
                   <button type="button" className="primary" disabled={busy || !model} onClick={run}>
-                    {busy ? '提交中…' : '生成'}
+                    {busy ? t('提交中…') : t('生成')}
                   </button>
                 </div>
               </div>
@@ -703,50 +709,50 @@ export function CreatePage({
               {error && <div className="create-error">{error}</div>}
 
               <details className="panel" style={{ padding: '12px 14px' }}>
-                <summary>更多选项</summary>
+                <summary>{t('更多选项')}</summary>
                 <div className="adv" style={{ marginTop: 10 }}>
                   {cap === 'text' && (
                     <label className="field">
-                      <span className="lab">系统指令</span>
-                      <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="可选" />
+                      <span className="lab">{t('系统指令')}</span>
+                      <textarea rows={2} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder={t('可选')} />
                     </label>
                   )}
                   <div className="adv-grid">
                     {(cap === 'image' || cap === 'video') && (
                       <label className="mini-field">
-                        <span>质量</span>
+                        <span>{t('质量')}</span>
                         <input value={quality} onChange={(e) => setQuality(e.target.value)} placeholder="standard / high" />
                       </label>
                     )}
                     <label className="mini-field">
-                      <span>预算上限（元）</span>
-                      <input value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="不限" />
+                      <span>{t('预算上限（元）')}</span>
+                      <input value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder={t('不限')} />
                     </label>
                     <label className="mini-field">
-                      <span>超时（秒）</span>
-                      <input type="number" value={timeoutSec} onChange={(e) => setTimeoutSec(e.target.value)} placeholder="默认" />
+                      <span>{t('超时（秒）')}</span>
+                      <input type="number" value={timeoutSec} onChange={(e) => setTimeoutSec(e.target.value)} placeholder={t('默认')} />
                     </label>
                   </div>
                   <div className="row gap-sm" style={{ gap: 14 }}>
                     <label className="row gap-sm">
-                      <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} /> 后台任务
+                      <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} /> {t('后台任务')}
                     </label>
                     {cap === 'video' && (
                       <label className="row gap-sm">
-                        <input type="checkbox" checked={genAudio} onChange={(e) => setGenAudio(e.target.checked)} /> 生成音频
+                        <input type="checkbox" checked={genAudio} onChange={(e) => setGenAudio(e.target.checked)} /> {t('生成音频')}
                       </label>
                     )}
                     {(cap === 'image' || cap === 'video') && (
                       <label className="row gap-sm">
-                        <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} /> 水印
+                        <input type="checkbox" checked={watermark} onChange={(e) => setWatermark(e.target.checked)} /> {t('水印')}
                       </label>
                     )}
                   </div>
                   <JsonObjectArea label="provider_options" value={providerOptions} onChange={setProviderOptions} />
                   <JsonObjectArea label="extra" value={extra} onChange={setExtra} />
                   <label className="mini-field">
-                    <span>幂等键</span>
-                    <input value={idempotency} onChange={(e) => setIdempotency(e.target.value)} placeholder="相同键 + 相同请求会复用已有任务" />
+                    <span>{t('幂等键')}</span>
+                    <input value={idempotency} onChange={(e) => setIdempotency(e.target.value)} placeholder={t('相同键 + 相同请求会复用已有任务')} />
                   </label>
                 </div>
               </details>
@@ -757,14 +763,14 @@ export function CreatePage({
         <div className="stage">
           {!active ? (
             <div className="stage-empty">
-              <div className="kicker">{CAP_LABEL[cap]} · 第一件作品</div>
-              <h2>写下一句话，剩下的交给 vivat。</h2>
-              <p>写好后按「生成」。你可以随时回来调整参数，或从作品库里挑一个参考。</p>
+              <div className="kicker">{t('{cap} · 第一件作品', { cap: capLabel(cap) })}</div>
+              <h2>{t('写下一句话，剩下的交给 vivat。')}</h2>
+              <p>{t('写好后按「生成」。你可以随时回来调整参数，或从作品库里挑一个参考。')}</p>
               {(SAMPLES[cap] || []).length > 0 && (
                 <div className="sample-prompts">
                   {SAMPLES[cap].map((s) => (
                     <button key={s} type="button" onClick={() => setPrompt(s)}>
-                      {s}
+                      {t(s)}
                     </button>
                   ))}
                 </div>
@@ -776,11 +782,11 @@ export function CreatePage({
                 {active.status === 'running' ? (
                   <div className="stage-running">
                     <div className="bar"><i /></div>
-                    <span>正在生成…</span>
+                    <span>{t('正在生成…')}</span>
                   </div>
                 ) : active.status === 'failed' || active.status === 'canceled' ? (
                   <div className="stage-failed">
-                    {active.status === 'canceled' ? '已取消' : '生成失败'}
+                    {active.status === 'canceled' ? t('已取消') : t('生成失败')}
                     {active.error ? `：${active.error}` : ''}
                   </div>
                 ) : active.assets && active.assets.length > 0 ? (
@@ -790,7 +796,7 @@ export function CreatePage({
                     <Markdown text={active.text} />
                   </div>
                 ) : (
-                  <div className="stage-placeholder">已完成，但没有返回媒体</div>
+                  <div className="stage-placeholder">{t('已完成，但没有返回媒体')}</div>
                 )}
               </div>
 
@@ -802,7 +808,7 @@ export function CreatePage({
                     <div className="row gap-sm" style={{ marginTop: 6 }}>
                       {active.assets!.map((a, i) => (
                         <a key={a.id} className="btn sm ghost" href={assetURL(a.id)} target="_blank" rel="noreferrer">
-                          文件 {i + 1}
+                          {t('文件 {i}', { i: i + 1 })}
                         </a>
                       ))}
                     </div>
@@ -811,18 +817,18 @@ export function CreatePage({
                 {active.status === 'succeeded' && (
                   <div className="stage-actions">
                     {activeAsset && (
-                      <button type="button" className="sm" onClick={() => useResultAsRef(active)} title="把这个结果加入下一轮的参考">
-                        用作参考
+                      <button type="button" className="sm" onClick={() => useResultAsRef(active)} title={t('把这个结果加入下一轮的参考')}>
+                        {t('用作参考')}
                       </button>
                     )}
                     {activeAssetId && (
                       <a className="btn sm" href={assetURL(activeAssetId)} target="_blank" rel="noreferrer">
-                        <Icon name="external" size={13} /> 打开
+                        <Icon name="external" size={13} /> {t('打开')}
                       </a>
                     )}
                     {activeAssetId && (
-                      <button type="button" className="sm ghost" onClick={() => copyText(activeAssetId, '资产 ID')} title={activeAssetId}>
-                        复制 ID
+                      <button type="button" className="sm ghost" onClick={() => copyText(activeAssetId, ` ${t('资产 ID')}`)} title={activeAssetId}>
+                        {t('复制 ID')}
                       </button>
                     )}
                   </div>
@@ -830,7 +836,7 @@ export function CreatePage({
               </div>
 
               {results.length > 1 && (
-                <div className="filmstrip" aria-label="本次结果">
+                <div className="filmstrip" aria-label={t('本次结果')}>
                   {results.map((item) => {
                     const a = item.assets?.[0]?.asset;
                     const id = item.assets?.[0]?.id;

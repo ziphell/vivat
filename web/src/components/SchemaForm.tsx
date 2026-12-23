@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Asset } from '../api';
 import { RefList } from './RefList';
+import { useI18n } from '../ui/i18n';
 
 type JsonSchema = {
   type?: string;
@@ -42,6 +43,7 @@ function JsonObjectField({
   onChange: (v: any) => void;
   placeholder?: string;
 }) {
+  const { t } = useI18n();
   const [draft, setDraft] = useState(value ? JSON.stringify(value, null, 2) : '');
   const [err, setErr] = useState('');
   useEffect(() => {
@@ -65,7 +67,7 @@ function JsonObjectField({
           try {
             const parsed = JSON.parse(text);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              setErr('需要是 JSON 对象');
+              setErr(t('需要是 JSON 对象'));
               return;
             }
             setErr('');
@@ -93,12 +95,13 @@ function FieldControl({
   onChange: (v: any) => void;
   assets?: Asset[];
 }) {
+  const { t } = useI18n();
   const desc = schema.description || '';
 
   if (schema.enum && schema.enum.length > 0) {
     return (
       <select value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}>
-        <option value="">默认</option>
+        <option value="">{t('默认')}</option>
         {schema.enum.map((v) => (
           <option key={String(v)} value={String(v)}>
             {String(v)}
@@ -130,7 +133,7 @@ function FieldControl({
     return (
       <input
         value={value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value)}
-        placeholder={desc.slice(0, 90) || '文本或 JSON 数组'}
+        placeholder={desc.slice(0, 90) || t('文本或 JSON 数组')}
         onChange={(e) => {
           const raw = e.target.value;
           if (raw.trim() === '') return onChange(undefined);
@@ -170,7 +173,7 @@ function FieldControl({
     case 'array': {
       const itemType = schema.items?.type || 'string';
       if (itemType !== 'string' && itemType !== 'any' && itemType !== undefined) {
-        return <JsonObjectField value={value} onChange={onChange} placeholder="JSON 数组" />;
+        return <JsonObjectField value={value} onChange={onChange} placeholder={t('JSON 数组')} />;
       }
       if (isRefArray(name, desc)) {
         return <RefList values={Array.isArray(value) ? value : []} onChange={onChange} assets={assets} accept={acceptFor(name)} />;
@@ -229,7 +232,8 @@ export function SchemaForm({
   onChange: (next: Record<string, any>) => void;
   assets?: Asset[];
 }) {
-  if (!schema || !schema.properties) return <div className="muted">这个工具不需要参数。</div>;
+  const { t } = useI18n();
+  if (!schema || !schema.properties) return <div className="muted">{t('这个工具不需要参数。')}</div>;
   const required = new Set(schema.required || []);
   const names = Object.keys(schema.properties);
   const setField = (name: string, v: any) => {

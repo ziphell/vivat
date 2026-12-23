@@ -131,6 +131,12 @@ export function setClipFadeOp(clip: GoClip, fadeIn: number, fadeOut: number): Op
   return { op: 'set_fade', id: clip.id, fadeIn: Math.max(0, fadeIn), fadeOut: Math.max(0, fadeOut) };
 }
 
+export function setClipAudioTransitionOp(clip: GoClip, duration: number): Op | null {
+  if (!clip.id) return null;
+  if (duration <= 0) return { op: 'clear_audio_transition', id: clip.id };
+  return { op: 'set_audio_transition', id: clip.id, kind: 'crossfade', duration: Math.max(0.05, duration) };
+}
+
 export function setTrackOp(track: GoTrack, patch: Record<string, unknown>): Op | null {
   if (!track.id) return null;
   return { op: 'set_track', trackId: track.id, ...patch };

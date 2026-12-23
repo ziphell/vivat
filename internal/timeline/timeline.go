@@ -18,16 +18,17 @@ import (
 
 // Document is a timeline source document (index.tlml.html): composition settings + tracks.
 type Document struct {
-	Version  int      `json:"version,omitempty"`
-	Name     string   `json:"name,omitempty"`
-	Width    int      `json:"width"`
-	Height   int      `json:"height"`
-	FPS      float64  `json:"fps,omitempty"`
-	Revision int      `json:"revision,omitempty"`
-	Cover    string   `json:"cover,omitempty"`
-	Tracks   []Track  `json:"tracks"`
-	Markers  []Marker `json:"markers,omitempty"`
-	Masks    []Mask   `json:"masks,omitempty"`
+	Version    int      `json:"version,omitempty"`
+	Name       string   `json:"name,omitempty"`
+	Width      int      `json:"width"`
+	Height     int      `json:"height"`
+	FPS        float64  `json:"fps,omitempty"`
+	Revision   int      `json:"revision,omitempty"`
+	Cover      string   `json:"cover,omitempty"`
+	MasterFade *Fade    `json:"masterFade,omitempty"`
+	Tracks     []Track  `json:"tracks"`
+	Markers    []Marker `json:"markers,omitempty"`
+	Masks      []Mask   `json:"masks,omitempty"`
 }
 
 // Track is a lane of clips (media tracks) or overlays (caption/text/graphics).
@@ -38,6 +39,8 @@ type Track struct {
 	Style    map[string]any `json:"style,omitempty"`
 	Muted    bool           `json:"muted,omitempty"`
 	Solo     bool           `json:"solo,omitempty"`
+	Volume   *float64       `json:"volume,omitempty"`
+	Fade     *Fade          `json:"fade,omitempty"`
 	Locked   bool           `json:"locked,omitempty"`
 	Hidden   bool           `json:"hidden,omitempty"`
 	Clips    []Clip         `json:"clips,omitempty"`
@@ -68,7 +71,9 @@ type Clip struct {
 	Effect      map[string]any   `json:"effect,omitempty"`
 	AudioEffect map[string]any   `json:"audioEffect,omitempty"`
 	Transition  map[string]any   `json:"transition,omitempty"`
-	Keyframes   []map[string]any `json:"keyframes,omitempty"`
+	// AudioTransition is the sound crossfade bringing this clip in from the one before it.
+	AudioTransition map[string]any   `json:"audioTransition,omitempty"`
+	Keyframes       []map[string]any `json:"keyframes,omitempty"`
 }
 
 // ClipMarker is a note pinned to a moment of a clip's source time.
@@ -240,6 +245,91 @@ func ClipSpeed(c *Clip) float64 {
 	return math.Min(100, math.Max(0.1, c.Speed))
 }
 
+const clipAdjacency = 1e-4
+
+// TrackVolumeOf is the track's own sound level (0..1, default 1).
+func TrackVolumeOf(track *Track) float64 {
+	if track == nil || track.Volume == nil {
+		return 1
+	}
+	return clampF(*track.Volume, 0, 1)
+}
+
+// TrackSoundSpan is the track's own audible span (first clip start to last end).
+func TrackSoundSpan(track *Track) (start, end float64, ok bool) {
+	if track == nil || len(track.Clips) == 0 {
+		return 0, 0, false
+	}
+	start = math.Inf(1)
+	end = math.Inf(-1)
+	for _, clip := range track.Clips {
+		if clip.At < start {
+			start = clip.At
+		}
+		if clip.At+clip.For > end {
+			end = clip.At + clip.For
+		}
+	}
+	return start, end, end > start
+}
+
+func audioTransitionHalf(incoming, outgoing *Clip) float64 {
+	if incoming == nil || outgoing == nil || incoming.AudioTransition == nil {
+		return 0
+	}
+	kind, _ := incoming.AudioTransition["kind"].(string)
+	if kind != "crossfade" {
+		return 0
+	}
+	wanted := toFloat(incoming.AudioTransition["duration"])
+	if wanted <= 0 {
+		return 0
+	}
+	return math.Min(wanted/2, math.Min(incoming.For, outgoing.For))
+}
+
+// AudioTransitionHalves returns the crossfade half-lengths affecting clips[index]:
+// fadeIn ramps the incoming head, fadeOut ramps the outgoing tail.
+func AudioTransitionHalves(clips []Clip, index int) (fadeIn, fadeOut float64) {
+	if index < 0 || index >= len(clips) {
+		return 0, 0
+	}
+	clip := &clips[index]
+	if clip.AudioTransition != nil {
+		var previous *Clip
+		for i := range clips {
+			if i == index {
+				continue
+			}
+			candidate := &clips[i]
+			if math.Abs(candidate.At+candidate.For-clip.At) <= clipAdjacency {
+				if previous == nil || candidate.At > previous.At {
+					previous = candidate
+				}
+			}
+		}
+		if previous != nil {
+			fadeIn = audioTransitionHalf(clip, previous)
+		}
+	}
+	var next *Clip
+	for i := range clips {
+		if i == index {
+			continue
+		}
+		candidate := &clips[i]
+		if math.Abs(candidate.At-(clip.At+clip.For)) <= clipAdjacency && candidate.AudioTransition != nil {
+			if next == nil || candidate.At < next.At {
+				next = candidate
+			}
+		}
+	}
+	if next != nil {
+		fadeOut = audioTransitionHalf(next, clip)
+	}
+	return fadeIn, fadeOut
+}
+
 // Validate checks the basic document contract.
 func (d *Document) Validate() error {
 	if d.Width <= 0 || d.Height <= 0 {
@@ -253,6 +343,15 @@ func (d *Document) Validate() error {
 			}
 			if clip.For <= 0 {
 				return fmt.Errorf("track %d clip %d: for (duration) must be > 0", ti, ci)
+			}
+			if clip.AudioTransition != nil {
+				kind, _ := clip.AudioTransition["kind"].(string)
+				if !audioTransitionKinds[kind] {
+					return fmt.Errorf("track %d clip %d: unknown audio transition kind %q", ti, ci, kind)
+				}
+				if toFloat(clip.AudioTransition["duration"]) <= 0 {
+					return fmt.Errorf("track %d clip %d: audio transition duration must be > 0", ti, ci)
+				}
 			}
 		}
 		if err := normalizeStyleGradients(track.Style); err != nil {
@@ -318,7 +417,9 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 		}
 	}
 	for trackIndex, track := range d.Tracks {
-		for _, clip := range track.Clips {
+		trackGain := TrackVolumeOf(&track)
+		spanStart, spanEnd, hasSpan := TrackSoundSpan(&track)
+		for clipIndex, clip := range track.Clips {
 			abs := ResolveSrc(baseDir, clip.Src)
 			kind := "video"
 			if track.Kind == "audio" {
@@ -342,8 +443,12 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			if track.Kind == "audio" && track.Hidden {
 				audible = false
 			}
+			clipLevel := 1.0
 			if clip.Volume != nil {
-				item["volume"] = *clip.Volume
+				clipLevel = clampF(*clip.Volume, 0, 1)
+			}
+			if effective := clipLevel * trackGain; clip.Volume != nil || effective != 1 {
+				item["volume"] = effective
 			}
 			if clip.Muted || !audible {
 				item["muted"] = true
@@ -355,6 +460,25 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 				if clip.Fade.FadeOut > 0 {
 					item["fadeOut"] = clip.Fade.FadeOut
 				}
+			}
+			// Sound crossfade ramps and the track's own fades ride as separate factors so they
+			// multiply with the clip's fade instead of replacing it.
+			crossIn, crossOut := AudioTransitionHalves(track.Clips, clipIndex)
+			if crossIn > 0 {
+				item["audioFadeIn"] = crossIn
+			}
+			if crossOut > 0 {
+				item["audioFadeOut"] = crossOut
+			}
+			if track.Fade != nil && hasSpan && (track.Fade.FadeIn > 0 || track.Fade.FadeOut > 0) {
+				if track.Fade.FadeIn > 0 {
+					item["trackFadeIn"] = track.Fade.FadeIn
+				}
+				if track.Fade.FadeOut > 0 {
+					item["trackFadeOut"] = track.Fade.FadeOut
+				}
+				item["trackStart"] = spanStart
+				item["trackEnd"] = spanEnd
 			}
 			if len(clip.Automation) > 0 {
 				item["automation"] = clip.Automation

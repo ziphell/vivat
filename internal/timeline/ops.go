@@ -153,6 +153,12 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 		return opSetTransition(doc, op)
 	case "clear_transition":
 		return opClearTransition(doc, op)
+	case "set_audio_transition":
+		return opSetAudioTransition(doc, op)
+	case "clear_audio_transition":
+		return opClearAudioTransition(doc, op)
+	case "set_master_fade":
+		return opSetMasterFade(doc, op)
 	case "add_overlay":
 		return opAddOverlay(doc, op, notes)
 	case "update_overlay":
@@ -623,6 +629,20 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 		}
 		clip.Transition = map[string]any{"kind": kind, "duration": dur}
 	}
+	if transition, ok := opMap(op, "audioTransition"); ok {
+		kind, _ := transition["kind"].(string)
+		if kind == "" {
+			kind = "crossfade"
+		}
+		if _, _, err := parseAudioTransitionValue(kind, doc.FPS); err != nil {
+			return fmt.Errorf("audioTransition: %w", err)
+		}
+		dur, _ := transition["duration"].(float64)
+		if dur <= 0 {
+			dur = 0.5
+		}
+		clip.AudioTransition = map[string]any{"kind": kind, "duration": dur}
+	}
 	used := usedClipIDs(doc)
 	if id, ok := opString(op, "id"); ok {
 		if used[id] {
@@ -813,6 +833,8 @@ func opSplitClip(doc *Document, op Op, notes *[]string) error {
 	right.At = at
 	right.For = rightFor
 	right.In = clip.In + leftFor*speed
+	// The crossfade belongs to the incoming head; the tail joins a piece of the same shot.
+	right.AudioTransition = nil
 	if right.Keyframes != nil {
 		right.Keyframes = nil
 	}
@@ -1015,6 +1037,100 @@ func opClearTransition(doc *Document, op Op) error {
 		return err
 	}
 	doc.Tracks[ti].Clips[ci].Transition = nil
+	return nil
+}
+
+func opSetAudioTransition(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	kind, _ := opString(op, "kind")
+	if kind == "" {
+		kind = "crossfade"
+	}
+	if _, _, err := parseAudioTransitionValue(kind, doc.FPS); err != nil {
+		return err
+	}
+	dur := 0.5
+	if v, ok := opFloat(op, "duration"); ok {
+		if v <= 0 {
+			return errors.New("duration must be > 0")
+		}
+		dur = v
+	}
+	track := &doc.Tracks[ti]
+	if track.Kind != "video" && track.Kind != "audio" {
+		return fmt.Errorf("clip %s is not on a clip track", id)
+	}
+	clip := track.Clips[ci]
+	var before *Clip
+	for i := range track.Clips {
+		if i == ci {
+			continue
+		}
+		candidate := &track.Clips[i]
+		if math.Abs(candidate.At+candidate.For-clip.At) <= 1e-3 {
+			if before == nil || candidate.At > before.At {
+				before = candidate
+			}
+		}
+	}
+	if before == nil {
+		return fmt.Errorf("clip %s starts at %.2fs, but no adjacent clip on %s ends there; an audio crossfade is centred on a cut", id, clip.At, track.ID)
+	}
+	limit := math.Min(clip.For, before.For) * 2
+	if dur > limit {
+		dur = limit
+	}
+	track.Clips[ci].AudioTransition = map[string]any{"kind": kind, "duration": dur}
+	return nil
+}
+
+func opClearAudioTransition(doc *Document, op Op) error {
+	id, ok := opString(op, "id")
+	if !ok {
+		return errors.New("id is required")
+	}
+	ti, ci, err := findClip(doc, id)
+	if err != nil {
+		return err
+	}
+	doc.Tracks[ti].Clips[ci].AudioTransition = nil
+	return nil
+}
+
+func opSetMasterFade(doc *Document, op Op) error {
+	fadeIn, hasIn := opFloat(op, "fadeIn")
+	fadeOut, hasOut := opFloat(op, "fadeOut")
+	if !hasIn && !hasOut {
+		return errors.New("set_master_fade needs fadeIn or fadeOut (0 clears that side)")
+	}
+	if hasIn && fadeIn < 0 {
+		return errors.New("set_master_fade.fadeIn must be >= 0")
+	}
+	if hasOut && fadeOut < 0 {
+		return errors.New("set_master_fade.fadeOut must be >= 0")
+	}
+	current := Fade{}
+	if doc.MasterFade != nil {
+		current = *doc.MasterFade
+	}
+	if hasIn {
+		current.FadeIn = fadeIn
+	}
+	if hasOut {
+		current.FadeOut = fadeOut
+	}
+	if current.FadeIn > 0 || current.FadeOut > 0 {
+		doc.MasterFade = &current
+	} else {
+		doc.MasterFade = nil
+	}
 	return nil
 }
 

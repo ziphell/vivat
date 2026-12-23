@@ -317,6 +317,9 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if opts.AudioOnly || container == "mp3" {
 		job["audioOnly"] = true
 	}
+	if doc.MasterFade != nil && (doc.MasterFade.FadeIn > 0 || doc.MasterFade.FadeOut > 0) {
+		job["masterFade"] = map[string]any{"fadeIn": doc.MasterFade.FadeIn, "fadeOut": doc.MasterFade.FadeOut}
+	}
 	jobJSON, err := json.Marshal(job)
 	if err != nil {
 		return nil, err

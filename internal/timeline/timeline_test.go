@@ -124,6 +124,144 @@ func TestPrintTLMLRoundTrip(t *testing.T) {
 	}
 }
 
+func TestTLMLAudioMixRoundTrip(t *testing.T) {
+	src := `<timeline width="640" height="360" fps="30" fade-in="0.8s" fade-out="1.5s">
+  <track kind="audio" id="bgm" volume="0.8" fade-in="0.5s" fade-out="2s">
+    <clip id="a" src="a.mp3" at="0s" for="3s"/>
+    <clip id="b" src="b.mp3" at="3s" for="3s" audio-transition="crossfade 0.6s"/>
+  </track>
+</timeline>`
+	doc, _, err := ParseTLML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.MasterFade == nil || doc.MasterFade.FadeIn != 0.8 || doc.MasterFade.FadeOut != 1.5 {
+		t.Fatalf("master fade = %+v", doc.MasterFade)
+	}
+	audio := doc.Tracks[0]
+	if audio.Volume == nil || *audio.Volume != 0.8 || audio.Fade == nil || audio.Fade.FadeIn != 0.5 || audio.Fade.FadeOut != 2 {
+		t.Fatalf("track mix = volume %v fade %+v", audio.Volume, audio.Fade)
+	}
+	if len(audio.Clips) != 2 || audio.Clips[1].AudioTransition == nil {
+		t.Fatalf("audio transition missing: %+v", audio.Clips)
+	}
+	if audio.Clips[1].AudioTransition["kind"] != "crossfade" || audio.Clips[1].AudioTransition["duration"] != 0.6 {
+		t.Fatalf("audio transition = %v", audio.Clips[1].AudioTransition)
+	}
+	printed := PrintTLML(doc)
+	for _, want := range []string{`fade-in="0.8s"`, `fade-out="1.5s"`, `volume="0.8"`, `audio-transition="crossfade 0.6s"`} {
+		if !strings.Contains(printed, want) {
+			t.Fatalf("printed source missing %s:\n%s", want, printed)
+		}
+	}
+	again, _, err := ParseTLML(printed)
+	if err != nil {
+		t.Fatalf("reparse printed: %v", err)
+	}
+	if again.MasterFade == nil || again.MasterFade.FadeIn != 0.8 || again.MasterFade.FadeOut != 1.5 {
+		t.Fatalf("round-trip master fade = %+v", again.MasterFade)
+	}
+	if again.Tracks[0].Clips[1].AudioTransition["kind"] != "crossfade" {
+		t.Fatalf("round-trip audio transition = %v", again.Tracks[0].Clips[1].AudioTransition)
+	}
+	if _, _, err := ParseTLML(`<timeline width="10" height="10"><track kind="audio"><clip src="a.mp3" at="0s" for="2s" audio-transition="wobble 1s"/></track></timeline>`); err == nil || !strings.Contains(err.Error(), "audio transition") {
+		t.Fatalf("expected unknown audio transition error, got %v", err)
+	}
+	if _, _, err := ParseTLML(`<timeline width="10" height="10"><track kind="caption" volume="0.5"/></timeline>`); err == nil || !strings.Contains(err.Error(), "sound tracks") {
+		t.Fatalf("expected track-not-sound error, got %v", err)
+	}
+}
+
+func TestRenderClipsAudioMixPlan(t *testing.T) {
+	volume := 0.5
+	doc := &Document{
+		Width: 640, Height: 360, FPS: 30,
+		MasterFade: &Fade{FadeIn: 0.8, FadeOut: 1.5},
+		Tracks: []Track{{
+			ID: "audio-1", Kind: "audio",
+			Volume: &volume,
+			Fade:   &Fade{FadeIn: 1, FadeOut: 2},
+			Clips: []Clip{
+				{ID: "a", Src: "a.mp3", For: 3},
+				{ID: "b", Src: "b.mp3", At: 3, For: 3, AudioTransition: map[string]any{"kind": "crossfade", "duration": 0.8}},
+			},
+		}},
+	}
+	clips := doc.RenderClips("")
+	if len(clips) != 2 {
+		t.Fatalf("clips = %d", len(clips))
+	}
+	if v := toFloat(clips[0]["volume"]); v != 0.5 {
+		t.Fatalf("clip0 volume = %v", v)
+	}
+	if toFloat(clips[0]["audioFadeOut"]) != 0.4 || clips[0]["audioFadeIn"] != nil {
+		t.Fatalf("clip0 crossfade = %v", clips[0])
+	}
+	if toFloat(clips[0]["trackFadeIn"]) != 1 || toFloat(clips[0]["trackFadeOut"]) != 2 || toFloat(clips[0]["trackStart"]) != 0 || toFloat(clips[0]["trackEnd"]) != 6 {
+		t.Fatalf("clip0 track fade = %v", clips[0])
+	}
+	if toFloat(clips[1]["audioFadeIn"]) != 0.4 || clips[1]["audioFadeOut"] != nil {
+		t.Fatalf("clip1 crossfade = %v", clips[1])
+	}
+}
+
+func TestAudioMixOps(t *testing.T) {
+	doc, _, err := ParseTLML(`<timeline width="640" height="360" fps="30"><track kind="audio" id="audio-1">
+  <clip id="a" src="a.mp3" at="0s" for="4s"/>
+  <clip id="b" src="b.mp3" at="4s" for="4s"/>
+</track></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := Apply(doc, []Op{
+		{"op": "set_audio_transition", "id": "b", "kind": "crossfade", "duration": 1},
+		{"op": "set_track_audio", "trackId": "audio-1", "volume": 0.8, "fadeIn": 0.5, "fadeOut": 2},
+		{"op": "set_master_fade", "fadeIn": 0.8, "fadeOut": 1.5},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	clip := next.Tracks[0].Clips[1]
+	if clip.AudioTransition == nil || clip.AudioTransition["kind"] != "crossfade" || clip.AudioTransition["duration"] != 1.0 {
+		t.Fatalf("audio transition = %v", clip.AudioTransition)
+	}
+	track := next.Tracks[0]
+	if track.Volume == nil || *track.Volume != 0.8 || track.Fade == nil || track.Fade.FadeIn != 0.5 || track.Fade.FadeOut != 2 {
+		t.Fatalf("track audio = volume %v fade %+v", track.Volume, track.Fade)
+	}
+	if next.MasterFade == nil || next.MasterFade.FadeIn != 0.8 || next.MasterFade.FadeOut != 1.5 {
+		t.Fatalf("master fade = %+v", next.MasterFade)
+	}
+	clamped, _, err := Apply(next, []Op{{"op": "set_audio_transition", "id": "b", "duration": 10}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := toFloat(clamped.Tracks[0].Clips[1].AudioTransition["duration"]); got != 8 {
+		t.Fatalf("clamped audio transition = %v", got)
+	}
+	cleared, _, err := Apply(clamped, []Op{{"op": "clear_audio_transition", "id": "b"}, {"op": "set_master_fade", "fadeIn": 0, "fadeOut": 0}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cleared.Tracks[0].Clips[1].AudioTransition != nil || cleared.MasterFade != nil {
+		t.Fatalf("cleared = %+v master %+v", cleared.Tracks[0].Clips[1].AudioTransition, cleared.MasterFade)
+	}
+	if _, _, err := Apply(doc, []Op{{"op": "set_audio_transition", "id": "a", "duration": 0.5}}); err == nil || !strings.Contains(err.Error(), "adjacent") {
+		t.Fatalf("expected orphan audio transition error, got %v", err)
+	}
+	split, _, err := Apply(doc, []Op{{"op": "set_audio_transition", "id": "b", "duration": 1}, {"op": "split_clip", "id": "b", "at": 6}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if split.Tracks[0].Clips[1].AudioTransition == nil || split.Tracks[0].Clips[2].AudioTransition != nil {
+		t.Fatalf("split audio transitions = %+v / %+v", split.Tracks[0].Clips[1].AudioTransition, split.Tracks[0].Clips[2].AudioTransition)
+	}
+	sliced := SliceDocument(next, 5, 8)
+	if sliced.Tracks[0].Clips[0].AudioTransition != nil {
+		t.Fatalf("slice should drop trimmed audio transition: %+v", sliced.Tracks[0].Clips[0].AudioTransition)
+	}
+}
+
 func TestParseTLMLRejectsUnknown(t *testing.T) {
 	_, _, err := ParseTLML(`<timeline width="10" height="10"><track kind="video"><clip src="a.png" for="1s" bogus="1"/></track></timeline>`)
 	if err == nil || !strings.Contains(err.Error(), "unknown attribute") {

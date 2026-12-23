@@ -132,6 +132,8 @@ func splitAtPoint(track *Track, ci int, at float64) (Clip, Clip, bool) {
 	tail := clip
 	tail.At = at
 	tail.For = clip.For - offset
+	// The audio crossfade belongs to the incoming head; the tail joins the same shot.
+	tail.AudioTransition = nil
 	if !clip.Freeze {
 		tail.In = clip.In + offset*speed
 	}
@@ -1078,8 +1080,8 @@ func opSetTrackAudio(doc *Document, op Op) error {
 		return err
 	}
 	track := &doc.Tracks[ti]
-	if itemTrackKind(track.Kind) == "caption" || track.Kind == "caption" || track.Kind == "text" || track.Kind == "graphics" {
-		return fmt.Errorf("%s is a %s track; mute and solo belong to sound tracks", trackID, track.Kind)
+	if track.Kind != "video" && track.Kind != "audio" {
+		return fmt.Errorf("%s is a %s track; mute, solo, volume and fades belong to sound tracks", trackID, track.Kind)
 	}
 	changed := false
 	if v, ok := opBool(op, "muted"); ok {
@@ -1090,8 +1092,38 @@ func opSetTrackAudio(doc *Document, op Op) error {
 		track.Solo = v
 		changed = true
 	}
+	if v, ok := opFloat(op, "volume"); ok {
+		if v < 0 || v > 1 {
+			return errors.New("set_track_audio.volume must be between 0 and 1")
+		}
+		vol := v
+		track.Volume = &vol
+		changed = true
+	}
+	fadeChanged := false
+	fade := Fade{}
+	if track.Fade != nil {
+		fade = *track.Fade
+	}
+	for key, dest := range map[string]*float64{"fadeIn": &fade.FadeIn, "fadeOut": &fade.FadeOut} {
+		if v, ok := opFloat(op, key); ok {
+			if v < 0 {
+				return fmt.Errorf("set_track_audio.%s must be >= 0", key)
+			}
+			*dest = v
+			fadeChanged = true
+		}
+	}
+	if fadeChanged {
+		if fade.FadeIn > 0 || fade.FadeOut > 0 {
+			track.Fade = &fade
+		} else {
+			track.Fade = nil
+		}
+		changed = true
+	}
 	if !changed {
-		return errors.New("set_track_audio needs muted or solo")
+		return errors.New("set_track_audio needs muted, solo, volume, fadeIn or fadeOut")
 	}
 	return nil
 }

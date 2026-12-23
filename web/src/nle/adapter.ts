@@ -126,6 +126,10 @@ function mapClip(clip: GoClip, index: number): Record<string, unknown> {
   if (transition && str(transition.kind)) {
     out.transition = { kind: transition.kind, duration: num(transition.duration) ?? 0.3 };
   }
+  const audioTransition = obj(clip.audioTransition);
+  if (audioTransition && str(audioTransition.kind)) {
+    out.audioTransition = { kind: audioTransition.kind, duration: num(audioTransition.duration) ?? 0.5 };
+  }
   if (clip.keyframes?.length) {
     out.keyframes = clip.keyframes.map((frame) => {
       const transformRaw = obj(frame.transform) ?? frame;
@@ -203,6 +207,8 @@ function mapTrack(track: GoTrack, index: number): Record<string, unknown> {
   if (style && Object.keys(style).length > 0) out.style = style;
   if (track.muted === true) out.muted = true;
   if (track.solo === true) out.solo = true;
+  if (track.volume !== undefined) out.volume = track.volume;
+  if (track.fade) out.fade = { fadeIn: num(track.fade.fadeIn) ?? 0, fadeOut: num(track.fade.fadeOut) ?? 0 };
   if (track.locked === true) out.locked = true;
   if (track.hidden === true) out.hidden = true;
   return out;
@@ -236,6 +242,9 @@ export function goDocumentToEditDocument(go: GoDocument, fallbackName = 'timelin
       width: num(go.width) || 1920,
       height: num(go.height) || 1080,
       frameRate: num(go.fps) || 30,
+      ...(go.masterFade
+        ? { masterFade: { fadeIn: num(go.masterFade.fadeIn) ?? 0, fadeOut: num(go.masterFade.fadeOut) ?? 0 } }
+        : {}),
     },
     tracks: (go.tracks ?? []).map(mapTrack),
     ...(go.markers?.length

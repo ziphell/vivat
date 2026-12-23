@@ -215,6 +215,7 @@ func SliceDocument(doc *Document, from, to float64) *Document {
 			next.For = duration
 			if head > 1e-9 {
 				next.Transition = nil
+				next.AudioTransition = nil
 			}
 			t.Clips = append(t.Clips, next)
 		}

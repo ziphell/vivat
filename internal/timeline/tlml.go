@@ -240,6 +240,8 @@ var transitionKinds = map[string]bool{
 	"crossfade": true, "dip-black": true, "dip-white": true, "wipe-left": true, "slide-left": true, "zoom": true,
 }
 
+var audioTransitionKinds = map[string]bool{"crossfade": true}
+
 var defaultMaskPolygon = []MaskPoint{{0.5, 0}, {1, 0.38}, {0.82, 1}, {0.18, 1}, {0, 0.38}}
 
 type tlmlParser struct {
@@ -304,12 +306,33 @@ func ParseTLML(html string) (*Document, []string, error) {
 			doc.Revision = n
 		case "cover":
 			doc.Cover = strings.TrimSpace(value)
+		case "fade-in", "fade-out":
+			// Parsed after fps is known (attributes iterate in map order).
 		default:
 			return nil, nil, fmt.Errorf("unknown attribute %q on <timeline>", name)
 		}
 	}
 	if doc.Width <= 0 || doc.Height <= 0 {
 		return nil, nil, errors.New("timeline requires width and height")
+	}
+	{
+		var fadeIn, fadeOut float64
+		anyFade := false
+		for attr, dest := range map[string]*float64{"fade-in": &fadeIn, "fade-out": &fadeOut} {
+			raw, ok := root.attrs[attr]
+			if !ok || strings.TrimSpace(raw) == "" {
+				continue
+			}
+			t, err := parseTimeValue(raw, doc.FPS)
+			if err != nil || t < 0 {
+				return nil, nil, fmt.Errorf("timeline %s: %q must be a time >= 0", attr, raw)
+			}
+			*dest = t
+			anyFade = true
+		}
+		if anyFade && (fadeIn > 0 || fadeOut > 0) {
+			doc.MasterFade = &Fade{FadeIn: fadeIn, FadeOut: fadeOut}
+		}
 	}
 
 	// First pass: tracks (masks need clip durations, which tracks provide).
@@ -359,12 +382,17 @@ func (p *tlmlParser) parseTrackNode(node *tnode) (Track, error) {
 	}
 	allowed := map[string]bool{
 		// "name" is accepted on legacy files but ignored: tracks have no custom names.
-		"kind": true, "id": true, "name": true, "lang": true, "muted": true, "solo": true, "locked": true, "hidden": true,
+		"kind": true, "id": true, "name": true, "lang": true, "muted": true, "solo": true,
+		"volume": true, "fade-in": true, "fade-out": true, "locked": true, "hidden": true,
 	}
 	for name := range node.attrs {
 		if !allowed[name] && !isStyleAttr(name) {
 			return track, fmt.Errorf("unknown attribute %q on <track>", name)
 		}
+	}
+	if kind != "video" && kind != "audio" &&
+		(node.attrs["volume"] != "" || node.attrs["fade-in"] != "" || node.attrs["fade-out"] != "") {
+		return track, fmt.Errorf("<track kind=%q> cannot carry volume, fade-in or fade-out; those belong to sound tracks", kind)
 	}
 	if id := strings.TrimSpace(node.attrs["id"]); id != "" {
 		if err := p.claim(id, "track"); err != nil {
@@ -397,6 +425,37 @@ func (p *tlmlParser) parseTrackNode(node *tnode) (Track, error) {
 			track.Locked = parseBoolAttr(value)
 		case "hidden":
 			track.Hidden = parseBoolAttr(value)
+		case "volume":
+			if kind == "video" || kind == "audio" {
+				f, err := parseNumberValue(value)
+				if err != nil || f < 0 || f > 1 {
+					return track, fmt.Errorf("track volume %q must be a number between 0 and 1", value)
+				}
+				track.Volume = &f
+			}
+		}
+	}
+	if kind == "video" || kind == "audio" {
+		var fadeIn, fadeOut float64
+		anyFade := false
+		if raw, ok := node.attrs["fade-in"]; ok && strings.TrimSpace(raw) != "" {
+			t, err := parseTimeValue(raw, doc.FPS)
+			if err != nil || t < 0 {
+				return track, fmt.Errorf("track fade-in: %q must be a time >= 0", raw)
+			}
+			fadeIn = t
+			anyFade = true
+		}
+		if raw, ok := node.attrs["fade-out"]; ok && strings.TrimSpace(raw) != "" {
+			t, err := parseTimeValue(raw, doc.FPS)
+			if err != nil || t < 0 {
+				return track, fmt.Errorf("track fade-out: %q must be a time >= 0", raw)
+			}
+			fadeOut = t
+			anyFade = true
+		}
+		if anyFade && (fadeIn > 0 || fadeOut > 0) {
+			track.Fade = &Fade{FadeIn: fadeIn, FadeOut: fadeOut}
 		}
 	}
 	track.Style = readStyleAttrs(node.attrs)
@@ -669,11 +728,19 @@ func (p *tlmlParser) parseClipNode(node *tnode, lastEnd float64) (Clip, error) {
 		}
 		clip.Transition = map[string]any{"kind": kind, "duration": dur}
 	}
+	if v, ok := node.attrs["audio-transition"]; ok && strings.TrimSpace(v) != "" {
+		kind, dur, err := parseAudioTransitionValue(v, fps)
+		if err != nil {
+			return clip, fmt.Errorf("clip audio-transition: %w", err)
+		}
+		clip.AudioTransition = map[string]any{"kind": kind, "duration": dur}
+	}
 	knownClipAttrs := map[string]bool{
 		"id": true, "src": true, "at": true, "in": true, "for": true, "speed": true, "opacity": true,
 		"freeze": true, "blend": true, "x": true, "y": true, "scale": true, "rotate": true,
-		"border-radius": true, "flip-x": true, "transition": true, "crop-x": true, "crop-y": true,
-		"crop-w": true, "crop-h": true, "volume": true, "muted": true, "fade-in": true, "fade-out": true,
+		"border-radius": true, "flip-x": true, "transition": true, "audio-transition": true,
+		"crop-x": true, "crop-y": true, "crop-w": true, "crop-h": true, "volume": true, "muted": true,
+		"fade-in": true, "fade-out": true,
 	}
 	for name := range node.attrs {
 		if !knownClipAttrs[name] {
@@ -1473,6 +1540,26 @@ func parseTransitionValue(v string, fps float64) (string, float64, error) {
 	return kind, duration, nil
 }
 
+func parseAudioTransitionValue(v string, fps float64) (string, float64, error) {
+	fields := strings.Fields(strings.TrimSpace(v))
+	if len(fields) == 0 {
+		return "", 0, errors.New("empty audio transition")
+	}
+	kind := fields[0]
+	duration := 0.5
+	if len(fields) > 1 {
+		d, err := parseTimeValue(fields[1], fps)
+		if err != nil || d <= 0 {
+			return "", 0, fmt.Errorf("%q is not a positive time", fields[1])
+		}
+		duration = d
+	}
+	if !audioTransitionKinds[kind] {
+		return "", 0, fmt.Errorf("unknown audio transition kind %q", kind)
+	}
+	return kind, duration, nil
+}
+
 func formatTimeValue(seconds float64) string {
 	return trimFloat(seconds) + "s"
 }
@@ -1573,6 +1660,14 @@ func PrintTLML(doc *Document) string {
 		fps = 30
 	}
 	fmt.Fprintf(&b, "<timeline width=\"%d\" height=\"%d\" fps=\"%s\"", doc.Width, doc.Height, trimFloat(fps))
+	if doc.MasterFade != nil {
+		if doc.MasterFade.FadeIn > 0 {
+			fmt.Fprintf(&b, " fade-in=\"%s\"", formatTimeValue(doc.MasterFade.FadeIn))
+		}
+		if doc.MasterFade.FadeOut > 0 {
+			fmt.Fprintf(&b, " fade-out=\"%s\"", formatTimeValue(doc.MasterFade.FadeOut))
+		}
+	}
 	if doc.Cover != "" {
 		fmt.Fprintf(&b, " cover=\"%s\"", escapeAttr(doc.Cover))
 	}
@@ -1593,6 +1688,17 @@ func PrintTLML(doc *Document) string {
 		}
 		if track.Solo {
 			attrs = append(attrs, "solo=\"true\"")
+		}
+		if track.Volume != nil {
+			attrs = append(attrs, fmt.Sprintf("volume=\"%s\"", trimFloat(*track.Volume)))
+		}
+		if track.Fade != nil {
+			if track.Fade.FadeIn > 0 {
+				attrs = append(attrs, fmt.Sprintf("fade-in=\"%s\"", formatTimeValue(track.Fade.FadeIn)))
+			}
+			if track.Fade.FadeOut > 0 {
+				attrs = append(attrs, fmt.Sprintf("fade-out=\"%s\"", formatTimeValue(track.Fade.FadeOut)))
+			}
 		}
 		if track.Locked {
 			attrs = append(attrs, "locked=\"true\"")
@@ -1653,6 +1759,11 @@ func printClip(clip Clip) []string {
 	if clip.Transition != nil {
 		if kind, _ := clip.Transition["kind"].(string); kind != "" {
 			push("transition", fmt.Sprintf("%s %s", kind, formatTimeValue(toFloat(clip.Transition["duration"]))))
+		}
+	}
+	if clip.AudioTransition != nil {
+		if kind, _ := clip.AudioTransition["kind"].(string); kind != "" {
+			push("audio-transition", fmt.Sprintf("%s %s", kind, formatTimeValue(toFloat(clip.AudioTransition["duration"]))))
 		}
 	}
 	if clip.Transform != nil {

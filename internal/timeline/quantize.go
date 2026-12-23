@@ -80,9 +80,23 @@ func QuantizeDocument(doc *Document) *Document {
 				tr["duration"] = snapDuration(toFloat(clip.Transition["duration"]))
 				clip.Transition = tr
 			}
+			if clip.AudioTransition != nil {
+				at := make(map[string]any, len(clip.AudioTransition))
+				for k, v := range clip.AudioTransition {
+					at[k] = v
+				}
+				at["duration"] = snapDuration(toFloat(clip.AudioTransition["duration"]))
+				clip.AudioTransition = at
+			}
 			clips[ci] = clip
 		}
 		track.Clips = clips
+		if track.Fade != nil {
+			f := *track.Fade
+			f.FadeIn = math.Max(0, snap(f.FadeIn))
+			f.FadeOut = math.Max(0, snap(f.FadeOut))
+			track.Fade = &f
+		}
 		overlays := make([]Overlay, len(track.Overlays))
 		for oi := range track.Overlays {
 			ov := track.Overlays[oi]
@@ -92,6 +106,12 @@ func QuantizeDocument(doc *Document) *Document {
 		}
 		track.Overlays = overlays
 		out.Tracks[ti] = track
+	}
+	if doc.MasterFade != nil {
+		f := *doc.MasterFade
+		f.FadeIn = math.Max(0, snap(f.FadeIn))
+		f.FadeOut = math.Max(0, snap(f.FadeOut))
+		out.MasterFade = &f
 	}
 	if doc.Markers != nil {
 		markers := make([]Marker, len(doc.Markers))

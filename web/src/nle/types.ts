@@ -63,6 +63,7 @@ export interface GoClip {
   effect?: Record<string, any>;
   audioEffect?: Record<string, any>;
   transition?: Record<string, any>;
+  audioTransition?: Record<string, any>;
   keyframes?: Record<string, any>[];
 }
 
@@ -102,6 +103,8 @@ export interface GoTrack {
   style?: Record<string, any>;
   muted?: boolean;
   solo?: boolean;
+  volume?: number;
+  fade?: GoFade;
   locked?: boolean;
   hidden?: boolean;
   clips?: GoClip[];
@@ -143,6 +146,7 @@ export interface GoDocument {
   fps?: number;
   revision?: number;
   cover?: string;
+  masterFade?: GoFade;
   tracks: GoTrack[];
   markers?: GoMarker[];
   masks?: GoMask[];

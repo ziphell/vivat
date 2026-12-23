@@ -8,9 +8,11 @@ import {
   removeOverlayOp,
   setClipAudioOp,
   setClipFadeOp,
+  setClipAudioTransitionOp,
   setClipOpacityOp,
   setClipSpeedOp,
   setClipTransformOp,
+  setTrackAudioOp,
   setTrackOp,
   type Op,
 } from './ops.ts';
@@ -288,6 +290,10 @@ function ClipInspector({
         <Field label="fade out (s)">
           <NumberInput value={fade.fadeOut} step={0.05} min={0} disabled={disabled}
             onCommit={(v) => apply(setClipFadeOp(clip, fade.fadeIn, v), 'set fade')} />
+        </Field>
+        <Field label="audio crossfade (s)">
+          <NumberInput value={clip.audioTransition?.duration ?? 0} step={0.05} min={0} disabled={disabled}
+            onCommit={(v) => apply(setClipAudioTransitionOp(clip, v), 'set audio transition')} />
         </Field>
       </Section>
       <Section title="Effect">
@@ -579,6 +585,12 @@ function TrackInspector({
     const op = setTrackOp(track, patch);
     if (op) void onApply([op], 'update track');
   };
+  const applyAudio = (patch: Record<string, unknown>) => {
+    if (!trackId) return;
+    const op = setTrackAudioOp(track, patch);
+    if (op) void onApply([op], 'track audio');
+  };
+  const fade = track.fade ?? { fadeIn: 0, fadeOut: 0 };
   const [styleDraft, setStyleDraft] = useState(JSON.stringify(track.style ?? {}, null, 2));
   useEffect(() => setStyleDraft(JSON.stringify(track.style ?? {}, null, 2)), [track.id, track.style]);
   return (
@@ -598,6 +610,22 @@ function TrackInspector({
           onChange={(v) => apply({ muted: v })} />
         <Check checked={track.solo === true} label="solo" disabled={disabled}
           onChange={(v) => apply({ solo: v })} />
+        {track.kind !== 'caption' && track.kind !== 'text' && track.kind !== 'graphics' && (
+          <>
+            <Field label="volume">
+              <NumberInput value={track.volume ?? 1} step={0.05} min={0} max={1} disabled={disabled}
+                onCommit={(v) => applyAudio({ volume: v })} />
+            </Field>
+            <Field label="fade in (s)">
+              <NumberInput value={fade.fadeIn} step={0.05} min={0} disabled={disabled}
+                onCommit={(v) => applyAudio({ fadeIn: v, fadeOut: fade.fadeOut })} />
+            </Field>
+            <Field label="fade out (s)">
+              <NumberInput value={fade.fadeOut} step={0.05} min={0} disabled={disabled}
+                onCommit={(v) => applyAudio({ fadeIn: fade.fadeIn, fadeOut: v })} />
+            </Field>
+          </>
+        )}
         <Field label="language">
           <TextInput value={track.language ?? ''} disabled={disabled} placeholder="zh-CN / en"
             onCommit={(v) => apply({ language: v })} />
@@ -620,30 +648,53 @@ function TrackInspector({
   );
 }
 
+function MasterAudioInspector({
+  doc,
+  disabled,
+  onApply,
+}: {
+  doc: GoDocument;
+  disabled: boolean;
+  onApply: (ops: Op[], label: string) => Promise<boolean>;
+}) {
+  const fade = doc.masterFade ?? { fadeIn: 0, fadeOut: 0 };
+  const apply = (fadeIn: number, fadeOut: number) => {
+    void onApply([{ op: 'set_master_fade', fadeIn, fadeOut }], 'master fade');
+  };
+  return (
+    <Section title="Master audio">
+      <Field label="fade in (s)">
+        <NumberInput value={fade.fadeIn} step={0.05} min={0} disabled={disabled}
+          onCommit={(v) => apply(v, fade.fadeOut)} />
+      </Field>
+      <Field label="fade out (s)">
+        <NumberInput value={fade.fadeOut} step={0.05} min={0} disabled={disabled}
+          onCommit={(v) => apply(fade.fadeIn, v)} />
+      </Field>
+    </Section>
+  );
+}
+
 export function Inspector({ doc, selected, selection, onApply, disabled }: InspectorProps) {
   const { t } = useI18n();
-  void doc;
   const entity = selected ?? findSelected(doc, selection);
-  if (!entity) {
-    return (
-      <div className="nle-inspector">
+  return (
+    <div className="nle-inspector">
+      {!entity && (
         <div className="nle-insp-empty muted">
           {t('选择时间线上的 clip、overlay 或轨道查看属性；也可以直接在预览画面上点击/拖动 overlay。')}
         </div>
-      </div>
-    );
-  }
-  return (
-    <div className="nle-inspector">
-      {entity.type === 'clip' && (
+      )}
+      {entity?.type === 'clip' && (
         <ClipInspector clip={entity.clip} disabled={disabled === true} onApply={onApply} />
       )}
-      {entity.type === 'overlay' && (
+      {entity?.type === 'overlay' && (
         <OverlayInspector overlay={entity.overlay} disabled={disabled === true} onApply={onApply} />
       )}
-      {entity.type === 'track' && (
+      {entity?.type === 'track' && (
         <TrackInspector track={entity.track} disabled={disabled === true} onApply={onApply} />
       )}
+      <MasterAudioInspector doc={doc} disabled={disabled === true} onApply={onApply} />
     </div>
   );
 }

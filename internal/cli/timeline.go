@@ -192,11 +192,14 @@ func timelineState(e *env, args []string) int {
 		fmt.Fprintln(e.err, "warning:", w)
 	}
 	type clipSummary struct {
-		ID    string  `json:"id"`
-		Src   string  `json:"src"`
-		At    float64 `json:"at"`
-		For   float64 `json:"for"`
-		Track int     `json:"track"`
+		ID              string         `json:"id"`
+		Src             string         `json:"src"`
+		At              float64        `json:"at"`
+		For             float64        `json:"for"`
+		Track           int            `json:"track"`
+		Volume          *float64       `json:"volume,omitempty"`
+		Fade            *timeline.Fade `json:"fade,omitempty"`
+		AudioTransition map[string]any `json:"audioTransition,omitempty"`
 	}
 	type overlaySummary struct {
 		ID    string  `json:"id"`
@@ -207,18 +210,29 @@ func timelineState(e *env, args []string) int {
 		Track int     `json:"track"`
 	}
 	type trackSummary struct {
-		Kind     string `json:"kind"`
-		Clips    int    `json:"clips"`
-		Overlays int    `json:"overlays"`
-		Hidden   bool   `json:"hidden,omitempty"`
+		ID       string         `json:"id,omitempty"`
+		Kind     string         `json:"kind"`
+		Clips    int            `json:"clips"`
+		Overlays int            `json:"overlays"`
+		Hidden   bool           `json:"hidden,omitempty"`
+		Muted    bool           `json:"muted,omitempty"`
+		Solo     bool           `json:"solo,omitempty"`
+		Volume   *float64       `json:"volume,omitempty"`
+		Fade     *timeline.Fade `json:"fade,omitempty"`
 	}
 	tracks := make([]trackSummary, 0, len(doc.Tracks))
 	clipList := make([]clipSummary, 0)
 	overlayList := make([]overlaySummary, 0)
 	for ti, t := range doc.Tracks {
-		tracks = append(tracks, trackSummary{Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden})
+		tracks = append(tracks, trackSummary{
+			ID: t.ID, Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden,
+			Muted: t.Muted, Solo: t.Solo, Volume: t.Volume, Fade: t.Fade,
+		})
 		for _, c := range t.Clips {
-			clipList = append(clipList, clipSummary{ID: c.ID, Src: c.Src, At: c.At, For: c.For, Track: ti})
+			clipList = append(clipList, clipSummary{
+				ID: c.ID, Src: c.Src, At: c.At, For: c.For, Track: ti,
+				Volume: c.Volume, Fade: c.Fade, AudioTransition: c.AudioTransition,
+			})
 		}
 		for _, o := range t.Overlays {
 			overlayList = append(overlayList, overlaySummary{ID: o.ID, Kind: o.Kind, Text: o.Text, At: o.At, For: o.For, Track: ti})
@@ -231,6 +245,7 @@ func timelineState(e *env, args []string) int {
 			"fps":          doc.FPS,
 			"revision":     doc.Revision,
 			"duration":     doc.Duration(),
+			"masterFade":   doc.MasterFade,
 			"clips":        clipList,
 			"overlays":     overlayList,
 			"tracks":       tracks,
@@ -255,7 +270,7 @@ func timelineState(e *env, args []string) int {
 func timelineCapabilities() []string {
 	return []string{
 		"create", "state", "apply", "snapshot", "storyboard", "export",
-		"ops:add_track,remove_track,move_track,set_track,set_track_audio,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,cut_at,ripple_delete,close_gap,remove_gaps,freeze_frame,set_transform,set_opacity,set_crop,set_blend_mode,set_effect,set_keyframes,clear_keyframes,set_mask,clear_mask,set_speed,set_transition,clear_transition,add_overlay,update_overlay,remove_overlay,move_overlay,set_overlay_frame,set_overlay_animation,set_clip_animation,set_audio,set_fade,set_automation,clear_ducking,set_audio_effect,add_subtitles,clear_subtitles,shift_subtitles,replace_subtitle_text,dedupe_subtitles,style_subtitles,add_clip_take,set_clip_take,remove_clip_take,set_generation,add_clip_marker,update_clip_marker,remove_clip_marker,add_marker,rename_marker,remove_marker,rename,set_settings,cut_on_beats,apply_ducking,auto_edit,detach_audio",
+		"ops:add_track,remove_track,move_track,set_track,set_track_audio,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,cut_at,ripple_delete,close_gap,remove_gaps,freeze_frame,set_transform,set_opacity,set_crop,set_blend_mode,set_effect,set_keyframes,clear_keyframes,set_mask,clear_mask,set_speed,set_transition,clear_transition,set_audio_transition,clear_audio_transition,set_master_fade,add_overlay,update_overlay,remove_overlay,move_overlay,set_overlay_frame,set_overlay_animation,set_clip_animation,set_audio,set_fade,set_automation,clear_ducking,set_audio_effect,add_subtitles,clear_subtitles,shift_subtitles,replace_subtitle_text,dedupe_subtitles,style_subtitles,add_clip_take,set_clip_take,remove_clip_take,set_generation,add_clip_marker,update_clip_marker,remove_clip_marker,add_marker,rename_marker,remove_marker,rename,set_settings,cut_on_beats,apply_ducking,auto_edit,detach_audio",
 	}
 }
 

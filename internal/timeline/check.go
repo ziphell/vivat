@@ -3,6 +3,7 @@ package timeline
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"sort"
 	"strings"
@@ -83,6 +84,23 @@ func CheckFile(arg string) *CheckReport {
 		for i := 1; i < len(clips); i++ {
 			if clips[i].At < clips[i-1].At+clips[i-1].For-1e-6 {
 				addIssue("error", "clip-overlap", fmt.Sprintf("track %d (%s): clip %s overlaps %s", ti, track.ID, clips[i].ID, clips[i-1].ID))
+			}
+		}
+		for i, clip := range clips {
+			if clip.AudioTransition == nil {
+				continue
+			}
+			kind, _ := clip.AudioTransition["kind"].(string)
+			if !audioTransitionKinds[kind] {
+				addIssue("error", "audio-transition-kind", fmt.Sprintf("track %d (%s): clip %s has unknown audio transition kind %q", ti, track.ID, clip.ID, kind))
+			}
+			if toFloat(clip.AudioTransition["duration"]) <= 0 {
+				addIssue("error", "audio-transition-duration", fmt.Sprintf("track %d (%s): clip %s audio transition duration must be > 0", ti, track.ID, clip.ID))
+			}
+			if i == 0 || clips[i].At-clips[i-1].At-clips[i-1].For > 1e-3 {
+				addIssue("warning", "audio-transition-no-predecessor", fmt.Sprintf("clip %s has an audio transition but no clip on the same track ending where it starts", clip.ID))
+			} else if toFloat(clip.AudioTransition["duration"]) > 2*math.Min(clips[i-1].For, clip.For)+1e-3 {
+				addIssue("warning", "audio-transition-long", fmt.Sprintf("clip %s audio transition %.2fs is longer than twice the shorter neighbour; the ramp is clamped", clip.ID, toFloat(clip.AudioTransition["duration"])))
 			}
 		}
 		// items on one item track must not overlap

@@ -34092,26 +34092,39 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   }
 
   // ../shared/src/timeline/audio-effects.ts
+  var AUDIO_COMPRESSOR = { threshold: -24, knee: 30, ratio: 4, attack: 0.003, release: 0.25 };
   var NEUTRAL_AUDIO_EFFECT = {
     highpass: 0,
+    lowpass: 0,
     bass: 0,
     mid: 0,
     treble: 0,
     compress: false,
+    threshold: AUDIO_COMPRESSOR.threshold,
+    ratio: AUDIO_COMPRESSOR.ratio,
+    attack: AUDIO_COMPRESSOR.attack,
+    release: AUDIO_COMPRESSOR.release,
     normalize: false,
     denoise: false
   };
   var AUDIO_BANDS = { low: 180, mid: 1200, high: 6000, midQ: 1 };
   var clamp4 = (value, min, max) => Math.min(max, Math.max(min, value));
+  var COMPRESSOR_KEYS = ["threshold", "ratio", "attack", "release"];
   function resolveAudioEffect(effect) {
     if (!effect)
       return NEUTRAL_AUDIO_EFFECT;
+    const hasCompressorParam = COMPRESSOR_KEYS.some((key) => effect[key] !== undefined);
     return {
       highpass: effect.highpass ? clamp4(effect.highpass, 20, 500) : 0,
+      lowpass: effect.lowpass ? clamp4(effect.lowpass, 500, 20000) : 0,
       bass: clamp4(effect.bass ?? 0, -12, 12),
       mid: clamp4(effect.mid ?? 0, -12, 12),
       treble: clamp4(effect.treble ?? 0, -12, 12),
-      compress: effect.compress === true,
+      compress: effect.compress === true || (effect.compress !== false && hasCompressorParam),
+      threshold: clamp4(effect.threshold ?? AUDIO_COMPRESSOR.threshold, -60, 0),
+      ratio: clamp4(effect.ratio ?? AUDIO_COMPRESSOR.ratio, 1, 20),
+      attack: clamp4(effect.attack ?? AUDIO_COMPRESSOR.attack, 0, 1),
+      release: clamp4(effect.release ?? AUDIO_COMPRESSOR.release, 0, 2),
       normalize: effect.normalize === true,
       denoise: effect.denoise === true
     };
@@ -35120,14 +35133,15 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       const opacity = Math.min(1, Math.max(0, Number.isFinite(mask.opacity) ? mask.opacity : 1));
       if (opacity <= 0)
         continue;
-      if (first && mask.inverted) {
+      const combine = mask.combine ?? (mask.inverted ? "subtract" : "add");
+      if (first && combine !== "add") {
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
         ctx.fillRect(0, 0, width, height);
       }
       first = false;
       ctx.globalAlpha = opacity;
-      ctx.globalCompositeOperation = mask.inverted ? "destination-out" : "source-over";
+      ctx.globalCompositeOperation = combine === "subtract" ? "destination-out" : combine === "intersect" ? "destination-in" : "source-over";
       ctx.filter = mask.feather > 0 ? `blur(${mask.feather}px)` : "none";
       traceMaskShape(ctx, mask, width, height);
       ctx.fill();
@@ -35903,7 +35917,6 @@ self.onmessage = async function (event) {
   }
 
   // ../shared/src/timeline/audio-effects-web.ts
-  var COMPRESSOR_ON = { threshold: -24, knee: 30, ratio: 4, attack: 0.003, release: 0.25 };
   var COMPRESSOR_OFF = { threshold: 0, knee: 0, ratio: 1, attack: 0.003, release: 0.25 };
   function createAudioEffectChain(context, effect) {
     const highpass = context.createBiquadFilter();
@@ -35919,23 +35932,36 @@ self.onmessage = async function (event) {
     const high = context.createBiquadFilter();
     high.type = "highshelf";
     high.frequency.value = AUDIO_BANDS.high;
+    const lowpass = context.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.Q.value = 0.707;
     const compressor = context.createDynamicsCompressor();
     highpass.connect(low);
     low.connect(mid);
     mid.connect(high);
-    high.connect(compressor);
+    high.connect(lowpass);
+    lowpass.connect(compressor);
     const update = (next) => {
       const value = resolveAudioEffect(next);
-      highpass.frequency.value = value.highpass > 0 ? value.highpass : 20;
+      const nyquist = context.sampleRate > 0 ? context.sampleRate / 2 : 20000;
+      highpass.frequency.value = value.highpass > 0 ? Math.min(value.highpass, nyquist) : 20;
       low.gain.value = value.bass;
       mid.gain.value = value.mid;
       high.gain.value = value.treble;
-      const settings = value.compress ? COMPRESSOR_ON : COMPRESSOR_OFF;
-      compressor.threshold.value = settings.threshold;
-      compressor.knee.value = settings.knee;
-      compressor.ratio.value = settings.ratio;
-      compressor.attack.value = settings.attack;
-      compressor.release.value = settings.release;
+      lowpass.frequency.value = value.lowpass > 0 ? Math.min(value.lowpass, nyquist) : Math.min(20000, nyquist);
+      if (value.compress) {
+        compressor.threshold.value = value.threshold;
+        compressor.knee.value = AUDIO_COMPRESSOR.knee;
+        compressor.ratio.value = value.ratio;
+        compressor.attack.value = value.attack;
+        compressor.release.value = value.release;
+      } else {
+        compressor.threshold.value = COMPRESSOR_OFF.threshold;
+        compressor.knee.value = COMPRESSOR_OFF.knee;
+        compressor.ratio.value = COMPRESSOR_OFF.ratio;
+        compressor.attack.value = COMPRESSOR_OFF.attack;
+        compressor.release.value = COMPRESSOR_OFF.release;
+      }
     };
     update(effect);
     return { input: highpass, output: compressor, update };

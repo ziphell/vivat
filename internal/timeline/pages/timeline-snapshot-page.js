@@ -25038,14 +25038,15 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       const opacity = Math.min(1, Math.max(0, Number.isFinite(mask.opacity) ? mask.opacity : 1));
       if (opacity <= 0)
         continue;
-      if (first && mask.inverted) {
+      const combine = mask.combine ?? (mask.inverted ? "subtract" : "add");
+      if (first && combine !== "add") {
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
         ctx.fillRect(0, 0, width, height);
       }
       first = false;
       ctx.globalAlpha = opacity;
-      ctx.globalCompositeOperation = mask.inverted ? "destination-out" : "source-over";
+      ctx.globalCompositeOperation = combine === "subtract" ? "destination-out" : combine === "intersect" ? "destination-in" : "source-over";
       ctx.filter = mask.feather > 0 ? `blur(${mask.feather}px)` : "none";
       traceMaskShape(ctx, mask, width, height);
       ctx.fill();

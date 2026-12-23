@@ -359,6 +359,21 @@ func ValidateManifest(manifest Manifest) error {
 		if len(provider.Capabilities) == 0 || len(provider.Scopes) == 0 {
 			return fmt.Errorf("provider contribution %q requires capabilities and scopes", provider.ID)
 		}
+		for _, role := range provider.Roles {
+			if !validRoleToken(role) {
+				return fmt.Errorf("provider %q has invalid role %q (use lowercase tokens like cutout, smart-crop)", provider.ID, role)
+			}
+		}
+		for model, roles := range provider.ModelRoles {
+			if strings.TrimSpace(model) == "" {
+				return fmt.Errorf("provider %q modelRoles has an empty model id", provider.ID)
+			}
+			for _, role := range roles {
+				if !validRoleToken(role) {
+					return fmt.Errorf("provider %q model %q has invalid role %q", provider.ID, model, role)
+				}
+			}
+		}
 		switch provider.Kind {
 		case "", ProviderKindGeneration:
 		case ProviderKindProcessing:
@@ -566,6 +581,8 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.MediaTransports = provider.MediaTransports
 	manifest.Metadata.ReferenceInputs = provider.ReferenceInputs
 	manifest.Metadata.AudioOperations = provider.AudioOperations
+	manifest.Metadata.Roles = provider.Roles
+	manifest.Metadata.ModelRoles = provider.ModelRoles
 	manifest.Metadata.Modes = provider.Modes
 	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
@@ -749,6 +766,24 @@ func validManifestIdentifier(value string) bool {
 	for index, char := range value {
 		if (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-' || char == '_' || char == '.' {
 			if index == 0 && (char == '-' || char == '_' || char == '.') {
+				return false
+			}
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// validRoleToken restricts provider capability roles to lowercase kebab tokens
+// (e.g. cutout, cutout-mask, smart-crop, video-matte).
+func validRoleToken(value string) bool {
+	if value == "" || len(value) > 40 {
+		return false
+	}
+	for index, char := range value {
+		if (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char == '-' {
+			if index == 0 && char == '-' {
 				return false
 			}
 			continue

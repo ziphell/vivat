@@ -737,7 +737,7 @@ func opSetMask(doc *Document, op Op) error {
 		}
 	}
 	if !found {
-		mask = Mask{ClipID: clipID, Shape: "rectangle", W: 0.5, H: 0.5, Opacity: 1}
+		mask = Mask{ClipID: clipID, Shape: "rectangle", W: 0.5, H: 0.5, Combine: "add", Opacity: 1}
 		mask.X = (1 - mask.W) / 2
 		mask.Y = (1 - mask.H) / 2
 		mask.ID = fmt.Sprintf("mask-%d", len(doc.Masks)+1)
@@ -794,8 +794,20 @@ func opSetMask(doc *Document, op Op) error {
 	if v, ok := opFloat(op, "expansion"); ok {
 		mask.Expansion = clampF(v, -200, 200)
 	}
-	if v, ok := opBool(op, "inverted"); ok {
+	if s, ok := opString(op, "combine"); ok {
+		combine := strings.ToLower(strings.TrimSpace(s))
+		if combine != "add" && combine != "subtract" && combine != "intersect" {
+			return fmt.Errorf("set_mask.combine must be add, subtract or intersect, got %q", s)
+		}
+		mask.Combine = combine
+		mask.Inverted = combine == "subtract"
+	} else if v, ok := opBool(op, "inverted"); ok {
 		mask.Inverted = v
+		if v {
+			mask.Combine = "subtract"
+		} else {
+			mask.Combine = "add"
+		}
 	}
 	if v, ok := opFloat(op, "opacity"); ok {
 		mask.Opacity = clampF(v, 0, 1)
@@ -1027,19 +1039,27 @@ func opSetAudioEffect(doc *Document, op Op) error {
 		merged[k] = v
 	}
 	changed := false
-	if v, ok := opFloat(op, "highpass"); ok {
-		if v < 20 || v > 500 {
-			return errors.New("set_audio_effect.highpass must be within 20..500")
-		}
-		merged["highpass"] = v
-		changed = true
+	ranges := []struct {
+		key string
+		min float64
+		max float64
+	}{
+		{"highpass", 20, 500},
+		{"lowpass", 500, 20000},
+		{"bass", -12, 12},
+		{"mid", -12, 12},
+		{"treble", -12, 12},
+		{"threshold", -60, 0},
+		{"ratio", 1, 20},
+		{"attack", 0, 1},
+		{"release", 0, 2},
 	}
-	for _, key := range []string{"bass", "mid", "treble"} {
-		if v, ok := opFloat(op, key); ok {
-			if v < -12 || v > 12 {
-				return fmt.Errorf("set_audio_effect.%s must be within -12..12", key)
+	for _, item := range ranges {
+		if v, ok := opFloat(op, item.key); ok {
+			if v < item.min || v > item.max {
+				return fmt.Errorf("set_audio_effect.%s must be within %v..%v", item.key, item.min, item.max)
 			}
-			merged[key] = v
+			merged[item.key] = v
 			changed = true
 		}
 	}
@@ -1050,18 +1070,36 @@ func opSetAudioEffect(doc *Document, op Op) error {
 		}
 	}
 	if !changed {
-		return errors.New("set_audio_effect needs highpass, bass, mid, treble, compress, normalize or denoise")
+		return errors.New("set_audio_effect needs highpass, lowpass, bass, mid, treble, compress, threshold, ratio, attack, release, normalize or denoise")
 	}
 	next := map[string]any{}
 	if v, ok := toNumber(merged["highpass"]); ok && v != 0 {
 		next["highpass"] = clampF(v, 20, 500)
+	}
+	if v, ok := toNumber(merged["lowpass"]); ok && v != 0 {
+		next["lowpass"] = clampF(v, 500, 20000)
 	}
 	for _, key := range []string{"bass", "mid", "treble"} {
 		if v, ok := toNumber(merged[key]); ok && v != 0 {
 			next[key] = clampF(v, -12, 12)
 		}
 	}
-	for _, key := range []string{"compress", "normalize", "denoise"} {
+	compressorDefaults := map[string]float64{"threshold": -24, "ratio": 4, "attack": 0.003, "release": 0.25}
+	hasCompressorParams := false
+	for _, key := range []string{"threshold", "ratio", "attack", "release"} {
+		if v, ok := toNumber(merged[key]); ok && v != compressorDefaults[key] {
+			next[key] = v
+			hasCompressorParams = true
+		}
+	}
+	if b, ok := merged["compress"].(bool); ok {
+		if b {
+			next["compress"] = true
+		} else if hasCompressorParams {
+			next["compress"] = false
+		}
+	}
+	for _, key := range []string{"normalize", "denoise"} {
 		if b, ok := merged[key].(bool); ok && b {
 			next[key] = true
 		}

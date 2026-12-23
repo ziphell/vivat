@@ -200,6 +200,12 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
 	providerID, modelID, err := surface.ResolveTarget(cfg, capability, argString(args, "provider"), argString(args, "model"))
+	if role := strings.TrimSpace(argString(args, "role")); role != "" {
+		if strings.TrimSpace(argString(args, "provider")) != "" || strings.TrimSpace(argString(args, "model")) != "" {
+			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "role cannot be combined with provider/model"}), true
+		}
+		providerID, modelID, err = surface.ResolveRole(cfg, capability, role)
+	}
 	if err != nil {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": err.Error()}), true
 	}
@@ -769,7 +775,7 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 		}
 	}
 	entries := modelview.Describe(cfg, modelview.Options{
-		Allow: allowPatterns, Capability: argString(args, "capability"), Model: argString(args, "model"),
+		Allow: allowPatterns, Capability: argString(args, "capability"), Model: argString(args, "model"), Role: argString(args, "role"),
 	})
 	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries}), false
 }

@@ -595,6 +595,213 @@ func clipAnimationKeyframes(clip Clip, preset string, inDurationOpt, outDuration
 	return nil
 }
 
+func easeKeyframeFraction(easing string, progress float64) float64 {
+	at := math.Min(1, math.Max(0, progress))
+	switch easing {
+	case "ease-in":
+		return at * at
+	case "ease-out":
+		return 1 - (1-at)*(1-at)
+	case "ease-in-out":
+		if at < 0.5 {
+			return 2 * at * at
+		}
+		return 1 - math.Pow(-2*at+2, 2)/2
+	default:
+		return at
+	}
+}
+
+func frameTransformOf(frame map[string]any) map[string]any {
+	tr := map[string]any{"x": 0.0, "y": 0.0, "scale": 1.0, "rotation": 0.0, "radius": 0.0}
+	if raw, ok := frame["transform"].(map[string]any); ok {
+		for _, key := range []string{"x", "y", "scale", "rotation", "radius"} {
+			if v, ok := raw[key]; ok {
+				tr[key] = toFloat(v)
+			}
+		}
+		if flip, ok := raw["flipX"].(bool); ok && flip {
+			tr["flipX"] = true
+		}
+		return tr
+	}
+	for _, key := range []string{"x", "y", "scale", "rotation", "radius"} {
+		if v, ok := frame[key]; ok {
+			tr[key] = toFloat(v)
+		}
+	}
+	if flip, ok := frame["flipX"].(bool); ok && flip {
+		tr["flipX"] = true
+	}
+	return tr
+}
+
+func frameOpacityOf(frame map[string]any) (float64, bool) {
+	v, ok := frame["opacity"]
+	if !ok || v == nil {
+		return 0, false
+	}
+	if _, ok := toNumber(v); !ok {
+		return 0, false
+	}
+	return clampF(toFloat(v), 0, 1), true
+}
+
+// clipVisualAtGo is the placement a clip shows at a clip-local moment: its
+// static transform/opacity, or the keyframes interpolated and held at the ends.
+func clipVisualAtGo(clip Clip, local float64) (map[string]any, float64, bool) {
+	frames := clip.Keyframes
+	if len(frames) == 0 {
+		tr := clipBaseTransform(clip)
+		if clip.Opacity != nil {
+			return tr, clampF(*clip.Opacity, 0, 1), true
+		}
+		return tr, 1, false
+	}
+	at := math.Min(math.Max(0, local), math.Max(0, clip.For))
+	first := frames[0]
+	last := frames[len(frames)-1]
+	if at <= toFloat(first["time"]) {
+		op, has := frameOpacityOf(first)
+		return frameTransformOf(first), op, has
+	}
+	if at >= toFloat(last["time"]) {
+		op, has := frameOpacityOf(last)
+		return frameTransformOf(last), op, has
+	}
+	before, after := first, last
+	for i := 1; i < len(frames); i++ {
+		if toFloat(frames[i]["time"]) >= at {
+			before = frames[i-1]
+			after = frames[i]
+			break
+		}
+	}
+	from := toFloat(before["time"])
+	to := toFloat(after["time"])
+	span := to - from
+	progress := 0.0
+	if span > 0 {
+		progress = (at - from) / span
+	}
+	easing, _ := after["easing"].(string)
+	progress = easeKeyframeFraction(easing, progress)
+	bt, at2 := frameTransformOf(before), frameTransformOf(after)
+	mix := func(key string) float64 {
+		return toFloat(bt[key]) + (toFloat(at2[key])-toFloat(bt[key]))*progress
+	}
+	transform := map[string]any{
+		"x": mix("x"), "y": mix("y"), "scale": mix("scale"), "rotation": mix("rotation"), "radius": mix("radius"),
+	}
+	var flipX bool
+	if progress < 0.5 {
+		flipX, _ = bt["flipX"].(bool)
+	} else {
+		flipX, _ = at2["flipX"].(bool)
+	}
+	if flipX {
+		transform["flipX"] = true
+	}
+	beforeOp, beforeHas := frameOpacityOf(before)
+	afterOp, afterHas := frameOpacityOf(after)
+	if !beforeHas && !afterHas {
+		return transform, 1, false
+	}
+	if !beforeHas {
+		beforeOp = 1
+	}
+	if !afterHas {
+		afterOp = 1
+	}
+	return transform, beforeOp + (afterOp-beforeOp)*progress, true
+}
+
+// layerAnimationFrames composes a preset onto an existing keyframed performance:
+// every existing moment survives, and the preset's own channels (opacity for
+// fades, position/scale for slides and zooms) add/multiply onto what is there.
+func layerAnimationFrames(clip Clip, preset string, inDur, outDur, distance *float64, easing string) []map[string]any {
+	existing := clip.Keyframes
+	baseline := Clip{For: clip.For}
+	presetFrames := clipAnimationKeyframes(baseline, preset, inDur, outDur, distance, easing)
+	if len(presetFrames) == 0 {
+		return existing
+	}
+	keyOf := func(t float64) float64 { return math.Round(t*1e6) / 1e6 }
+	existingByTime := map[float64]map[string]any{}
+	for _, entry := range existing {
+		existingByTime[keyOf(toFloat(entry["time"]))] = entry
+	}
+	presetByTime := map[float64]map[string]any{}
+	for _, entry := range presetFrames {
+		presetByTime[keyOf(toFloat(entry["time"]))] = entry
+	}
+	timesSet := map[float64]bool{}
+	for _, entry := range existing {
+		timesSet[keyOf(toFloat(entry["time"]))] = true
+	}
+	for _, entry := range presetFrames {
+		timesSet[keyOf(toFloat(entry["time"]))] = true
+	}
+	times := make([]float64, 0, len(timesSet))
+	for key := range timesSet {
+		times = append(times, key)
+	}
+	sort.Float64s(times)
+	existingClip := clip
+	presetClip := baseline
+	presetClip.Keyframes = presetFrames
+	animatesOpacity := false
+	for _, entry := range presetFrames {
+		if _, ok := entry["opacity"]; ok {
+			animatesOpacity = true
+			break
+		}
+	}
+	merged := make([]map[string]any, 0, len(times))
+	for _, time := range times {
+		key := keyOf(time)
+		baseTr, baseOp, baseHasOp := clipVisualAtGo(existingClip, time)
+		envTr, envOp, envHasOp := clipVisualAtGo(presetClip, time)
+		factor := 1.0
+		if envHasOp {
+			factor = envOp
+		}
+		transform := map[string]any{
+			"x":        toFloat(baseTr["x"]) + toFloat(envTr["x"]),
+			"y":        toFloat(baseTr["y"]) + toFloat(envTr["y"]),
+			"scale":    toFloat(baseTr["scale"]) * toFloat(envTr["scale"]),
+			"rotation": toFloat(baseTr["rotation"]) + toFloat(envTr["rotation"]),
+			"radius":   toFloat(baseTr["radius"]) + toFloat(envTr["radius"]),
+		}
+		if flip, _ := baseTr["flipX"].(bool); flip {
+			transform["flipX"] = true
+		}
+		var opacity *float64
+		if animatesOpacity || baseHasOp || factor != 1 {
+			baseValue := 1.0
+			if baseHasOp {
+				baseValue = baseOp
+			}
+			opacity = fptr(baseValue * factor)
+		}
+		easingName := ""
+		if frame, ok := existingByTime[key]; ok {
+			if e, ok := frame["easing"].(string); ok {
+				easingName = e
+			}
+		}
+		if easingName == "" {
+			if frame, ok := presetByTime[key]; ok {
+				if e, ok := frame["easing"].(string); ok {
+					easingName = e
+				}
+			}
+		}
+		merged = append(merged, animFrame(time, transform, opacity, easingName))
+	}
+	return tidyFrames(merged)
+}
+
 func opSetClipAnimation(doc *Document, op Op) error {
 	id := opID(op)
 	ti, ci, err := findClip(doc, id)
@@ -635,7 +842,14 @@ func opSetClipAnimation(doc *Document, op Op) error {
 		}
 		easing = e
 	}
-	frames := clipAnimationKeyframes(doc.Tracks[ti].Clips[ci], preset, inDur, outDur, distance, easing)
+	replaceExisting, _ := opBool(op, "replaceExisting")
+	clip := doc.Tracks[ti].Clips[ci]
+	var frames []map[string]any
+	if len(clip.Keyframes) > 0 && !replaceExisting {
+		frames = layerAnimationFrames(clip, preset, inDur, outDur, distance, easing)
+	} else {
+		frames = clipAnimationKeyframes(clip, preset, inDur, outDur, distance, easing)
+	}
 	if len(frames) == 0 {
 		return nil
 	}

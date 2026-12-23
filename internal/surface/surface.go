@@ -571,6 +571,43 @@ func ResolveTargetFor(cfg *config.Config, name string, capability protocol.Capab
 	return providerID, modelID, nil
 }
 
+// ResolveRole resolves provider + model by manifest capability role under the
+// bound surface (narrowed config + model allowlist). With no bound surface it
+// is gen.ResolveRole.
+func ResolveRole(cfg *config.Config, capability protocol.Capability, role string) (providerID, modelID string, err error) {
+	return ResolveRoleFor(cfg, Active(), capability, role)
+}
+
+// ResolveRoleFor is ResolveRole for an explicit surface name ("" = unbound).
+func ResolveRoleFor(cfg *config.Config, name string, capability protocol.Capability, role string) (providerID, modelID string, err error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return gen.ResolveRole(cfg, capability, role)
+	}
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	s, ok := cfg.Surfaces[name]
+	if !ok {
+		return "", "", fmt.Errorf("unknown surface %q (see `vivat surface list`)", name)
+	}
+	narrowed, err := NarrowConfig(cfg, name)
+	if err != nil {
+		return "", "", err
+	}
+	providerID, modelID, err = gen.ResolveRole(narrowed, capability, role)
+	if err != nil {
+		if rawProvider, rawModel, rawErr := gen.ResolveRole(cfg, capability, role); rawErr == nil {
+			return "", "", fmt.Errorf("role %q resolves to %s/%s but is not allowed by surface %q (allowed: %s)", role, rawProvider, rawModel, name, allowedModelsText(s))
+		}
+		return "", "", err
+	}
+	if !AllowModel(s.Models.Allow, providerID, modelID) {
+		return "", "", fmt.Errorf("model %q is not allowed by surface %q (allowed: %s)", modelID, name, allowedModelsText(s))
+	}
+	return providerID, modelID, nil
+}
+
 // FromArgs extracts --surface <name> / --surface=<name> from anywhere in args
 // and returns the remaining arguments. Arguments after "--" are left untouched.
 // The last occurrence wins.

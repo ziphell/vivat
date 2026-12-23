@@ -242,6 +242,12 @@ type Metadata struct {
 	// declared by the manifest and surfaced by protocol inspection.
 	ReferenceInputs []string `json:"referenceInputs,omitempty"`
 	AudioOperations []string `json:"audioOperations,omitempty"`
+	// Roles lists capability roles this provider's models offer (e.g. cutout,
+	// cutout-mask, entity-segment, layer-decomposition, erase, smart-crop,
+	// expand, video-matte, video-enhance). ModelRoles overrides Roles per model.
+	// Host-side routing metadata; surfaced by models list / protocol show.
+	Roles      []string            `json:"roles,omitempty"`
+	ModelRoles map[string][]string `json:"modelRoles,omitempty"`
 	// Modes declares the provider's named task modes (e.g. t2a/ta2a/video_ref)
 	// used by pricing tier matching; resolved from the request by ResolveMode.
 	Modes []ManifestMode `json:"-"`
@@ -446,6 +452,11 @@ type ManifestProvider struct {
 	// ReferenceInputs lists the reference media kinds the protocol can actually
 	// send (image / video / audio). Host-side capability metadata only.
 	ReferenceInputs []string `json:"referenceInputs,omitempty"`
+	// Roles / ModelRoles declare capability roles for routing (`gen --role`,
+	// `models list --role`). A model whose id appears in ModelRoles uses that
+	// list instead of Roles.
+	Roles      []string            `json:"roles,omitempty"`
+	ModelRoles map[string][]string `json:"modelRoles,omitempty"`
 	// AudioOperations lists audio-specific operations the protocol supports
 	// (separate / dubbing / reference_video). Host-side capability metadata only.
 	AudioOperations  []string               `json:"audioOperations,omitempty"`

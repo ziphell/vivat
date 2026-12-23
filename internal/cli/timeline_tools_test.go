@@ -68,12 +68,12 @@ func TestTimelineToolsCLI(t *testing.T) {
 	if code := run([]string{"timeline", "vocabulary", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("vocabulary: %d %s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), `"vivat.cli-timeline-vocabulary@1"`) || !strings.Contains(out.String(), "set_mask") || !strings.Contains(out.String(), "add_subtitles") {
+	if !strings.Contains(out.String(), `"vivat.cli-timeline-vocabulary@1"`) || !strings.Contains(out.String(), "set_mask") || !strings.Contains(out.String(), "add_subtitles") || !strings.Contains(out.String(), `"commandCatalog"`) {
 		t.Fatalf("vocabulary = %s", out.String())
 	}
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"timeline", "vocabulary"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), "ops:") {
+	if code := run([]string{"timeline", "vocabulary"}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), "ops:") || !strings.Contains(out.String(), "commandCatalog:") {
 		t.Fatalf("vocabulary text: %d %s", code, out.String())
 	}
 

@@ -359,6 +359,14 @@ export interface EditMarker {
 /** The three shapes a mask can take in this version. */
 export type MaskShape = 'rectangle' | 'ellipse' | 'polygon'
 
+/** How a mask joins the ones before it: add, cut away, or clip to the overlap. */
+export type MaskCombine = 'add' | 'subtract' | 'intersect'
+
+export const MASK_COMBINES: readonly MaskCombine[] = ['add', 'subtract', 'intersect']
+
+export const isMaskCombine = (value: unknown): value is MaskCombine =>
+  value === 'add' || value === 'subtract' || value === 'intersect'
+
 /** A polygon vertex, normalized inside the mask's own bounds. */
 export interface MaskPoint {
   x: number
@@ -387,8 +395,9 @@ export interface MaskKeyframe {
  *
  * Coordinates are **fractions of the composition**, not of the clip: the mask stays where it was
  * drawn while the clip moves, scales or is keyframed underneath it. Several masks on one clip are
- * combined in order — a normal mask adds, an inverted one subtracts — which is enough for a
- * spotlight, a circular portrait or a split-screen cut-out.
+ * combined in order — `add` paints the shape, `subtract` cuts it away, `intersect` clips to the
+ * overlap — which covers a spotlight, a circular portrait, a split-screen cut-out and a shape
+ * narrowed by a second silhouette.
  */
 export interface EditMask {
   id: string
@@ -406,6 +415,9 @@ export interface EditMask {
   feather: number
   /** Grow (+) or shrink (-) the shape, in composition pixels. */
   expansion: number
+  /** How this mask combines with the ones before it; omitted in raw files means add. */
+  combine?: MaskCombine
+  /** Legacy flag kept in sync with `combine`: true exactly when `combine` is subtract. */
   inverted: boolean
   /** 0..1 alpha multiplier; lower values make the reveal partial. */
   opacity: number
@@ -886,6 +898,11 @@ function normalizeMask(
   const rawX = Number(raw.x)
   const rawY = Number(raw.y)
   const keyframes = readMaskKeyframes(raw.keyframes, duration)
+  const combine: MaskCombine = isMaskCombine(raw.combine)
+    ? raw.combine
+    : raw.inverted === true
+      ? 'subtract'
+      : 'add'
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `mask-${index + 1}`,
     clipId,
@@ -897,7 +914,8 @@ function normalizeMask(
     ...(points ? { points } : {}),
     feather: clampUnit(Number(raw.feather) || 0, 0, 200),
     expansion: Math.min(200, Math.max(-200, Number(raw.expansion) || 0)),
-    inverted: raw.inverted === true,
+    combine,
+    inverted: combine === 'subtract',
     opacity: clampUnit(Number(raw.opacity ?? 1)),
     ...(keyframes ? { keyframes } : {}),
   }
@@ -975,11 +993,21 @@ export const setMask = (
   const clip = findClip(doc, input.clipId)
   if (!clip) return doc
   const existing = masksForClip(doc, input.clipId)[0]
-  const mask = normalizeMask(
-    { ...(existing ?? {}), ...input, id: existing?.id ?? id('mask') } as Record<string, unknown>,
-    masksOf(doc).length,
-    clip.duration,
-  )
+  const merged: Record<string, unknown> = {
+    ...(existing ?? {}),
+    ...input,
+    id: existing?.id ?? id('mask'),
+  }
+  // `combine` and the legacy `inverted` flag are two spellings of one choice; whichever the caller
+  // wrote in this call wins, even when the other came from the existing mask.
+  if (isMaskCombine(input.combine)) {
+    merged.combine = input.combine
+    merged.inverted = input.combine === 'subtract'
+  } else if (typeof input.inverted === 'boolean') {
+    merged.combine = input.inverted ? 'subtract' : 'add'
+    merged.inverted = input.inverted
+  }
+  const mask = normalizeMask(merged, masksOf(doc).length, clip.duration)
   if (!mask) return doc
   return {
     ...doc,
@@ -1760,7 +1788,10 @@ export function trackSoundSpan(track: EditTrack): { start: number; end: number }
   return end > start ? { start, end } : null
 }
 
-/** Track-level gain at a timeline moment: track volume × fade envelope over the track's own span. */
+/**
+ * Track-level gain at a timeline moment: the track volume times its fade envelope over the track's
+ * own span (first clip start to last clip end). Preview and export both call this.
+ */
 export function trackGainAt(
   track: EditTrack,
   span: { start: number; end: number } | null,
@@ -1780,7 +1811,14 @@ export function trackGainAt(
   return base * Math.min(inValue, outValue)
 }
 
-/** The crossfade half-lengths affecting a clip (incoming head ramp, outgoing tail ramp). */
+/**
+ * The sound-crossfade factor at a moment **inside** a clip, 0..1.
+ *
+ * A crossfade belongs to the incoming clip and is centred on the cut: the outgoing clip's tail
+ * ramps down over the last half and the incoming clip's head ramps up over the first half. The
+ * stored length is clamped to what both neighbours can hold, so a long fade never leaves a clip at
+ * partial gain when it ends.
+ */
 export function audioTransitionHalves(
   track: EditTrack,
   clip: EditClip,
@@ -1831,11 +1869,16 @@ export function masterFadeGainAt(settings: EditSettings, time: number, duration:
   const fadeOut = Math.max(0, settings.masterFade?.fadeOut ?? 0)
   if (fadeIn === 0 && fadeOut === 0) return 1
   const inValue = fadeIn > 0 ? Math.min(1, Math.max(0, time / fadeIn)) : 1
-  const outValue = fadeOut > 0 ? Math.min(1, Math.max(0, (duration - time) / fadeOut)) : 1
+  const outValue =
+    fadeOut > 0 ? Math.min(1, Math.max(0, (duration - time) / fadeOut)) : 1
   return Math.min(inValue, outValue)
 }
 
-/** Everything that scales one clip's sound at a timeline moment. */
+/**
+ * Everything that scales one clip's sound at a timeline moment: clip volume, fades and automation,
+ * its audio crossfades, the track's volume and fades, then the whole-cut fade. The one formula the
+ * panel preview, the browser preview and the exporter share.
+ */
 export function clipSoundGainAt(
   doc: EditDocument,
   track: EditTrack,
@@ -2522,7 +2565,10 @@ export function transitionAt(doc: EditDocument, time: number): TransitionFrame |
   return null
 }
 
-/** Mute, solo, volume and fades on one track. The picture is untouched. */
+/**
+ * Sound decisions about one track: mute, solo, its own level and its edge fades. The picture is
+ * untouched. A zero fade is stored as no fade, so the printed source stays minimal.
+ */
 export const setTrackAudio = (
   doc: EditDocument,
   trackId: string,

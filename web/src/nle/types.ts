@@ -134,6 +134,7 @@ export interface GoMask {
   points?: GoMaskPoint[];
   feather?: number;
   expansion?: number;
+  combine?: string;
   inverted?: boolean;
   opacity: number;
   keyframes?: Record<string, any>[];

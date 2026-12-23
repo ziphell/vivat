@@ -1,0 +1,2030 @@
+[
+  {
+    "op": "add_track",
+    "area": "tracks",
+    "summary": "Add a lane; overlay kinds get their own track.",
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "enum": [
+          "video",
+          "audio",
+          "caption",
+          "text",
+          "graphics"
+        ],
+        "description": "track kind"
+      },
+      "index": {
+        "type": "number",
+        "description": "insertion index",
+        "min": 0
+      },
+      "language": {
+        "type": "string",
+        "required": false,
+        "description": "caption track language tag"
+      },
+      "style": {
+        "type": "object",
+        "description": "default text style for items on this track"
+      },
+      "volume": {
+        "type": "number",
+        "description": "audio/video track level",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "fadeIn": {
+        "type": "seconds",
+        "description": "track fade-in length",
+        "min": 0
+      },
+      "fadeOut": {
+        "type": "seconds",
+        "description": "track fade-out length",
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "add_track",
+      "kind": "caption"
+    }
+  },
+  {
+    "op": "add_clip",
+    "area": "timeline",
+    "summary": "Place a clip on a video or audio track.",
+    "fields": {
+      "src": {
+        "type": "string",
+        "required": true,
+        "description": "bundle- or absolute media path"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "target track id"
+      },
+      "start": {
+        "type": "time",
+        "description": "timeline start",
+        "default": 0
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "clip length; probed from the file when omitted",
+        "min": 0
+      },
+      "in": {
+        "type": "seconds",
+        "description": "source offset",
+        "min": 0,
+        "default": 0
+      },
+      "volume": {
+        "type": "number",
+        "description": "clip level",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "muted": {
+        "type": "boolean",
+        "description": "mute this clip"
+      },
+      "fadeIn": {
+        "type": "seconds",
+        "description": "audio fade in",
+        "min": 0
+      },
+      "fadeOut": {
+        "type": "seconds",
+        "description": "audio fade out",
+        "min": 0
+      },
+      "transition": {
+        "type": "object",
+        "description": "picture transition {kind, duration}"
+      },
+      "audioTransition": {
+        "type": "object",
+        "description": "sound transition {kind, duration}"
+      }
+    },
+    "example": {
+      "op": "add_clip",
+      "src": "assets/a.mp4",
+      "duration": 4.2,
+      "start": 0,
+      "trackId": "video-1"
+    }
+  },
+  {
+    "op": "auto_edit",
+    "area": "timeline",
+    "summary": "Fill a track from beat-driven sources.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "target track id"
+      },
+      "mode": {
+        "type": "enum",
+        "enum": [
+          "beats",
+          "downbeats"
+        ],
+        "description": "cut grid"
+      },
+      "sources": {
+        "type": "array",
+        "description": "source paths or {src, duration}"
+      },
+      "beats": {
+        "type": "array",
+        "description": "beat points [{time, strength}]"
+      },
+      "downbeats": {
+        "type": "array",
+        "description": "downbeat times"
+      },
+      "minClipDuration": {
+        "type": "seconds",
+        "description": "shortest allowed cut",
+        "min": 0
+      },
+      "maxClipDuration": {
+        "type": "seconds",
+        "description": "longest allowed cut",
+        "min": 0
+      },
+      "beatsPerCut": {
+        "type": "number",
+        "description": "beats per cut",
+        "min": 1
+      },
+      "inPoint": {
+        "type": "enum",
+        "enum": [
+          "walk",
+          "hold"
+        ],
+        "description": "source in-point strategy"
+      }
+    },
+    "example": {
+      "op": "auto_edit",
+      "trackId": "video-1",
+      "mode": "downbeats",
+      "sources": [
+        {
+          "src": "assets/a.mp4",
+          "duration": 8
+        }
+      ],
+      "downbeats": [
+        0,
+        2,
+        4,
+        6
+      ]
+    }
+  },
+  {
+    "op": "move_clip",
+    "area": "timeline",
+    "summary": "Move a clip on the timeline.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "start": {
+        "type": "time",
+        "description": "new timeline start",
+        "required": true
+      }
+    },
+    "example": {
+      "op": "move_clip",
+      "id": "clip-1",
+      "start": 4.5
+    }
+  },
+  {
+    "op": "trim_clip",
+    "area": "timeline",
+    "summary": "Trim a clip head/tail or set its source window.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "head": {
+        "type": "seconds",
+        "description": "cut from the front",
+        "min": 0
+      },
+      "tail": {
+        "type": "seconds",
+        "description": "cut from the back",
+        "min": 0
+      },
+      "in": {
+        "type": "seconds",
+        "description": "new source offset",
+        "min": 0
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "new clip length",
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "trim_clip",
+      "id": "clip-1",
+      "head": 1.2,
+      "tail": 0.8
+    }
+  },
+  {
+    "op": "split_clip",
+    "area": "timeline",
+    "summary": "Split one clip at a timeline moment.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "at": {
+        "type": "time",
+        "description": "timeline split moment",
+        "required": true
+      }
+    },
+    "example": {
+      "op": "split_clip",
+      "id": "clip-1",
+      "at": 6
+    }
+  },
+  {
+    "op": "remove_clip",
+    "area": "timeline",
+    "summary": "Remove a clip from its track.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "remove_clip",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "cut_at",
+    "area": "timeline",
+    "summary": "Cut every clip at a list of timeline moments.",
+    "fields": {
+      "times": {
+        "type": "array",
+        "required": true,
+        "description": "timeline moments in seconds"
+      }
+    },
+    "example": {
+      "op": "cut_at",
+      "times": [
+        2.5,
+        5,
+        7.5
+      ]
+    }
+  },
+  {
+    "op": "add_overlay",
+    "area": "text",
+    "summary": "Add a caption, title, media, motion or shape overlay.",
+    "fields": {
+      "overlay": {
+        "type": "object",
+        "description": "overlay fields: kind, text/src/component/shape, start, duration, box, style, trackId, preset, template"
+      }
+    },
+    "example": {
+      "op": "add_overlay",
+      "overlay": {
+        "kind": "caption",
+        "text": "你好",
+        "start": 0,
+        "duration": 2,
+        "preset": "subtitle"
+      }
+    }
+  },
+  {
+    "op": "add_subtitles",
+    "area": "text",
+    "summary": "Add cues from SRT text, a file or a cue list.",
+    "fields": {
+      "srt": {
+        "type": "string",
+        "required": false,
+        "description": "SRT text"
+      },
+      "path": {
+        "type": "string",
+        "required": false,
+        "description": "path to an .srt file"
+      },
+      "cues": {
+        "type": "array",
+        "description": "cues [{start, end, text}]"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      },
+      "sourceClipId": {
+        "type": "string",
+        "required": false,
+        "description": "map source times through this clip window"
+      },
+      "style": {
+        "type": "object",
+        "description": "caption style overrides"
+      },
+      "box": {
+        "type": "object",
+        "description": "overlay box override"
+      },
+      "animation": {
+        "type": "object",
+        "description": "text animation override"
+      },
+      "preset": {
+        "type": "string",
+        "required": false,
+        "description": "text preset id"
+      },
+      "template": {
+        "type": "string",
+        "required": false,
+        "description": "text template id"
+      }
+    },
+    "example": {
+      "op": "add_subtitles",
+      "path": "assets/voice.srt",
+      "trackId": "subtitle-1"
+    }
+  },
+  {
+    "op": "clear_subtitles",
+    "area": "text",
+    "summary": "Remove captions, optionally in a range or on one track.",
+    "fields": {
+      "from": {
+        "type": "time",
+        "description": "range start"
+      },
+      "to": {
+        "type": "time",
+        "description": "range end"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      }
+    },
+    "example": {
+      "op": "clear_subtitles",
+      "from": 10,
+      "to": 20
+    }
+  },
+  {
+    "op": "shift_subtitles",
+    "area": "text",
+    "summary": "Shift captions in time.",
+    "fields": {
+      "by": {
+        "type": "seconds",
+        "description": "offset in seconds",
+        "required": true
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      }
+    },
+    "example": {
+      "op": "shift_subtitles",
+      "by": 0.4
+    }
+  },
+  {
+    "op": "replace_subtitle_text",
+    "area": "text",
+    "summary": "Find and replace caption wording.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": false,
+        "description": "single overlay id"
+      },
+      "find": {
+        "type": "string",
+        "required": true,
+        "description": "text to find"
+      },
+      "replace": {
+        "type": "string",
+        "required": true,
+        "description": "replacement text"
+      },
+      "wholeWords": {
+        "type": "boolean",
+        "description": "match whole words only"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      }
+    },
+    "example": {
+      "op": "replace_subtitle_text",
+      "find": "AI",
+      "replace": "人工智能"
+    }
+  },
+  {
+    "op": "dedupe_subtitles",
+    "area": "text",
+    "summary": "Drop duplicate captions, keeping the longer copy.",
+    "fields": {
+      "window": {
+        "type": "seconds",
+        "description": "overlap window",
+        "min": 0,
+        "default": 0.05
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      }
+    },
+    "example": {
+      "op": "dedupe_subtitles",
+      "window": 0.05
+    }
+  },
+  {
+    "op": "style_subtitles",
+    "area": "text",
+    "summary": "Merge a style into every caption.",
+    "fields": {
+      "style": {
+        "type": "object",
+        "description": "text style overrides"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "caption track id"
+      }
+    },
+    "example": {
+      "op": "style_subtitles",
+      "style": {
+        "fontSize": 52
+      }
+    }
+  },
+  {
+    "op": "update_overlay",
+    "area": "text",
+    "summary": "Change fields on an existing overlay.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "overlay id"
+      },
+      "change": {
+        "type": "object",
+        "description": "partial overlay fields to merge"
+      }
+    },
+    "example": {
+      "op": "update_overlay",
+      "id": "ov-1",
+      "change": {
+        "text": "改一句",
+        "start": 1
+      }
+    }
+  },
+  {
+    "op": "move_overlay",
+    "area": "text",
+    "summary": "Move an overlay to another compatible track.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "overlay id"
+      },
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "target track id"
+      },
+      "start": {
+        "type": "time",
+        "description": "new start"
+      }
+    },
+    "example": {
+      "op": "move_overlay",
+      "id": "ov-1",
+      "trackId": "subtitle-2"
+    }
+  },
+  {
+    "op": "remove_overlay",
+    "area": "text",
+    "summary": "Remove an overlay.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "overlay id"
+      }
+    },
+    "example": {
+      "op": "remove_overlay",
+      "id": "ov-1"
+    }
+  },
+  {
+    "op": "set_audio",
+    "area": "sound",
+    "summary": "Set clip or media-overlay level and mute.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip or media overlay id"
+      },
+      "volume": {
+        "type": "number",
+        "description": "level",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "muted": {
+        "type": "boolean",
+        "description": "mute"
+      }
+    },
+    "example": {
+      "op": "set_audio",
+      "id": "clip-1",
+      "volume": 0.6
+    }
+  },
+  {
+    "op": "detach_audio",
+    "area": "sound",
+    "summary": "Give a clip its own sound on an audio track.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "detach_audio",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "set_fade",
+    "area": "sound",
+    "summary": "Set clip audio fade in/out.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "fadeIn": {
+        "type": "seconds",
+        "description": "fade-in length",
+        "min": 0
+      },
+      "fadeOut": {
+        "type": "seconds",
+        "description": "fade-out length",
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "set_fade",
+      "id": "clip-1",
+      "fadeIn": 0.5,
+      "fadeOut": 0.8
+    }
+  },
+  {
+    "op": "set_track_audio",
+    "area": "sound",
+    "summary": "Set track mute, solo, volume and fades.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": true,
+        "description": "track id"
+      },
+      "muted": {
+        "type": "boolean",
+        "description": "mute the track"
+      },
+      "solo": {
+        "type": "boolean",
+        "description": "solo the track"
+      },
+      "volume": {
+        "type": "number",
+        "description": "track level",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "fadeIn": {
+        "type": "seconds",
+        "description": "track fade in",
+        "min": 0
+      },
+      "fadeOut": {
+        "type": "seconds",
+        "description": "track fade out",
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "set_track_audio",
+      "trackId": "audio-1",
+      "volume": 0.8,
+      "fadeIn": 0.5,
+      "fadeOut": 2
+    }
+  },
+  {
+    "op": "set_audio_transition",
+    "area": "sound",
+    "summary": "Crossfade the incoming clip with its same-track predecessor.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "incoming clip id"
+      },
+      "kind": {
+        "type": "enum",
+        "enum": [
+          "crossfade"
+        ],
+        "description": "audio transition kind"
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "full crossfade length (clamped to both clips)",
+        "min": 0,
+        "default": 0.5
+      }
+    },
+    "example": {
+      "op": "set_audio_transition",
+      "id": "clip-2",
+      "kind": "crossfade",
+      "duration": 0.6
+    }
+  },
+  {
+    "op": "clear_audio_transition",
+    "area": "sound",
+    "summary": "Remove a clip audio crossfade.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "clear_audio_transition",
+      "id": "clip-2"
+    }
+  },
+  {
+    "op": "set_master_fade",
+    "area": "sound",
+    "summary": "Fade the whole cut sound in/out; 0 clears a side.",
+    "fields": {
+      "fadeIn": {
+        "type": "seconds",
+        "description": "whole-cut fade in",
+        "min": 0
+      },
+      "fadeOut": {
+        "type": "seconds",
+        "description": "whole-cut fade out",
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "set_master_fade",
+      "fadeIn": 0.8,
+      "fadeOut": 1.5
+    }
+  },
+  {
+    "op": "set_track",
+    "area": "tracks",
+    "summary": "Change track flags, language or default style.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": true,
+        "description": "track id"
+      },
+      "locked": {
+        "type": "boolean",
+        "description": "refuse clip edits on this track"
+      },
+      "hidden": {
+        "type": "boolean",
+        "description": "hide the track picture"
+      },
+      "muted": {
+        "type": "boolean",
+        "description": "mute track sound"
+      },
+      "solo": {
+        "type": "boolean",
+        "description": "solo track sound"
+      },
+      "language": {
+        "type": "string",
+        "required": false,
+        "description": "caption track language"
+      },
+      "style": {
+        "type": "object",
+        "description": "default text style"
+      }
+    },
+    "example": {
+      "op": "set_track",
+      "trackId": "video-1",
+      "locked": true
+    }
+  },
+  {
+    "op": "move_track",
+    "area": "tracks",
+    "summary": "Move a track to another stack index.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": true,
+        "description": "track id"
+      },
+      "index": {
+        "type": "number",
+        "description": "target index",
+        "required": true,
+        "min": 0
+      }
+    },
+    "example": {
+      "op": "move_track",
+      "trackId": "video-1",
+      "index": 1
+    }
+  },
+  {
+    "op": "remove_track",
+    "area": "tracks",
+    "summary": "Remove a track and its clips/overlays.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": true,
+        "description": "track id"
+      }
+    },
+    "example": {
+      "op": "remove_track",
+      "trackId": "video-2"
+    }
+  },
+  {
+    "op": "set_automation",
+    "area": "sound",
+    "summary": "Write clip volume keyframes.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "points": {
+        "type": "array",
+        "description": "points [{time, value}] in clip-local seconds"
+      }
+    },
+    "example": {
+      "op": "set_automation",
+      "id": "clip-1",
+      "points": [
+        {
+          "time": 0,
+          "value": 1
+        },
+        {
+          "time": 4,
+          "value": 0.35
+        }
+      ]
+    }
+  },
+  {
+    "op": "apply_ducking",
+    "area": "sound",
+    "summary": "Bake a ducking envelope under another track.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "ducked clip id"
+      },
+      "sourceTrackId": {
+        "type": "string",
+        "required": true,
+        "description": "speech track id"
+      },
+      "preset": {
+        "type": "enum",
+        "enum": [
+          "gentle",
+          "moderate",
+          "strong"
+        ],
+        "description": "ducking intensity"
+      }
+    },
+    "example": {
+      "op": "apply_ducking",
+      "id": "clip-music",
+      "sourceTrackId": "audio-2"
+    }
+  },
+  {
+    "op": "cut_on_beats",
+    "area": "sound",
+    "summary": "Cut every track at a clip beat grid.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "beat source clip id"
+      },
+      "mode": {
+        "type": "enum",
+        "enum": [
+          "beats",
+          "downbeats"
+        ],
+        "description": "grid"
+      }
+    },
+    "example": {
+      "op": "cut_on_beats",
+      "id": "clip-music",
+      "mode": "beats"
+    }
+  },
+  {
+    "op": "clear_ducking",
+    "area": "sound",
+    "summary": "Remove baked ducking automation.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "clear_ducking",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "set_transform",
+    "area": "picture",
+    "summary": "Set clip placement, opacity and mirror.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "x": {
+        "type": "number",
+        "description": "horizontal offset, fraction of frame",
+        "min": -1,
+        "max": 1
+      },
+      "y": {
+        "type": "number",
+        "description": "vertical offset, fraction of frame",
+        "min": -1,
+        "max": 1
+      },
+      "scale": {
+        "type": "number",
+        "description": "scale factor",
+        "min": 0.05,
+        "max": 4
+      },
+      "rotation": {
+        "type": "number",
+        "description": "rotation in degrees"
+      },
+      "radius": {
+        "type": "number",
+        "description": "corner radius, fraction of shorter side",
+        "min": 0,
+        "max": 0.5
+      },
+      "opacity": {
+        "type": "number",
+        "description": "opacity",
+        "min": 0,
+        "max": 1
+      },
+      "flipX": {
+        "type": "boolean",
+        "description": "mirror horizontally"
+      }
+    },
+    "example": {
+      "op": "set_transform",
+      "id": "clip-1",
+      "scale": 1.1,
+      "opacity": 0.9
+    }
+  },
+  {
+    "op": "set_keyframes",
+    "area": "picture",
+    "summary": "Write clip placement keyframes.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "keyframes": {
+        "type": "array",
+        "description": "entries [{time, transform, opacity?, easing?}] in clip-local seconds"
+      }
+    },
+    "example": {
+      "op": "set_keyframes",
+      "id": "clip-1",
+      "keyframes": [
+        {
+          "time": 0,
+          "transform": {
+            "scale": 1
+          }
+        },
+        {
+          "time": 4,
+          "transform": {
+            "scale": 1.3
+          }
+        }
+      ]
+    }
+  },
+  {
+    "op": "clear_keyframes",
+    "area": "picture",
+    "summary": "Remove placement keyframes and keep the static transform.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "clear_keyframes",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "set_clip_animation",
+    "area": "picture",
+    "summary": "Apply, layer or clear an entrance/exit preset.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "preset": {
+        "type": "enum",
+        "enum": [
+          "fade-in",
+          "fade-out",
+          "fade",
+          "slide-up",
+          "slide-down",
+          "slide-left",
+          "slide-right",
+          "scale-in",
+          "slow-zoom",
+          "none"
+        ],
+        "description": "animation preset"
+      },
+      "inDuration": {
+        "type": "seconds",
+        "description": "entrance length",
+        "min": 0
+      },
+      "outDuration": {
+        "type": "seconds",
+        "description": "exit length",
+        "min": 0
+      },
+      "distance": {
+        "type": "number",
+        "description": "slide distance, fraction of frame",
+        "min": 0,
+        "max": 1,
+        "default": 0.08
+      },
+      "easing": {
+        "type": "enum",
+        "enum": [
+          "linear",
+          "ease-in",
+          "ease-out",
+          "ease-in-out"
+        ],
+        "description": "curve override"
+      },
+      "replaceExisting": {
+        "type": "boolean",
+        "description": "replace existing keyframes instead of layering"
+      }
+    },
+    "example": {
+      "op": "set_clip_animation",
+      "id": "clip-1",
+      "preset": "fade-in",
+      "inDuration": 0.6
+    }
+  },
+  {
+    "op": "set_crop",
+    "area": "picture",
+    "summary": "Set or clear the source crop window.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "x": {
+        "type": "number",
+        "description": "crop x, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "y": {
+        "type": "number",
+        "description": "crop y, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "w": {
+        "type": "number",
+        "description": "crop width, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "h": {
+        "type": "number",
+        "description": "crop height, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "restore the whole frame"
+      }
+    },
+    "example": {
+      "op": "set_crop",
+      "id": "clip-1",
+      "x": 0.1,
+      "y": 0,
+      "w": 0.8,
+      "h": 1
+    }
+  },
+  {
+    "op": "set_blend_mode",
+    "area": "picture",
+    "summary": "Set a clip or overlay blend mode.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip or overlay id"
+      },
+      "mode": {
+        "type": "string",
+        "required": false,
+        "description": "blend mode name (see blendModes); \"normal\" clears"
+      }
+    },
+    "example": {
+      "op": "set_blend_mode",
+      "id": "clip-1",
+      "mode": "screen"
+    }
+  },
+  {
+    "op": "set_overlay_frame",
+    "area": "picture",
+    "summary": "Draw or clear a frame around a media overlay.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "overlay id"
+      },
+      "width": {
+        "type": "number",
+        "description": "stroke width",
+        "min": 0
+      },
+      "color": {
+        "type": "string",
+        "required": false,
+        "description": "CSS colour"
+      },
+      "radius": {
+        "type": "number",
+        "description": "corner radius, fraction",
+        "min": 0,
+        "max": 0.5
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "remove the frame"
+      }
+    },
+    "example": {
+      "op": "set_overlay_frame",
+      "id": "ov-1",
+      "width": 6,
+      "color": "#ffffff",
+      "radius": 0.08
+    }
+  },
+  {
+    "op": "set_mask",
+    "area": "picture",
+    "summary": "Put a shape mask on a clip, or update it.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "shape": {
+        "type": "enum",
+        "enum": [
+          "rectangle",
+          "ellipse",
+          "polygon"
+        ],
+        "description": "mask shape"
+      },
+      "x": {
+        "type": "number",
+        "description": "bounds x, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "y": {
+        "type": "number",
+        "description": "bounds y, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "width": {
+        "type": "number",
+        "description": "bounds width, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "height": {
+        "type": "number",
+        "description": "bounds height, fraction",
+        "min": 0,
+        "max": 1
+      },
+      "points": {
+        "type": "array",
+        "description": "polygon vertices [{x, y}] normalized in bounds"
+      },
+      "feather": {
+        "type": "number",
+        "description": "soft edge in pixels",
+        "min": 0,
+        "max": 200,
+        "default": 0
+      },
+      "expansion": {
+        "type": "number",
+        "description": "grow/shrink in pixels",
+        "min": -200,
+        "max": 200,
+        "default": 0
+      },
+      "combine": {
+        "type": "enum",
+        "enum": [
+          "add",
+          "subtract",
+          "intersect"
+        ],
+        "description": "how the mask joins earlier ones",
+        "default": "add"
+      },
+      "inverted": {
+        "type": "boolean",
+        "description": "legacy alias: cut this shape away (subtract)"
+      },
+      "opacity": {
+        "type": "number",
+        "description": "mask alpha",
+        "min": 0,
+        "max": 1,
+        "default": 1
+      },
+      "keyframes": {
+        "type": "array",
+        "description": "animated bounds [{time, x, y, width, height, opacity?, easing?}]"
+      }
+    },
+    "example": {
+      "op": "set_mask",
+      "id": "clip-1",
+      "shape": "ellipse",
+      "x": 0.3,
+      "y": 0.2,
+      "width": 0.4,
+      "height": 0.6,
+      "feather": 24
+    }
+  },
+  {
+    "op": "clear_mask",
+    "area": "picture",
+    "summary": "Remove masks from a clip.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "maskId": {
+        "type": "string",
+        "required": false,
+        "description": "specific mask id"
+      }
+    },
+    "example": {
+      "op": "clear_mask",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "add_clip_take",
+    "area": "picture",
+    "summary": "Add another take to a clip.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "src": {
+        "type": "string",
+        "required": true,
+        "description": "take media path"
+      }
+    },
+    "example": {
+      "op": "add_clip_take",
+      "id": "clip-1",
+      "src": "assets/take-2.mp4"
+    }
+  },
+  {
+    "op": "set_clip_take",
+    "area": "picture",
+    "summary": "Make a take the active source.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "src": {
+        "type": "string",
+        "required": true,
+        "description": "take media path"
+      }
+    },
+    "example": {
+      "op": "set_clip_take",
+      "id": "clip-1",
+      "src": "assets/take-2.mp4"
+    }
+  },
+  {
+    "op": "remove_clip_take",
+    "area": "picture",
+    "summary": "Remove a take from a clip.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "src": {
+        "type": "string",
+        "required": true,
+        "description": "take media path"
+      }
+    },
+    "example": {
+      "op": "remove_clip_take",
+      "id": "clip-1",
+      "src": "assets/take-2.mp4"
+    }
+  },
+  {
+    "op": "set_generation",
+    "area": "picture",
+    "summary": "Record or clear generation provenance.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "prompt": {
+        "type": "string",
+        "required": false,
+        "description": "generation prompt"
+      },
+      "model": {
+        "type": "string",
+        "required": false,
+        "description": "model id"
+      },
+      "params": {
+        "type": "object",
+        "description": "model parameters"
+      },
+      "references": {
+        "type": "array",
+        "description": "reference paths"
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "remove provenance"
+      }
+    },
+    "example": {
+      "op": "set_generation",
+      "id": "clip-1",
+      "prompt": "海边日落",
+      "model": "seedream-4.0"
+    }
+  },
+  {
+    "op": "add_clip_marker",
+    "area": "timeline",
+    "summary": "Add a marker in source time on a clip.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "time": {
+        "type": "seconds",
+        "description": "source seconds",
+        "required": true,
+        "min": 0
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "marker span",
+        "min": 0
+      },
+      "name": {
+        "type": "string",
+        "required": false,
+        "description": "marker name"
+      },
+      "comment": {
+        "type": "string",
+        "required": false,
+        "description": "marker note"
+      },
+      "color": {
+        "type": "string",
+        "required": false,
+        "description": "marker colour (see clipMarkerColors)"
+      }
+    },
+    "example": {
+      "op": "add_clip_marker",
+      "id": "clip-1",
+      "time": 2.5,
+      "name": "回头",
+      "color": "red"
+    }
+  },
+  {
+    "op": "update_clip_marker",
+    "area": "timeline",
+    "summary": "Edit one clip marker.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "markerId": {
+        "type": "string",
+        "required": true,
+        "description": "marker id"
+      },
+      "time": {
+        "type": "seconds",
+        "description": "source seconds",
+        "min": 0
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "marker span; null clears",
+        "min": 0
+      },
+      "name": {
+        "type": "string",
+        "required": false,
+        "description": "marker name; null clears"
+      },
+      "comment": {
+        "type": "string",
+        "required": false,
+        "description": "note; null clears"
+      },
+      "color": {
+        "type": "string",
+        "required": false,
+        "description": "colour; null clears"
+      }
+    },
+    "example": {
+      "op": "update_clip_marker",
+      "id": "clip-1",
+      "markerId": "cm-1",
+      "name": "最佳镜头"
+    }
+  },
+  {
+    "op": "remove_clip_marker",
+    "area": "timeline",
+    "summary": "Remove one clip marker.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "markerId": {
+        "type": "string",
+        "required": true,
+        "description": "marker id"
+      }
+    },
+    "example": {
+      "op": "remove_clip_marker",
+      "id": "clip-1",
+      "markerId": "cm-1"
+    }
+  },
+  {
+    "op": "freeze_frame",
+    "area": "timeline",
+    "summary": "Hold a frame and insert a still.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "at": {
+        "type": "seconds",
+        "description": "source or timeline second",
+        "required": true,
+        "min": 0
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "hold length",
+        "required": true,
+        "min": 0
+      },
+      "ripple": {
+        "type": "enum",
+        "enum": [
+          "all",
+          "track",
+          "none"
+        ],
+        "description": "what moves to make room"
+      }
+    },
+    "example": {
+      "op": "freeze_frame",
+      "id": "clip-1",
+      "at": 2,
+      "duration": 3
+    }
+  },
+  {
+    "op": "set_speed",
+    "area": "timeline",
+    "summary": "Change playback speed and keep the source window.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "speed": {
+        "type": "number",
+        "description": "speed multiplier",
+        "required": true,
+        "min": 0.1,
+        "max": 100
+      }
+    },
+    "example": {
+      "op": "set_speed",
+      "id": "clip-1",
+      "speed": 2
+    }
+  },
+  {
+    "op": "set_effect",
+    "area": "picture",
+    "summary": "Set a grade, effect preset or regional blur.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "preset": {
+        "type": "string",
+        "required": false,
+        "description": "effect preset id"
+      },
+      "brightness": {
+        "type": "number",
+        "description": "multiplier",
+        "min": 0
+      },
+      "contrast": {
+        "type": "number",
+        "description": "multiplier",
+        "min": 0
+      },
+      "saturation": {
+        "type": "number",
+        "description": "multiplier",
+        "min": 0
+      },
+      "hue": {
+        "type": "number",
+        "description": "degrees",
+        "min": -180,
+        "max": 180
+      },
+      "blur": {
+        "type": "number",
+        "description": "pixels",
+        "min": 0
+      },
+      "regions": {
+        "type": "array",
+        "description": "regional blurs [{x, y, w, h, mode, strength}]"
+      },
+      "clearRegions": {
+        "type": "boolean",
+        "description": "drop regional blurs and keep the grade"
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "drop the whole grade"
+      }
+    },
+    "example": {
+      "op": "set_effect",
+      "id": "clip-1",
+      "preset": "cinema",
+      "brightness": 1.05
+    }
+  },
+  {
+    "op": "set_audio_effect",
+    "area": "sound",
+    "summary": "Set the clip tone chain.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "highpass": {
+        "type": "number",
+        "description": "low-cut in Hz",
+        "min": 20,
+        "max": 500
+      },
+      "lowpass": {
+        "type": "number",
+        "description": "high-cut in Hz",
+        "min": 500,
+        "max": 20000
+      },
+      "bass": {
+        "type": "number",
+        "description": "low shelf gain in dB",
+        "min": -12,
+        "max": 12
+      },
+      "mid": {
+        "type": "number",
+        "description": "mid gain in dB",
+        "min": -12,
+        "max": 12
+      },
+      "treble": {
+        "type": "number",
+        "description": "high shelf gain in dB",
+        "min": -12,
+        "max": 12
+      },
+      "compress": {
+        "type": "boolean",
+        "description": "even out speech"
+      },
+      "threshold": {
+        "type": "number",
+        "description": "compressor threshold in dB",
+        "min": -60,
+        "max": 0,
+        "default": -24
+      },
+      "ratio": {
+        "type": "number",
+        "description": "compressor ratio",
+        "min": 1,
+        "max": 20,
+        "default": 4
+      },
+      "attack": {
+        "type": "number",
+        "description": "compressor attack in seconds",
+        "min": 0,
+        "max": 1,
+        "default": 0.003
+      },
+      "release": {
+        "type": "number",
+        "description": "compressor release in seconds",
+        "min": 0,
+        "max": 2,
+        "default": 0.25
+      },
+      "normalize": {
+        "type": "boolean",
+        "description": "normalise to -18 dBFS RMS"
+      },
+      "denoise": {
+        "type": "boolean",
+        "description": "gate steady hiss"
+      },
+      "clear": {
+        "type": "boolean",
+        "description": "remove the tone"
+      }
+    },
+    "example": {
+      "op": "set_audio_effect",
+      "id": "clip-1",
+      "highpass": 120,
+      "compress": true
+    }
+  },
+  {
+    "op": "duplicate_clip",
+    "area": "timeline",
+    "summary": "Copy a clip next to itself.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      },
+      "start": {
+        "type": "time",
+        "description": "placement of the copy"
+      }
+    },
+    "example": {
+      "op": "duplicate_clip",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "ripple_delete",
+    "area": "timeline",
+    "summary": "Remove a clip and pull the track left.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "ripple_delete",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "close_gap",
+    "area": "timeline",
+    "summary": "Pull a clip left to close the gap before it.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "close_gap",
+      "id": "clip-1"
+    }
+  },
+  {
+    "op": "remove_gaps",
+    "area": "timeline",
+    "summary": "Close every gap on one track.",
+    "fields": {
+      "trackId": {
+        "type": "string",
+        "required": false,
+        "description": "target track id"
+      }
+    },
+    "example": {
+      "op": "remove_gaps",
+      "trackId": "video-1"
+    }
+  },
+  {
+    "op": "set_transition",
+    "area": "transition",
+    "summary": "Add a picture transition on the incoming clip.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "incoming clip id"
+      },
+      "kind": {
+        "type": "enum",
+        "enum": [
+          "crossfade",
+          "dip-black",
+          "dip-white",
+          "wipe-left",
+          "slide-left",
+          "zoom"
+        ],
+        "description": "transition kind"
+      },
+      "duration": {
+        "type": "seconds",
+        "description": "full transition length",
+        "min": 0,
+        "default": 0.5
+      }
+    },
+    "example": {
+      "op": "set_transition",
+      "id": "clip-2",
+      "kind": "crossfade",
+      "duration": 0.6
+    }
+  },
+  {
+    "op": "clear_transition",
+    "area": "transition",
+    "summary": "Remove a picture transition.",
+    "fields": {
+      "id": {
+        "type": "string",
+        "required": true,
+        "description": "clip id"
+      }
+    },
+    "example": {
+      "op": "clear_transition",
+      "id": "clip-2"
+    }
+  },
+  {
+    "op": "add_marker",
+    "area": "document",
+    "summary": "Add a named timeline marker.",
+    "fields": {
+      "time": {
+        "type": "time",
+        "description": "timeline moment",
+        "required": true,
+        "min": 0
+      },
+      "name": {
+        "type": "string",
+        "required": false,
+        "description": "marker name"
+      },
+      "comment": {
+        "type": "string",
+        "required": false,
+        "description": "marker note"
+      },
+      "color": {
+        "type": "string",
+        "required": false,
+        "description": "marker colour"
+      }
+    },
+    "example": {
+      "op": "add_marker",
+      "time": 12.5,
+      "name": "第二章"
+    }
+  },
+  {
+    "op": "rename_marker",
+    "area": "document",
+    "summary": "Rename a timeline marker.",
+    "fields": {
+      "markerId": {
+        "type": "string",
+        "required": true,
+        "description": "marker id"
+      },
+      "name": {
+        "type": "string",
+        "required": true,
+        "description": "new name"
+      }
+    },
+    "example": {
+      "op": "rename_marker",
+      "markerId": "marker-1",
+      "name": "尾声"
+    }
+  },
+  {
+    "op": "remove_marker",
+    "area": "document",
+    "summary": "Remove a timeline marker.",
+    "fields": {
+      "markerId": {
+        "type": "string",
+        "required": true,
+        "description": "marker id"
+      }
+    },
+    "example": {
+      "op": "remove_marker",
+      "markerId": "marker-1"
+    }
+  },
+  {
+    "op": "rename",
+    "area": "document",
+    "summary": "Rename the timeline.",
+    "fields": {
+      "name": {
+        "type": "string",
+        "required": true,
+        "description": "new timeline name"
+      }
+    },
+    "example": {
+      "op": "rename",
+      "name": "预告片"
+    }
+  },
+  {
+    "op": "set_settings",
+    "area": "document",
+    "summary": "Change composition size and/or frame rate.",
+    "fields": {
+      "width": {
+        "type": "number",
+        "description": "composition width in px",
+        "min": 1
+      },
+      "height": {
+        "type": "number",
+        "description": "composition height in px",
+        "min": 1
+      },
+      "frameRate": {
+        "type": "number",
+        "description": "frames per second",
+        "min": 1,
+        "max": 240
+      },
+      "rescale": {
+        "type": "boolean",
+        "description": "scale typography with the composition",
+        "default": true
+      }
+    },
+    "example": {
+      "op": "set_settings",
+      "width": 1080,
+      "height": 1920,
+      "frameRate": 30
+    }
+  }
+]

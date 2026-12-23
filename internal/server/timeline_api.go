@@ -145,6 +145,7 @@ func handleTimelineApply(w http.ResponseWriter, r *http.Request) {
 		"dryRun":           body.DryRun,
 		"written":          written,
 		"changed":          diff != "",
+		"createdIds":       timeline.CreatedIDsBetween(doc, next),
 	}
 	if diff != "" {
 		payload["diff"] = diff

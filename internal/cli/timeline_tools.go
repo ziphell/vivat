@@ -118,6 +118,9 @@ func timelineVocabulary(e *env, args []string) int {
 			fmt.Fprintf(e.out, "%s: %s\n", key, strings.Join(items, ", "))
 		}
 	}
+	if catalog, ok := vocab["commandCatalog"].([]map[string]any); ok {
+		fmt.Fprintf(e.out, "commandCatalog: %d ops with fields, ranges and examples (--json)\n", len(catalog))
+	}
 	return ExitOK
 }
 

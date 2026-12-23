@@ -54,6 +54,11 @@ vivat video mute ./ref.mp4 --out muted.mp4 --json                    # lossless 
 vivat video extract-audio ./ref.mp4 --from 2 --to 6 --out audio.mp3 --json   # windowed MP3 soundtrack (cut from 0)
 # legacy aliases kept for compatibility: vivat recording audio|mute → prefer vivat video extract-audio|mute
 vivat image resize asset:<id> --width 1280 --json    # image info|resize|thumbnail|crop|rotate|convert → asset
+vivat provider add mk --protocol volcengine-mediakit-remove-image-background --key-env MEDIAKIT_API_KEY --model remove-image-background   # one-time setup (any provider declaring roles works; see «vivat protocol show <id>» for roles/options)
+vivat gen image --role cutout --ref ./photo.png --json   # resolves the configured tool with role=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
+vivat gen image --role cutout-mask --ref ./photo.png --json   # roles: cutout, cutout-mask, entity-segment, layer-decomposition, erase, smart-crop, expand
+vivat gen video --role video-matte-portrait --video-ref ./clip.mp4 --json   # video roles: video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth
+vivat models list --role cutout --json   # configured candidates (provider/model, roles, protocolParams); pass --provider/--model + --opt <provider-id>.* for non-default options
 vivat understand asset:<id> --json                   # cloud-only understand: auto route, prepared evidence cached, returns text+facts+thread
 vivat understand asset:<id> --mode frames --sampling changes --from 0 --to 30 --frames 8 --json
 vivat understand --thread uth-<handle> "What does the sign say?" --json   # thread follow-up (no media resent)
@@ -291,6 +296,31 @@ a key starts a fresh scope and re-uploads automatically.
 
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.
+
+## Image & video tool routing
+
+Local deterministic ops are free and need no provider: «vivat image» (info/resize/thumbnail/crop/rotate/convert), «vivat video» (probe/trim/split/compress/crop/mute/extract-audio), and timeline ops (crops, masks, overlays).
+
+Cloud media tools are configured providers with «kind=processing» and manifest capability «roles». Do not assume a provider by name — discover what this user actually has configured:
+
+- «vivat models list --role <role>» / MCP «vivat_models role=<role>» lists configured candidates (provider/model, roles, protocolParams, description).
+- «vivat gen image|video --role <role> [--ref|--video-ref …]» / MCP «vivat_generate role=<role>» resolves the configured candidate: one candidate runs; multiple return an ambiguity error listing every candidate (then pass «--provider/--model»); none returns the bundled providers declaring that role and how to configure one.
+- Role calls use default parameters. For non-default options inspect the candidate with «vivat models list --role <role> --json» (option namespace is «--opt <provider-protocol-id>.<key>=…» as shown in protocolParams), then call it with «--provider <p> --model <m>».
+
+| Need | Role | Notes |
+| --- | --- | --- |
+| Image cutout / background removal | «cutout» | single subject; candidates differ in scene/contour/crop options — check protocolParams |
+| Cutout with mask or fine edges | «cutout-mask» | e.g. only_mask / refine_mask style options |
+| Multi-entity masks | «entity-segment» | confidence masks per entity |
+| Generative layer decomposition | «layer-decomposition» | redraws transparent PNG layers (not a faithful cutout) |
+| Erase text / icons / region | «erase» | scene/area/mask options live in protocolParams |
+| Smart face crop to target size | «smart-crop» | target size usually required; plain rectangle crop is local «vivat image crop» (free) |
+| Outpaint / expand canvas | «expand» | per-direction ratios; generative edit otherwise |
+| Video matting | «video-matte» | generic; specific roles «video-matte-portrait» / «video-matte-greenscreen» |
+| Video enhance | «video-enhance» | local resize/compress is «vivat video compress» (free, deterministic) |
+| Video depth | «video-depth» | — |
+
+Each tool's concrete options, limits and price live in its manifest docs («vivat protocol show <protocol-id>»; protocolParams in «vivat models list --json»), not in this skill. If a role resolves to an ambiguity, compare candidates' protocolParams/description and pick explicitly. Use «--dry-run» on a resolved role call before spending.
 
 ## MCP usage
 

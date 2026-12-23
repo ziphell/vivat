@@ -990,15 +990,28 @@ func parseEffectNode(node *tnode) (map[string]any, error) {
 
 func parseAudioEffectNode(node *tnode) (map[string]any, error) {
 	tone := map[string]any{}
-	for attr, lim := range map[string][2]float64{
-		"highpass": {20, 500}, "bass": {-12, 12}, "mid": {-12, 12}, "treble": {-12, 12},
-	} {
-		if v, ok := node.attrs[attr]; ok && strings.TrimSpace(v) != "" {
+	numeric := []struct {
+		attr string
+		min  float64
+		max  float64
+	}{
+		{"highpass", 20, 500},
+		{"lowpass", 500, 20000},
+		{"bass", -12, 12},
+		{"mid", -12, 12},
+		{"treble", -12, 12},
+		{"threshold", -60, 0},
+		{"ratio", 1, 20},
+		{"attack", 0, 1},
+		{"release", 0, 2},
+	}
+	for _, item := range numeric {
+		if v, ok := node.attrs[item.attr]; ok && strings.TrimSpace(v) != "" {
 			f, err := parseNumberValue(v)
-			if err != nil || f < lim[0] || f > lim[1] {
-				return nil, fmt.Errorf("<audio-effect> %s %q is out of range", attr, v)
+			if err != nil || f < item.min || f > item.max {
+				return nil, fmt.Errorf("<audio-effect> %s %q is out of range", item.attr, v)
 			}
-			tone[attr] = f
+			tone[item.attr] = f
 		}
 	}
 	for _, key := range []string{"compress", "normalize", "denoise"} {
@@ -1345,9 +1358,26 @@ func (p *tlmlParser) parseMaskNode(node *tnode) (Mask, error) {
 		}
 		mask.Expansion = clampF(f, -200, 200)
 	}
-	if v, ok := node.attrs["inverted"]; ok {
-		mask.Inverted = parseBoolAttr(v)
+	combine := ""
+	if v, ok := node.attrs["combine"]; ok && strings.TrimSpace(v) != "" {
+		combine = strings.ToLower(strings.TrimSpace(v))
+		if combine != "add" && combine != "subtract" && combine != "intersect" {
+			return mask, fmt.Errorf("<mask> combine %q must be add, subtract or intersect", v)
+		}
 	}
+	inverted := false
+	if v, ok := node.attrs["inverted"]; ok {
+		inverted = parseBoolAttr(v)
+	}
+	if combine == "" {
+		if inverted {
+			combine = "subtract"
+		} else {
+			combine = "add"
+		}
+	}
+	mask.Combine = combine
+	mask.Inverted = combine == "subtract"
 	if v, ok := node.attrs["opacity"]; ok {
 		f, err := parseRatioValue(v)
 		if err != nil {
@@ -1943,12 +1973,22 @@ func styleChildrenForClip(clip Clip) []string {
 	}
 	if clip.AudioEffect != nil {
 		var parts []string
-		for _, key := range []string{"highpass", "bass", "mid", "treble"} {
+		for _, key := range []string{"highpass", "lowpass", "bass", "mid", "treble"} {
 			if v, ok := clip.AudioEffect[key]; ok {
 				parts = append(parts, fmt.Sprintf("%s=\"%s\"", key, trimFloat(toFloat(v))))
 			}
 		}
-		for _, key := range []string{"compress", "normalize", "denoise"} {
+		if v, ok := clip.AudioEffect["compress"]; ok {
+			if b, okb := v.(bool); okb {
+				parts = append(parts, fmt.Sprintf("compress=\"%v\"", b))
+			}
+		}
+		for _, key := range []string{"threshold", "ratio", "attack", "release"} {
+			if v, ok := clip.AudioEffect[key]; ok {
+				parts = append(parts, fmt.Sprintf("%s=\"%s\"", key, trimFloat(toFloat(v))))
+			}
+		}
+		for _, key := range []string{"normalize", "denoise"} {
 			if v, ok := clip.AudioEffect[key]; ok {
 				if b, okb := v.(bool); okb {
 					parts = append(parts, fmt.Sprintf("%s=\"%v\"", key, b))
@@ -2084,8 +2124,8 @@ func printMask(mask Mask) string {
 		fmt.Sprintf("feather=\"%s\"", trimFloat(mask.Feather)),
 		fmt.Sprintf("expansion=\"%s\"", trimFloat(mask.Expansion)),
 	}
-	if mask.Inverted {
-		attrs = append(attrs, "inverted=\"true\"")
+	if combine := MaskCombineOf(mask); combine != "add" {
+		attrs = append(attrs, fmt.Sprintf("combine=\"%s\"", combine))
 	}
 	opacity := mask.Opacity
 	if opacity == 0 {

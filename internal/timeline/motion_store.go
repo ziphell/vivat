@@ -77,20 +77,20 @@ type MotionManifestIssue struct {
 // MotionPackageCheck is the answer of `vivat motion validate` and the basis of
 // install/test.
 type MotionPackageCheck struct {
-	OK        bool                   `json:"ok"`
-	ID        string                 `json:"id,omitempty"`
-	Dir       string                 `json:"dir,omitempty"`
-	Manifest  map[string]any         `json:"manifest,omitempty"`
-	CodeBytes int                    `json:"codeBytes,omitempty"`
-	Files     []string               `json:"files,omitempty"`
-	Issues    []MotionManifestIssue  `json:"issues"`
+	OK        bool                  `json:"ok"`
+	ID        string                `json:"id,omitempty"`
+	Dir       string                `json:"dir,omitempty"`
+	Manifest  map[string]any        `json:"manifest,omitempty"`
+	CodeBytes int                   `json:"codeBytes,omitempty"`
+	Files     []string              `json:"files,omitempty"`
+	Issues    []MotionManifestIssue `json:"issues"`
 }
 
 // GlobalMotionInfo describes one component installed under GlobalMotionRoot.
 type GlobalMotionInfo struct {
-	ID     string              `json:"id"`
-	Dir    string              `json:"dir"`
-	Valid  bool                `json:"valid"`
+	ID     string                `json:"id"`
+	Dir    string                `json:"dir"`
+	Valid  bool                  `json:"valid"`
 	Issues []MotionManifestIssue `json:"issues,omitempty"`
 }
 

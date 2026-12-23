@@ -64,6 +64,7 @@ var (
 		Presets    map[string]any `json:"presets"`
 	}
 	tlMotionBuiltin []BuiltinMotion
+	tlCommands      []map[string]any
 )
 
 func loadTimelineData() {
@@ -82,7 +83,16 @@ func loadTimelineData() {
 		read("restricted-fonts.json", &tlRestricted)
 		read("overlay-vocab.json", &tlOverlayVocab)
 		read("motion-builtin.json", &tlMotionBuiltin)
+		read("commands.json", &tlCommands)
 	})
+}
+
+// CommandCatalog returns the field-level schema of every apply op.
+func CommandCatalog() []map[string]any {
+	loadTimelineData()
+	out := make([]map[string]any, len(tlCommands))
+	copy(out, tlCommands)
+	return out
 }
 
 // Templates returns the embedded text template catalog.

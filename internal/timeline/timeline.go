@@ -134,7 +134,8 @@ type Mask struct {
 	Points    []MaskPoint      `json:"points,omitempty"`
 	Feather   float64          `json:"feather,omitempty"`
 	Expansion float64          `json:"expansion,omitempty"`
-	Inverted  bool             `json:"inverted,omitempty"`
+	Combine   string           `json:"combine,omitempty"`  // add | subtract | intersect; empty reads as add
+	Inverted  bool             `json:"inverted,omitempty"` // legacy flag: true exactly when combine is subtract
 	Opacity   float64          `json:"opacity"`
 	Keyframes []map[string]any `json:"keyframes,omitempty"` // {time,x,y,width,height,opacity?,easing?}
 }
@@ -149,20 +150,20 @@ type Box struct {
 
 // Overlay is a caption, title or other item overlay.
 type Overlay struct {
-	ID        string         `json:"id,omitempty"`
-	Kind      string         `json:"kind"` // caption | text | media | motion | shape
-	Text      string         `json:"text,omitempty"`
-	Src       string         `json:"src,omitempty"`
-	At        float64        `json:"at"`
-	For       float64        `json:"for"`
-	In        float64        `json:"in,omitempty"`
-	Box       *Box           `json:"box,omitempty"`
-	Preset    string         `json:"preset,omitempty"`
-	Style     map[string]any `json:"style,omitempty"`
-	Opacity   *float64       `json:"opacity,omitempty"`
-	BlendMode string         `json:"blendMode,omitempty"`
-	Volume    *float64       `json:"volume,omitempty"`
-	Muted     *bool          `json:"muted,omitempty"`
+	ID        string           `json:"id,omitempty"`
+	Kind      string           `json:"kind"` // caption | text | media | motion | shape
+	Text      string           `json:"text,omitempty"`
+	Src       string           `json:"src,omitempty"`
+	At        float64          `json:"at"`
+	For       float64          `json:"for"`
+	In        float64          `json:"in,omitempty"`
+	Box       *Box             `json:"box,omitempty"`
+	Preset    string           `json:"preset,omitempty"`
+	Style     map[string]any   `json:"style,omitempty"`
+	Opacity   *float64         `json:"opacity,omitempty"`
+	BlendMode string           `json:"blendMode,omitempty"`
+	Volume    *float64         `json:"volume,omitempty"`
+	Muted     *bool            `json:"muted,omitempty"`
 	Animation map[string]any   `json:"animation,omitempty"` // {preset, inDuration?, outDuration?, delay?, easing?, distance?, loop?, loopPeriod?}
 	Keyframes []map[string]any `json:"keyframes,omitempty"` // overlay timeline: [{at, x?, y?, scale?, rotate?, opacity?, easing?}]
 	Frame     map[string]any   `json:"frame,omitempty"`     // media overlay frame: {width, color, radius}
@@ -223,6 +224,20 @@ func Load(arg string) (*Document, []string, error) {
 		return nil, warnings, fmt.Errorf("%s: %w", file, err)
 	}
 	return doc, warnings, nil
+}
+
+// MaskCombineOf resolves how a mask joins the ones before it: add paints the
+// shape, subtract cuts it away, intersect clips to the overlap. Masks written
+// with only the legacy inverted flag read as subtract.
+func MaskCombineOf(m Mask) string {
+	switch m.Combine {
+	case "add", "subtract", "intersect":
+		return m.Combine
+	}
+	if m.Inverted {
+		return "subtract"
+	}
+	return "add"
 }
 
 // MasksForClip returns the masks attached to one clip, in document order.
@@ -519,9 +534,10 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			if masks := d.MasksForClip(clip.ID); len(masks) > 0 {
 				rendered := make([]map[string]any, 0, len(masks))
 				for _, m := range masks {
+					combine := MaskCombineOf(m)
 					entry := map[string]any{
 						"id": m.ID, "clipId": m.ClipID, "shape": m.Shape, "x": m.X, "y": m.Y, "width": m.W, "height": m.H,
-						"feather": m.Feather, "expansion": m.Expansion, "inverted": m.Inverted, "opacity": m.Opacity,
+						"feather": m.Feather, "expansion": m.Expansion, "combine": combine, "inverted": combine == "subtract", "opacity": m.Opacity,
 					}
 					if len(m.Points) > 0 {
 						pts := make([]map[string]any, 0, len(m.Points))

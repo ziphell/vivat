@@ -695,6 +695,12 @@ func (h *Host) uploadMedia(ctx context.Context, p Provider, adapter protocol.Ada
 						return fmt.Errorf("upload reference media: %w", err)
 					}
 					id = uploadedID
+				case "mediakit-upload":
+					uploadedID, err := h.mediakitUpload(ctx, p, *item)
+					if err != nil {
+						return fmt.Errorf("upload reference media: %w", err)
+					}
+					id = uploadedID
 				default:
 					return fmt.Errorf("protocol %s: unknown upload flow %q", meta.ID, flow)
 				}

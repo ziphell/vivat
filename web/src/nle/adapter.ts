@@ -232,6 +232,7 @@ function mapMask(mask: GoMask): Record<string, unknown> {
     ...(mask.points?.length ? { points: mask.points } : {}),
     feather: mask.feather ?? 0,
     expansion: mask.expansion ?? 0,
+    combine: mask.combine ?? (mask.inverted === true ? 'subtract' : 'add'),
     inverted: mask.inverted === true,
     opacity: mask.opacity ?? 1,
     ...(mask.keyframes?.length ? { keyframes: mask.keyframes } : {}),

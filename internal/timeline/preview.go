@@ -66,6 +66,7 @@ func Vocabulary() map[string]any {
 		"animationLoops":   overlayAnimationLoopNames,
 		"clipMarkerColors": sortedKeys(clipMarkerColors),
 		"duckingPresets":   []string{"subtle", "moderate", "aggressive", "podcast"},
+		"commandCatalog":   CommandCatalog(),
 		"ops": []string{
 			"add_track", "remove_track", "move_track", "set_track", "set_track_audio",
 			"add_clip", "move_clip", "trim_clip", "split_clip", "remove_clip", "duplicate_clip", "cut_at",

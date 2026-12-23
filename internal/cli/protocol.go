@@ -185,6 +185,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		Kind               string                    `json:"kind,omitempty"`
 		ReferenceInputs    []string                  `json:"referenceInputs,omitempty"`
 		AudioOperations    []string                  `json:"audioOperations,omitempty"`
+		Roles              []string                  `json:"roles,omitempty"`
+		ModelRoles         map[string][]string       `json:"modelRoles,omitempty"`
 		Parameters         []protocol.Parameter      `json:"parameters,omitempty"`
 		ImageParameters    []protocol.ImageParameter `json:"imageParameters,omitempty"`
 		DocumentationBytes int                       `json:"documentationBytes"`
@@ -204,6 +206,8 @@ func protocolShow(e *env, id string, asJSON bool) int {
 			Kind:               string(md.Kind),
 			ReferenceInputs:    md.ReferenceInputs,
 			AudioOperations:    md.AudioOperations,
+			Roles:              md.Roles,
+			ModelRoles:         md.ModelRoles,
 			Parameters:         md.Parameters,
 			ImageParameters:    md.ImageParameters,
 			DocumentationBytes: len(md.Documentation),
@@ -232,6 +236,19 @@ func protocolShow(e *env, id string, asJSON bool) int {
 		}
 		if len(v.AudioOperations) > 0 {
 			fmt.Fprintf(e.out, "  audioOperations: %s\n", strings.Join(v.AudioOperations, ","))
+		}
+		if len(v.Roles) > 0 {
+			fmt.Fprintf(e.out, "  roles: %s\n", strings.Join(v.Roles, ","))
+		}
+		if len(v.ModelRoles) > 0 {
+			models := make([]string, 0, len(v.ModelRoles))
+			for model := range v.ModelRoles {
+				models = append(models, model)
+			}
+			sort.Strings(models)
+			for _, model := range models {
+				fmt.Fprintf(e.out, "  roles[%s]: %s\n", model, strings.Join(v.ModelRoles[model], ","))
+			}
 		}
 		if len(v.MediaTransports) > 0 {
 			parts := make([]string, 0, len(v.MediaTransports))

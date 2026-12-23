@@ -28,6 +28,7 @@ usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
        vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--timeout 30m] [--json]
+       vivat timeline bake <dir|index.tlml.html> [--out baked.mp4] [--name <new timeline dir>] [--from S --to S] [--timeout 30m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
        vivat timeline check <dir|index.tlml.html> [--render] [--json]
@@ -89,6 +90,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineStoryboard(e, subArgs)
 	case "export", "render":
 		return timelineExport(e, subArgs)
+	case "bake":
+		return timelineBake(e, subArgs)
 	case "snapshot", "shot", "poster":
 		return timelineSnapshot(e, subArgs)
 	case "srt", "subtitle":
@@ -389,6 +392,7 @@ func timelineApply(e *env, args []string) int {
 		}
 		written = true
 	}
+	created := timeline.CreatedIDsBetween(doc, next)
 	if *asJSON {
 		payload := map[string]any{
 			"ok":               true,
@@ -400,6 +404,7 @@ func timelineApply(e *env, args []string) int {
 			"dryRun":           *dryRun,
 			"written":          written,
 			"changed":          diff != "",
+			"createdIds":       created,
 		}
 		if diff != "" {
 			payload["diff"] = diff
@@ -417,6 +422,25 @@ func timelineApply(e *env, args []string) int {
 	fmt.Fprintf(e.out, "%s %d op(s): revision %d → %d\n", mode, len(ops), doc.Revision, next.Revision)
 	for _, n := range notes {
 		fmt.Fprintf(e.out, "  %s\n", n)
+	}
+	if created.HasAny() {
+		parts := make([]string, 0, 6)
+		for _, item := range []struct {
+			label string
+			ids   []string
+		}{
+			{"tracks", created.Tracks},
+			{"clips", created.Clips},
+			{"overlays", created.Overlays},
+			{"markers", created.Markers},
+			{"masks", created.Masks},
+			{"clipMarkers", created.ClipMarkers},
+		} {
+			if len(item.ids) > 0 {
+				parts = append(parts, item.label+"="+strings.Join(item.ids, ","))
+			}
+		}
+		fmt.Fprintf(e.out, "%s create: %s\n", mode, strings.Join(parts, " "))
 	}
 	if diff != "" {
 		fmt.Fprint(e.out, diff)

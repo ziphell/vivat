@@ -20,6 +20,7 @@ type FidelityReport struct {
 	Approximable int               `json:"approximable"`
 	Opaque       int               `json:"opaque"`
 	Features     []FidelityFeature `json:"features"`
+	Bake         []BakeTarget      `json:"bake"`
 }
 
 // TimelineFidelity classifies a cut for plain-editor interchange (fcpxml,
@@ -125,7 +126,7 @@ func TimelineFidelity(doc *Document) FidelityReport {
 	}
 	return FidelityReport{
 		Total: total, Native: sum("native"), Approximable: sum("approximable"), Opaque: sum("opaque"),
-		Features: features,
+		Features: features, Bake: BakeTargets(doc),
 	}
 }
 
@@ -139,6 +140,13 @@ func FormatFidelity(report FidelityReport) string {
 			line += " — " + f.Note
 		}
 		lines = append(lines, line)
+	}
+	if len(report.Bake) > 0 {
+		parts := make([]string, 0, len(report.Bake))
+		for _, target := range report.Bake {
+			parts = append(parts, fmt.Sprintf("%s %.2fs–%.2fs (%s)", target.ClipID, target.Start, target.Start+target.Duration, strings.Join(target.Features, ", ")))
+		}
+		lines = append(lines, "  bake-to-clip: "+strings.Join(parts, "; ")+" — run `vivat timeline bake` to render the cut as one clip")
 	}
 	return strings.Join(lines, "\n")
 }

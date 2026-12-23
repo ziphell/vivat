@@ -66,6 +66,7 @@ func Catalog() []Tool {
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
 				"model":             str("model id, or <provider>/<model>"),
+				"role":              str("resolve a configured processing tool by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance); cannot be combined with provider/model; ambiguous or unconfigured roles return candidate ids or providers to configure"),
 				"prompt":            str("prompt text (or transcript for transcription)"),
 				"instructions":      str("system instructions (text capability, where the protocol supports it)"),
 				"image_refs":        arrOf("string", "image references: local path | URL | asset:<id>; optional role prefix first_frame= / last_frame= / reference_image= sets the media role (e.g. first_frame=asset:<id>)"),
@@ -216,7 +217,8 @@ func Catalog() []Tool {
 			Title: "Inspect and transform images",
 			Description: "Local image operations on an asset or path, stored as assets (no bytes returned): " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
-				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality). Supports PNG/JPEG/GIF input.",
+				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality). Supports PNG/JPEG/GIF input. " +
+				"Cloud image tools (background removal/cutout, erase & inpaint, smart face crop, expand, layer decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":   map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert"}, "description": "what to do (default info)"},
 				"ref":      str("image reference: asset:<id>, bare asset id, or local path"),
@@ -265,10 +267,11 @@ func Catalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models available on configured providers (ids are <provider>/<model>), optionally filtered by capability or model name.",
+			Description: "List models available on configured providers (ids are <provider>/<model>), optionally filtered by capability, model name or role. Entries with kind=processing are input-media tools (cutout, erase, smart crop, expand, video matte/enhance), not generation models; roles lists their capability roles (e.g. cutout, cutout-mask, entity-segment, layer-decomposition, erase, smart-crop, expand, video-matte, video-enhance).",
 			InputSchema: schema(object{
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name"),
+				"role":       str("filter by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance)"),
 			}),
 		},
 		{
@@ -330,7 +333,7 @@ func Catalog() []Tool {
 				"Text fonts are commercial-safe catalog ids: a catalog font resolves from a project font file (fonts/<id>.ttf|otf) or the same font installed on this machine; restricted families (微软雅黑, 苹方…) are always refused, and action=fonts (with path) reports project-file and system-installed availability. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
+				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline directory (containing index.tlml.html) or path to the source file — required for timeline actions (not for vocabulary/templates/fonts/components); or use project + timeline"),
 				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path)"),
 				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
@@ -349,8 +352,8 @@ func Catalog() []Tool {
 				"height":              intProp("for export: output height in pixels (overrides the preset)"),
 				"fps":                 map[string]any{"type": "number", "description": "for export: output frame rate (overrides the preset)"},
 				"bitrate":             map[string]any{"type": "number", "description": "for export: video bitrate in kbps (overrides the preset)"},
-				"from":                map[string]any{"type": "number", "description": "for export: range start in seconds"},
-				"to":                  map[string]any{"type": "number", "description": "for export: range end in seconds (default timeline end)"},
+				"from":                map[string]any{"type": "number", "description": "for export / bake: range start in seconds"},
+				"to":                  map[string]any{"type": "number", "description": "for export / bake: range end in seconds (default timeline end)"},
 				"at":                  map[string]any{"type": "number", "description": "for snapshot: timeline time in seconds"},
 				"every":               map[string]any{"type": "number", "description": "for storyboard: seconds between frames (default 1)"},
 				"start":               map[string]any{"type": "number", "description": "for storyboard: first frame time (default 0)"},
@@ -372,7 +375,8 @@ func Catalog() []Tool {
 				"category":            str("for templates: filter by category (subtitle|title|label|promo|utility)"),
 				"clip":                str("for snapshot: sample this clip's first or last frame edge"),
 				"flavor":              str("for jianying: editor flavor — jianying (default) or capcut"),
-				"name":                str("for jianying / jianying_otio: draft or timeline name"),
+				"name":                str("for jianying / jianying_otio: draft or timeline name; for bake: directory for the new one-clip timeline"),
+				"out":                 str("for bake: write the baked media here (default <new timeline dir>/baked.mp4)"),
 				"os":                  str("for jianying: platform in the draft block — windows (default) or mac"),
 				"cover":               str("for jianying_otio: cover image path declared as an extra media reference"),
 				"track":               str("for srt_export: export only this caption track"),

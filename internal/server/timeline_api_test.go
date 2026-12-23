@@ -83,6 +83,14 @@ func TestTimelineStateAndApplyAPI(t *testing.T) {
 	if d, _ := payload["diff"].(string); !strings.Contains(d, `+    <clip id="c1"`) {
 		t.Fatalf("apply diff = %q", payload["diff"])
 	}
+	created, _ := payload["createdIds"].(map[string]any)
+	createdClips, _ := created["clips"].([]any)
+	if len(createdClips) != 1 || createdClips[0] != "c1" {
+		t.Fatalf("createdIds = %+v", payload["createdIds"])
+	}
+	if overlays, _ := created["overlays"].([]any); len(overlays) != 1 {
+		t.Fatalf("createdIds.overlays = %+v", created["overlays"])
+	}
 
 	// stale revision → 409 with the current revision
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/timeline/apply", map[string]any{

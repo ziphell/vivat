@@ -54,6 +54,7 @@ func cmdGen(e *env, args []string) int {
 	fs := newFlagSet("gen " + args[0])
 	provider := fs.String("provider", "", "provider instance id (from `vivat provider list`)")
 	model := fs.String("model", "", "model id, or <provider>/<model>")
+	role := fs.String("role", "", "resolve a configured processing tool by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance); cannot be combined with --provider/--model")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
 	system := fs.String("system", "", "system instructions (text capability, where the protocol supports it)")
@@ -180,6 +181,13 @@ func cmdGen(e *env, args []string) int {
 		return ExitError
 	}
 	providerID, modelID, err := surface.ResolveTarget(cfg, capability, *provider, *model)
+	if strings.TrimSpace(*role) != "" {
+		if strings.TrimSpace(*provider) != "" || strings.TrimSpace(*model) != "" {
+			fmt.Fprintln(e.err, "--role cannot be combined with --provider/--model")
+			return ExitUsage
+		}
+		providerID, modelID, err = surface.ResolveRole(cfg, capability, *role)
+	}
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError

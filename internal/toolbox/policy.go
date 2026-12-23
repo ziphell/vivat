@@ -99,6 +99,7 @@ var toolPolicies = map[string]Policy{
 			"snapshot":      KindWrite,
 			"storyboard":    KindWrite,
 			"export":        KindWrite,
+			"bake":          KindWrite,
 			"srt_import":    KindWrite,
 			"srt_add":       KindWrite,
 			"jianying":      KindWrite,

@@ -161,7 +161,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	if perr != "" {
 		return timelineText(map[string]any{"ok": false, "error": perr}, true)
 	}
-	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || (action == "check" && argBool(args, "render"))
+	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || action == "bake" || (action == "check" && argBool(args, "render"))
 	if action == "export" {
 		_, hasStatus := args["status"]
 		needsBrowser = !hasStatus && strings.TrimSpace(argString(args, "cancel")) == ""
@@ -180,6 +180,8 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineStoryboardMCP(ctx, path, args)
 	case "export":
 		return timelineExportMCP(ctx, path, args)
+	case "bake":
+		return timelineBakeMCP(ctx, path, args)
 	case "probe":
 		src := strings.TrimSpace(argString(args, "src"))
 		if src == "" {
@@ -259,7 +261,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size, "fidelity": timeline.TimelineFidelity(doc)})
 		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|components|jianying|jianying_otio)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|bake|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|components|jianying|jianying_otio)", action)}, true)
 	}
 }
 
@@ -349,6 +351,7 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 		"dryRun":           dryRun,
 		"written":          written,
 		"changed":          diff != "",
+		"createdIds":       timeline.CreatedIDsBetween(doc, next),
 	}
 	if diff != "" {
 		fields["diff"] = diff

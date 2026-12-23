@@ -207,6 +207,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		Allow:      allowPatterns,
 		Capability: strings.TrimSpace(r.URL.Query().Get("capability")),
 		Model:      strings.TrimSpace(r.URL.Query().Get("model")),
+		Role:       strings.TrimSpace(r.URL.Query().Get("role")),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(entries), "models": entries})
 }

@@ -17,11 +17,20 @@ import (
 
 // Model is one configured provider/model entry.
 type Model struct {
-	ID                string                    `json:"id"`
-	Provider          string                    `json:"provider"`
-	Model             string                    `json:"model"`
-	Protocol          string                    `json:"protocol"`
-	ProtocolName      string                    `json:"protocolName,omitempty"`
+	ID           string `json:"id"`
+	Provider     string `json:"provider"`
+	Model        string `json:"model"`
+	Protocol     string `json:"protocol"`
+	ProtocolName string `json:"protocolName,omitempty"`
+	// Kind is "processing" for provider tools (cutout / erase / smart crop / expand /
+	// matte / enhance) that transform an input media rather than generate one;
+	// empty for generation models.
+	Kind        string `json:"kind,omitempty"`
+	Description string `json:"description,omitempty"`
+	// Roles lists capability roles for this model (e.g. cutout, cutout-mask,
+	// entity-segment, erase, smart-crop, expand, video-matte, video-enhance).
+	// Resolved from the provider's manifest (modelRoles override roles).
+	Roles             []string                  `json:"roles,omitempty"`
 	Capabilities      []string                  `json:"capabilities,omitempty"`
 	RequiresPublicURL bool                      `json:"requiresPublicUrl"`
 	ProtocolParams    []protocol.Parameter      `json:"protocolParams,omitempty"`
@@ -40,10 +49,17 @@ type Options struct {
 	Allow      []string
 	Capability string
 	Model      string
+	// Role filters to models whose manifest roles (or modelRoles override)
+	// contain this token (case-insensitive).
+	Role string
 }
 
 type protoInfo struct {
 	caps        []protocol.Capability
+	kind        protocol.ProviderKind
+	description string
+	roles       []string
+	modelRoles  map[string][]string
 	publicURL   bool
 	name        string
 	params      []protocol.Parameter
@@ -60,6 +76,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 	}
 	wantCap := strings.ToLower(strings.TrimSpace(opts.Capability))
 	wantModel := strings.TrimSpace(opts.Model)
+	wantRole := strings.ToLower(strings.TrimSpace(opts.Role))
 	cache := map[string]protoInfo{}
 	info := func(proto string) protoInfo {
 		if cached, ok := cache[proto]; ok {
@@ -69,6 +86,10 @@ func Describe(cfg *config.Config, opts Options) []Model {
 		if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
 			md := adapter.Metadata()
 			out.caps = md.Categories
+			out.kind = md.Kind
+			out.description = md.Description
+			out.roles = md.Roles
+			out.modelRoles = md.ModelRoles
 			out.publicURL = md.RequiresPublicMediaURLs
 			out.name = md.Name
 			out.params = md.Parameters
@@ -116,6 +137,13 @@ func Describe(cfg *config.Config, opts Options) []Model {
 					continue
 				}
 			}
+			roles := pi.modelRoles[m]
+			if len(roles) == 0 {
+				roles = pi.roles
+			}
+			if wantRole != "" && !containsRole(roles, wantRole) {
+				continue
+			}
 			var inputCaps *modelcaps.Caps
 			for _, c := range pi.caps {
 				if c == protocol.CapabilityText {
@@ -126,6 +154,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			}
 			entries = append(entries, Model{
 				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
+				Kind: string(pi.kind), Description: pi.description, Roles: roles,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
 				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: pi.modes,
 				ReferenceInputs: pi.refInputs, AudioOperations: pi.audioOps, InputCaps: inputCaps,
@@ -133,4 +162,14 @@ func Describe(cfg *config.Config, opts Options) []Model {
 		}
 	}
 	return entries
+}
+
+// containsRole reports whether roles contains want (both compared case-insensitively).
+func containsRole(roles []string, want string) bool {
+	for _, role := range roles {
+		if strings.ToLower(strings.TrimSpace(role)) == want {
+			return true
+		}
+	}
+	return false
 }

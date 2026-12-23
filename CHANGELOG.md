@@ -1,5 +1,7 @@
-## Unreleased
+## 0.1.8 (2026-12-23)
 
+- **时间线多视频轨合成**：预览、快照与导出按轨道顺序叠加绘制所有可见视频轨（不再只画最上层），下层画面可透过上层空档、透明区域或缩放后的留白显示；转场、关键帧、遮罩、混合模式与滤镜继续生效。
+- **时间线音频交叉淡入淡出、轨道混音与整片淡入淡出**：两个相邻 clip 支持 `audio-transition="crossfade 0.4s"`（ops：`set_audio_transition` / `clear_audio_transition`）；轨道支持 `volume` / `fade-in` / `fade-out`（`set_track_audio`）；整条时间线支持 master fade（`set_master_fade`）；预览与导出混音使用同一套淡入淡出曲线，WebUI Inspector 提供对应控件。
 - **文件路径统一兼容 cmd / PowerShell / Git Bash / WSL 写法**：新增 `internal/pathx`（`Normalize` / `Abs`）。Windows 上把 Git Bash/MSYS 的 `/c/...`、`/cygdrive/c/...` 和 WSL 的 `/mnt/c/...` 映射为 `C:\...`，并展开 `~`、`~/...`、`~\...`（非 Windows 平台只展开 `~`）；识别不了的（URL、`asset:`、普通相对路径）原样保留。
   - **CLI 参数**：入口统一预处理（含 `--flag=value` 的 value 与 `@file`；`--` 之后、纯 flag 与内联 JSON 不动），因此 `vivat timeline state /c/...`、`--out=/c/...`、PowerShell 下带引号的 `~/...` 等都能用。
   - **其余入口**：全部 `filepath.Abs` 调用改为 `pathx.Abs`（`mediaref`、gen 参考、MCP、HTTP server、renderhost、project、draft、recording、understand、plugins 等）；时间线 `ResolveSource`/`ResolveSrc`（目录/`index.tlml.html`/TLML 里的 `src`）先规范化；ops 的 `add_clip`/`add_overlay`/take 写入 `src` 时规范化为本机写法（JSON ops、MCP、WebUI 里的 `/c/...` 同样可用）；SRT 导入（CLI/MCP/ops `path`）与 `VIVAT_HOME` 同样支持。

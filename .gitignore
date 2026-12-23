@@ -9,6 +9,7 @@
 
 # npm build output
 /npm/dist/
+/npm/tarballs/
 
 # local data
 /.vivat/

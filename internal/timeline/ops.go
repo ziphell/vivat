@@ -7,6 +7,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Op is one edit operation decoded from JSON.
@@ -508,6 +510,7 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 	if !ok {
 		return errors.New("src is required")
 	}
+	src = pathx.Normalize(src)
 	dur, ok := opFloatAlias(op, "for", "duration")
 	inProbe, hasIn := opFloat(op, "in")
 	if (!ok || dur <= 0) && opts.Probe != nil {
@@ -1245,7 +1248,7 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	}
 	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
 	if src, ok := opString(op, "src"); ok {
-		ov.Src = src
+		ov.Src = pathx.Normalize(src)
 	}
 	if kind == "motion" {
 		if err := applyMotionFields(&ov, op, true); err != nil {

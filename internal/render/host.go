@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/browser"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Host owns a lazily launched headless Chromium session. One Host keeps one
@@ -177,7 +178,7 @@ func (h *Host) RenderHTML(ctx context.Context, opts ShotOptions) ([]byte, error)
 		path = tmpPath
 		defer os.Remove(tmpPath)
 	}
-	abs, err := filepath.Abs(path)
+	abs, err := pathx.Abs(path)
 	if err != nil {
 		return nil, err
 	}

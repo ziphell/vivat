@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Source describes where the resolved browser came from.
@@ -62,7 +63,7 @@ func Resolve() Info {
 }
 
 func withVersion(path string, source Source) Info {
-	abs, err := filepath.Abs(path)
+	abs, err := pathx.Abs(path)
 	if err == nil {
 		path = abs
 	}

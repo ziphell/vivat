@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -138,7 +139,7 @@ func ResolveRoot(arg string) (root string, manifestPath string, err error) {
 	if arg == "" {
 		return "", "", fmt.Errorf("%w: project path is required", ErrInvalid)
 	}
-	abs, err := filepath.Abs(arg)
+	abs, err := pathx.Abs(arg)
 	if err != nil {
 		return "", "", err
 	}
@@ -161,7 +162,7 @@ func resolveInsideRoot(root, rel string) (string, error) {
 	if rel == "" || filepath.IsAbs(rel) {
 		return "", fmt.Errorf("%w: timeline path must be relative to the project", ErrInvalid)
 	}
-	rootAbs, err := filepath.Abs(root)
+	rootAbs, err := pathx.Abs(root)
 	if err != nil {
 		return "", err
 	}

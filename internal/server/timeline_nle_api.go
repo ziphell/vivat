@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -40,11 +41,11 @@ func handleTimelineDoc(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	absFile, err := filepath.Abs(file)
+	absFile, err := pathx.Abs(file)
 	if err == nil {
 		file = absFile
 	}
-	absDir, err := filepath.Abs(dir)
+	absDir, err := pathx.Abs(dir)
 	if err == nil {
 		dir = absDir
 	}
@@ -222,7 +223,7 @@ func timelineReferencedMediaCached(file, dir string) (map[string]bool, error) {
 
 func normalizeServerMediaPath(path string) string {
 	cleaned := filepath.Clean(path)
-	if abs, err := filepath.Abs(cleaned); err == nil {
+	if abs, err := pathx.Abs(cleaned); err == nil {
 		cleaned = abs
 	}
 	if runtime.GOOS == "windows" {
@@ -243,7 +244,7 @@ func timelineReferencedMedia(dir string, doc *timeline.Document) map[string]bool
 		}
 		abs := timeline.ResolveSrc(dir, src)
 		if abs == "" || !filepath.IsAbs(abs) {
-			if joined, err := filepath.Abs(filepath.Join(dir, abs)); err == nil {
+			if joined, err := pathx.Abs(filepath.Join(dir, abs)); err == nil {
 				abs = joined
 			}
 		}
@@ -288,7 +289,7 @@ func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if abs, err := filepath.Abs(dir); err == nil {
+	if abs, err := pathx.Abs(dir); err == nil {
 		dir = abs
 	}
 	if strings.HasPrefix(path, "asset:") || strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {

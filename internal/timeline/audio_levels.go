@@ -8,10 +8,10 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 )
 
@@ -81,7 +81,7 @@ func AudioLevels(ctx context.Context, host *render.Host, path string, bucketSeco
 		bucketSeconds = 0.01
 	}
 	abs := path
-	if a, aerr := filepath.Abs(path); aerr == nil {
+	if a, aerr := pathx.Abs(path); aerr == nil {
 		abs = a
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

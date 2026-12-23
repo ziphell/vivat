@@ -24,6 +24,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/trace"
@@ -426,7 +427,7 @@ func mcpAssetPaths(list []assets.Asset) map[string]string {
 		if err != nil || p == "" {
 			continue
 		}
-		if abs, aerr := filepath.Abs(p); aerr == nil {
+		if abs, aerr := pathx.Abs(p); aerr == nil {
 			p = abs
 		}
 		out[a.ID] = p
@@ -1073,7 +1074,7 @@ func handleAssetAdd(args map[string]any) (string, bool) {
 			continue
 		}
 		abs := path
-		if a, aerr := filepath.Abs(path); aerr == nil {
+		if a, aerr := pathx.Abs(path); aerr == nil {
 			abs = a
 		}
 		f, err := os.Open(abs)

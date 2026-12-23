@@ -13,6 +13,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // PreviewInfo describes a running local preview server for a timeline.
@@ -91,11 +92,11 @@ func ResolvePreviewSource(arg string) (source, dir string, err error) {
 	if _, _, perr := Load(file); perr != nil {
 		return "", "", perr
 	}
-	if absDir, aerr := filepath.Abs(d); aerr == nil {
+	if absDir, aerr := pathx.Abs(d); aerr == nil {
 		d = absDir
 	}
 	absFile := filepath.Join(d, filepath.Base(file))
-	if absSrc, aerr := filepath.Abs(file); aerr == nil {
+	if absSrc, aerr := pathx.Abs(file); aerr == nil {
 		absFile = absSrc
 	}
 	return absFile, d, nil

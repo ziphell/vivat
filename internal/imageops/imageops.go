@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/mediaref"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Info describes an image file.
@@ -200,7 +201,7 @@ func Apply(ref string, opts Options) (*Result, error) {
 		return nil, err
 	}
 	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := filepath.Abs(blob); aerr == nil {
+	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
 	bounds := out.Bounds()

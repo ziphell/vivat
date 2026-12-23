@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/imageops"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -429,13 +430,13 @@ func timelineCreateMCP(args map[string]any) ([]map[string]any, bool) {
 	} else {
 		file = filepath.Join(path, timeline.DefaultSourceFile)
 	}
-	if abs, err := filepath.Abs(dir); err == nil {
+	if abs, err := pathx.Abs(dir); err == nil {
 		dir = abs
 		if !strings.HasSuffix(strings.ToLower(path), ".tlml.html") {
 			file = filepath.Join(abs, timeline.DefaultSourceFile)
 		}
 	}
-	if absFile, err := filepath.Abs(file); err == nil {
+	if absFile, err := pathx.Abs(file); err == nil {
 		file = absFile
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {

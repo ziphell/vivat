@@ -19,6 +19,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/exportjob"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/subtitles"
@@ -373,7 +374,7 @@ func assetFilePath(id string) string {
 	if err != nil {
 		return ""
 	}
-	if abs, aerr := filepath.Abs(p); aerr == nil {
+	if abs, aerr := pathx.Abs(p); aerr == nil {
 		p = abs
 	}
 	return p
@@ -702,7 +703,7 @@ func srtFromArgs(args map[string]any) (string, error) {
 		return text, nil
 	}
 	if path := strings.TrimSpace(argString(args, "srt_path")); path != "" {
-		data, err := os.ReadFile(path)
+		data, err := os.ReadFile(pathx.Normalize(path))
 		if err != nil {
 			return "", err
 		}

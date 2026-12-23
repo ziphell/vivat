@@ -19,6 +19,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/mediaref"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 )
 
@@ -122,7 +123,7 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 	default:
 		return nil, fmt.Errorf("unknown container %q (mp4|webm)", container)
 	}
-	inputPath, err := filepath.Abs(local.Path)
+	inputPath, err := pathx.Abs(local.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +220,7 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 		return nil, err
 	}
 	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := filepath.Abs(blob); aerr == nil {
+	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
 	duration := 0.0

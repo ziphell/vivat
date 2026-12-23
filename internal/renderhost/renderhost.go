@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/version"
@@ -154,7 +155,7 @@ func absPath(p string) string {
 	if p == "" {
 		return p
 	}
-	if abs, err := filepath.Abs(p); err == nil {
+	if abs, err := pathx.Abs(p); err == nil {
 		return abs
 	}
 	return p

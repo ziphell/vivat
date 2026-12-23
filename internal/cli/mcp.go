@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/mcp"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
@@ -154,7 +155,7 @@ func mcpExeArgs(selected []string, surfaceName string) (string, []string) {
 	if err != nil {
 		exe = "vivat"
 	}
-	if resolved, err := filepath.Abs(exe); err == nil {
+	if resolved, err := pathx.Abs(exe); err == nil {
 		exe = resolved
 	}
 	return exe, mcpClientArgs(selected, surfaceName)

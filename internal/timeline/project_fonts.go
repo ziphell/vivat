@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // projectFontAsset is one project font file to serve into a render page.
@@ -56,7 +58,7 @@ func collectProjectFonts(baseDir string) ([]projectFontAsset, map[string]string)
 			if family == "" || seen[family] {
 				continue
 			}
-			abs, aerr := filepath.Abs(filepath.Join(dir, name))
+			abs, aerr := pathx.Abs(filepath.Join(dir, name))
 			if aerr != nil {
 				continue
 			}

@@ -37,6 +37,7 @@ type env struct {
 func Run(args []string) int { return run(args, os.Stdout, os.Stderr) }
 
 func run(args []string, stdout, stderr io.Writer) int {
+	args = normalizeCLIArgs(args)
 	e := &env{out: stdout, err: stderr}
 	if len(args) == 0 {
 		printHelp(e.err)

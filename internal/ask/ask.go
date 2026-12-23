@@ -21,6 +21,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/mediaref"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
 )
@@ -269,7 +270,7 @@ func buildAttachments(opts Options, caps modelcaps.Caps) ([]llmthread.Attachment
 			continue
 		}
 		abs := path
-		if a, aerr := filepath.Abs(path); aerr == nil {
+		if a, aerr := pathx.Abs(path); aerr == nil {
 			abs = a
 		}
 		data, err := os.ReadFile(abs)

@@ -10,10 +10,10 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 )
 
@@ -82,7 +82,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		baseDir = SourceDir(opts.DocumentPath)
 	}
 	if baseDir != "" {
-		if abs, aerr := filepath.Abs(baseDir); aerr == nil {
+		if abs, aerr := pathx.Abs(baseDir); aerr == nil {
 			baseDir = abs
 		}
 	}

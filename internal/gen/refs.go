@@ -13,6 +13,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -98,10 +99,11 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 	role, value, rerr := splitMediaRefRole(raw)
 	if rerr != nil {
 		// A real local file whose name happens to contain "=" still wins.
-		if _, statErr := os.Stat(strings.TrimSpace(raw)); statErr != nil {
+		trimmed := pathx.Normalize(strings.TrimSpace(raw))
+		if _, statErr := os.Stat(trimmed); statErr != nil {
 			return protocol.MediaReference{}, rerr
 		}
-		role, value = "", strings.TrimSpace(raw)
+		role, value = "", trimmed
 	}
 	if value == "" {
 		return protocol.MediaReference{}, fmt.Errorf("empty %s reference", kind)
@@ -135,6 +137,7 @@ func resolveMediaRefValue(value, kind string) (protocol.MediaReference, error) {
 		}
 		return ref, nil
 	}
+	value = pathx.Normalize(value)
 	data, err := os.ReadFile(value)
 	if err != nil {
 		return protocol.MediaReference{}, err

@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -237,7 +238,7 @@ func readSRTSource(src string) (string, error) {
 		}
 		return string(data), nil
 	default:
-		data, err := os.ReadFile(src)
+		data, err := os.ReadFile(pathx.Normalize(src))
 		if err != nil {
 			return "", err
 		}

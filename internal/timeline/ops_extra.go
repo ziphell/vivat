@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
@@ -1394,6 +1395,7 @@ func opAddSubtitles(doc *Document, op Op) error {
 		}
 	case opStringPresent(op, "path"):
 		path, _ := opString(op, "path")
+		path = pathx.Normalize(path)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -1824,6 +1826,7 @@ func opAddClipTake(doc *Document, op Op) error {
 	if !ok {
 		return errors.New("add_clip_take needs src")
 	}
+	src = pathx.Normalize(src)
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil
@@ -1847,6 +1850,7 @@ func opSetClipTake(doc *Document, op Op) error {
 	if !ok {
 		return errors.New("set_clip_take needs src")
 	}
+	src = pathx.Normalize(src)
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil
@@ -1873,6 +1877,7 @@ func opRemoveClipTake(doc *Document, op Op) error {
 	if !ok {
 		return errors.New("remove_clip_take needs src")
 	}
+	src = pathx.Normalize(src)
 	clip := &doc.Tracks[ti].Clips[ci]
 	kept := clip.Takes[:0:0]
 	for _, t := range clip.Takes {

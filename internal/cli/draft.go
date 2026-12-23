@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/draft"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 const draftUsage = `usage: vivat draft init [dir] [--name <name>] [--force] [--json]
@@ -132,7 +133,7 @@ func draftShow(e *env, args []string) int {
 	if lerr != nil {
 		return draftFail(e, ExitError, "vivat.cli-draft@1", lerr.Error(), *asJSON)
 	}
-	absDir, _ := filepath.Abs(dir)
+	absDir, _ := pathx.Abs(dir)
 	items := make([]map[string]any, 0, len(d.Items))
 	for _, item := range d.Items {
 		items = append(items, draftResolveItem(e, absDir, item))
@@ -201,7 +202,7 @@ func draftAdd(e *env, args []string) int {
 		fmt.Fprintln(e.err, draftUsage)
 		return ExitUsage
 	}
-	absDir, aerr := filepath.Abs(dir)
+	absDir, aerr := pathx.Abs(dir)
 	if aerr != nil {
 		return draftFail(e, ExitError, "vivat.cli-draft@1", aerr.Error(), *asJSON)
 	}
@@ -230,7 +231,7 @@ func draftAdd(e *env, args []string) int {
 			if _, terr := os.Stat(filepath.Join(target, "index.tlml.html")); terr != nil {
 				return draftFail(e, ExitError, "vivat.cli-draft@1", fmt.Sprintf("%s is a directory but not a timeline (no index.tlml.html)", target), *asJSON)
 			}
-			absTarget, _ := filepath.Abs(target)
+			absTarget, _ := pathx.Abs(target)
 			rel, rerr := filepath.Rel(absDir, absTarget)
 			if rerr != nil {
 				rel = absTarget

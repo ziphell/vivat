@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Format is the draft manifest format identifier.
@@ -59,7 +61,7 @@ func Init(dir, name string, force bool) (*Draft, string, error) {
 	if strings.TrimSpace(dir) == "" {
 		dir = "."
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := pathx.Abs(dir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -87,7 +89,7 @@ func Load(dir string) (*Draft, string, error) {
 	if strings.TrimSpace(dir) == "" {
 		dir = "."
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := pathx.Abs(dir)
 	if err != nil {
 		return nil, "", err
 	}
@@ -117,7 +119,7 @@ func Save(dir string, d *Draft) error {
 	if strings.TrimSpace(dir) == "" {
 		dir = "."
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := pathx.Abs(dir)
 	if err != nil {
 		return err
 	}

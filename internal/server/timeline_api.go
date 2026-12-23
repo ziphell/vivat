@@ -14,6 +14,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -334,7 +335,7 @@ func handleTimelinePreviewInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	absDir, err := filepath.Abs(dir)
+	absDir, err := pathx.Abs(dir)
 	if err != nil {
 		absDir = dir
 	}

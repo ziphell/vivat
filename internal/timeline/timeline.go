@@ -14,6 +14,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Document is a timeline source document (index.tlml.html): composition settings + tracks.
@@ -183,7 +184,7 @@ type Overlay struct {
 // ResolveSource resolves a timeline source argument: a directory holding
 // index.tlml.html, or a path to the source file itself.
 func ResolveSource(arg string) (file string, dir string, err error) {
-	arg = strings.TrimSpace(arg)
+	arg = pathx.Normalize(strings.TrimSpace(arg))
 	if arg == "" {
 		return "", "", errors.New("timeline source path is required")
 	}
@@ -400,6 +401,7 @@ func ResolveSrc(baseDir, src string) string {
 			return p
 		}
 	}
+	src = pathx.Normalize(src)
 	if src != "" && !filepath.IsAbs(src) {
 		return filepath.Join(baseDir, filepath.FromSlash(src))
 	}

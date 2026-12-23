@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -211,7 +212,7 @@ func timelineJianyingOtio(e *env, args []string) int {
 	}
 	coverPath := ""
 	if strings.TrimSpace(*cover) != "" {
-		abs, aerr := filepath.Abs(*cover)
+		abs, aerr := pathx.Abs(*cover)
 		if aerr != nil {
 			return fail(aerr.Error())
 		}
@@ -247,7 +248,7 @@ func timelineJianyingOtio(e *env, args []string) int {
 		}
 		outPath = filepath.Join(dir, "exports", timeline.JianyingSafeName(baseName)+".otioz")
 	}
-	if abs, aerr := filepath.Abs(outPath); aerr == nil {
+	if abs, aerr := pathx.Abs(outPath); aerr == nil {
 		outPath = abs
 	}
 	if werr := os.MkdirAll(filepath.Dir(outPath), 0o755); werr != nil {

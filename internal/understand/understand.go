@@ -35,6 +35,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/mediaref"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -831,7 +832,7 @@ func framesFromPrepared(p *prepared) []recording.Frame {
 			continue
 		}
 		blob, _ := store.BlobPath(pf.AssetID)
-		if abs, aerr := filepath.Abs(blob); aerr == nil {
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
 		out = append(out, recording.Frame{At: float64(pf.AtMs) / 1000, Asset: asset, Path: blob, Mime: asset.Mime})
@@ -849,7 +850,7 @@ func audioFromPrepared(p *prepared) *recording.AudioResult {
 		return nil
 	}
 	blob, _ := store.BlobPath(p.AudioAssetID)
-	if abs, aerr := filepath.Abs(blob); aerr == nil {
+	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
 	return &recording.AudioResult{

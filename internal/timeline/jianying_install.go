@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // JianyingDraftRoot returns the default 剪映/CapCut draft library directory for
@@ -77,7 +79,7 @@ func WriteJianyingDraft(draft *JianyingDraft, opts JianyingInstallOptions) (stri
 	if strings.TrimSpace(opts.Dir) == "" {
 		return "", errors.New("draft output directory is required")
 	}
-	dir, err := filepath.Abs(opts.Dir)
+	dir, err := pathx.Abs(opts.Dir)
 	if err != nil {
 		return "", err
 	}
@@ -88,7 +90,7 @@ func WriteJianyingDraft(draft *JianyingDraft, opts JianyingInstallOptions) (stri
 	if strings.TrimSpace(root) == "" {
 		root = filepath.Dir(dir)
 	}
-	root, _ = filepath.Abs(root)
+	root, _ = pathx.Abs(root)
 	nowMillis := opts.NowMillis
 	if nowMillis == 0 {
 		nowMillis = time.Now().UnixMilli()
@@ -130,7 +132,7 @@ func WriteJianyingDraft(draft *JianyingDraft, opts JianyingInstallOptions) (stri
 			return "", fmt.Errorf("copy media %s: %w", item.Src, copyErr)
 		}
 		materialsSize += n
-		abs, _ := filepath.Abs(dest)
+		abs, _ := pathx.Abs(dest)
 		copied[item.DestName] = abs
 	}
 

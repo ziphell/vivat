@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -421,7 +422,7 @@ func pluginPack(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	abs, _ := filepath.Abs(out)
+	abs, _ := pathx.Abs(out)
 	if *asJSON {
 		if err := writeJSON(e.out, "vivat.cli-plugin-pack@1", map[string]any{
 			"id":      id,
@@ -775,7 +776,7 @@ func pluginInit(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	abs, _ := filepath.Abs(dir)
+	abs, _ := pathx.Abs(dir)
 	if *asJSON {
 		if err := writeJSON(e.out, "vivat.cli-plugin-init@1", map[string]any{
 			"id":         id,

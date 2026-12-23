@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -128,7 +129,7 @@ func timelineProbe(e *env, args []string) int {
 		return ExitUsage
 	}
 	path := rest[0]
-	if abs, err := filepath.Abs(path); err == nil {
+	if abs, err := pathx.Abs(path); err == nil {
 		path = abs
 	}
 	info := timeline.ProbeFile(path)
@@ -219,7 +220,7 @@ func timelineBeats(e *env, args []string) int {
 		return ExitUsage
 	}
 	path := timeline.ResolveSrc(baseDir, src)
-	if abs, aerr := filepath.Abs(path); aerr == nil {
+	if abs, aerr := pathx.Abs(path); aerr == nil {
 		path = abs
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
@@ -368,7 +369,7 @@ func timelineFcpxml(e *env, args []string) int {
 	xml := timeline.ToFcpxml(doc, timeline.FcpxmlOptions{
 		FileFor: func(src string) string {
 			resolved := timeline.ResolveSrc(dir, src)
-			if abs, aerr := filepath.Abs(resolved); aerr == nil {
+			if abs, aerr := pathx.Abs(resolved); aerr == nil {
 				return abs
 			}
 			return resolved

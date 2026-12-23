@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -77,7 +77,7 @@ func timelineJianyingOtioMCP(ctx context.Context, path string, args map[string]a
 	}
 	coverPath := ""
 	if raw := strings.TrimSpace(argString(args, "cover")); raw != "" {
-		abs, aerr := filepath.Abs(raw)
+		abs, aerr := pathx.Abs(raw)
 		if aerr != nil {
 			return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
 		}

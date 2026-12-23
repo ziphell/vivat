@@ -22,6 +22,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/imageops"
 	"github.com/vivat-ai/vivat/internal/mediaref"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -216,7 +217,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 			return Frame{}, perr
 		}
 		blob, _ := store.BlobPath(asset.ID)
-		if abs, aerr := filepath.Abs(blob); aerr == nil {
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
 		return Frame{At: math.Round(at*1000) / 1000, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
@@ -576,7 +577,7 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 			return nil, perr
 		}
 		blob, _ := store.BlobPath(asset.ID)
-		if abs, aerr := filepath.Abs(blob); aerr == nil {
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
 		return &SheetResult{Asset: asset, Path: blob, Mime: mime, Width: info.Width, Height: info.Height, Times: []float64{0}}, nil
@@ -626,7 +627,7 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 		return nil, err
 	}
 	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := filepath.Abs(blob); aerr == nil {
+	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
 	return &SheetResult{Asset: asset, Path: blob, Mime: res.Mime, Width: res.Width, Height: res.Height, Columns: res.Columns, Times: res.Times, Image: res.Image}, nil
@@ -677,7 +678,7 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 			return nil, perr
 		}
 		blob, _ := store.BlobPath(asset.ID)
-		if abs, aerr := filepath.Abs(blob); aerr == nil {
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
 		return &AudioResult{Asset: asset, Path: blob, Mime: "audio/mpeg", Bytes: len(data), Format: "mp3"}, nil
@@ -740,7 +741,7 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 		return nil, err
 	}
 	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := filepath.Abs(blob); aerr == nil {
+	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
 	return &AudioResult{Asset: asset, Path: blob, Mime: res.Mime, Bytes: res.Bytes, Format: "mp3", From: from, To: to, Duration: to - from}, nil

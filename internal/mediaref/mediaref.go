@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // Local is a resolved local media reference.
@@ -53,7 +54,7 @@ func Resolve(ref string) (Local, error) {
 		if err != nil {
 			return Local{}, err
 		}
-		abs, aerr := filepath.Abs(p)
+		abs, aerr := pathx.Abs(p)
 		if aerr == nil {
 			p = abs
 		}
@@ -69,7 +70,7 @@ func Resolve(ref string) (Local, error) {
 		return Local{Ref: raw, AssetID: assetID, Path: p, Mime: mime, MediaType: mediaType, Size: asset.Size, Asset: &a}, nil
 	}
 	path := raw
-	if abs, err := filepath.Abs(path); err == nil {
+	if abs, err := pathx.Abs(path); err == nil {
 		path = abs
 	}
 	st, err := os.Stat(path)

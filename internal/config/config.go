@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/vivat-ai/vivat/internal/pathx"
 )
 
 // EnvHome overrides the vivat home directory.
@@ -144,7 +146,7 @@ type AuxRole struct {
 // Home returns the vivat home directory.
 func Home() string {
 	if v := os.Getenv(EnvHome); v != "" {
-		return v
+		return pathx.Normalize(v)
 	}
 	h, err := os.UserHomeDir()
 	if err != nil || h == "" {

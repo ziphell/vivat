@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **文件路径统一兼容 cmd / PowerShell / Git Bash / WSL 写法**：新增 `internal/pathx`（`Normalize` / `Abs`）。Windows 上把 Git Bash/MSYS 的 `/c/...`、`/cygdrive/c/...` 和 WSL 的 `/mnt/c/...` 映射为 `C:\...`，并展开 `~`、`~/...`、`~\...`（非 Windows 平台只展开 `~`）；识别不了的（URL、`asset:`、普通相对路径）原样保留。
+  - **CLI 参数**：入口统一预处理（含 `--flag=value` 的 value 与 `@file`；`--` 之后、纯 flag 与内联 JSON 不动），因此 `vivat timeline state /c/...`、`--out=/c/...`、PowerShell 下带引号的 `~/...` 等都能用。
+  - **其余入口**：全部 `filepath.Abs` 调用改为 `pathx.Abs`（`mediaref`、gen 参考、MCP、HTTP server、renderhost、project、draft、recording、understand、plugins 等）；时间线 `ResolveSource`/`ResolveSrc`（目录/`index.tlml.html`/TLML 里的 `src`）先规范化；ops 的 `add_clip`/`add_overlay`/take 写入 `src` 时规范化为本机写法（JSON ops、MCP、WebUI 里的 `/c/...` 同样可用）；SRT 导入（CLI/MCP/ops `path`）与 `VIVAT_HOME` 同样支持。
+  - 测试：`internal/pathx/pathx_test.go`、`internal/timeline/paths_test.go`、`internal/cli/paths_test.go`、`internal/gen/refs_path_test.go`；实测 `MSYS_NO_PATHCONV=1` 下的 `/c/...`、`/mnt/c/...`、引号 `~/...`（bash/PowerShell/cmd）、`--out=/c/...` 与 JSON ops 里的 `/c/...` src 均正常。
 - **导出统一使用硬件视频编码**：移除「冷宿主 + 短/小导出切软件编码（`--disable-accelerated-video-encode`）」启发式，同时移除 `render.LaunchOptions`、`RequestLaunchOptions` 与 `browser.OpenWithArgs`。现在所有导出都默认硬件编码：热宿主（CLI 热渲染 daemon / `vivat serve` / MCP）每个生命周期只付一次约 1.3–1.5s 的编码器初始化，之后每帧约快 25%；也避开了「被短任务拉起的软件编码会话在空闲窗口（默认 10 分钟）内拖慢后续长导出」的粘滞问题。代价是冷进程（或 daemon 空闲退出后）的第一次导出无论长短多约 1.3s（实测 5s 合成：冷硬件 3.19s vs 冷软件 1.77s）；snapshot / storyboard / check 等不探测编码器的命令不受影响。
 
 ## 0.1.7 (2026-12-23)

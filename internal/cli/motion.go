@@ -48,6 +48,7 @@ deterministic (no Date/performance/random/timers/fetch/eval).
 
 Rendering constraints: the component gets host.canvas (OffscreenCanvas), host.width/height,
 host.fontFamily, host.loadImage(ref) (async: asset:/plugin-relative file/URL -> ImageBitmap|null),
+host.videoFrame(ref, time) (async: ImageBitmap|null of the video frame at local seconds),
 host.resolveAsset(ref) (resolved URL string) and optional host.THREE (when three=true).
 mount/renderFrame may not use eval, new Function, fetch, XMLHttpRequest, WebSocket,
 importScripts, timers or Math.random.`
@@ -89,7 +90,7 @@ Unknown/out-of-range params are rejected by timeline check/apply; omitted params
 ## component.js contract
 window.CraftMotion.define({
   async mount(host, params) {
-    // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, loadImage, resolveAsset, THREE? }
+    // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, loadImage, videoFrame, resolveAsset, THREE? }
     // host.width/height are the DOCUMENT pixel size (not the overlay box).
     // host.THREE exists only when manifest "three": true.
     // Worker context: no DOM/window/document; only canvas APIs and built-in Math/JSON etc.
@@ -106,8 +107,14 @@ window.CraftMotion.define({
   relative to the plugin folder (e.g. "assets/logo.png"), or an http(s)/data URL. In mount, load it
   once with «const bitmap = await host.loadImage(ref)» (returns ImageBitmap or null); draw with
   ctx.drawImage or upload as a Three.js texture, and call bitmap.close() in dispose.
+- Videos: pass a video asset the same way. In an async renderFrame(time), call
+  «const frame = await host.videoFrame(ref, time)» to get an ImageBitmap of the frame at the
+  overlay's local time (or null if it cannot be decoded). Draw it (or upload it to a texture)
+  and close() it after use. The host seeks an HTML video element to time; snapshot / export /
+  preview work, H.264/VP9/WebM codecs depend on the browser, and per-frame seeking is slower
+  for long videos, so keep video overlays short.
   host.resolveAsset(ref) returns the resolved URL string when you need it directly.
-  Images are supported in snapshot/export/preview; video textures are not resolved yet.
+- Complete runnable example plugin: examples/motion-plugins/acme/video-card (image + video params).
 - Full-frame defaultBox {0,0,1,1} gives document pixels 1:1. A smaller source box contain-fits the
   whole canvas picture into the overlay box; keep main content centered for portable placement.
 - Overlay animation/keyframes (delay, easing, loop, slide/scale/fade, rotate/opacity keyframes) are

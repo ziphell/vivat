@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **motion 视频纹理（host.videoFrame）+ 视频模板 + 3D 导演预演 `builtin/previz-shot` + 插件示例（内置 31 个）**：
+  - **视频纹理链路**：motion worker host 新增 `await host.videoFrame(ref, time)`：worker 向宿主页请求帧（`video-frame-request`），Craft MotionHost 主线程用 HTMLVideoElement 按时间 seek → drawImage 到 OffscreenCanvas → createImageBitmap 返回（每个 URL 一个 video 元素串行 seek，LRU 8 个，8s 加载/3s seek 超时，dispose 释放）；支持 `asset:<id>`、插件相对文件、http(s)/data URL。Craft `motion-host.ts` 同步并重建 runtime；vivat snapshot/export 页 bundle 注入同一协议与解码逻辑，预览服务器与渲染页原有 `/vivat-asset`、`/motion-files` 路由继续复用。
+  - **模板视频支持**：`builtin/screen-mockup` 新增 `video` 素材（优先于 `image`），async renderFrame 每帧取视频帧重绘屏幕纹理；`builtin/image-parallax` 新增 `video` 主层（优先于 `image`）。
+  - **`builtin/previz-shot`（Three.js 3D 导演预演分镜）**：`scene` JSON（background/ground{color,grid}/objects[{name,shape=box|sphere|cylinder|cone|capsule|actor,color,at,size,anim[[t,x,y,z]]}]/lights）、`camera` JSON 关键帧（t/pos/look/fov 线性插值）、`shot`/`notes` HUD（镜号、说明、PREVIZ 标签、时间码、进度条、FOV、安全框角标；params grid/hud/duration）；默认场景为行走演员（胶囊+头+鼻锥）与箱子、推近相机。
+  - **插件示例**：`examples/motion-plugins/acme/video-card/`（Canvas2D，演示 `host.loadImage` + `host.videoFrame`、video/image/title/accent 参数、mode=float|zoom）与 `examples/motion-plugins/README.md`（validate/test/install/pack/remove 流程）；新增 `TestExampleMotionPluginsValidate`。
+  - 验证：隔离 VIVAT_HOME 冒烟 t15（screen-mockup 视频 0.3s vs 1.4s 快照哈希不同、image-parallax 视频主层 2.3s/3.0s 不同）、WebM 导出成功；t16 previz-shot 0.4/2.0/3.6s 快照目检（场景/演员移动/相机推近/FOV 40→36/HUD 正确）；example validate + motion test 3 帧通过；Craft 测试全绿。
 - **asset+motion 第二组 5 个模板（内置 30 个）与局部渲染修正**：`builtin/product-stand`（产品展示台：聚光背景 + 椭圆展台 + 产品图悬浮/脉冲/摇摆 + 标题 + 价格胶囊）、`builtin/album-card`（专辑/音乐卡片：封面卡 + 旋转黑胶/均衡条 + 标题/歌手 + 循环波形与进度，`style=vinyl|bars|minimal`，横竖屏自适应）、`builtin/screen-mockup`（Three.js 屏幕样机：浏览器/手机/平板外框 + 截图贴图 + 底部说明文字，`device=browser|phone|tablet`、`motion=float|sway|flip`）、`builtin/before-after`（Before/After 前后对比：wipe 擦除或 slider 滑块 + 标签，`mode`/`direction`/`duration`/`showLabels`）、`builtin/photo-wall`（Three.js 3D 照片墙：每行 `图片|说明` 最多 6 张，自动相机适配宽度/高度，`motion=orbit|pan|float`、`gap`）。
   - 目检修正：`screen-mockup` 屏幕面片 z 从 0.075 提到 0.1（原先在挤出机身内部被遮挡）、caption 平面缩小并下拉 + 相机按 caption 高度自适应避免裁切；`photo-wall` 相机距离公式去掉多余的 ×2、标题上移到卡片之上避免裁切。
   - 验证：隔离 VIVAT_HOME + 示例图片资产冒烟 t14 五段快照目检（产品/专辑/浏览器样机/前后对比/照片墙）；Craft 测试 292 项绿；runtime 重复使用预算 380000/92000（clean runtime 337927 bytes / gzip 83280）。

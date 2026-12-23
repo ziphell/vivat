@@ -25307,6 +25307,22 @@ async function __motionLoadImage(src) {
     return await createImageBitmap(blob);
   } catch (_) { return null; }
 }
+let __motionVideoSeq = 0;
+const __motionVideoPending = new Map();
+function __motionVideoFrame(src, time) {
+  return new Promise(function (resolve) {
+    const url = __motionResolveAsset(src);
+    if (!url) { resolve(null); return; }
+    const id = ++__motionVideoSeq;
+    const timer = setTimeout(function () {
+      const pending = __motionVideoPending.get(id);
+      if (pending) { __motionVideoPending.delete(id); pending.resolve(null); }
+    }, 8000);
+    __motionVideoPending.set(id, { resolve: resolve, timer: timer });
+    self.postMessage({ type: 'video-frame-request', id: id, url: url, time: Number(time) || 0 });
+  });
+}
+
 self.CraftMotion = {
   define: function (definition) {
     __motionDefinition = definition;
@@ -25327,6 +25343,15 @@ try {
 } catch (_) {}
 self.onmessage = async function (event) {
   const message = event && event.data ? event.data : {};
+  if (message.type === 'video-frame') {
+    const pending = __motionVideoPending.get(message.id);
+    if (pending) {
+      __motionVideoPending.delete(message.id);
+      clearTimeout(pending.timer);
+      pending.resolve(message.bitmap || null);
+    }
+    return;
+  }
   try {
     if (message.type === 'init') {
       if (message.fontFamily) {
@@ -25364,6 +25389,7 @@ self.onmessage = async function (event) {
         seed: message.seed,
         resolveAsset: __motionResolveAsset,
         loadImage: __motionLoadImage,
+        videoFrame: __motionVideoFrame,
         // vivat: no project-font loader in this render host — name the project font
         // alias plus the catalog family stack, so a project font file or an installed
         // copy of the same commercial-safe font resolves (never a restricted family).
@@ -25444,10 +25470,96 @@ self.onmessage = async function (event) {
     ctx.restore();
   }
 
+  var __motionVideoEntries = new Map();
+  function __motionVideoEntry(url) {
+    var entry = __motionVideoEntries.get(url);
+    if (entry) return entry;
+    var video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+    video.setAttribute('playsinline', '');
+    var ready = new Promise(function (resolve) {
+      var settled = false;
+      var timer = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        video.removeEventListener('loadeddata', onLoaded);
+        video.removeEventListener('error', onError);
+        resolve(ok ? video : null);
+      }
+      function onLoaded() { finish(true); }
+      function onError() { finish(false); }
+      timer = setTimeout(function () { finish(false); }, 8000);
+      video.addEventListener('loadeddata', onLoaded);
+      video.addEventListener('error', onError);
+      video.src = url;
+      try { video.load(); } catch (_) {}
+    });
+    entry = { video: video, ready: ready, queue: Promise.resolve(), canvas: null };
+    __motionVideoEntries.set(url, entry);
+    if (__motionVideoEntries.size > 8) {
+      var oldest = __motionVideoEntries.keys().next().value;
+      if (oldest && oldest !== url) __motionVideoRelease(oldest);
+    }
+    return entry;
+  }
+  function __motionVideoRelease(url) {
+    var entry = __motionVideoEntries.get(url);
+    if (!entry) return;
+    __motionVideoEntries.delete(url);
+    try { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); } catch (_) {}
+  }
+  function __motionReadVideoFrame(url, time) {
+    if (!url || typeof document === 'undefined') return Promise.resolve(null);
+    var entry = __motionVideoEntry(url);
+    var run = async function () {
+      var video = await entry.ready;
+      if (!video || !video.videoWidth || !video.videoHeight) return null;
+      var duration = Number.isFinite(video.duration) ? video.duration : 0;
+      var target = Math.max(0, time);
+      if (duration > 0) target = Math.min(target, Math.max(0, duration - 0.001));
+      if (Math.abs(video.currentTime - target) > 0.0005) {
+        await new Promise(function (resolve) {
+          var done = false;
+          var timer = null;
+          function finish() {
+            if (done) return;
+            done = true;
+            if (timer) clearTimeout(timer);
+            video.removeEventListener('seeked', finish);
+            video.removeEventListener('error', finish);
+            resolve();
+          }
+          timer = setTimeout(finish, 3000);
+          video.addEventListener('seeked', finish);
+          video.addEventListener('error', finish);
+          try { video.currentTime = target; } catch (_) { finish(); }
+        });
+      }
+      var w = video.videoWidth;
+      var h = video.videoHeight;
+      if (!w || !h) return null;
+      if (!entry.canvas || entry.canvas.width !== w || entry.canvas.height !== h) {
+        entry.canvas = new OffscreenCanvas(w, h);
+      }
+      var ctx = entry.canvas.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(video, 0, 0, w, h);
+      try { return await createImageBitmap(entry.canvas); } catch (_) { return null; }
+    };
+    var task = entry.queue.then(run, run);
+    entry.queue = task.then(function () {}, function () {});
+    return task;
+  }
   class MotionHost {
     options;
     entries = new Map;
     missingReported = new Set;
+    videoEntries = null;
     constructor(options) {
       this.options = options;
     }
@@ -25606,6 +25718,20 @@ self.onmessage = async function (event) {
       }, this.options.initTimeoutMs ?? 3000);
       worker.onmessage = (event) => {
         const message = event.data;
+        if (message.type === "video-frame-request" && typeof message.id === "number") {
+          const requestId = message.id;
+          void __motionReadVideoFrame(String(message.url || ""), Number(message.time) || 0).then((bitmap) => {
+            try {
+              if (bitmap) worker.postMessage({ type: "video-frame", id: requestId, bitmap }, [bitmap]);
+              else worker.postMessage({ type: "video-frame", id: requestId, bitmap: null });
+            } catch (_) {
+              try { if (bitmap) bitmap.close(); } catch (_) {}
+            }
+          }).catch(() => {
+            try { worker.postMessage({ type: "video-frame", id: requestId, bitmap: null }); } catch (_) {}
+          });
+          return;
+        }
         if (message.type === "ready") {
           clearTimeout(initTimer);
           if (!entry.readySettled) {

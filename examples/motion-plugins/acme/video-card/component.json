@@ -1,0 +1,18 @@
+{
+  "id": "acme/video-card",
+  "version": 1,
+  "three": false,
+  "fontFamily": "noto-sans-sc",
+  "defaultDuration": 4,
+  "defaultBox": { "x": 0, "y": 0, "w": 1, "h": 1 },
+  "contentParams": [
+    { "key": "video", "label": "视频素材（优先）", "type": "asset", "default": "" },
+    { "key": "image", "label": "静态图（无可播视频时）", "type": "asset", "default": "" },
+    { "key": "title", "label": "标题", "type": "string", "default": "ACME VIDEO CARD" },
+    { "key": "accent", "label": "主色", "type": "color", "default": "#f472b6" }
+  ],
+  "params": [
+    { "key": "mode", "label": "动效", "type": "enum", "options": ["float", "zoom"], "default": "float" },
+    { "key": "duration", "label": "入场时长（秒）", "type": "number", "min": 0.3, "max": 4, "step": 0.1, "default": 0.9 }
+  ]
+}

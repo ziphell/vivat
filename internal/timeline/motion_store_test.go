@@ -275,3 +275,25 @@ func TestMotionSourcesForDocumentOnlyIncludesUsedComponents(t *testing.T) {
 		t.Fatalf("no motion overlays should carry no components, got %v", got)
 	}
 }
+
+func TestExampleMotionPluginsValidate(t *testing.T) {
+	root := filepath.Join("..", "..", "examples", "motion-plugins")
+	found := 0
+	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || entry.Name() != "component.json" {
+			return nil
+		}
+		found++
+		check := ValidateMotionPackage(filepath.Dir(path))
+		if !check.OK {
+			t.Fatalf("example %s invalid: %+v", filepath.Dir(path), check.Issues)
+		}
+		if check.ID == "" {
+			t.Fatalf("example %s has no id", filepath.Dir(path))
+		}
+		return nil
+	})
+	if found == 0 {
+		t.Fatalf("no motion plugin examples found under %s", root)
+	}
+}

@@ -2,6 +2,7 @@ package gen
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -103,6 +104,97 @@ func TestTranscriptionStoresSRTAsset(t *testing.T) {
 	}
 	if ext := assets.ExtForMime(assets.MimeSRT); ext != ".srt" {
 		t.Fatalf("ExtForMime(srt) = %q", ext)
+	}
+}
+
+func TestDashscopeQwenAsrStoresTextAndSrtAssets(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var seenPath, seenSSE, seenAuth string
+	var seenBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPath = r.URL.Path
+		seenSSE = r.Header.Get("X-DashScope-SSE")
+		seenAuth = r.Header.Get("Authorization")
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, &seenBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"output":{"text":"今天天气很好，我们一起去公园散步吧。下午可以去图书馆看书，晚上回家做一顿丰盛的晚餐。","sentences":[{"sentence_id":1,"begin_time":400,"end_time":3600,"text":"今天天气很好，我们一起去公园散步吧。","speaker_id":0,"sentence_end":true},{"sentence_id":2,"begin_time":4800,"end_time":6800,"text":"下午可以去图书馆看书，","speaker_id":0,"sentence_end":true},{"sentence_id":3,"begin_time":8160,"end_time":10400,"text":"晚上回家做一顿丰盛的晚餐。","speaker_id":0,"sentence_end":true}]},"usage":{"duration":10,"input_tokens":132,"output_tokens":72,"total_tokens":204}}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"asr": {Protocol: "dashscope-qwen-asr", APIKey: "k", BaseURL: srv.URL, Models: []string{"qwen-audio-3.1-asr-flash"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dataURL := EncodeDataURL("audio/wav", []byte("RIFF....WAVEfmt "))
+	runRequest := Request{
+		Capability: protocol.CapabilityTranscription,
+		ProviderID: "asr",
+		Model:      "qwen-audio-3.1-asr-flash",
+		Audios: []protocol.MediaReference{{
+			Kind: "audio", MIMEType: "audio/wav", Name: "sample.wav", DataURL: dataURL,
+		}},
+		Timeout: 20 * time.Second,
+	}
+	res, err := Run(context.Background(), cfg, runRequest)
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if seenPath != "/api/v1/services/aigc/multimodal-generation/generation" || seenSSE != "disable" || seenAuth != "Bearer k" {
+		t.Fatalf("request = %q sse=%q auth=%q", seenPath, seenSSE, seenAuth)
+	}
+	if seenBody["model"] != "qwen-audio-3.1-asr-flash" {
+		t.Fatalf("body model = %#v", seenBody["model"])
+	}
+	parameters := seenBody["parameters"].(map[string]any)
+	if parameters["format"] != "wav" || parameters["sample_rate"] != "16000" || parameters["speaker_diarization_enabled"] != true {
+		t.Fatalf("parameters = %#v", parameters)
+	}
+	content := seenBody["input"].(map[string]any)["messages"].([]any)[0].(map[string]any)["content"].([]any)
+	if content[0].(map[string]any)["input_audio"].(map[string]any)["data"] != dataURL {
+		t.Fatalf("input_audio = %#v", content[0])
+	}
+	if res.Status != protocol.StatusSucceeded {
+		t.Fatalf("status = %s", res.Status)
+	}
+	if res.Transcription == nil || len(res.Transcription.Segments) != 3 {
+		t.Fatalf("transcription = %+v", res.Transcription)
+	}
+	if seg := res.Transcription.Segments[0]; seg.StartMs != 400 || seg.EndMs != 3600 || seg.Text != "今天天气很好，我们一起去公园散步吧。" {
+		t.Fatalf("segment 0 = %+v", seg)
+	}
+	if res.Text != "今天天气很好，我们一起去公园散步吧。下午可以去图书馆看书，晚上回家做一顿丰盛的晚餐。" {
+		t.Fatalf("text = %q", res.Text)
+	}
+	if len(res.Assets) != 2 {
+		t.Fatalf("assets = %+v", res.Assets)
+	}
+	textAsset, srtAsset := res.Assets[0], res.Assets[1]
+	if textAsset.Mime != "text/plain; charset=utf-8" || srtAsset.Mime != assets.MimeSRT {
+		t.Fatalf("assets = %+v", res.Assets)
+	}
+	store := assets.NewStore(config.Home())
+	if plain, err := store.Read(textAsset.ID); err != nil || !strings.Contains(string(plain), "下午可以去图书馆看书，") {
+		t.Fatalf("text asset = %q, %v", plain, err)
+	}
+	srt, err := store.Read(srtAsset.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(srt), "00:00:00,400 --> 00:00:03,600") || !strings.Contains(string(srt), "晚上回家做一顿丰盛的晚餐。") {
+		t.Fatalf("srt = %q", srt)
+	}
+
+	// --format srt stores only the subtitle asset, not a stray text asset from textPaths.
+	srtRequest := runRequest
+	srtRequest.TranscriptFormat = "srt"
+	srtOnly, err := Run(context.Background(), cfg, srtRequest)
+	if err != nil {
+		t.Fatalf("run srt: %v", err)
+	}
+	if len(srtOnly.Assets) != 1 || srtOnly.Assets[0].Mime != assets.MimeSRT {
+		t.Fatalf("srt-only assets = %+v", srtOnly.Assets)
 	}
 }
 

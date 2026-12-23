@@ -95,7 +95,7 @@ Notes: `vivat agent` records its text-step token usage on sessions (`vivat sessi
 
 **Developing the UI:** `make web-install` once, then run `vivat serve --no-auth --port 11435` and `make web-dev` (Vite on :5173 proxies `/api` to the daemon — HMR + React DevTools). `make web-build` rebuilds `internal/webui/dist` (commit it so `go build` and releases need no node). Offline API reference: `GET /api/tools` (schemas), `POST /api/tool/<name>`, `GET /api/models`, `/api/usage`, `/api/plugins`, `/api/surfaces`, `/api/prices`, `/api/voices`.
 
-- **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames); `vivat asset url <srt asset>` materializes an asset to a fetchable object-storage URL (e.g. an SRT link for a video dubbing / translation API).
+- **Subtitles**: `vivat gen transcription … --srt subs.srt` writes SRT from ASR segments; `vivat timeline srt import|export` moves SRT in and out of the caption track (burned into rendered frames); `vivat asset url <srt asset>` materializes an asset to a fetchable object-storage URL (e.g. an SRT link for a video dubbing / translation API). Built-in transcription protocols include `dashscope-qwen-asr` (Qwen-Audio-ASR on DashScope, sentence-level timeline and SRT) alongside OpenAI-compatible, MiniMax and Volcengine; plugin packages using the Yingce `response.segments` shape also produce timed segments and SRT.
 
 ### Install
 

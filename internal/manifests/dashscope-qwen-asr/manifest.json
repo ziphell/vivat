@@ -1,0 +1,854 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "dashscope-qwen-asr",
+  "name": "DashScope Qwen ASR",
+  "version": "2.0.0",
+  "author": "Alibaba Cloud / 影策",
+  "description": "DashScope Qwen ASR 独立请求协议插件。",
+  "documentation": "# DashScope Qwen ASR\n\n该目录是独立官方协议插件源码。后端从生成的 `dashscope-qwen-asr.yingce-plugin` 包加载，不依赖系统内置 `host:` 适配器。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# DashScope Qwen ASR 接口字段\n\n## 协议身份\n\n- 插件 ID：`dashscope-qwen-asr`。\n- Provider ID：`dashscope-qwen-asr`。\n- 能力：`transcription`。\n- 默认 Base URL：`https://dashscope.aliyuncs.com`。\n- 鉴权驱动：`bearer`。\n- 创建：`POST /api/v1/services/aigc/multimodal-generation/generation`。\n- 生命周期：同步响应（`X-DashScope-SSE: disable`）。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | API Key |\n\n## 统一字段映射\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 否 | `model` | 转写模型 ID，默认 `qwen-audio-3.1-asr-flash`。 |\n| `audios` | media[] | 是 | `input.messages[0].content[0].input_audio.data` | 待转写的音视频文件；本机文件以 Base64 Data URI 发送，也接受公网 URL。 |\n| `prompt` | string | 否 | `parameters.language_hints` | 可选语种主代码（如 zh、en）；开启说话人分离时不生效。 |\n| `providerOptions` | object | 否 | `provider-specific fields` | 插件命名空间 `dashscope-qwen-asr` 内的厂商扩展字段。 |\n\n## 请求要点\n\n官方依据：[Qwen-Audio-ASR HTTP API](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api)。\n\n- `format` 必填且必须与真实容器一致；默认按文件名扩展名推断，其次按 MIME 推断，可 `--extra audioFormat=wav` 或 `providerOptions.dashscope-qwen-asr.format` 覆盖。\n- `sample_rate` 以字符串发送，默认 `\"16000\"`，可用 `providerOptions.dashscope-qwen-asr.sample_rate` / `--extra sampleRate=<hz>` 覆盖。\n- `speaker_diarization_enabled` 默认 `true`：只有开启才有 `output.sentences[]` 句级时间轴；开启后 `language_hints`、`keep_dialect` 不生效。可用 `providerOptions.dashscope-qwen-asr.speaker_diarization_enabled=false` 或 `--extra speakerDiarizationEnabled=false` 关闭。\n- 可选参数 `language_hints`、`keep_dialect`、`vocabulary`、`vocabulary_id` 可在 `providerOptions.dashscope-qwen-asr.*` 中传入；`providerOptions.dashscope-qwen-asr.parameters` 会先合并进 `parameters`。\n- Base URL 可指向默认官方地址或自定义网关/地域地址。\n\n## 响应映射\n\n- `output.text` / 顶层 `text` → 识别全文。\n- `output.sentences[]`（回退顶层 `sentences`、`output.sentence`、`sentence`）→ 句级分段，`begin_time` / `end_time` 为毫秒整数。\n- 错误：`error.code` 或顶层 `code`，消息取 `error.message` / `message`。\n\n## 响应映射逐字段清单\n\n| 映射位置 | 上游路径或转换表达式 |\n| --- | --- |\n| `response.textPaths` | `output.text`、`text` |\n| `response.transcription.segments` | `response.output.sentences`（回退 `response.sentences`、`response.output.sentence`、`response.sentence`） |\n| `response.transcription.language` | `request.extra.language` |\n| `response.errorPaths` | `error.code`、`code` |\n| `response.messagePaths` | `error.message`、`message` |\n\n## 完整清单契约\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"dashscope-qwen-asr\",\n  \"name\": \"DashScope Qwen ASR\",\n  \"version\": \"2.0.0\",\n  \"author\": \"Alibaba Cloud / 影策\",\n  \"description\": \"DashScope Qwen ASR 独立请求协议插件。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"dashscope-qwen-asr\",\n        \"label\": \"DashScope Qwen ASR\",\n        \"capabilities\": [\n          \"transcription\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://dashscope.aliyuncs.com\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"model\",\n            \"description\": \"转写模型 ID，默认 qwen-audio-3.1-asr-flash。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": true,\n            \"mapping\": \"input.messages[0].content[0].input_audio.data\",\n            \"description\": \"待转写的音视频文件；本机文件以 Base64 Data URI 发送，也接受公网 URL。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"parameters.language_hints\",\n            \"description\": \"可选语种主代码（如 zh、en）；开启说话人分离时不生效。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"provider-specific fields\",\n            \"description\": \"插件命名空间 dashscope-qwen-asr 内的厂商扩展字段。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"通义千问语音识别需要连接音视频文件\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/api/v1/services/aigc/multimodal-generation/generation\",\n          \"contentType\": \"application/json\",\n          \"headers\": {\n            \"X-DashScope-SSE\": \"disable\"\n          },\n          \"body\": {\n            \"model\": {\n              \"$coalesce\": [\n                {\n                  \"$ref\": \"request.model\"\n                },\n                \"qwen-audio-3.1-asr-flash\"\n              ]\n            },\n            \"input\": {\n              \"messages\": [\n                {\n                  \"role\": \"user\",\n                  \"content\": [\n                    {\n                      \"type\": \"input_audio\",\n                      \"input_audio\": {\n                        \"data\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.audios.0.value\"\n                            },\n                            {\n                              \"$ref\": \"request.audios.0.dataUrl\"\n                            },\n                            {\n                              \"$ref\": \"request.audios.0.url\"\n                            }\n                          ]\n                        }\n                      }\n                    }\n                  ]\n                }\n              ]\n            },\n            \"parameters\": {\n              \"$merge\": [\n                {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-asr.parameters\"\n                    },\n                    {}\n                  ]\n                },\n                {\n                  \"format\": {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.extra.audioFormat\"\n                          },\n                          {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-asr.format\"\n                          }\n                        ]\n                      },\n                      \"then\": {\n                        \"$lower\": {\n                          \"$trim\": {\n                            \"$toString\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.extra.audioFormat\"\n                                },\n                                {\n                                  \"$ref\": \"request.providerOptions.dashscope-qwen-asr.format\"\n                                }\n                              ]\n                            }\n                          }\n                        }\n                      },\n                      \"else\": {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$in\": [\n                              {\n                                \"$lower\": {\n                                  \"$last\": {\n                                    \"$split\": [\n                                      {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$ref\": \"request.audios.0.name\"\n                                          },\n                                          \"\"\n                                        ]\n                                      },\n                                      \".\"\n                                    ]\n                                  }\n                                }\n                              },\n                              [\n                                \"aac\",\n                                \"amr\",\n                                \"avi\",\n                                \"flac\",\n                                \"flv\",\n                                \"m4a\",\n                                \"mkv\",\n                                \"mov\",\n                                \"mp3\",\n                                \"mp4\",\n                                \"mpeg\",\n                                \"ogg\",\n                                \"opus\",\n                                \"wav\",\n                                \"webm\",\n                                \"wma\",\n                                \"wmv\"\n                              ]\n                            ]\n                          },\n                          \"then\": {\n                            \"$lower\": {\n                              \"$last\": {\n                                \"$split\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.audios.0.name\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \".\"\n                                ]\n                              }\n                            }\n                          },\n                          \"else\": {\n                            \"$if\": {\n                              \"condition\": {\n                                \"$in\": [\n                                  {\n                                    \"$lower\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.audios.0.mimeType\"\n                                        },\n                                        \"\"\n                                      ]\n                                    }\n                                  },\n                                  [\n                                    \"audio/mpeg\",\n                                    \"audio/mp3\",\n                                    \"audio/x-mp3\",\n                                    \"audio/mpeg3\"\n                                  ]\n                                ]\n                              },\n                              \"then\": \"mp3\",\n                              \"else\": {\n                                \"$switch\": {\n                                  \"cases\": [\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"wav\",\n                                            \"wave\",\n                                            \"x-wav\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"wav\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"m4a\",\n                                            \"x-m4a\",\n                                            \"mp4\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"m4a\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"ogg\",\n                                            \"x-ogg\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"ogg\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"opus\",\n                                            \"x-opus\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"opus\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"webm\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"webm\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"flac\",\n                                            \"x-flac\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"flac\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"aac\",\n                                            \"x-aac\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"aac\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"amr\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"amr\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"quicktime\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"mov\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"x-matroska\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"mkv\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"x-msvideo\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"avi\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"x-flv\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"flv\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"mpeg\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"mpeg\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"x-ms-wma\",\n                                            \"x-ms-asf\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"wma\"\n                                    },\n                                    {\n                                      \"when\": {\n                                        \"$in\": [\n                                          {\n                                            \"$lower\": {\n                                              \"$last\": {\n                                                \"$split\": [\n                                                  {\n                                                    \"$coalesce\": [\n                                                      {\n                                                        \"$ref\": \"request.audios.0.mimeType\"\n                                                      },\n                                                      \"\"\n                                                    ]\n                                                  },\n                                                  \"/\"\n                                                ]\n                                              }\n                                            }\n                                          },\n                                          [\n                                            \"x-ms-wmv\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"wmv\"\n                                    }\n                                  ],\n                                  \"default\": \"wav\"\n                                }\n                              }\n                            }\n                          }\n                        }\n                      }\n                    }\n                  },\n                  \"sample_rate\": {\n                    \"$toString\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.sample_rate\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.sampleRate\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.sample_rate\"\n                        },\n                        \"16000\"\n                      ]\n                    }\n                  },\n                  \"speaker_diarization_enabled\": {\n                    \"$toBool\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.speaker_diarization_enabled\"\n                        },\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.speakerDiarizationEnabled\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.speakerDiarizationEnabled\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.speaker_diarization_enabled\"\n                        },\n                        true\n                      ]\n                    }\n                  },\n                  \"language_hints\": {\n                    \"$omitEmpty\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.language_hints\"\n                        },\n                        {\n                          \"$if\": {\n                            \"condition\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.extra.language\"\n                                },\n                                {\n                                  \"$ref\": \"request.prompt\"\n                                }\n                              ]\n                            },\n                            \"then\": [\n                              {\n                                \"$lower\": {\n                                  \"$trim\": {\n                                    \"$toString\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.extra.language\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.prompt\"\n                                        }\n                                      ]\n                                    }\n                                  }\n                                }\n                              }\n                            ],\n                            \"else\": null\n                          }\n                        }\n                      ]\n                    }\n                  },\n                  \"keep_dialect\": {\n                    \"$omitEmpty\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.keep_dialect\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.keepDialect\"\n                        }\n                      ]\n                    }\n                  },\n                  \"vocabulary\": {\n                    \"$omitEmpty\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.vocabulary\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.vocabulary\"\n                        }\n                      ]\n                    }\n                  },\n                  \"vocabulary_id\": {\n                    \"$omitEmpty\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.dashscope-qwen-asr.vocabulary_id\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.vocabularyId\"\n                        }\n                      ]\n                    }\n                  }\n                }\n              ]\n            }\n          }\n        },\n        \"response\": {\n          \"textPaths\": [\n            \"output.text\",\n            \"text\"\n          ],\n          \"transcription\": {\n            \"segments\": {\n              \"$map\": {\n                \"from\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"response.output.sentences\"\n                    },\n                    {\n                      \"$ref\": \"response.sentences\"\n                    },\n                    {\n                      \"$ref\": \"response.output.sentence\"\n                    },\n                    {\n                      \"$ref\": \"response.sentence\"\n                    }\n                  ]\n                },\n                \"as\": \"s\",\n                \"in\": {\n                  \"startMs\": {\n                    \"$ref\": \"s.begin_time\"\n                  },\n                  \"endMs\": {\n                    \"$ref\": \"s.end_time\"\n                  },\n                  \"text\": {\n                    \"$ref\": \"s.text\"\n                  }\n                }\n              }\n            },\n            \"language\": {\n              \"$omitEmpty\": {\n                \"$ref\": \"request.extra.language\"\n              }\n            }\n          },\n          \"errorPaths\": [\n            \"error.code\",\n            \"code\"\n          ],\n          \"messagePaths\": [\n            \"error.message\",\n            \"message\"\n          ]\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "dashscope-qwen-asr",
+        "label": "DashScope Qwen ASR",
+        "capabilities": [
+          "transcription"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://dashscope.aliyuncs.com",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": false,
+            "mapping": "model",
+            "description": "转写模型 ID，默认 qwen-audio-3.1-asr-flash。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": true,
+            "mapping": "input.messages[0].content[0].input_audio.data",
+            "description": "待转写的音视频文件；本机文件以 Base64 Data URI 发送，也接受公网 URL。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "parameters.language_hints",
+            "description": "可选语种主代码（如 zh、en）；开启说话人分离时不生效。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "插件命名空间 dashscope-qwen-asr 内的厂商扩展字段。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "通义千问语音识别需要连接音视频文件"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v1/services/aigc/multimodal-generation/generation",
+          "contentType": "application/json",
+          "headers": {
+            "X-DashScope-SSE": "disable"
+          },
+          "body": {
+            "model": {
+              "$coalesce": [
+                {
+                  "$ref": "request.model"
+                },
+                "qwen-audio-3.1-asr-flash"
+              ]
+            },
+            "input": {
+              "messages": [
+                {
+                  "role": "user",
+                  "content": [
+                    {
+                      "type": "input_audio",
+                      "input_audio": {
+                        "data": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.audios.0.value"
+                            },
+                            {
+                              "$ref": "request.audios.0.dataUrl"
+                            },
+                            {
+                              "$ref": "request.audios.0.url"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            },
+            "parameters": {
+              "$merge": [
+                {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-asr.parameters"
+                    },
+                    {}
+                  ]
+                },
+                {
+                  "format": {
+                    "$if": {
+                      "condition": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.extra.audioFormat"
+                          },
+                          {
+                            "$ref": "request.providerOptions.dashscope-qwen-asr.format"
+                          }
+                        ]
+                      },
+                      "then": {
+                        "$lower": {
+                          "$trim": {
+                            "$toString": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.extra.audioFormat"
+                                },
+                                {
+                                  "$ref": "request.providerOptions.dashscope-qwen-asr.format"
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      },
+                      "else": {
+                        "$if": {
+                          "condition": {
+                            "$in": [
+                              {
+                                "$lower": {
+                                  "$last": {
+                                    "$split": [
+                                      {
+                                        "$coalesce": [
+                                          {
+                                            "$ref": "request.audios.0.name"
+                                          },
+                                          ""
+                                        ]
+                                      },
+                                      "."
+                                    ]
+                                  }
+                                }
+                              },
+                              [
+                                "aac",
+                                "amr",
+                                "avi",
+                                "flac",
+                                "flv",
+                                "m4a",
+                                "mkv",
+                                "mov",
+                                "mp3",
+                                "mp4",
+                                "mpeg",
+                                "ogg",
+                                "opus",
+                                "wav",
+                                "webm",
+                                "wma",
+                                "wmv"
+                              ]
+                            ]
+                          },
+                          "then": {
+                            "$lower": {
+                              "$last": {
+                                "$split": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.audios.0.name"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  "."
+                                ]
+                              }
+                            }
+                          },
+                          "else": {
+                            "$if": {
+                              "condition": {
+                                "$in": [
+                                  {
+                                    "$lower": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.audios.0.mimeType"
+                                        },
+                                        ""
+                                      ]
+                                    }
+                                  },
+                                  [
+                                    "audio/mpeg",
+                                    "audio/mp3",
+                                    "audio/x-mp3",
+                                    "audio/mpeg3"
+                                  ]
+                                ]
+                              },
+                              "then": "mp3",
+                              "else": {
+                                "$switch": {
+                                  "cases": [
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "wav",
+                                            "wave",
+                                            "x-wav"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "wav"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "m4a",
+                                            "x-m4a",
+                                            "mp4"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "m4a"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "ogg",
+                                            "x-ogg"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "ogg"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "opus",
+                                            "x-opus"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "opus"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "webm"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "webm"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "flac",
+                                            "x-flac"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "flac"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "aac",
+                                            "x-aac"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "aac"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "amr"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "amr"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "quicktime"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "mov"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "x-matroska"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "mkv"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "x-msvideo"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "avi"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "x-flv"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "flv"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "mpeg"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "mpeg"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "x-ms-wma",
+                                            "x-ms-asf"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "wma"
+                                    },
+                                    {
+                                      "when": {
+                                        "$in": [
+                                          {
+                                            "$lower": {
+                                              "$last": {
+                                                "$split": [
+                                                  {
+                                                    "$coalesce": [
+                                                      {
+                                                        "$ref": "request.audios.0.mimeType"
+                                                      },
+                                                      ""
+                                                    ]
+                                                  },
+                                                  "/"
+                                                ]
+                                              }
+                                            }
+                                          },
+                                          [
+                                            "x-ms-wmv"
+                                          ]
+                                        ]
+                                      },
+                                      "then": "wmv"
+                                    }
+                                  ],
+                                  "default": "wav"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "sample_rate": {
+                    "$toString": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.sample_rate"
+                        },
+                        {
+                          "$ref": "request.extra.sampleRate"
+                        },
+                        {
+                          "$ref": "request.extra.sample_rate"
+                        },
+                        "16000"
+                      ]
+                    }
+                  },
+                  "speaker_diarization_enabled": {
+                    "$toBool": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.speaker_diarization_enabled"
+                        },
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.speakerDiarizationEnabled"
+                        },
+                        {
+                          "$ref": "request.extra.speakerDiarizationEnabled"
+                        },
+                        {
+                          "$ref": "request.extra.speaker_diarization_enabled"
+                        },
+                        true
+                      ]
+                    }
+                  },
+                  "language_hints": {
+                    "$omitEmpty": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.language_hints"
+                        },
+                        {
+                          "$if": {
+                            "condition": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.extra.language"
+                                },
+                                {
+                                  "$ref": "request.prompt"
+                                }
+                              ]
+                            },
+                            "then": [
+                              {
+                                "$lower": {
+                                  "$trim": {
+                                    "$toString": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.extra.language"
+                                        },
+                                        {
+                                          "$ref": "request.prompt"
+                                        }
+                                      ]
+                                    }
+                                  }
+                                }
+                              }
+                            ],
+                            "else": null
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "keep_dialect": {
+                    "$omitEmpty": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.keep_dialect"
+                        },
+                        {
+                          "$ref": "request.extra.keepDialect"
+                        }
+                      ]
+                    }
+                  },
+                  "vocabulary": {
+                    "$omitEmpty": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.vocabulary"
+                        },
+                        {
+                          "$ref": "request.extra.vocabulary"
+                        }
+                      ]
+                    }
+                  },
+                  "vocabulary_id": {
+                    "$omitEmpty": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.dashscope-qwen-asr.vocabulary_id"
+                        },
+                        {
+                          "$ref": "request.extra.vocabularyId"
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        "response": {
+          "textPaths": [
+            "output.text",
+            "text"
+          ],
+          "transcription": {
+            "segments": {
+              "$map": {
+                "from": {
+                  "$coalesce": [
+                    {
+                      "$ref": "response.output.sentences"
+                    },
+                    {
+                      "$ref": "response.sentences"
+                    },
+                    {
+                      "$ref": "response.output.sentence"
+                    },
+                    {
+                      "$ref": "response.sentence"
+                    }
+                  ]
+                },
+                "as": "s",
+                "in": {
+                  "startMs": {
+                    "$ref": "s.begin_time"
+                  },
+                  "endMs": {
+                    "$ref": "s.end_time"
+                  },
+                  "text": {
+                    "$ref": "s.text"
+                  }
+                }
+              }
+            },
+            "language": {
+              "$omitEmpty": {
+                "$ref": "request.extra.language"
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code",
+            "code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ]
+        }
+      }
+    ]
+  }
+}

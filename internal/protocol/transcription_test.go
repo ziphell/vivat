@@ -269,6 +269,217 @@ func TestMiniMaxTranscriptionBaseRespFailure(t *testing.T) {
 	}
 }
 
+func loadMaasQwenAsrAdapter(t *testing.T) Adapter {
+	t.Helper()
+	manifest, err := os.ReadFile("../../plugin-packages/dashscope-qwen-asr/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapter, err := LoadManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return adapter
+}
+
+func TestDashscopeQwenAsrBuildsSyncRequest(t *testing.T) {
+	adapter := loadMaasQwenAsrAdapter(t)
+	if adapter.Metadata().RequiresPublicMediaURLs {
+		t.Fatal("dashscope-qwen-asr accepts Base64 Data URIs and must not require public URLs")
+	}
+	request := transcriptionRequest()
+	request.Model = "qwen-audio-3.1-asr-flash"
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.Method != http.MethodPost || spec.Path != "/api/v1/services/aigc/multimodal-generation/generation" {
+		t.Fatalf("spec = %#v", spec)
+	}
+	if spec.ContentType != "application/json" || spec.Headers["X-DashScope-SSE"] != "disable" {
+		t.Fatalf("contentType/headers = %q %#v", spec.ContentType, spec.Headers)
+	}
+	if spec.Auth.Type != "bearer" || spec.Auth.Field != "apiKey" {
+		t.Fatalf("auth = %#v", spec.Auth)
+	}
+	body := spec.Body.(map[string]any)
+	if body["model"] != "qwen-audio-3.1-asr-flash" {
+		t.Fatalf("model = %#v", body["model"])
+	}
+	messages := body["input"].(map[string]any)["messages"].([]any)
+	content := messages[0].(map[string]any)["content"].([]any)
+	inputAudio := content[0].(map[string]any)["input_audio"].(map[string]any)
+	if inputAudio["data"] != "data:audio/wav;base64,YXVkaW8=" {
+		t.Fatalf("input_audio.data = %#v", inputAudio["data"])
+	}
+	parameters := body["parameters"].(map[string]any)
+	if parameters["format"] != "wav" || parameters["sample_rate"] != "16000" {
+		t.Fatalf("parameters = %#v", parameters)
+	}
+	if parameters["speaker_diarization_enabled"] != true {
+		t.Fatalf("speaker_diarization_enabled = %#v", parameters["speaker_diarization_enabled"])
+	}
+	hints, ok := parameters["language_hints"].([]any)
+	if !ok || len(hints) != 1 || hints[0] != "zh" {
+		t.Fatalf("language_hints = %#v", parameters["language_hints"])
+	}
+}
+
+func TestDashscopeQwenAsrDefaultsModelAndHonorsOverrides(t *testing.T) {
+	adapter := loadMaasQwenAsrAdapter(t)
+	request := transcriptionRequest()
+	request.Model = ""
+	request.Audios = []MediaReference{{DataURL: "data:audio/mpeg;base64,SUQz", MIMEType: "audio/mpeg", Name: "clip.mp3"}}
+	request.Extra = nil
+	request.ProviderOptions = map[string]map[string]any{
+		"dashscope-qwen-asr": {
+			"sample_rate":                 8000,
+			"speaker_diarization_enabled": false,
+			"keep_dialect":                true,
+			"vocabulary_id":               "vocab-1",
+			"vocabulary":                  map[string]any{"悬枢": 5},
+			"format":                      "MP3",
+		},
+	}
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := spec.Body.(map[string]any)
+	if body["model"] != "qwen-audio-3.1-asr-flash" {
+		t.Fatalf("default model = %#v", body["model"])
+	}
+	parameters := body["parameters"].(map[string]any)
+	if parameters["format"] != "mp3" || parameters["sample_rate"] != "8000" {
+		t.Fatalf("parameters = %#v", parameters)
+	}
+	if parameters["speaker_diarization_enabled"] != false {
+		t.Fatalf("speaker_diarization_enabled = %#v", parameters["speaker_diarization_enabled"])
+	}
+	if parameters["keep_dialect"] != true || parameters["vocabulary_id"] != "vocab-1" {
+		t.Fatalf("optional parameters = %#v", parameters)
+	}
+	if _, exists := parameters["language_hints"]; exists {
+		t.Fatalf("language_hints must be omitted without a language: %#v", parameters)
+	}
+}
+
+func TestDashscopeQwenAsrInfersFormatFromFileNameAndMime(t *testing.T) {
+	adapter := loadMaasQwenAsrAdapter(t)
+	cases := []struct {
+		name  string
+		audio MediaReference
+		extra map[string]any
+		want  string
+	}{
+		{"extension", MediaReference{DataURL: "data:application/octet-stream;base64,AAAA", Name: "voice.m4a"}, nil, "m4a"},
+		{"mime", MediaReference{DataURL: "data:audio/mpeg;base64,AAAA", MIMEType: "audio/mpeg", Name: "audio"}, nil, "mp3"},
+		{"extra", MediaReference{DataURL: "data:audio/wav;base64,AAAA", Name: "voice.wav"}, map[string]any{"audioFormat": "FLAC"}, "flac"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			request := transcriptionRequest()
+			request.Audios = []MediaReference{tc.audio}
+			request.Extra = tc.extra
+			spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: request})
+			if err != nil {
+				t.Fatal(err)
+			}
+			parameters := spec.Body.(map[string]any)["parameters"].(map[string]any)
+			if parameters["format"] != tc.want {
+				t.Fatalf("format = %#v, want %q", parameters["format"], tc.want)
+			}
+		})
+	}
+}
+
+func TestDashscopeQwenAsrParsesRealResponse(t *testing.T) {
+	adapter := loadMaasQwenAsrAdapter(t)
+	body := []byte(`{"output":{"text":"今天天气很好，我们一起去公园散步吧。下午可以去图书馆看书，晚上回家做一顿丰盛的晚餐。","sentence":{"sentence_id":1,"begin_time":400,"end_time":10400,"text":"今天天气很好，我们一起去公园散步吧。下午可以去图书馆看书，晚上回家做一顿丰盛的晚餐。","sentence_end":true,"words":[]},"sentences":[{"sentence_id":1,"begin_time":400,"end_time":3600,"text":"今天天气很好，我们一起去公园散步吧。","channel_id":0,"speaker_id":0,"sentence_end":true,"words":[]},{"sentence_id":2,"begin_time":4800,"end_time":6800,"text":"下午可以去图书馆看书，","channel_id":0,"speaker_id":0,"sentence_end":true,"words":[]},{"sentence_id":3,"begin_time":8160,"end_time":10400,"text":"晚上回家做一顿丰盛的晚餐。","channel_id":0,"speaker_id":0,"sentence_end":true,"words":[]}],"request_id":"req-1"},"usage":{"duration":10,"input_tokens":132,"output_tokens":72,"total_tokens":204}}`)
+	request := transcriptionRequest()
+	request.Model = "qwen-audio-3.1-asr-flash"
+	created, err := adapter.(RequestAwareCreateParser).ParseCreateWithRequest(context.Background(), request, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != StatusSucceeded || created.Result == nil || created.Result.Transcription == nil {
+		t.Fatalf("created = %#v", created)
+	}
+	if created.Result.Text != "今天天气很好，我们一起去公园散步吧。下午可以去图书馆看书，晚上回家做一顿丰盛的晚餐。" {
+		t.Fatalf("text = %q", created.Result.Text)
+	}
+	segments := created.Result.Transcription.Segments
+	if len(segments) != 3 || created.Result.Transcription.Language != "zh" {
+		t.Fatalf("transcription = %#v", created.Result.Transcription)
+	}
+	if segments[0].StartMs != 400 || segments[0].EndMs != 3600 || segments[0].Text != "今天天气很好，我们一起去公园散步吧。" {
+		t.Fatalf("segment 0 = %#v", segments[0])
+	}
+	if segments[1].StartMs != 4800 || segments[1].EndMs != 6800 || segments[2].StartMs != 8160 || segments[2].EndMs != 10400 {
+		t.Fatalf("segments = %#v", segments)
+	}
+}
+
+func TestDashscopeQwenAsrErrorPaths(t *testing.T) {
+	adapter := loadMaasQwenAsrAdapter(t)
+	for _, body := range []string{
+		`{"error":{"code":"model_not_available","message":"model not available"}}`,
+		`{"request_id":"r1","code":"UNSUPPORTED_FORMAT","message":"format is empty"}`,
+	} {
+		created, err := adapter.ParseCreate(context.Background(), []byte(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if created.Status != StatusFailed || created.Message == "" {
+			t.Fatalf("body %s produced %#v", body, created)
+		}
+	}
+}
+
+func TestYingceStyleResponseSegmentsMapToTranscription(t *testing.T) {
+	manifest := []byte(`{"apiVersion":"yingce.plugin/v2","id":"yingce-segments-fixture","name":"Fixture","version":"1.0.0","author":"test","contributes":{"providers":[{"id":"yingce-segments-fixture","label":"Fixture","capabilities":["transcription"],"scopes":["admin.system-channel"],"auth":{"type":"bearer","field":"apiKey"},"create":{"method":"POST","path":"/transcribe","contentType":"application/json"},"response":{"textPaths":["output.text","text"],"segments":{"paths":["output.sentences","sentences"],"startPaths":["begin_time","startMs"],"endPaths":["end_time","endMs"],"textPaths":["text","content"],"unit":"milliseconds"},"errorPaths":["error.code","code"],"messagePaths":["error.message","message"]}}]}}`)
+	adapter, err := LoadManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 顶层 sentences 与 output.sentences 同值（maas 网关会平铺），只能取一个来源。
+	body := []byte(`{"text":"你好。再见。","sentences":[{"begin_time":100,"end_time":900,"text":"你好。"},{"begin_time":1000,"end_time":1800,"text":"再见。"}],"output":{"text":"你好。再见。","sentences":[{"begin_time":100,"end_time":900,"text":"你好。"},{"begin_time":1000,"end_time":1800,"text":"再见。"}]}}`)
+	created, err := adapter.ParseCreate(context.Background(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != StatusSucceeded || created.Result == nil || created.Result.Transcription == nil {
+		t.Fatalf("created = %#v", created)
+	}
+	if created.Result.Text != "你好。再见。" {
+		t.Fatalf("text = %q", created.Result.Text)
+	}
+	segments := created.Result.Transcription.Segments
+	if len(segments) != 2 || segments[0].StartMs != 100 || segments[0].EndMs != 900 || segments[0].Text != "你好。" {
+		t.Fatalf("segments = %#v", segments)
+	}
+}
+
+func TestYingceStyleResponseSegmentsConvertSecondsUnit(t *testing.T) {
+	manifest := []byte(`{"apiVersion":"yingce.plugin/v2","id":"yingce-seconds-fixture","name":"Fixture","version":"1.0.0","author":"test","contributes":{"providers":[{"id":"yingce-seconds-fixture","label":"Fixture","capabilities":["transcription"],"scopes":["admin.system-channel"],"auth":{"type":"none","field":"apiKey"},"create":{"method":"POST","path":"/transcribe","contentType":"application/json"},"response":{"segments":{"paths":["data.segments"],"startPaths":["start"],"endPaths":["end"],"textPaths":["content"],"unit":"seconds"}}}]}}`)
+	adapter, err := LoadManifest(manifest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := []byte(`{"data":{"segments":[{"start":0.48,"end":5.88,"content":" 你好 "},{"start":6,"end":7.2,"content":"世界"}]}}`)
+	created, err := adapter.ParseCreate(context.Background(), body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Status != StatusSucceeded || created.Result == nil || created.Result.Transcription == nil {
+		t.Fatalf("created = %#v", created)
+	}
+	segments := created.Result.Transcription.Segments
+	if len(segments) != 2 || segments[0].StartMs != 480 || segments[0].EndMs != 5880 || segments[0].Text != "你好" {
+		t.Fatalf("segments = %#v", segments)
+	}
+}
+
 func TestTranscriptionPackageRequiresAudio(t *testing.T) {
 	manifest, err := os.ReadFile("../../plugin-packages/openai-transcription/manifest.json")
 	if err != nil {

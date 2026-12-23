@@ -449,6 +449,9 @@ func (a manifestAdapter) parseWithEnv(payload map[string]any, c PollContext, ext
 	if response.Transcription != nil {
 		result.Transcription = manifestTranscription(response.Transcription, env)
 	}
+	if result.Transcription == nil && response.Segments != nil {
+		result.Transcription = manifestSegmentsTranscription(response.Segments, payload)
+	}
 	paths := append([]string{}, a.manifest.Response.ResultURLPaths...)
 	paths = append(paths, a.manifest.Response.ResultPaths...)
 	for _, path := range paths {
@@ -552,6 +555,86 @@ func manifestTranscription(template *ManifestTranscription, env map[string]any) 
 		return nil
 	}
 	return &TranscriptionResult{Segments: segments, Language: language}
+}
+
+// manifestSegmentsTranscription 读取影策主清单的 response.segments 形状：
+// paths 依次尝试，取第一个非空数组；每项用 startPaths/endPaths/textPaths
+// 取值并按 unit 换算为毫秒。数组只取一个来源，避免顶层与嵌套同值别名重复段落。
+func manifestSegmentsTranscription(spec *ManifestSegments, payload map[string]any) *TranscriptionResult {
+	if spec == nil {
+		return nil
+	}
+	var items []any
+	for _, path := range spec.Paths {
+		switch value := pathValue(payload, strings.TrimSpace(path)).(type) {
+		case []any:
+			if len(value) > 0 {
+				items = value
+			}
+		case map[string]any:
+			if len(value) > 0 {
+				items = []any{value}
+			}
+		}
+		if len(items) > 0 {
+			break
+		}
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	startPaths := spec.StartPaths
+	if len(startPaths) == 0 {
+		startPaths = []string{"startMs", "start_ms", "start", "startTime"}
+	}
+	endPaths := spec.EndPaths
+	if len(endPaths) == 0 {
+		endPaths = []string{"endMs", "end_ms", "end", "endTime"}
+	}
+	textPaths := spec.TextPaths
+	if len(textPaths) == 0 {
+		textPaths = []string{"text", "content"}
+	}
+	unitScale := manifestSegmentUnitScale(spec.Unit)
+	segments := make([]TranscriptionSegment, 0, len(items))
+	for _, item := range items {
+		entry, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		text := firstPathValue(entry, textPaths...)
+		if text == "" {
+			continue
+		}
+		startMs := manifestSegmentMilliseconds(firstNonNilPathValue(entry, startPaths...), unitScale)
+		endMs := manifestSegmentMilliseconds(firstNonNilPathValue(entry, endPaths...), unitScale)
+		if endMs < startMs {
+			endMs = startMs
+		}
+		segments = append(segments, TranscriptionSegment{StartMs: startMs, EndMs: endMs, Text: text})
+	}
+	if len(segments) == 0 {
+		return nil
+	}
+	return &TranscriptionResult{Segments: segments}
+}
+
+// manifestSegmentUnitScale 把 unit 声明换算成毫秒倍数；缺省与未知单位按毫秒处理。
+func manifestSegmentUnitScale(unit string) float64 {
+	switch strings.ToLower(strings.TrimSpace(unit)) {
+	case "", "milliseconds", "millisecond", "ms", "msec":
+		return 1
+	case "seconds", "second", "s", "sec":
+		return 1000
+	case "centiseconds", "centisecond", "cs", "centis":
+		return 10
+	default:
+		return 1
+	}
+}
+
+func manifestSegmentMilliseconds(value any, scale float64) int64 {
+	return int64(math.Round(manifestFloat(value) * scale))
 }
 
 func manifestResponseMedia(template any, env map[string]any, kind string, ephemeral bool) []MediaReference {

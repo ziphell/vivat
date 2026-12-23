@@ -834,7 +834,11 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 				return &Result{Job: job, Assets: stored, Status: protocol.StatusFailed}, err
 			}
 		}
-		if outcome.Result.Text != "" {
+		// A transcription manifest may expose both response.text and timed segments
+		// (e.g. 影策-style response.segments + textPaths). The transcription block
+		// below writes the text and SRT assets, so storing Result.Text here would
+		// duplicate the transcript (and ignore --format srt).
+		if outcome.Result.Text != "" && outcome.Result.Transcription == nil {
 			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)
 			if err != nil {
 				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)

@@ -238,6 +238,21 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		if modelFlag == "" {
 			return "", "", fmt.Errorf("model is required: pass --model <id> (or <provider>/<model>, or set models.defaults.%s)", capability)
 		}
+		// A non-empty provider model allowlist also constrains explicit targets
+		// (previously only bare-model discovery honoured it). An empty list means
+		// the provider accepts any model id.
+		if len(p.Models) > 0 {
+			allowed := false
+			for _, m := range p.Models {
+				if m == modelFlag {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return "", "", fmt.Errorf("model %q is not in provider %q's model list (%s) — add it with `vivat provider add %s --add-model %s` or clear the list with `--model`", modelFlag, providerFlag, strings.Join(p.Models, ", "), providerFlag, modelFlag)
+			}
+		}
 		return providerFlag, modelFlag, nil
 	}
 	// No provider given: find providers that offer the model.

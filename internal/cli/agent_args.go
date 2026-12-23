@@ -12,6 +12,7 @@ import (
 
 // agentCLIOptions holds the parsed `vivat agent` flags.
 type agentCLIOptions struct {
+	agent         string
 	session       string
 	provider      string
 	model         string
@@ -27,6 +28,13 @@ type agentCLIOptions struct {
 	stepTimeout   time.Duration
 	toolTimeout   time.Duration
 	contextBudget int
+
+	// Explicitly-set flags (defaults here never override a spec's limits).
+	maxStepsSet      bool
+	maxCostSet       bool
+	stepTimeoutSet   bool
+	toolTimeoutSet   bool
+	contextBudgetSet bool
 }
 
 func printAgentUsage(w io.Writer) {
@@ -36,7 +44,8 @@ Run the built-in media agent. The prompt may be several words (quote it or use -
 without a prompt in a terminal, an interactive REPL starts.
 
 Flags (may appear anywhere; --flag value or --flag=value; use -- to end flags):
-  --session <id>          resume this session id
+  --agent <id|file.json>  agent definition to run (default: default; built-in default, editor, analyst or $VIVAT_HOME/agents/<id>.json)
+  --session <id>          resume this session id (defaults to the session's recorded agent/surface/model)
   --resume                resume the most recent session
   --new                   start a new session
   --provider <id>         text provider (default: models.defaults.text)
@@ -136,6 +145,8 @@ func parseAgentArgs(args []string) (agentCLIOptions, []string, error) {
 			err = boolValue(&opts.quiet)
 		case "--help", "-h":
 			opts.help = true
+		case "--agent":
+			opts.agent, err = takeValue(name, inline, &i)
 		case "--session":
 			opts.session, err = takeValue(name, inline, &i)
 		case "--provider":
@@ -150,6 +161,7 @@ func parseAgentArgs(args []string) (agentCLIOptions, []string, error) {
 					err = fmt.Errorf("flag --max-steps: invalid number %q", v)
 				} else {
 					opts.maxSteps = n
+					opts.maxStepsSet = true
 				}
 			}
 		case "--max-cost":
@@ -160,14 +172,19 @@ func parseAgentArgs(args []string) (agentCLIOptions, []string, error) {
 					err = fmt.Errorf("flag --max-cost: invalid amount %q", v)
 				} else {
 					opts.maxCost = f
+					opts.maxCostSet = true
 				}
 			}
 		case "--timeout":
 			err = parseDurationFlag(name, inline, &i, &opts.timeout)
 		case "--step-timeout":
-			err = parseDurationFlag(name, inline, &i, &opts.stepTimeout)
+			if err = parseDurationFlag(name, inline, &i, &opts.stepTimeout); err == nil {
+				opts.stepTimeoutSet = true
+			}
 		case "--tool-timeout":
-			err = parseDurationFlag(name, inline, &i, &opts.toolTimeout)
+			if err = parseDurationFlag(name, inline, &i, &opts.toolTimeout); err == nil {
+				opts.toolTimeoutSet = true
+			}
 		case "--context-budget":
 			var v string
 			if v, err = takeValue(name, inline, &i); err == nil {
@@ -176,6 +193,7 @@ func parseAgentArgs(args []string) (agentCLIOptions, []string, error) {
 					err = fmt.Errorf("flag --context-budget: invalid number %q", v)
 				} else {
 					opts.contextBudget = n
+					opts.contextBudgetSet = true
 				}
 			}
 		default:

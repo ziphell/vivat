@@ -116,9 +116,10 @@ func TestRunDryRunDoesNotSend(t *testing.T) {
 func TestResolveTarget(t *testing.T) {
 	cfg := &config.Config{
 		Providers: map[string]config.Provider{
-			"ark-main":   {Protocol: "volcengine-ark-video", Models: []string{"seedream-5-lite", "seedance-2.5"}, Defaults: map[string]string{"image": "seedream-5-lite"}},
-			"tokendance": {Protocol: "tokendance", Models: []string{"seedance-2.5"}},
-			"maas":       {Protocol: "maas-api-chat", Models: []string{"volcengine/doubao-seed-1-6"}},
+			"ark-main":    {Protocol: "volcengine-ark-video", Models: []string{"seedream-5-lite", "seedance-2.5"}, Defaults: map[string]string{"image": "seedream-5-lite"}},
+			"tokendance":  {Protocol: "tokendance", Models: []string{"seedance-2.5"}},
+			"gateway-any": {Protocol: "tokendance"}, // empty models list = any model id accepted
+			"maas":        {Protocol: "maas-api-chat", Models: []string{"volcengine/doubao-seed-1-6"}},
 		},
 		Models: config.Models{Aliases: map[string]string{"fast-image": "ark-main/seedream-5-lite"}},
 	}
@@ -139,7 +140,8 @@ func TestResolveTarget(t *testing.T) {
 		{"default", "ark-main", "", protocol.CapabilityImage, "ark-main", "seedream-5-lite", ""},
 		{"unknown provider", "nope", "m", protocol.CapabilityImage, "", "", "not configured"},
 		{"missing model", "ark-main", "", protocol.CapabilityVideo, "", "", "model is required"},
-		{"provider explicit slash model", "tokendance", "ark-main/seedream-5-lite", protocol.CapabilityImage, "tokendance", "ark-main/seedream-5-lite", ""},
+		{"provider explicit slash model", "tokendance", "ark-main/seedream-5-lite", protocol.CapabilityImage, "", "", "not in provider \"tokendance\"'s model list"},
+		{"empty allowlist accepts any model", "gateway-any", "ark-main/seedream-5-lite", protocol.CapabilityImage, "gateway-any", "ark-main/seedream-5-lite", ""},
 		{"provider explicit namespaced model", "maas", "volcengine/doubao-seed-1-6", protocol.CapabilityText, "maas", "volcengine/doubao-seed-1-6", ""},
 		{"unnamespaced model id", "", "volcengine/doubao-seed-1-6", protocol.CapabilityText, "maas", "volcengine/doubao-seed-1-6", ""},
 	}

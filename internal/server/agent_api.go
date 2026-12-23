@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/agent"
+	"github.com/vivat-ai/vivat/internal/agentspec"
 	"github.com/vivat-ai/vivat/internal/config"
-	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 // handleAgentSessions answers GET /api/agent/sessions with the local agent
@@ -126,6 +126,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		MaxCost         float64               `json:"max_cost"`
 		Provider        string                `json:"provider"`
 		Model           string                `json:"model"`
+		Agent           string                `json:"agent"`
 		TimelineContext *agentTimelineContext `json:"timeline_context"`
 	}
 	if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20)); rerr != nil {
@@ -157,50 +158,61 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	cfg, err := surface.Load()
+	cfg, err := config.Load()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	opts := agent.Options{
-		Home: home, Session: sess,
-		ProviderID: body.Provider, Model: body.Model,
-		MaxSteps: body.MaxSteps, MaxCost: body.MaxCost,
+	// Resolve the agent composition (control plane). The bound server surface
+	// is the scope ceiling; the Definition carries the per-run scope wrapper so
+	// tool handlers never depend on the process-global surface binding.
+	resOpts := agentspec.ResolveOptions{
+		Home: home, Surface: s.surface, Platform: "webui", Session: sess,
+		Provider: body.Provider, Model: body.Model, MaxSteps: body.MaxSteps,
 	}
+	if body.MaxCost > 0 {
+		v := body.MaxCost
+		resOpts.MaxCost = &v
+	}
+	ref := strings.TrimSpace(body.Agent)
+	if ref == "" {
+		if comp, ok := sess.LastComposition(); ok {
+			ref = comp.Spec
+			if resOpts.Surface == "" && comp.Surface != "" {
+				resOpts.Surface = comp.Surface
+			}
+			if body.Provider == "" && body.Model == "" {
+				resOpts.Provider = comp.Provider
+				resOpts.Model = comp.Model
+			}
+		}
+	}
+	if ref == "" {
+		ref = "default"
+	}
+	def, derr := agentspec.ResolveSpec(cfg, home, ref, resOpts)
+	if derr != nil {
+		writeError(w, http.StatusBadRequest, derr.Error())
+		return
+	}
+	if _, _, rerr := sess.RecordComposition(def.Summary, false); rerr != nil {
+		writeError(w, http.StatusInternalServerError, rerr.Error())
+		return
+	}
+	opts := agent.Options{Session: sess, Definition: def}
 	if body.Background {
 		// Background run: returns immediately; approvals (unless yes=true) pause
 		// the run until POST /api/agent/runs/<id>/approvals/<id>/decision.
-		runHandle := s.startAgentRun(cfg, sess, opts, body.Yes, prompt)
+		runHandle := s.startAgentRun(sess, opts, body.Yes, prompt)
 		writeJSON(w, http.StatusAccepted, map[string]any{
-			"ok": true, "run": runHandle.id, "session": sess.ID, "status": "running",
+			"ok": true, "run": runHandle.id, "session": sess.ID, "status": "running", "agent": def.SpecID,
 		})
 		return
 	}
 	var events []agent.Event
 	opts.Approver = agent.AutoApprover{Allow: body.Yes}
 	opts.Emit = func(ev agent.Event) { events = append(events, ev) }
-	run := func() (*agent.Result, error) {
-		return agent.Run(r.Context(), cfg, opts, prompt)
-	}
-	var res *agent.Result
-	if s.surface != "" && surface.Active() != s.surface {
-		toolSurfaceMu.Lock()
-		prev := surface.Active()
-		if berr := surface.Bind(s.surface); berr != nil {
-			toolSurfaceMu.Unlock()
-			writeError(w, http.StatusBadRequest, berr.Error())
-			return
-		}
-		res, err = run()
-		if prev != "" {
-			_ = surface.Bind(prev)
-		} else {
-			surface.Reset()
-		}
-		toolSurfaceMu.Unlock()
-	} else {
-		res, err = run()
-	}
+	res, err := agent.Run(r.Context(), opts, prompt)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"ok": false, "error": err.Error(), "session": sess.ID, "events": events})
 		return
@@ -212,6 +224,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		"ok": true, "session": res.SessionID, "status": res.Status, "text": res.Text,
 		"steps": res.Steps, "toolCalls": res.ToolCalls,
 		"provider": res.Provider, "model": res.Model,
+		"agent": def.SpecID, "composition": def.Summary,
 		"reportStatus": res.ReportStatus, "usage": res.Usage, "events": events,
 	})
 }

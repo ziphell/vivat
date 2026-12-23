@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -333,6 +334,9 @@ func ValidateManifest(manifest Manifest) error {
 	if backend := strings.TrimSpace(manifest.Runtime.Backend); backend != "" && backend != "declarative" && backend != "rpc" && backend != "wasm" && backend != "trusted-backend" && !strings.HasPrefix(backend, "host:") {
 		return fmt.Errorf("unsupported plugin backend %q", backend)
 	}
+	if err := validateSkillContributions(manifest.Contributes.Skills); err != nil {
+		return err
+	}
 	if len(manifest.Contributes.Providers) == 0 {
 		return validatePaymentProviderContributions(manifest)
 	}
@@ -604,10 +608,42 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 }
 
 func hasNonProviderContribution(contributes ManifestContributions) bool {
-	if len(contributes.SMSProviders) > 0 {
+	if len(contributes.SMSProviders) > 0 || len(contributes.Skills) > 0 {
 		return true
 	}
 	return len(contributes.PaymentProviders) > 0 || len(contributes.Workflows) > 0 || len(contributes.CanvasNodes) > 0 || len(contributes.Transforms) > 0 || len(contributes.Commands) > 0 || len(contributes.AssetSources) > 0 || len(contributes.UsageObservers) > 0 || len(contributes.AICapabilities) > 0 || len(contributes.Agents) > 0 || len(contributes.ImportExport) > 0
+}
+
+var skillContributionNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// validateSkillContributions checks contributes.skills entries: kebab-case
+// names (unique), a safe relative markdown path, and known appliesTo keys.
+func validateSkillContributions(skills []ManifestSkill) error {
+	seen := make(map[string]struct{}, len(skills))
+	allowedScope := map[string]bool{"protocols": true, "models": true, "providers": true, "capabilities": true, "modes": true}
+	for index, sk := range skills {
+		name := strings.TrimSpace(sk.Name)
+		if !skillContributionNameRE.MatchString(name) {
+			return fmt.Errorf("skill contribution %d requires a kebab-case name", index)
+		}
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("duplicate skill contribution %q", name)
+		}
+		seen[name] = struct{}{}
+		path := strings.TrimSpace(strings.ReplaceAll(sk.Path, "\\", "/"))
+		if path == "" || strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
+			return fmt.Errorf("skill contribution %q requires a safe relative path (e.g. skills/%s.md)", name, name)
+		}
+		if !strings.HasSuffix(strings.ToLower(path), ".md") {
+			return fmt.Errorf("skill contribution %q path must point at a markdown file", name)
+		}
+		for key := range sk.AppliesTo {
+			if !allowedScope[strings.ToLower(strings.TrimSpace(key))] {
+				return fmt.Errorf("skill contribution %q appliesTo has unknown key %q (protocols|models|providers|capabilities|modes)", name, key)
+			}
+		}
+	}
+	return nil
 }
 
 func operationSummary(operation ManifestOperation) string {

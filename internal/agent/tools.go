@@ -9,21 +9,30 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
-	"github.com/vivat-ai/vivat/internal/config"
-	"github.com/vivat-ai/vivat/internal/mcp"
-	"github.com/vivat-ai/vivat/internal/skill"
-	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
-// toolBinding is one tool the agent can call: a schema offered to the model, a
-// classifier for approval/budget policy, and the host-side executor.
-type toolBinding struct {
-	Name     string
-	Tool     agentllm.Tool
-	Builtin  bool
-	Classify func(args map[string]any) toolbox.Kind
-	Execute  func(ctx context.Context, args map[string]any) (string, bool)
+// BuiltinSkill is the skill body the built-in `skill` tool returns.
+type BuiltinSkill struct {
+	Name        string
+	Description string
+	WhenToUse   string
+	Source      string
+	Path        string
+	Body        string
+}
+
+// BuiltinOptions configures the agent-level built-in tools. The control plane
+// supplies the skill loader and the allowed skill set, so this package does not
+// depend on the skill catalog implementation.
+type BuiltinOptions struct {
+	Home    string
+	Session *Session
+	// LoadSkill resolves one skill by name (required for the skill tool).
+	LoadSkill func(name string) (BuiltinSkill, error)
+	// AllowedSkills restricts which skills the skill tool may load; nil means
+	// no restriction.
+	AllowedSkills []string
 }
 
 func actionOf(args map[string]any) string {
@@ -33,96 +42,14 @@ func actionOf(args map[string]any) string {
 	return ""
 }
 
-// platformPacks mirrors the CLI platform default pack list.
-func platformPacks(cfg *config.Config) []string {
-	if cfg != nil {
-		if packs, ok := cfg.Tools.PlatformPacks["cli"]; ok && len(packs) > 0 {
-			return packs
-		}
-	}
-	if packs, ok := toolbox.DefaultPlatformPacks["cli"]; ok {
-		return packs
-	}
-	return []string{"core"}
-}
-
-// enabledTools resolves the tool set for the built-in agent: the bound
-// surface's tools, or the CLI platform packs minus disabled tools, gated by
-// runtime capabilities (same rules as /api/tools and the MCP server).
-func enabledTools(cfg *config.Config) ([]toolbox.Tool, error) {
-	caps := toolbox.DetectCapabilities()
-	if name := surface.Active(); name != "" {
-		res, err := surface.Resolve(cfg, name, caps)
-		if err != nil {
-			return nil, err
-		}
-		return res.Tools, nil
-	}
-	return toolbox.ResolveAvailable(platformPacks(cfg), cfg.Tools.Disabled)
-}
-
-func joinBlocks(blocks []map[string]any) string {
-	parts := make([]string, 0, len(blocks))
-	for _, b := range blocks {
-		if t, _ := b["type"].(string); t != "text" {
-			continue
-		}
-		if text, ok := b["text"].(string); ok && text != "" {
-			parts = append(parts, text)
-		}
-	}
-	return strings.Join(parts, "\n")
-}
-
-func buildToolTable(cfg *config.Config, home string, session *Session) (map[string]*toolBinding, []string, error) {
-	tools, err := enabledTools(cfg)
-	if err != nil {
-		return nil, nil, err
-	}
-	table := map[string]*toolBinding{}
-	order := make([]string, 0, len(tools)+3)
-	handlers := mcp.BuildHandlers()
-	contentHandlers := mcp.BuildContentHandlers()
-	for _, t := range tools {
-		name := t.Name
-		pol, _ := toolbox.PolicyOf(name)
-		schema := t.InputSchema
-		if schema == nil {
-			schema = map[string]any{"type": "object", "properties": map[string]any{}}
-		}
-		handler := handlers[name]
-		rich := contentHandlers[name]
-		b := &toolBinding{
-			Name: name,
-			Tool: agentllm.Tool{Name: name, Description: t.Description, Parameters: schema},
-			Classify: func(args map[string]any) toolbox.Kind {
-				return pol.ForAction(actionOf(args))
-			},
-			Execute: func(ctx context.Context, args map[string]any) (string, bool) {
-				if rich != nil {
-					blocks, isError := rich(ctx, args)
-					return joinBlocks(blocks), isError
-				}
-				if handler != nil {
-					return handler(ctx, args)
-				}
-				return fmt.Sprintf(`{"error":"tool %q has no handler"}`, name), true
-			},
-		}
-		table[name] = b
-		order = append(order, name)
-	}
-	for _, b := range builtinTools(home, session) {
-		table[b.Name] = b
-		order = append(order, b.Name)
-	}
-	return table, order, nil
-}
-
-func builtinTools(home string, session *Session) []*toolBinding {
+// BuiltinTools returns the agent-level tools that are always available to a
+// built-in agent: memory, skill, session_search, note and report.
+func BuiltinTools(opts BuiltinOptions) []*ToolBinding {
+	home := opts.Home
+	session := opts.Session
 	readKind := func(map[string]any) toolbox.Kind { return toolbox.KindRead }
 	localKind := func(map[string]any) toolbox.Kind { return toolbox.KindLocal }
-	return []*toolBinding{
+	tools := []*ToolBinding{
 		{
 			Name:    "memory",
 			Builtin: true,
@@ -182,7 +109,7 @@ func builtinTools(home string, session *Session) []*toolBinding {
 			Builtin: true,
 			Tool: agentllm.Tool{
 				Name:        "skill",
-				Description: "Load the full instructions of a skill from the catalog in your system prompt (e.g. vivat-workflow, timeline-editing, or a user skill in $VIVAT_HOME/skills). Call this before following a skill's workflow.",
+				Description: "Load the full instructions of a skill from the catalog in your system prompt (e.g. vivat-workflow, timeline-editing, or a model/provider usage skill named in vivat_models usageSkills). Call this before following a skill's workflow.",
 				Parameters: map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,
@@ -194,14 +121,18 @@ func builtinTools(home string, session *Session) []*toolBinding {
 			},
 			Classify: readKind,
 			Execute: func(_ context.Context, args map[string]any) (string, bool) {
-				name, _ := args["name"].(string)
-				sk, err := skill.Load(home, name)
+				name := strings.TrimSpace(fmt.Sprint(args["name"]))
+				allowed := opts.AllowedSkills
+				if allowed != nil && !containsString(allowed, name) {
+					out, _ := json.Marshal(map[string]any{"error": fmt.Sprintf("skill %q is not enabled for this agent", name), "available": allowed})
+					return string(out), true
+				}
+				if opts.LoadSkill == nil {
+					return jsonError("no skill loader configured"), true
+				}
+				sk, err := opts.LoadSkill(name)
 				if err != nil {
-					avail := make([]string, 0, 4)
-					for _, s := range skill.List(home) {
-						avail = append(avail, s.Name)
-					}
-					out, _ := json.Marshal(map[string]any{"error": err.Error(), "available": avail})
+					out, _ := json.Marshal(map[string]any{"error": err.Error(), "available": allowed})
 					return string(out), true
 				}
 				body := sk.Body
@@ -330,9 +261,19 @@ func builtinTools(home string, session *Session) []*toolBinding {
 			},
 		},
 	}
+	return tools
 }
 
 const maxNoteRunes = 4000
+
+func containsString(list []string, want string) bool {
+	for _, v := range list {
+		if v == want {
+			return true
+		}
+	}
+	return false
+}
 
 func jsonError(msg string) string {
 	data, _ := json.Marshal(map[string]any{"error": msg})

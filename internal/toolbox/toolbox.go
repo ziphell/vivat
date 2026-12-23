@@ -56,8 +56,8 @@ func Catalog() []Tool {
 			Title: "Generate media",
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider " +
 				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`; " +
-				"transcription returns timed segments and stores a text asset and an SRT asset by default (transcript_format: both|text|srt); video dubbing (capability video, e.g. volcengine-ark-video-dubbing) takes " +
-				"video_refs + srt_refs (optional custom subtitle) + provider_options target_language and returns the dubbed video, audio and subtitle assets. " +
+				"transcription returns timed segments and stores a text asset and an SRT asset by default (transcript_format: both|text|srt). " +
+				"Inspect the model first with vivat_models (capability, protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool before calling — it carries model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys). " +
 				"Every non-dry-run generation is recorded as a job task executed by a detached helper process; by default the call waits for the terminal record and returns the result, so a client timeout/cancellation cannot lose a paid synchronous response (the helper keeps running and the result stays on the job via vivat_task action=show/wait). " +
 				"Set background=true to return the job id immediately instead of waiting; the job tracks stage and remote task id and can be resumed with vivat_task action=resume or cancelled with action=cancel. " +
 				"Use dry_run=true to inspect the outgoing request without sending it (no job is recorded). " +
@@ -74,17 +74,17 @@ func Catalog() []Tool {
 				"last_frame_ref":    str("last-frame image reference (local path | URL | asset:<id>); shorthand for an image_refs entry prefixed last_frame="),
 				"video_refs":        arrOf("string", "video references: local path | URL | asset:<id>"),
 				"audio_refs":        arrOf("string", "audio references: local path | URL | asset:<id>"),
-				"srt_refs":          arrOf("string", "subtitle references (SRT): local path | URL | asset:<id>; protocols that need public URLs (video dubbing) materialize them to object storage"),
+				"srt_refs":          arrOf("string", "subtitle references (SRT): local path | URL | asset:<id>"),
 				"aspect_ratio":      str("aspect ratio (e.g. 16:9) or explicit pixel size (e.g. 1024x1024) for protocols whose size field accepts both"),
 				"resolution":        str("resolution tier, e.g. 1K / 2K / 1080p (protocol-specific)"),
 				"quality":           str("quality tier (protocol-specific)"),
 				"duration":          intProp("duration in seconds (video/audio)"),
 				"count":             intProp("number of images"),
-				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default (e.g. Seedance defaults on), false disables explicitly"),
+				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default, false disables explicitly"),
 				"watermark":         boolProp("request watermark where supported"),
-				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)"),
+				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless remux; use when the reference video's original speech must not be reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
-				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like dubbing.targetLanguage=en)"},
+				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like a.b=c); which keys a model reads is in vivat_models or its usage skill"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
 				"idempotency_key":   str("local + upstream idempotency key: same key + same request replays the existing job (7d); same key + different request is rejected; \"auto\" derives a stable key from the request content; omit to always run a new job"),

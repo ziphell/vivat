@@ -135,7 +135,75 @@ func validateDeclarative(input pluginInput) ([]protocol.Adapter, error) {
 	if len(adapters) == 0 {
 		return nil, fmt.Errorf("plugin does not provide an executable provider")
 	}
+	if err := validatePluginSkills(input); err != nil {
+		return nil, err
+	}
 	return adapters, nil
+}
+
+// maxPluginSkillBytes bounds a plugin-contributed skill markdown file.
+const maxPluginSkillBytes = 16 << 10
+
+// validatePluginSkills checks contributes.skills files: present in the package,
+// within the size limit, non-empty, and appliesTo.protocols known (declared by
+// this plugin or any bundled/installed manifest).
+func validatePluginSkills(input pluginInput) error {
+	skills := input.Manifest.Contributes.Skills
+	if len(skills) == 0 {
+		return nil
+	}
+	known := map[string]bool{}
+	for _, p := range input.Manifest.Contributes.Providers {
+		known[strings.ToLower(strings.TrimSpace(p.ID))] = true
+	}
+	if list, err := manifests.List(); err == nil {
+		for _, m := range list {
+			if m.Error != "" {
+				continue
+			}
+			var shape struct {
+				Contributes struct {
+					Providers []struct {
+						ID string `json:"id"`
+					} `json:"providers"`
+				} `json:"contributes"`
+			}
+			if json.Unmarshal(m.Data, &shape) != nil {
+				continue
+			}
+			for _, p := range shape.Contributes.Providers {
+				known[strings.ToLower(strings.TrimSpace(p.ID))] = true
+			}
+		}
+	}
+	for _, sk := range skills {
+		rel := strings.TrimPrefix(filepath.ToSlash(filepath.Clean(strings.TrimSpace(sk.Path))), "./")
+		data, ok := input.Files[rel]
+		if !ok {
+			return fmt.Errorf("skill contribution %q: file %q not found in the plugin package", sk.Name, sk.Path)
+		}
+		if len(data) == 0 {
+			return fmt.Errorf("skill contribution %q: %q is empty", sk.Name, sk.Path)
+		}
+		if len(data) > maxPluginSkillBytes {
+			return fmt.Errorf("skill contribution %q: %q is %d bytes (limit %d)", sk.Name, sk.Path, len(data), maxPluginSkillBytes)
+		}
+		for key, values := range sk.AppliesTo {
+			if !strings.EqualFold(strings.TrimSpace(key), "protocols") {
+				continue
+			}
+			for _, proto := range values {
+				p := strings.ToLower(strings.TrimSpace(proto))
+				if p == "" || strings.ContainsAny(p, "*?") {
+					continue
+				}
+				if !known[p] {
+					return fmt.Errorf("skill contribution %q: appliesTo protocol %q is not declared by this plugin or any installed/bundled protocol", sk.Name, proto)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func summarizePluginProviders(input pluginInput, adapters []protocol.Adapter) []pluginProviderSummary {
@@ -191,7 +259,8 @@ func collectPluginDirFiles(dir string) (map[string][]byte, error) {
 		name := filepath.Base(rel)
 		allowed := rel == "manifest.json" || name == "README.md" || name == "LICENSE" ||
 			strings.HasPrefix(rel, "docs/") || strings.HasPrefix(rel, "assets/") ||
-			strings.HasPrefix(rel, "web/") || strings.HasPrefix(rel, "backend/")
+			strings.HasPrefix(rel, "web/") || strings.HasPrefix(rel, "backend/") ||
+			strings.HasPrefix(rel, "skills/")
 		if !allowed {
 			return nil
 		}

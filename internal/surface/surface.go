@@ -11,6 +11,7 @@
 package surface
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path"
@@ -368,6 +369,12 @@ func NarrowConfig(cfg *config.Config, name string) (*config.Config, error) {
 	return &out, nil
 }
 
+// ConfigWritesAllowedCtx is ConfigWritesAllowed for a call context (context
+// scope wins over the process binding).
+func ConfigWritesAllowedCtx(ctx context.Context, cfg *config.Config) bool {
+	return ConfigWritesAllowedFor(cfg, ActiveCtx(ctx))
+}
+
 // ConfigWritesAllowed reports whether config writes are allowed under the
 // bound surface: global Tools.AllowConfig AND the surface's policy.allowConfig
 // (unset inherits). A surface can switch writes off, never on.
@@ -470,6 +477,40 @@ func Active() string {
 	return bound
 }
 
+type scopeCtxKey struct{}
+
+// WithContext returns a child context carrying a per-run surface scope. It is
+// how a single agent run or tool call declares its scope without mutating the
+// process-global binding: the execution context (mcp handlers etc.) reads it
+// through ActiveCtx / LoadCtx / ConfigWritesAllowedCtx. An empty name returns
+// ctx unchanged.
+func WithContext(ctx context.Context, name string) context.Context {
+	name = strings.TrimSpace(name)
+	if name == "" || ctx == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, scopeCtxKey{}, name)
+}
+
+// ScopeFromContext returns the surface carried by ctx, if any.
+func ScopeFromContext(ctx context.Context) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	name, ok := ctx.Value(scopeCtxKey{}).(string)
+	name = strings.TrimSpace(name)
+	return name, ok && name != ""
+}
+
+// ActiveCtx is Active for a call context: the context scope wins over the
+// process-global binding.
+func ActiveCtx(ctx context.Context) string {
+	if name, ok := ScopeFromContext(ctx); ok {
+		return name
+	}
+	return Active()
+}
+
 // Reset clears the process binding (tests call it from t.Cleanup).
 func Reset() {
 	bindMu.Lock()
@@ -514,6 +555,19 @@ func Load() (*config.Config, error) {
 		return nil, err
 	}
 	name := Active()
+	if name == "" {
+		return cfg, nil
+	}
+	return NarrowConfig(cfg, name)
+}
+
+// LoadCtx is Load honoring a context-carried surface scope (ActiveCtx).
+func LoadCtx(ctx context.Context) (*config.Config, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	name := ActiveCtx(ctx)
 	if name == "" {
 		return cfg, nil
 	}

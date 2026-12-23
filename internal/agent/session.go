@@ -19,6 +19,7 @@ const (
 	EntryToolResult  = "tool_result"
 	EntrySummary     = "summary"
 	EntryInterrupted = "interrupted"
+	EntryComposition = "composition"
 )
 
 // ToolCallEntry is one recorded tool invocation inside an assistant message.
@@ -323,6 +324,45 @@ func ListSessions(home string) ([]SessionInfo, error) {
 		return out[i].ID > out[j].ID
 	})
 	return out, nil
+}
+
+// LastComposition returns the most recent composition record of the session
+// (the agent spec/model/tools/skills/policy the session last ran with).
+func (s *Session) LastComposition() (*Composition, bool) {
+	if s == nil {
+		return nil, false
+	}
+	for i := len(s.Entries) - 1; i >= 0; i-- {
+		e := s.Entries[i]
+		if e.Type != EntryComposition || strings.TrimSpace(e.Content) == "" {
+			continue
+		}
+		var c Composition
+		if json.Unmarshal([]byte(e.Content), &c) == nil {
+			return &c, true
+		}
+	}
+	return nil, false
+}
+
+// RecordComposition appends the composition record when its digest differs
+// from the most recent recorded one (or when force is true). The record is
+// audit data only — the session file stays append-only.
+func (s *Session) RecordComposition(c Composition, force bool) (Entry, bool, error) {
+	if !force {
+		if prev, ok := s.LastComposition(); ok && prev.Digest != "" && prev.Digest == c.Digest {
+			return Entry{}, false, nil
+		}
+	}
+	data, err := json.Marshal(c)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	e, err := s.Append(Entry{Type: EntryComposition, Content: string(data)})
+	if err != nil {
+		return Entry{}, false, err
+	}
+	return e, true, nil
 }
 
 // RemoveSession deletes a session file and its scratchpad note (if any).

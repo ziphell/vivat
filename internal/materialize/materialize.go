@@ -125,15 +125,14 @@ type Uploader struct {
 	index map[string]IndexEntry
 }
 
-// New builds an Uploader from config. It fails with ErrNotConfigured when no
-// object storage is configured, and with a descriptive error when it is
-// incomplete.
-func New(cfg *config.Config) (*Uploader, error) {
+// validateStorage validates cfg into normalized object-storage settings without
+// reading the local upload index. It returns the same errors New reports.
+func validateStorage(cfg *config.Config) (storage.Settings, time.Duration, error) {
 	if cfg == nil || cfg.Storage.OSS == nil {
-		return nil, ErrNotConfigured
+		return storage.Settings{}, 0, ErrNotConfigured
 	}
 	if backend := strings.ToLower(strings.TrimSpace(cfg.Storage.Backend)); backend != "" && backend != "oss" && backend != "s3" {
-		return nil, fmt.Errorf("storage.backend=%q is not object storage (use \"oss\")", cfg.Storage.Backend)
+		return storage.Settings{}, 0, fmt.Errorf("storage.backend=%q is not object storage (use \"oss\")", cfg.Storage.Backend)
 	}
 	oss := *cfg.Storage.OSS
 	var missing []string
@@ -150,11 +149,11 @@ func New(cfg *config.Config) (*Uploader, error) {
 		missing = append(missing, "accessKeyId/accessKeySecret")
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("object storage is incomplete: storage.oss.%s missing", strings.Join(missing, ", storage.oss."))
+		return storage.Settings{}, 0, fmt.Errorf("object storage is incomplete: storage.oss.%s missing", strings.Join(missing, ", storage.oss."))
 	}
 	objectTTL, err := ParseObjectTTL(oss.ObjectTTL)
 	if err != nil {
-		return nil, fmt.Errorf("storage.oss.objectTtl: %w", err)
+		return storage.Settings{}, 0, fmt.Errorf("storage.oss.objectTtl: %w", err)
 	}
 	setting := storage.NormalizeSettings(storage.Settings{
 		Enabled:         true,
@@ -168,6 +167,32 @@ func New(cfg *config.Config) (*Uploader, error) {
 		PathPrefix:      oss.PathPrefix,
 		Delivery:        storage.DeliverySettings{CDNAuthMode: "public"},
 	})
+	return setting, objectTTL, nil
+}
+
+// Status reports whether object-storage materialization (public URLs for local
+// references) is usable from cfg, without loading the upload index. ready=false
+// carries the same reason New would fail with; backend is the storage provider
+// (e.g. "aliyun") when ready.
+func Status(cfg *config.Config) (ready bool, reason, backend string) {
+	setting, _, err := validateStorage(cfg)
+	if err != nil {
+		return false, err.Error(), ""
+	}
+	return true, "", setting.Provider
+}
+
+// New builds an Uploader from config. It fails with ErrNotConfigured when no
+// object storage is configured, and with a descriptive error when it is
+// incomplete.
+func New(cfg *config.Config) (*Uploader, error) {
+	if cfg == nil || cfg.Storage.OSS == nil {
+		return nil, ErrNotConfigured
+	}
+	setting, objectTTL, err := validateStorage(cfg)
+	if err != nil {
+		return nil, err
+	}
 	u := &Uploader{
 		Setting:   setting,
 		profile:   setting.Provider + "|" + setting.Bucket + "|" + setting.Endpoint,

@@ -39,9 +39,9 @@ func TestSessionSearchAndNoteTools(t *testing.T) {
 	_, _ = s.Append(Entry{Type: EntryToolResult, Name: "vivat_generate", ToolCallID: "c1", Content: `{"assets":[{"id":"asset_deadbeef","mediaType":"video"}],"status":"succeeded"}`})
 	_, _ = s.Append(Entry{Type: EntryMessage, Role: "assistant", Content: "The trailer is asset_deadbeef"})
 
-	tbl, _, err := buildToolTable(testAgentConfig(), home, s)
-	if err != nil {
-		t.Fatal(err)
+	tbl := map[string]*ToolBinding{}
+	for _, b := range BuiltinTools(testBuiltinOpts(home, s)) {
+		tbl[b.Name] = b
 	}
 	out, isErr := tbl["session_search"].Execute(context.Background(), map[string]any{"query": "asset_deadbeef", "limit": float64(5)})
 	if isErr || !strings.Contains(out, "asset_deadbeef") || !strings.Contains(out, `"count":2`) {

@@ -11,9 +11,9 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/agent"
+	"github.com/vivat-ai/vivat/internal/agentspec"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/skill"
-	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -100,6 +100,8 @@ func agentEmitter(e *env, asJSON, quiet bool) agent.Emitter {
 			fmt.Fprintln(e.out, "!", ev.Message)
 		case "compaction":
 			fmt.Fprintln(e.out, "•", ev.Message)
+		case "composition":
+			fmt.Fprintln(e.out, "•", ev.Message)
 		}
 	}
 }
@@ -133,18 +135,11 @@ func cmdAgent(e *env, args []string) int {
 	newFlag := &opts.newSession
 	provider := &opts.provider
 	model := &opts.model
-	maxSteps := &opts.maxSteps
-	maxCost := &opts.maxCost
 	timeout := &opts.timeout
 	stepTimeout := &opts.stepTimeout
 	yes := &opts.yes
 	asJSON := &opts.asJSON
 	quiet := &opts.quiet
-	cfg, cerr := surface.Load()
-	if cerr != nil {
-		fmt.Fprintln(e.err, cerr)
-		return ExitError
-	}
 	home := config.Home()
 	tty := stdinIsTTY()
 	if prompt == "" && !tty {
@@ -189,15 +184,65 @@ func cmdAgent(e *env, args []string) int {
 	}
 
 	emitter := agentEmitter(e, *asJSON, *quiet)
+	// currentAgent is the explicit --agent / `/agent <id>` override. Empty
+	// means: reuse the session's recorded composition (resume) or `default`.
+	currentAgent := opts.agent
 	runTurn := func(ctx context.Context, text string) (*agent.Result, error) {
-		return agent.Run(ctx, cfg, agent.Options{
-			Home: home, Session: session,
-			ProviderID: *provider, Model: *model,
-			MaxSteps: *maxSteps, MaxCost: *maxCost,
-			StepTimeout: *stepTimeout,
-			ToolTimeout: opts.toolTimeout, ContextBudgetTokens: opts.contextBudget,
-			Approver: approver, Emit: emitter,
-		}, text)
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			return nil, cerr
+		}
+		resOpts := agentspec.ResolveOptions{Home: home, Surface: e.surface, Platform: "cli", Session: session}
+		if *provider != "" {
+			resOpts.Provider = *provider
+		}
+		if *model != "" {
+			resOpts.Model = *model
+		}
+		if opts.maxStepsSet {
+			resOpts.MaxSteps = opts.maxSteps
+		}
+		if opts.maxCostSet {
+			v := opts.maxCost
+			resOpts.MaxCost = &v
+		}
+		if opts.stepTimeoutSet {
+			resOpts.StepTimeout = *stepTimeout
+		}
+		if opts.toolTimeoutSet {
+			resOpts.ToolTimeout = opts.toolTimeout
+		}
+		if opts.contextBudgetSet {
+			resOpts.ContextBudgetTokens = opts.contextBudget
+		}
+		ref := strings.TrimSpace(currentAgent)
+		if ref == "" {
+			if comp, ok := session.LastComposition(); ok {
+				ref = comp.Spec
+				if resOpts.Surface == "" && comp.Surface != "" {
+					resOpts.Surface = comp.Surface
+				}
+				if *provider == "" && *model == "" {
+					resOpts.Provider = comp.Provider
+					resOpts.Model = comp.Model
+				}
+			}
+		}
+		if ref == "" {
+			ref = "default"
+		}
+		def, derr := agentspec.ResolveSpec(cfg, home, ref, resOpts)
+		if derr != nil {
+			return nil, derr
+		}
+		if _, added, rerr := session.RecordComposition(def.Summary, false); rerr != nil {
+			return nil, rerr
+		} else if added {
+			emitter(agent.Event{Type: "composition", Message: fmt.Sprintf(
+				"agent %s · %s/%s · %d tools · policy spend=%s write=%s · digest %s",
+				def.SpecID, def.Provider, def.Model, len(def.Tools), def.Policy.Spend, def.Policy.Write, def.Summary.Digest)})
+		}
+		return agent.Run(ctx, agent.Options{Session: session, Definition: def, Approver: approver, Emit: emitter}, text)
 	}
 
 	// One-shot: prompt given on the command line (or piped on stdin).
@@ -265,7 +310,7 @@ func cmdAgent(e *env, args []string) int {
 			continue
 		}
 		if strings.HasPrefix(line, "/") {
-			quit, handled := handleAgentSlash(line, &session, &provider, &model, e, home, reader, approver, runTurn, cfg)
+			quit, handled := handleAgentSlash(line, &session, &provider, &model, &currentAgent, e, home, reader, approver, runTurn)
 			if quit {
 				break
 			}
@@ -327,12 +372,12 @@ func handleAgentSlash(
 	line string,
 	session **agent.Session,
 	provider, model **string,
+	currentAgent *string,
 	e *env,
 	home string,
 	reader *bufio.Reader,
 	approver *promptApprover,
 	runTurn agentTurnFunc,
-	cfg *config.Config,
 ) (quit bool, handled bool) {
 	fields := strings.Fields(line)
 	cmd := fields[0]
@@ -351,6 +396,7 @@ func handleAgentSlash(
 /tree              show the active conversation path
 /fork [entryId]    create a new session from the active path up to entryId
 /clone             duplicate the active path into a new session
+/agent [id]        show the current agent composition or switch agent definition for the next prompt
 /model [p/m]       show or switch the text model for this REPL
 /skills            list the skill catalog
 /skill:<name>      load a skill and send its instructions as the prompt
@@ -365,6 +411,7 @@ func handleAgentSlash(
 			return false, true
 		}
 		*session = s
+		*currentAgent = ""
 		fmt.Fprintf(e.out, "new session %s\n", s.ID)
 		return false, true
 	case cmd == "/resume":
@@ -386,6 +433,7 @@ func handleAgentSlash(
 			return false, true
 		}
 		*session = s
+		*currentAgent = ""
 		fmt.Fprintf(e.out, "resumed session %s (%d entries)\n", s.ID, len(s.Entries))
 		return false, true
 	case cmd == "/session":
@@ -408,6 +456,7 @@ func handleAgentSlash(
 			return false, true
 		}
 		*session = forked
+		*currentAgent = ""
 		fmt.Fprintf(e.out, "forked into %s (%d entries)\n", forked.ID, len(forked.Entries))
 		return false, true
 	case cmd == "/clone":
@@ -417,7 +466,27 @@ func handleAgentSlash(
 			return false, true
 		}
 		*session = cloned
+		*currentAgent = ""
 		fmt.Fprintf(e.out, "cloned into %s (%d entries)\n", cloned.ID, len(cloned.Entries))
+		return false, true
+	case cmd == "/agent":
+		if arg == "" {
+			if comp, ok := (*session).LastComposition(); ok {
+				fmt.Fprintf(e.out, "agent %s · %s/%s · %d tools · surface %s · policy spend=%s write=%s · digest %s\n",
+					comp.Spec, comp.Provider, comp.Model, len(comp.Tools), comp.Surface, comp.Policy.Spend, comp.Policy.Write, comp.Digest)
+			} else if *currentAgent != "" {
+				fmt.Fprintf(e.out, "agent override: %s\n", *currentAgent)
+			} else {
+				fmt.Fprintln(e.out, "agent: default (resolved per prompt; /agent <id> switches, see `vivat agents ls`)")
+			}
+			return false, true
+		}
+		if _, _, _, _, lerr := agentspec.LoadMerged(home, arg); lerr != nil {
+			fmt.Fprintln(e.err, lerr)
+			return false, true
+		}
+		*currentAgent = arg
+		fmt.Fprintf(e.out, "agent for this REPL: %s (takes effect on the next prompt)\n", arg)
 		return false, true
 	case cmd == "/model":
 		if arg == "" {
@@ -475,6 +544,5 @@ func handleAgentSlash(
 	}
 	_ = reader
 	_ = approver
-	_ = cfg
 	return false, false
 }

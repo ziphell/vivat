@@ -10,13 +10,9 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
-	"github.com/vivat-ai/vivat/internal/protocol"
-	"github.com/vivat-ai/vivat/internal/skill"
-	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -41,27 +37,18 @@ var modelRetryDelay = time.Second
 // the model (the full tool output is clipped when recorded).
 const maxToolResultChars = 20000
 
-// Options configures one agent Run.
+// Options configures one agent Run. Everything the run may use comes from the
+// resolved Definition (control plane); Options only carries the run's session,
+// approval/event seams and the test overrides.
 type Options struct {
-	Home       string
 	Session    *Session
-	ProviderID string
-	Model      string
-	MaxSteps   int
-	// MaxCost is the run-level budget in yuan (price-pack currency); 0 = no cap.
-	MaxCost     float64
-	StepTimeout time.Duration
-	// ToolTimeout bounds one tool execution; 0 = DefaultToolTimeout.
-	ToolTimeout time.Duration
-	// ContextBudgetTokens triggers summarization compaction when the next
-	// request estimate exceeds it; 0 = DefaultContextBudgetTokens.
-	ContextBudgetTokens int
-	Approver            Approver
-	Emit                Emitter
+	Definition *Definition
+	Approver   Approver
+	Emit       Emitter
 	// FixedPrompt replaces the assembled system prompt (tests).
 	FixedPrompt string
-	// Chat overrides the model call (tests).
-	Chat func(ctx context.Context, cfg *config.Config, req agentllm.Request) (*agentllm.Result, error)
+	// Chat overrides Definition.Chat (tests).
+	Chat ModelFunc
 }
 
 // Result is the outcome of one prompt turn.
@@ -85,14 +72,14 @@ type reportOutcome struct {
 }
 
 type runner struct {
-	cfg      *config.Config
 	opts     Options
-	home     string
 	session  *Session
-	table    map[string]*toolBinding
+	def      *Definition
+	table    map[string]*ToolBinding
 	order    []string
 	maxSteps int
-	chatFn   func(ctx context.Context, cfg *config.Config, req agentllm.Request) (*agentllm.Result, error)
+	chatFn   ModelFunc
+	scope    func(context.Context) context.Context
 
 	providerID     string
 	modelID        string
@@ -109,61 +96,59 @@ type runner struct {
 // Run executes one user prompt against the session: model step → tool calls
 // (approved / budget-checked) → repeat until a final answer, a report, max
 // steps or cancellation.
-func Run(ctx context.Context, cfg *config.Config, opts Options, prompt string) (*Result, error) {
-	if cfg == nil {
-		cfg = &config.Config{}
-	}
-	home := strings.TrimSpace(opts.Home)
-	if home == "" {
-		home = config.Home()
-	}
+func Run(ctx context.Context, opts Options, prompt string) (*Result, error) {
 	if opts.Session == nil {
 		return nil, errors.New("session is required")
 	}
-	if opts.MaxSteps <= 0 {
-		opts.MaxSteps = DefaultMaxSteps
+	def := opts.Definition
+	if def == nil {
+		return nil, errors.New("agent definition is required")
 	}
-	if opts.ToolTimeout <= 0 {
-		opts.ToolTimeout = DefaultToolTimeout
+	maxSteps := def.Limits.MaxSteps
+	if maxSteps <= 0 {
+		maxSteps = DefaultMaxSteps
 	}
-	if opts.ContextBudgetTokens <= 0 {
-		opts.ContextBudgetTokens = DefaultContextBudgetTokens
-	}
-	providerID, modelID, err := surface.ResolveTarget(cfg, protocol.CapabilityText, opts.ProviderID, opts.Model)
-	if err != nil {
-		return nil, err
-	}
-	table, order, err := buildToolTable(cfg, home, opts.Session)
-	if err != nil {
-		return nil, err
+	table := make(map[string]*ToolBinding, len(def.Tools))
+	order := make([]string, 0, len(def.Tools))
+	for _, b := range def.Tools {
+		if b == nil || b.Name == "" {
+			continue
+		}
+		table[b.Name] = b
+		order = append(order, b.Name)
 	}
 	r := &runner{
-		cfg: cfg, opts: opts, home: home, session: opts.Session,
-		table: table, order: order, maxSteps: opts.MaxSteps,
+		opts: opts, session: opts.Session, def: def,
+		table: table, order: order, maxSteps: maxSteps,
 		chatFn:     opts.Chat,
-		providerID: providerID, modelID: modelID,
+		providerID: def.Provider, modelID: def.Model,
+		scope: def.Scope,
 	}
 	if r.chatFn == nil {
-		r.chatFn = agentllm.Chat
+		r.chatFn = def.Chat
 	}
-	if opts.MaxCost > 0 {
-		r.maxMicros = int64(opts.MaxCost * 1_000_000)
+	if r.chatFn == nil {
+		return nil, errors.New("agent definition has no model caller")
+	}
+	if def.Limits.MaxCost > 0 {
+		r.maxMicros = int64(def.Limits.MaxCost * 1_000_000)
 	}
 
 	systemPrompt := opts.FixedPrompt
 	if systemPrompt == "" {
-		memory, userText := ReadMemory(home)
 		systemPrompt = BuildSystemPrompt(PromptOptions{
-			Home:      home,
-			Model:     modelID,
-			Provider:  providerID,
-			Surface:   surface.Active(),
-			MaxSteps:  r.maxSteps,
-			MaxCost:   opts.MaxCost,
-			Now:       time.Now(),
-			SkillList: skill.List(home),
-			Memory:    memory,
-			User:      userText,
+			Identity:     def.Prompt.Identity,
+			Instructions: def.Prompt.Instructions,
+			Skills:       def.Prompt.Skills,
+			Preloaded:    def.Prompt.Preloaded,
+			Memory:       def.Prompt.Memory,
+			User:         def.Prompt.User,
+			Model:        def.Model,
+			Provider:     def.Provider,
+			Surface:      def.Surface,
+			MaxSteps:     maxSteps,
+			MaxCost:      def.Limits.MaxCost,
+			Now:          time.Now(),
 		})
 	}
 	// Compact long history before adding the new prompt, so the prompt itself
@@ -192,7 +177,7 @@ func (r *runner) loop(ctx context.Context, systemPrompt string) (*Result, error)
 			Model:      r.modelID,
 			Messages:   pruneToolResults(r.buildMessages(systemPrompt)),
 			Tools:      r.toolSchemas(),
-			Timeout:    r.opts.StepTimeout,
+			Timeout:    r.def.Limits.StepTimeoutDuration(),
 		}
 		if len(req.Tools) > 0 {
 			req.ToolChoice = "auto"
@@ -494,6 +479,9 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 		return jsonError(fmt.Sprintf("unknown tool %q (not in this session's tool table)", call.Name)), true
 	}
 	kind := b.Classify(args)
+	if (kind == toolbox.KindSpend || kind == toolbox.KindWrite) && !isDryRun(call.Name, args) && r.def.Policy.Denies(kind) {
+		return jsonError(fmt.Sprintf("agent policy denies %s tools (%s was not executed)", kind, call.Name)), true
+	}
 	if kind == toolbox.KindSpend && !isDryRun(call.Name, args) {
 		if r.maxMicros > 0 {
 			remaining := r.maxMicros - r.spentMicro
@@ -519,16 +507,21 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 			return jsonError("approval denied by user: " + call.Name + " was not executed (rerun with --yes or approve it)"), true
 		}
 	}
+	toolTimeout := r.def.Limits.ToolTimeoutDuration()
 	toolCtx := ctx
 	var cancel context.CancelFunc
-	if r.opts.ToolTimeout > 0 {
-		toolCtx, cancel = context.WithTimeout(ctx, r.opts.ToolTimeout)
+	if toolTimeout > 0 {
+		toolCtx, cancel = context.WithTimeout(ctx, toolTimeout)
 		defer cancel()
+	}
+	if r.scope != nil {
+		// Per-run scope (e.g. context-carried surface) for tool handlers.
+		toolCtx = r.scope(toolCtx)
 	}
 	content, isError := b.Execute(toolCtx, args)
 	if isError && toolCtx.Err() != nil && ctx.Err() == nil && strings.Contains(content, "deadline") == false {
 		// Surface the tool timeout even if the tool's own error text was terse.
-		content = jsonError(fmt.Sprintf("tool %s timed out after %s: %s", call.Name, r.opts.ToolTimeout, clipRunes(content, 300)))
+		content = jsonError(fmt.Sprintf("tool %s timed out after %s: %s", call.Name, toolTimeout, clipRunes(content, 300)))
 	}
 	if kind == toolbox.KindSpend && !isError && !isDryRun(call.Name, args) {
 		if micros := extractCostMicros(content); micros > 0 {
@@ -647,7 +640,7 @@ func costFromValue(v any, depth int) int64 {
 func (r *runner) callModel(ctx context.Context, req agentllm.Request) (*agentllm.Result, error) {
 	var lastErr error
 	for attempt := 1; attempt <= modelMaxAttempts; attempt++ {
-		res, err := r.chatFn(ctx, r.cfg, req)
+		res, err := r.chatFn(ctx, req)
 		if err == nil {
 			return res, nil
 		}
@@ -714,9 +707,9 @@ const compactSystemPrompt = "You compact an agent conversation transcript for co
 // becomes the new window start (buildMessages skips entries before it), and
 // the summarization call's usage is recorded on the summary entry.
 func (r *runner) maybeCompact(ctx context.Context, systemPrompt string) {
-	budget := int64(r.opts.ContextBudgetTokens)
+	budget := int64(r.def.Limits.ContextBudgetTokens)
 	if budget <= 0 {
-		return
+		budget = DefaultContextBudgetTokens
 	}
 	path := r.session.ActivePath()
 	if len(path) < 2 {
@@ -757,7 +750,7 @@ func (r *runner) maybeCompact(ctx context.Context, systemPrompt string) {
 			{Role: "system", Content: compactSystemPrompt},
 			{Role: "user", Content: b.String()},
 		},
-		Timeout: r.opts.StepTimeout,
+		Timeout: r.def.Limits.StepTimeoutDuration(),
 	}
 	res, err := r.callModel(ctx, req)
 	if err != nil {

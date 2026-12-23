@@ -90,6 +90,9 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/agent/sessions/", s.handleAgentSessionPath)
 	m.HandleFunc("/api/agent/run", s.handleAgentRun)
 	m.HandleFunc("/api/agent/runs/", s.handleAgentRunPath)
+	m.HandleFunc("/api/agent/agents", s.handleAgentAgents)
+	m.HandleFunc("/api/agent/agents/", s.handleAgentAgentPath)
+	m.HandleFunc("/api/capabilities", s.handleCapabilities)
 	s.timelineRoutes()
 	s.projectRoutes()
 	m.HandleFunc("/", handleUI)
@@ -208,6 +211,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		Capability: strings.TrimSpace(r.URL.Query().Get("capability")),
 		Model:      strings.TrimSpace(r.URL.Query().Get("model")),
 		Role:       strings.TrimSpace(r.URL.Query().Get("role")),
+		Home:       config.Home(),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(entries), "models": entries})
 }

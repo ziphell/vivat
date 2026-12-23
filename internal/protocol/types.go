@@ -212,6 +212,10 @@ type Parameter struct {
 	Description string   `json:"description,omitempty"`
 	Values      []string `json:"values,omitempty"`
 	Mapping     string   `json:"mapping,omitempty"`
+	// Arg tells callers where to pass this option at the tool layer: a
+	// top-level tool argument (e.g. "duration"), "provider_options.<ns>.<key>"
+	// or "extra.<key>". Optional.
+	Arg string `json:"arg,omitempty"`
 }
 
 type Metadata struct {
@@ -388,6 +392,7 @@ type ManifestContributions struct {
 	SMSProviders     []ManifestSMSProvider     `json:"smsProviders,omitempty"`
 	Providers        []ManifestProvider        `json:"providers,omitempty"`
 	PaymentProviders []ManifestPaymentProvider `json:"paymentProviders,omitempty"`
+	Skills           []ManifestSkill           `json:"skills,omitempty"`
 	Workflows        []ManifestWorkflow        `json:"workflows,omitempty"`
 	CanvasNodes      []ManifestCanvasNode      `json:"canvasNodes,omitempty"`
 	Transforms       []ManifestTransform       `json:"transforms,omitempty"`
@@ -402,6 +407,19 @@ type ManifestContributions struct {
 type ManifestSMSProvider struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+// ManifestSkill is a declarative markdown skill contributed by a plugin: the
+// agent-facing usage guide for a provider/model family (appliesTo scopes it to
+// protocols/models/capabilities/modes). Path is relative to the plugin root
+// (e.g. "skills/seed-audio.md").
+type ManifestSkill struct {
+	Name        string              `json:"name"`
+	Description string              `json:"description,omitempty"`
+	WhenToUse   string              `json:"whenToUse,omitempty"`
+	Path        string              `json:"path"`
+	AppliesTo   map[string][]string `json:"appliesTo,omitempty"`
+	Requires    []string            `json:"requires,omitempty"`
 }
 
 type ManifestPaymentProvider struct {
@@ -502,6 +520,10 @@ type ManifestValidation struct {
 type ManifestMode struct {
 	ID   string `json:"id"`
 	When any    `json:"when,omitempty"`
+	// Label and Description are optional human/agent-facing mode names
+	// (the id stays the pricing/machine key).
+	Label       string `json:"label,omitempty"`
+	Description string `json:"description,omitempty"`
 	// Estimate declares how billable meters are predicted from request inputs
 	// before execution, keyed by meter name (e.g. "audio_out_seconds":
 	// "video_in_seconds" meaning output audio duration equals the input video

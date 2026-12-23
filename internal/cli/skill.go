@@ -34,7 +34,7 @@ func cmdSkill(e *env, args []string) int {
 	switch args[0] {
 	case "print":
 		_, asJSON := splitJSON(args[1:])
-		md := skill.Markdown()
+		md := skill.MarkdownFor(config.Home())
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-skill@1", map[string]any{"name": "vivat", "version": version.Version, "markdown": md})
 			return ExitOK
@@ -55,7 +55,7 @@ func cmdSkill(e *env, args []string) int {
 			clean = append(clean, a)
 		}
 		if len(clean) == 0 {
-			md := skill.Markdown()
+			md := skill.MarkdownFor(config.Home())
 			if asJSON {
 				_ = writeJSON(e.out, "vivat.cli-skill@1", map[string]any{"name": "vivat", "version": version.Version, "markdown": md})
 				return ExitOK
@@ -154,7 +154,7 @@ func cmdSkill(e *env, args []string) int {
 				fmt.Fprintln(e.err, err)
 				return ExitError
 			}
-			if err := os.WriteFile(path, []byte(skill.Markdown()), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(skill.MarkdownFor(config.Home())), 0o644); err != nil {
 				fmt.Fprintln(e.err, err)
 				return ExitError
 			}

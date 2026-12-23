@@ -43,7 +43,9 @@
             },
             "estimate": {
               "audio_out_seconds": "video_in_seconds"
-            }
+            },
+            "label": "Multimodal reference video",
+            "description": "prompt + reference video (local/asset video needs a public URL or object storage); original speech is reproduced unless mute_video_refs is set"
           },
           {
             "id": "ti2a",
@@ -56,7 +58,9 @@
                 },
                 0
               ]
-            }
+            },
+            "label": "Reference image",
+            "description": "prompt + one reference image (speaks in the depicted character's voice); cannot mix with audio/voice"
           },
           {
             "id": "ta2a",
@@ -93,10 +97,14 @@
                   ]
                 }
               ]
-            }
+            },
+            "label": "Reference audio / preset voice",
+            "description": "prompt + reference audio or preset voice (speaker://id); cite them as @音频1… in order"
           },
           {
-            "id": "t2a"
+            "id": "t2a",
+            "label": "Text to audio",
+            "description": "prompt only: narration/dialogue/audiobook, pure music, sfx or a mix"
           }
         ],
         "scopes": [
@@ -118,42 +126,48 @@
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "doubao-seed-audio-1-5-261128。"
+            "description": "doubao-seed-audio-1-5-261128。",
+            "arg": "model"
           },
           {
             "name": "prompt",
             "type": "string",
             "required": true,
             "mapping": "content[0].text",
-            "description": "提示词：台词 + 场景/风格/音乐/音效描述，≤10000 字符。"
+            "description": "提示词：台词 + 场景/风格/音乐/音效描述，≤10000 字符。",
+            "arg": "prompt"
           },
           {
             "name": "audios",
             "type": "media[]",
             "required": false,
             "mapping": "content[type=audio_url,role=reference_audio]",
-            "description": "参考音频（wav/mp3，2–30 秒/段，≤15MB，与音色合计 ≤6 段、总时长 ≤180 秒），提示词里按顺序 @音频1… 引用。"
+            "description": "参考音频（wav/mp3，2–30 秒/段，≤15MB，与音色合计 ≤6 段、总时长 ≤180 秒），提示词里按顺序 @音频1… 引用。",
+            "arg": "audio_refs"
           },
           {
             "name": "videos",
             "type": "media[]",
             "required": false,
             "mapping": "content[type=video_url,role=reference_video]",
-            "description": "参考视频（多模态参考生音频；mp4/mov，360p–1080p，4–360 秒，宽高比 0.4–2.5，12–60fps；HTTP URL ≤200MB / TOS ≤1GB）。本地/资产视频会物化到对象存储；与参考图片互斥，可与参考音频同传。"
+            "description": "参考视频（多模态参考生音频；mp4/mov，360p–1080p，4–360 秒，宽高比 0.4–2.5，12–60fps；HTTP URL ≤200MB / TOS ≤1GB）。本地/资产视频会物化到对象存储；与参考图片互斥，可与参考音频同传。",
+            "arg": "video_refs"
           },
           {
             "name": "images",
             "type": "media[]",
             "required": false,
             "mapping": "content[type=image_url,role=reference_image]",
-            "description": "参考图片（1 张，≤10MB），TI2A 按图里人物音色说话；不能与参考音频/音色混用。"
+            "description": "参考图片（1 张，≤10MB），TI2A 按图里人物音色说话；不能与参考音频/音色混用。",
+            "arg": "image_refs"
           },
           {
             "name": "providerOptions",
             "type": "object",
             "required": false,
             "mapping": "provider-specific fields",
-            "description": "volcengine-ark-audio.{voice, voice_url, output_format, sample_rate, speech_rate, loudness_rate, pitch_rate, include}。"
+            "description": "volcengine-ark-audio.{voice, voice_url, output_format, sample_rate, speech_rate, loudness_rate, pitch_rate, include}。",
+            "arg": "provider_options"
           }
         ],
         "validations": [

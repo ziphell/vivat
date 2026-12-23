@@ -146,6 +146,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdAsset(e, args[1:])
 	case "agent":
 		return cmdAgent(e, args[1:])
+	case "agents":
+		return cmdAgents(e, args[1:])
+	case "capabilities", "capability":
+		return cmdCapabilities(e, args[1:])
 	case "session":
 		return cmdSession(e, args[1:])
 	case "memory":
@@ -171,7 +175,9 @@ Core commands:
   init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider
   config show|get|set|path  Inspect or edit the redacted local config
   skill print|install|list|show [name]|new <name>   Print/install the vivat SKILL.md for coding agents; list/show/new manage catalog skills ($VIVAT_HOME/skills + bundled)
-  agent [prompt...] [--session id|--resume|--new] [--provider p --model m] [--max-steps N] [--max-cost x] [--yes] [--json]   Built-in media agent (one-shot, or interactive REPL when no prompt)
+  agent [prompt...] [--agent <id|file.json>] [--session id|--resume|--new] [--provider p --model m] [--max-steps N] [--max-cost x] [--yes] [--json]   Built-in media agent (one-shot, or interactive REPL when no prompt)
+  agents ls|show <id>|new <id> [--from id]|explain [<id|file>]|rm <id>   Agent definitions ($VIVAT_HOME/agents/*.json: tools/skills/instructions/limits/policy; built-in default, editor, analyst)
+  capabilities ls|show <name> [--kind tool|skill|model] [--available] [--for <provider/model>] [--json]   Discover tools, skills and configured models with source, policy, availability and reasons
   session list|show|tree|resume|fork|clone|rm   Inspect and branch local agent sessions ($VIVAT_HOME/sessions)
   memory show|edit|append|clear [--user]   Inspect or edit agent memory files (MEMORY.md / USER.md)
   protocol list|show <id>   Inspect generation protocols (bundled + $VIVAT_HOME/plugins)

@@ -9,25 +9,51 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
+	"github.com/vivat-ai/vivat/internal/skill"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
-
-func testAgentConfig() *config.Config {
-	return &config.Config{
-		Providers: map[string]config.Provider{
-			"p": {Protocol: "deepseek-chat", APIKey: "k", Models: []string{"m"}},
-		},
-		Models: config.Models{Defaults: map[string]string{"text": "p/m"}},
-	}
-}
 
 func toolCallResult(id, name, argsJSON string, text string) *agentllm.Result {
 	res := &agentllm.Result{Text: text, Provider: "p", Model: "m", Protocol: "deepseek-chat"}
 	res.ToolCalls = []agentllm.ToolCall{{ID: id, Name: name, Arguments: argsJSON}}
 	return res
+}
+
+func testSkillLoader(home string) func(name string) (BuiltinSkill, error) {
+	return func(name string) (BuiltinSkill, error) {
+		sk, err := skill.Load(home, name)
+		if err != nil {
+			return BuiltinSkill{}, err
+		}
+		return BuiltinSkill{Name: sk.Name, Description: sk.Description, WhenToUse: sk.WhenToUse, Source: sk.Source, Path: sk.Path, Body: sk.Body}, nil
+	}
+}
+
+func testBuiltinOpts(home string, session *Session) BuiltinOptions {
+	names := make([]string, 0, 4)
+	for _, s := range skill.List(home) {
+		names = append(names, s.Name)
+	}
+	return BuiltinOptions{Home: home, Session: session, LoadSkill: testSkillLoader(home), AllowedSkills: names}
+}
+
+// testDefinition builds a minimal Definition with the agent builtin tools and
+// a skill catalog entry (the real assembly lives in internal/agentspec).
+func testDefinition(home string, session *Session, chat ModelFunc, tweak func(*Definition)) *Definition {
+	def := &Definition{
+		SpecID: "test", SpecName: "test", Provider: "p", Model: "m",
+		Tools:  BuiltinTools(testBuiltinOpts(home, session)),
+		Limits: Limits{MaxSteps: DefaultMaxSteps, ContextBudgetTokens: DefaultContextBudgetTokens, ToolTimeoutSec: 1800},
+		Policy: Policy{Spend: "ask", Write: "ask"},
+		Prompt: PromptConfig{Skills: []SkillRef{{Name: "vivat-workflow", Description: "Core workflow for making or editing media with vivat tools."}}},
+		Chat:   chat,
+	}
+	if tweak != nil {
+		tweak(def)
+	}
+	return def
 }
 
 func TestLoopToolCallMemorySkillReport(t *testing.T) {
@@ -38,7 +64,7 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 	}
 	var seen [][]agentllm.Message
 	calls := 0
-	fakeChat := func(_ context.Context, _ *config.Config, req agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, req agentllm.Request) (*agentllm.Result, error) {
 		seen = append(seen, req.Messages)
 		calls++
 		switch calls {
@@ -51,10 +77,11 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 		}
 	}
 	var events []Event
-	res, err := Run(context.Background(), testAgentConfig(), Options{
-		Home: home, Session: s, Chat: fakeChat,
-		Approver: AutoApprover{Allow: true},
-		Emit:     func(ev Event) { events = append(events, ev) },
+	res, err := Run(context.Background(), Options{
+		Session:    s,
+		Definition: testDefinition(home, s, fakeChat, nil),
+		Approver:   AutoApprover{Allow: true},
+		Emit:       func(ev Event) { events = append(events, ev) },
 	}, "I like Seed Audio for music; remember that")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
@@ -70,8 +97,6 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 	if sys.Role != "system" || !strings.Contains(sys.Content, "Skills (catalog)") || !strings.Contains(sys.Content, "vivat-workflow") {
 		t.Fatalf("system prompt missing skill catalog: %q", sys.Content)
 	}
-	// The memory write landed on disk; the system prompt stays stable within the
-	// turn (memory/skills are snapshotted when the prompt starts).
 	mem, _ := ReadMemory(home)
 	if !strings.Contains(mem, "Seed Audio") {
 		t.Fatalf("memory = %q", mem)
@@ -82,7 +107,6 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 	if p := BuildSystemPrompt(PromptOptions{Memory: mem}); !strings.Contains(p, "Seed Audio") {
 		t.Fatalf("memory not injected into a new prompt")
 	}
-	// The skill tool returned the bundled body as a tool message.
 	foundSkill := false
 	for _, m := range seen[2] {
 		if m.Role == "tool" && m.Name == "skill" && strings.Contains(m.Content, "Assets are the currency") {
@@ -92,14 +116,12 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 	if !foundSkill {
 		t.Fatalf("skill body missing from messages: %+v", seen[2])
 	}
-	// Final event emitted with the envelope format.
 	last := events[len(events)-1]
 	if last.Type != "final" || last.Format != "vivat.cli-agent@1" || last.Status != "ok" || last.Session != s.ID {
 		t.Fatalf("final event = %+v", last)
 	}
-	// Session recorded the full sequence.
 	loaded, _ := LoadSession(home, s.ID)
-	if len(loaded.Entries) != 7 { // user + 3*(assistant + result) ... report result added then break -> 1+2+2+2 = 7
+	if len(loaded.Entries) != 7 {
 		t.Fatalf("entries = %d: %+v", len(loaded.Entries), loaded.Entries)
 	}
 }
@@ -107,10 +129,11 @@ func TestLoopToolCallMemorySkillReport(t *testing.T) {
 func TestLoopMaxSteps(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		return toolCallResult("c", "skill", `{"name":"vivat-workflow"}`, ""), nil
 	}
-	res, err := Run(context.Background(), testAgentConfig(), Options{Home: home, Session: s, MaxSteps: 2, Chat: fakeChat}, "loop forever")
+	def := testDefinition(home, s, fakeChat, func(d *Definition) { d.Limits.MaxSteps = 2 })
+	res, err := Run(context.Background(), Options{Session: s, Definition: def}, "loop forever")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,12 +146,13 @@ func TestLoopInterrupted(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
 	ctx, cancel := context.WithCancel(context.Background())
-	fakeChat := func(c context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(c context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		cancel()
 		<-c.Done()
 		return nil, c.Err()
 	}
-	res, err := Run(ctx, testAgentConfig(), Options{Home: home, Session: s, Chat: fakeChat}, "cancel me")
+	def := testDefinition(home, s, fakeChat, nil)
+	res, err := Run(ctx, Options{Session: s, Definition: def}, "cancel me")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -141,7 +165,7 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
 	var execCount int32
-	spendTool := &toolBinding{
+	spendTool := &ToolBinding{
 		Name:     "vivat_fake_spend",
 		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
 		Execute: func(context.Context, map[string]any) (string, bool) {
@@ -150,7 +174,7 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 		},
 	}
 	step := 0
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		step++
 		if step == 1 {
 			return toolCallResult("c1", "vivat_fake_spend", `{"prompt":"x"}`, ""), nil
@@ -159,14 +183,14 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 	}
 	mkRunner := func(a Approver) *runner {
 		return &runner{
-			cfg: testAgentConfig(), home: home, session: s,
-			opts:     Options{Home: home, Session: s, Approver: a},
-			table:    map[string]*toolBinding{"vivat_fake_spend": spendTool},
+			session:  s,
+			def:      &Definition{Provider: "p", Model: "m", Policy: Policy{Spend: "ask", Write: "ask"}},
+			opts:     Options{Session: s, Approver: a},
+			table:    map[string]*ToolBinding{"vivat_fake_spend": spendTool},
 			order:    []string{"vivat_fake_spend"},
 			maxSteps: 5, chatFn: fakeChat, providerID: "p", modelID: "m",
 		}
 	}
-	// Denied: tool not executed, denial returned to the model, loop still ends.
 	res, err := mkRunner(AutoApprover{Allow: false}).loop(context.Background(), "sys")
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +201,6 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 	if !strings.Contains(res.Text, "done") {
 		t.Fatalf("text = %q", res.Text)
 	}
-	// The denial was recorded as an error tool result.
 	loaded, _ := LoadSession(home, s.ID)
 	foundDenied := false
 	for _, e := range loaded.Entries {
@@ -189,7 +212,6 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 		t.Fatalf("approval denial not recorded: %+v", loaded.Entries)
 	}
 
-	// Allowed: tool executed.
 	s2, _ := CreateSession(home)
 	step = 0
 	r2 := mkRunner(AutoApprover{Allow: true})
@@ -203,11 +225,54 @@ func TestLoopApprovalDenyAndAllow(t *testing.T) {
 	}
 }
 
+func TestLoopPolicyDenyBeatsApprover(t *testing.T) {
+	home := t.TempDir()
+	s, _ := CreateSession(home)
+	var execCount int32
+	spendTool := &ToolBinding{
+		Name:     "vivat_fake_spend",
+		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
+		Execute: func(context.Context, map[string]any) (string, bool) {
+			atomic.AddInt32(&execCount, 1)
+			return `{"ok":true}`, false
+		},
+	}
+	step := 0
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
+		step++
+		if step == 1 {
+			return toolCallResult("c1", "vivat_fake_spend", `{"prompt":"x"}`, ""), nil
+		}
+		return &agentllm.Result{Text: "done"}, nil
+	}
+	def := testDefinition(home, s, fakeChat, func(d *Definition) {
+		d.Policy = Policy{Spend: "deny", Write: "ask"}
+		d.Tools = append(d.Tools, spendTool)
+	})
+	res, err := Run(context.Background(), Options{Session: s, Definition: def, Approver: AutoApprover{Allow: true}}, "spend please")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != "ok" || atomic.LoadInt32(&execCount) != 0 {
+		t.Fatalf("policy deny did not block spend: status=%s exec=%d", res.Status, execCount)
+	}
+	loaded, _ := LoadSession(home, s.ID)
+	found := false
+	for _, e := range loaded.Entries {
+		if e.Type == EntryToolResult && e.IsError && strings.Contains(e.Content, "agent policy denies") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("policy denial not recorded: %+v", loaded.Entries)
+	}
+}
+
 func TestLoopBudgetExhaustion(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
 	var execCount int32
-	spendTool := &toolBinding{
+	spendTool := &ToolBinding{
 		Name:     "vivat_fake_spend",
 		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
 		Execute: func(context.Context, map[string]any) (string, bool) {
@@ -216,7 +281,7 @@ func TestLoopBudgetExhaustion(t *testing.T) {
 		},
 	}
 	step := 0
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		step++
 		if step <= 3 {
 			return toolCallResult("c", "vivat_fake_spend", `{}`, ""), nil
@@ -224,9 +289,10 @@ func TestLoopBudgetExhaustion(t *testing.T) {
 		return &agentllm.Result{Text: "done"}, nil
 	}
 	r := &runner{
-		cfg: testAgentConfig(), home: home, session: s,
-		opts:     Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}, MaxCost: 1},
-		table:    map[string]*toolBinding{"vivat_fake_spend": spendTool},
+		session:  s,
+		def:      &Definition{Provider: "p", Model: "m", Policy: Policy{Spend: "ask", Write: "ask"}},
+		opts:     Options{Session: s, Approver: AutoApprover{Allow: true}},
+		table:    map[string]*ToolBinding{"vivat_fake_spend": spendTool},
 		order:    []string{"vivat_fake_spend"},
 		maxSteps: 6, chatFn: fakeChat, providerID: "p", modelID: "m", maxMicros: 1_000_000,
 	}
@@ -237,7 +303,6 @@ func TestLoopBudgetExhaustion(t *testing.T) {
 	if res.Status != "ok" {
 		t.Fatalf("status = %q", res.Status)
 	}
-	// Call 1: 600k spent. Call 2: 600k spent (1.2M total). Call 3: blocked pre-call.
 	if got := atomic.LoadInt32(&execCount); got != 2 {
 		t.Fatalf("exec count = %d, want 2 (third call blocked by budget)", got)
 	}
@@ -256,8 +321,8 @@ func TestLoopBudgetExhaustion(t *testing.T) {
 func TestLoopParallelToolOrder(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
-	readTool := func(name, out string, delay time.Duration) *toolBinding {
-		return &toolBinding{
+	readTool := func(name, out string, delay time.Duration) *ToolBinding {
+		return &ToolBinding{
 			Name:     name,
 			Classify: func(map[string]any) toolbox.Kind { return toolbox.KindRead },
 			Execute: func(context.Context, map[string]any) (string, bool) {
@@ -267,7 +332,7 @@ func TestLoopParallelToolOrder(t *testing.T) {
 		}
 	}
 	step := 0
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		step++
 		if step == 1 {
 			return &agentllm.Result{ToolCalls: []agentllm.ToolCall{
@@ -278,9 +343,10 @@ func TestLoopParallelToolOrder(t *testing.T) {
 		return &agentllm.Result{Text: "done"}, nil
 	}
 	r := &runner{
-		cfg: testAgentConfig(), home: home, session: s,
-		opts: Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}},
-		table: map[string]*toolBinding{
+		session: s,
+		def:     &Definition{Provider: "p", Model: "m", Policy: Policy{Spend: "ask", Write: "ask"}},
+		opts:    Options{Session: s, Approver: AutoApprover{Allow: true}},
+		table: map[string]*ToolBinding{
 			"slow": readTool("slow", "slow-out", 60*time.Millisecond),
 			"fast": readTool("fast", "fast-out", 5*time.Millisecond),
 		},
@@ -319,22 +385,17 @@ func TestExtractCostMicros(t *testing.T) {
 	}
 }
 
-func TestMemoryToolAndSkillToolViaLoop(t *testing.T) {
+func TestBuiltinToolsMemoryAndSkill(t *testing.T) {
 	home := t.TempDir()
-	tbl, order, err := buildToolTable(testAgentConfig(), home, nil)
-	if err != nil {
-		t.Fatal(err)
+	tbl := map[string]*ToolBinding{}
+	for _, b := range BuiltinTools(testBuiltinOpts(home, nil)) {
+		tbl[b.Name] = b
 	}
-	found := map[string]bool{}
-	for _, n := range order {
-		found[n] = true
-	}
-	for _, want := range []string{"memory", "skill", "note", "session_search", "report", "vivat_generate", "vivat_models"} {
-		if !found[want] {
-			t.Errorf("tool table missing %s (has %v)", want, order)
+	for _, want := range []string{"memory", "skill", "note", "session_search", "report"} {
+		if _, ok := tbl[want]; !ok {
+			t.Errorf("builtin tool table missing %s", want)
 		}
 	}
-	// memory read -> append -> read
 	out, isErr := tbl["memory"].Execute(context.Background(), map[string]any{"action": "read"})
 	if isErr || !strings.Contains(out, "memoryLimit") {
 		t.Fatalf("memory read = %s %v", out, isErr)
@@ -348,17 +409,19 @@ func TestMemoryToolAndSkillToolViaLoop(t *testing.T) {
 	if !strings.Contains(parsed["memory"].(string), "likes timelines") {
 		t.Fatalf("memory read after append = %s", out)
 	}
-	// unknown skill errors with the available list
 	out, isErr = tbl["skill"].Execute(context.Background(), map[string]any{"name": "nope"})
 	if !isErr || !strings.Contains(out, "vivat-workflow") {
 		t.Fatalf("unknown skill = %s %v", out, isErr)
 	}
-	// policy classification for catalog tools comes from the toolbox policy
-	if k := tbl["vivat_generate"].Classify(map[string]any{}); k != toolbox.KindSpend {
-		t.Fatalf("generate kind = %s", k)
-	}
-	if k := tbl["vivat_asset"].Classify(map[string]any{"action": "list"}); k != toolbox.KindRead {
-		t.Fatalf("asset list kind = %s", k)
+	// A restricted allowed list refuses skills outside it.
+	restricted := BuiltinTools(BuiltinOptions{Home: home, LoadSkill: testSkillLoader(home), AllowedSkills: []string{"vivat-workflow"}})
+	for _, b := range restricted {
+		if b.Name == "skill" {
+			out, isErr := b.Execute(context.Background(), map[string]any{"name": "timeline-editing"})
+			if !isErr || !strings.Contains(out, "not enabled") {
+				t.Fatalf("restricted skill = %s %v", out, isErr)
+			}
+		}
 	}
 }
 
@@ -367,11 +430,12 @@ func TestLoopTimeoutStatusAndEntry(t *testing.T) {
 	s, _ := CreateSession(home)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
 	defer cancel()
-	fakeChat := func(c context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(c context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		<-c.Done()
 		return nil, c.Err()
 	}
-	res, err := Run(ctx, testAgentConfig(), Options{Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys"}, "slow task")
+	def := testDefinition(home, s, fakeChat, nil)
+	res, err := Run(ctx, Options{Session: s, Definition: def, FixedPrompt: "sys"}, "slow task")
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -408,13 +472,14 @@ func TestLoopUsageReportedVsEstimated(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
 	var events []Event
-	reported := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	reported := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		return &agentllm.Result{
 			Text: "hello", Usage: map[string]any{"prompt_tokens": float64(100), "completion_tokens": float64(20), "total_tokens": float64(120)},
 		}, nil
 	}
-	res, err := Run(context.Background(), testAgentConfig(), Options{
-		Home: home, Session: s, Chat: reported, FixedPrompt: "sys",
+	def := testDefinition(home, s, reported, nil)
+	res, err := Run(context.Background(), Options{
+		Session: s, Definition: def, FixedPrompt: "sys",
 		Emit: func(ev Event) { events = append(events, ev) },
 	}, "say hi")
 	if err != nil {
@@ -423,7 +488,6 @@ func TestLoopUsageReportedVsEstimated(t *testing.T) {
 	if res.Usage["inputTokens"] != int64(100) || res.Usage["outputTokens"] != int64(20) || res.Usage["estimated"] != false {
 		t.Fatalf("reported usage = %#v", res.Usage)
 	}
-	// session assistant entry records usage + source
 	loaded, _ := LoadSession(home, s.ID)
 	assistantFound := false
 	for _, e := range loaded.Entries {
@@ -437,7 +501,6 @@ func TestLoopUsageReportedVsEstimated(t *testing.T) {
 	if !assistantFound {
 		t.Fatal("no assistant entry")
 	}
-	// usage event emitted with source reported, and final event carries totals
 	sawUsage, sawTotals := false, false
 	for _, ev := range events {
 		if ev.Type == "usage" && ev.UsageSource == "reported" {
@@ -451,13 +514,13 @@ func TestLoopUsageReportedVsEstimated(t *testing.T) {
 		t.Fatalf("events missing usage/totals: %+v", events)
 	}
 
-	// Estimated when the provider returns no usage.
 	home2 := t.TempDir()
 	s2, _ := CreateSession(home2)
-	noUsage := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	noUsage := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		return &agentllm.Result{Text: "made up answer"}, nil
 	}
-	res2, err := Run(context.Background(), testAgentConfig(), Options{Home: home2, Session: s2, Chat: noUsage, FixedPrompt: "sys"}, "say hi")
+	def2 := testDefinition(home2, s2, noUsage, nil)
+	res2, err := Run(context.Background(), Options{Session: s2, Definition: def2, FixedPrompt: "sys"}, "say hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -478,22 +541,12 @@ func TestLoopUsageReportedVsEstimated(t *testing.T) {
 func TestLoopReportPairsRemainingToolCalls(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
-	tbl, order, err := buildToolTable(testAgentConfig(), home, s)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var spendCount int32
-	tbl["vivat_fake_spend"] = &toolBinding{
-		Name:     "vivat_fake_spend",
-		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
-		Execute: func(context.Context, map[string]any) (string, bool) {
-			atomic.AddInt32(&spendCount, 1)
-			return `{"ok":true}`, false
-		},
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
+		return &agentllm.Result{Text: "should not be called"}, nil
 	}
-	order = append(order, "vivat_fake_spend")
 	step := 0
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat = func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		step++
 		if step == 1 {
 			return &agentllm.Result{ToolCalls: []agentllm.ToolCall{
@@ -503,9 +556,24 @@ func TestLoopReportPairsRemainingToolCalls(t *testing.T) {
 		}
 		return &agentllm.Result{Text: "should not be called"}, nil
 	}
+	def := testDefinition(home, s, fakeChat, nil)
+	def.Tools = append(def.Tools, &ToolBinding{
+		Name:     "vivat_fake_spend",
+		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
+		Execute: func(context.Context, map[string]any) (string, bool) {
+			atomic.AddInt32(&spendCount, 1)
+			return `{"ok":true}`, false
+		},
+	})
+	tbl := map[string]*ToolBinding{}
+	order := make([]string, 0, len(def.Tools))
+	for _, b := range def.Tools {
+		tbl[b.Name] = b
+		order = append(order, b.Name)
+	}
 	r := &runner{
-		cfg: testAgentConfig(), home: home, session: s,
-		opts:  Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}},
+		session: s, def: def,
+		opts:  Options{Session: s, Approver: AutoApprover{Allow: true}},
 		table: tbl, order: order, maxSteps: 4, chatFn: fakeChat, providerID: "p", modelID: "m",
 	}
 	res, err := r.loop(context.Background(), "sys")
@@ -548,15 +616,16 @@ func TestLoopRetriesTransientModelError(t *testing.T) {
 	modelRetryDelay = time.Millisecond
 	defer func() { modelRetryDelay = oldDelay }()
 	var calls int32
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		if atomic.AddInt32(&calls, 1) == 1 {
 			return nil, &host.HTTPError{StatusCode: 429, Message: "rate limited"}
 		}
 		return &agentllm.Result{Text: "recovered"}, nil
 	}
 	var events []Event
-	res, err := Run(context.Background(), testAgentConfig(), Options{
-		Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys",
+	def := testDefinition(home, s, fakeChat, nil)
+	res, err := Run(context.Background(), Options{
+		Session: s, Definition: def, FixedPrompt: "sys",
 		Emit: func(ev Event) { events = append(events, ev) },
 	}, "hi")
 	if err != nil {
@@ -580,11 +649,12 @@ func TestLoopDoesNotRetryClientError(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
 	var calls int32
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		atomic.AddInt32(&calls, 1)
 		return nil, &host.HTTPError{StatusCode: 400, Message: "bad request"}
 	}
-	if _, err := Run(context.Background(), testAgentConfig(), Options{Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys"}, "hi"); err == nil {
+	def := testDefinition(home, s, fakeChat, nil)
+	if _, err := Run(context.Background(), Options{Session: s, Definition: def, FixedPrompt: "sys"}, "hi"); err == nil {
 		t.Fatal("expected error")
 	}
 	if atomic.LoadInt32(&calls) != 1 {
@@ -595,7 +665,7 @@ func TestLoopDoesNotRetryClientError(t *testing.T) {
 func TestLoopToolTimeout(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
-	slowTool := &toolBinding{
+	slowTool := &ToolBinding{
 		Name:     "slow_tool",
 		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindRead },
 		Execute: func(ctx context.Context, _ map[string]any) (string, bool) {
@@ -604,7 +674,7 @@ func TestLoopToolTimeout(t *testing.T) {
 		},
 	}
 	step := 0
-	fakeChat := func(_ context.Context, _ *config.Config, _ agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
 		step++
 		if step == 1 {
 			return &agentllm.Result{ToolCalls: []agentllm.ToolCall{{ID: "c1", Name: "slow_tool", Arguments: "{}"}}}, nil
@@ -612,9 +682,10 @@ func TestLoopToolTimeout(t *testing.T) {
 		return &agentllm.Result{Text: "done"}, nil
 	}
 	r := &runner{
-		cfg: testAgentConfig(), home: home, session: s,
-		opts:  Options{Home: home, Session: s, Approver: AutoApprover{Allow: true}, ToolTimeout: 25 * time.Millisecond},
-		table: map[string]*toolBinding{"slow_tool": slowTool}, order: []string{"slow_tool"},
+		session: s,
+		def:     &Definition{Provider: "p", Model: "m", Policy: Policy{Spend: "ask", Write: "ask"}, Limits: Limits{ToolTimeout: 25 * time.Millisecond}},
+		opts:    Options{Session: s, Approver: AutoApprover{Allow: true}},
+		table:   map[string]*ToolBinding{"slow_tool": slowTool}, order: []string{"slow_tool"},
 		maxSteps: 3, chatFn: fakeChat, providerID: "p", modelID: "m",
 	}
 	res, err := r.loop(context.Background(), "sys")
@@ -639,7 +710,6 @@ func TestLoopToolTimeout(t *testing.T) {
 func TestLoopContextCompaction(t *testing.T) {
 	home := t.TempDir()
 	s, _ := CreateSession(home)
-	// Seed enough old conversation to exceed a small budget.
 	for i := 0; i < 16; i++ {
 		role := "user"
 		if i%2 == 1 {
@@ -649,10 +719,9 @@ func TestLoopContextCompaction(t *testing.T) {
 	}
 	var calls int32
 	var lastNormal []agentllm.Message
-	fakeChat := func(_ context.Context, _ *config.Config, req agentllm.Request) (*agentllm.Result, error) {
+	fakeChat := func(_ context.Context, req agentllm.Request) (*agentllm.Result, error) {
 		atomic.AddInt32(&calls, 1)
 		if len(req.Tools) == 0 {
-			// summarization call
 			return &agentllm.Result{
 				Text:  "SUMMARY_KEEP_ASSET asset_abc123",
 				Usage: map[string]any{"prompt_tokens": float64(50), "completion_tokens": float64(10)},
@@ -661,11 +730,11 @@ func TestLoopContextCompaction(t *testing.T) {
 		lastNormal = req.Messages
 		return &agentllm.Result{Text: "final answer"}, nil
 	}
+	def := testDefinition(home, s, fakeChat, func(d *Definition) { d.Limits.ContextBudgetTokens = 12000 })
 	var events []Event
-	res, err := Run(context.Background(), testAgentConfig(), Options{
-		Home: home, Session: s, Chat: fakeChat, FixedPrompt: "sys",
-		ContextBudgetTokens: 12000,
-		Emit:                func(ev Event) { events = append(events, ev) },
+	res, err := Run(context.Background(), Options{
+		Session: s, Definition: def, FixedPrompt: "sys",
+		Emit: func(ev Event) { events = append(events, ev) },
 	}, "continue the work")
 	if err != nil {
 		t.Fatal(err)
@@ -695,7 +764,6 @@ func TestLoopContextCompaction(t *testing.T) {
 	if !summaryFound {
 		t.Fatalf("summary entry missing: %d entries", len(loaded.Entries))
 	}
-	// The next model request starts from the summary, not the old entries.
 	if len(lastNormal) == 0 {
 		t.Fatal("no normal model call captured")
 	}
@@ -707,9 +775,8 @@ func TestLoopContextCompaction(t *testing.T) {
 		t.Fatalf("summary not in next request messages")
 	}
 	if strings.Contains(joined, "OLDMARKER") {
-		t.Fatalf("old entries should be beyond the summary window: calls=%d len=%d head=%.200q tail=%.200q", calls, len(joined), joined, joined[len(joined)-100:])
+		t.Fatalf("old entries should be beyond the summary window: calls=%d", calls)
 	}
-	// The summary call's usage is added to the turn totals.
 	if in, _ := res.Usage["inputTokens"].(int64); in < 50 {
 		t.Fatalf("summary usage not counted: %#v", res.Usage)
 	}

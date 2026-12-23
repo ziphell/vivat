@@ -138,7 +138,7 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 	if _, ok := args["audio"]; ok {
 		audio = argBool(args, "audio")
 	}
-	cfg, err := surface.Load()
+	cfg, err := surface.LoadCtx(ctx)
 	if err != nil {
 		return jsonPayload("vivat.mcp-understand@1", map[string]any{"error": err.Error()}), true
 	}
@@ -262,7 +262,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			payload["error"] = err.Error()
 		}
-		if cfg, cerr := surface.Load(); cerr == nil && p != nil {
+		if cfg, cerr := surface.LoadCtx(ctx); cerr == nil && p != nil {
 			payload["routes"] = understand.ProbeRoutes(cfg, p)
 		}
 		return jsonPayload("vivat.mcp-recording@1", payload), err != nil

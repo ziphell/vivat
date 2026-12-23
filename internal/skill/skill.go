@@ -8,10 +8,16 @@ import (
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
-// Markdown returns the official vivat skill document (Claude Code compatible
+// Markdown returns the official vivat skill document without home-specific
+// entries (bundled skills only).
+func Markdown() string { return MarkdownFor("") }
+
+// MarkdownFor returns the official vivat skill document (Claude Code compatible
 // frontmatter + usage guidance). Backticks are written as « in the template
-// and replaced at the end so the raw string stays readable.
-func Markdown() string {
+// and replaced at the end so the raw string stays readable. The model/provider
+// skill index is generated from the skill catalog for home (bundled + plugin +
+// user), so it never drifts from the actual skills.
+func MarkdownFor(home string) string {
 	md := fmt.Sprintf(`---
 name: vivat
 description: Generate, inspect and manage multimodal media with vivat — image, video, audio and transcription through configured providers, a local content-addressed asset library, and an MCP server. Use when the task involves generating or reusing media, inspecting assets/jobs, or configuring providers.
@@ -31,6 +37,7 @@ Version: %s
 - **Secrets stay out of arguments.** Prefer «--key-env <VAR>» (or MCP «key_env») over a literal key; vivat never echoes keys.
 - **Dry-run first when guessing.** «vivat gen … --dry-run» prints the planned request (URL, summarized body) without sending anything.
 
+%s
 ## Shell usage
 
 «««bash
@@ -69,17 +76,8 @@ vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --j
 vivat gen video --model ark-main/seedance-2.5 --prompt "..." --first-frame asset:<id> --dry-run
 vivat gen text --provider ds --model deepseek-chat --prompt "summarize this" --system "be brief"   # text models
 vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref asset:<id>  # multimodal understanding (native upload)
-vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --prompt "纯音乐，无人声。温暖舒缓的钢琴背景音乐…时长约 15 秒"   # Seed Audio 1.5: speech / dialogue / sfx / music
-vivat gen audio --provider ark --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --opt volcengine-ark-audio.voice=zh_female_vv_uranus_bigtts --prompt "…@音频1…"   # reference audio / preset voice
-vivat gen audio --provider sep --model doubao-seed-audio-1-5-261128 --audio-ref asset:<id> --prompt "从原音频分出两条音轨：①…；②…"   # audio separation (volcengine-ark-audio-separate)
-vivat gen audio --provider maas15 --model volcengine/doubao-seed-audio-1-5-261128 --prompt "拆分成人声、背景音乐、音效" --audio-ref asset:<id> --extra audioOperation=separate   # maas-seed-audio-1-5 plugin (audioSlots / audioOperation / dubbing live in request.extra)
-vivat gen audio --provider maas15 --model volcengine/doubao-seed-audio-1-5-261128 --video-ref asset:<id> --extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=https://…/s.srt   # dubbing (video/SRT need public URLs: vivat config set providers.<id>.transport.video url)
-vivat gen audio --provider dou2 --model seed-tts-2.0 --prompt "你好" --extra audioVoice=zh_female_vv_uranus_bigtts   # Doubao TTS 2.0 (doubao-voice-tts-2-0)
-vivat gen audio --provider dou3 --model doubao-seed-tts-3.0 --prompt "你好" --extra audioVoice=multi_female_tuanzi_v3_uranus_bigtts   # Doubao TTS 3.0 (doubao-voice-tts-3-0)
-
+vivat gen audio --model <audio-model> --prompt "…" --json   # audio/music/TTS — load the model usage skill first (vivat models list --json → usageSkills; vivat skill show <name>)
 vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> --srt subs.srt   # ASR → transcript + SRT asset (+ --srt file)
-vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref ./clip.mp4 --opt volcengine-ark-video-dubbing.target_language=en   # Seed Audio 1.5 video dubbing (auto translate + dub)
-vivat gen video --provider ark --model doubao-seed-audio-1-5-261128 --video-ref asset:<video> --srt-ref asset:<srt> --opt volcengine-ark-video-dubbing.target_language=ja   # dub by a target-language SRT (SRT materialized to an OSS URL)
 
 «--generate-audio» / «--no-generate-audio» (MCP «generate_audio») is tri-state: omit it to let the protocol/upstream default decide (Seedance/SeedAudio etc. default on), «--generate-audio=true» enables, «--generate-audio=false» or «--no-generate-audio» disables explicitly; request.generateAudio is absent from the manifest view when unset.
 vivat gen video --prompt "a cat" --background --json   # return the background task job id immediately (default gen waits for the task)
@@ -359,29 +357,7 @@ MCP tools: «vivat_generate», «vivat_understand», «vivat_ask», «vivat_reco
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
-Results never hand you file bytes. Audio: «vivat gen audio —model doubao-seed-audio-1-5-261128» is Seed Audio 1.5 on Ark — one prompt carries
-spoken lines, speakers/delivery, sound effects and music (pure music needs no lines), so it covers
-music generation too; «--audio-ref» takes reference audio (2–30 s wav/mp3, ≤6 with a preset voice,
-cited as «@音频1»…), «--ref» takes one reference image (TI2A, cannot mix with audio/voice),
-«--opt volcengine-ark-audio.voice=<voice_id>» pins a preset speaker («speaker://…»), and
-«--opt volcengine-ark-audio.{output_format,sample_rate,speech_rate,loudness_rate,pitch_rate}» set
-format/rate (mp3 default, wav; prompt ≤ 10000 chars, clip ≤ 6 min). Seed Audio 1.5 also covers 参考视频生音频
-(«--video-ref <file|asset:<id>|URL>» → content role «reference_video»; a local/asset video is materialized to an
-object-storage URL because only video must be a public URL while audio/images stay inline — the protocol
-manifest declares «mediaTransports.video=url»); Seed Audio 1.5 TV2A/TAV2A reproduces speech from the reference video and a prompt cannot suppress it: pass «--mute-video-ref» (MCP «mute_video_refs=true») to strip the reference video's audio first (lossless MediaBunny remux), or pre-mute it with «vivat video mute». With a reference video the default «include» becomes
-«["video_url","subtitles.srt"]» so the returned video (input video with the generated audio) and the SRT are
-stored as assets. Reference image is mutually exclusive with audio/video refs; text + audio + video is allowed. Audio separation is
-«volcengine-ark-audio-separate»: one «--audio-ref» recording → up to 6 tracks (speaker/sfx/bgm).
-Plain TTS is «doubao-voice-tts-2-0» / «-2-0-async» (resource seed-tts-2.0, voice in «extra.audioVoice») and
-«doubao-voice-tts-3-0» (doubao-seed-tts-3.0, same «extra.audioVoice» → path {voice_id}); preset voice ids come from
-«vivat voices list --family tts-2.0|tts-3.0» (2.0: 466 incl. the Seed Audio 1.5 speaker:// presets; 3.0: 69
-«multi_*_v3_uranus_bigtts»), MCP tool «vivat_voices» does the same. Cloned/custom voice ids also work and are not listed.
-TTS and Seed Audio outputs also carry subtitles: «doubao-voice-tts-2-0» (sentence word timings) and
-«doubao-voice-tts-3-0» (alignment events) enable subtitles by default — pass «--extra audioSubtitle=false» to turn
-it off — and store a sentence-level SRT asset (application/x-subrip) next to the audio; Seed Audio 1.5 generate
-requests «include:["subtitles.srt"]» by default (override with «--opt volcengine-ark-audio.include=[…]» or «[]» to
-disable) and stores the returned SRT (video dubbing already returns subtitles as assets). Not wired yet:
-doubao-voice-tts-2-0-async timestamps and minimax-tts subtitle_enable.
+Results never hand you file bytes. Model/provider-specific usage (Seed Audio 1.5 T2A/TA2A/TI2A/video_ref, dubbing, separation, Doubao TTS voices and subtitles, and plugin-contributed workflows) lives in scoped skills: «vivat skill list», «vivat skill show <name>»; each model in «vivat models list --json» names its «usageSkills» and «limitations».
 
 Transcription and subtitles: «vivat gen transcription --audio-ref <audio|asset:<id>>» (openai-transcription /
 whisper-cpp-transcription / volcengine-transcription / minimax-transcription) returns the timed segments
@@ -396,18 +372,7 @@ back to SRT. MCP: «vivat_timeline» actions «srt_import» ({srt | srt_path | a
 expected_revision, dry_run}) and «srt_export» (returns the SRT as an asset + file:// resource_link).
 Captions are burned into snapshot/storyboard/export frames through the caption track.
 
-Video dubbing (视频翻配) is Seed Audio 1.5 on Ark, protocol «volcengine-ark-video-dubbing» (capability video):
-«--video-ref» takes the video to dub (or «asset:<id>»), «--opt volcengine-ark-video-dubbing.target_language=<lang>»
-is required (zh/en/ja/ko/de/fr/pt-BR/th/id/vi/ms/fil/it/ru/nl/pl/tr/sv/es-ES/es-MX/ar/pt-PT/fi/da/no/cs/hu/el/ro/hi);
-without «--srt-ref» the model auto-translates and dubs the source speech; with «--srt-ref <file|asset:<id>|URL>»
-(«srt_refs» in MCP) it skips translation and voices the subtitle text and timeline exactly (UTF-8 SRT, monotonic,
-≤15 s per cue, must be a URL — the protocol requires public media URLs, so a local/asset video and SRT are
-materialized to object storage on demand, i.e. storage.oss must be configured). Prompt, image refs and audio refs
-are rejected. Options: dialogue_enhancement off|low|medium|high, glossaries [{source,target}] (mutually exclusive
-with --srt-ref), include (default video_url + subtitles.srt + subtitles_source.srt), output_format. Outputs are
-stored as assets: the dubbed video, the dubbed audio, and the translated / source SRT files
-(application/x-subrip). Audio separation is «volcengine-ark-audio-separate» (one --audio-ref → up to 6 tracks).
-MaaS-style plugins (e.g. maas-seed-audio-1-5, whose manifest reads extra.audioSlots / extra.audioOperation / extra.dubbing): «--extra a.b.c=value» builds nested objects — «--extra audioOperation=separate», «--extra dubbing.targetLanguage=en --extra dubbing.subtitleSrt=<public SRT URL>»; when the API needs the input video as a public URL set the per-kind transport «vivat config set providers.<id>.transport.video url» (requires storage.oss) so video is materialized while audio/image refs stay inline; «--audio-ref» reaches the manifest as «request.audios» (media.value / media.role), so a manifest that falls back to request.audios works without hand-written audioSlots JSON.
+Dubbing, audio separation and plugin-specific workflows: load the model usage skill («vivat skill show seed-audio-dubbing» / «seed-audio-separate»; installed plugins may contribute their own skills). When a protocol needs public media URLs («mediaTransports.<kind>=url» or «requiresPublicMediaUrls»), configure «storage.oss» so local/asset references are materialized, or pass http(s) URLs; «vivat models list --json» reports each model's «mediaTransports», «publicUrlMaterialization» and «limitations».
 
 Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
 Generation jobs are tracked across restarts: each job record (jobs/<id>.json) stores the pid,
@@ -483,8 +448,53 @@ Debug upstream exchanges with «vivat gen ... --trace» or «VIVAT_TRACE=1»: ea
 - Provider not configured: «vivat provider add <id> --protocol <protocol> --key-env <VAR> --model <m>».
 - Some protocols require a public media URL («requiresPublicUrl»); most accept inline data URLs from local files or assets.
 - When a command fails, read stderr / the «--json» «error» field; do not retry billed generation blindly.
-`, version.Version)
+`, version.Version, skillIndex(home))
 	md = strings.ReplaceAll(md, "«", "`")
 	md = strings.ReplaceAll(md, "»", "`")
 	return md
+}
+
+// skillIndex renders the auto-generated model/provider skills index for the
+// external SKILL.md (from the live skill catalog for home).
+func skillIndex(home string) string {
+	list := List(home)
+	if len(list) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("## Model & provider skills (auto index)\n\n")
+	b.WriteString("Load with `vivat skill show <name>` (built-in agent: the `skill` tool). Scoped skills apply to specific protocols/models.\n\n")
+	for _, sk := range list {
+		line := "- `" + sk.Name + "`"
+		if sk.AppliesTo.Scoped() {
+			line += " [" + scopeIndexHint(sk.AppliesTo) + "]"
+		}
+		if sk.Requires2() != "" {
+			line += " (requires " + sk.Requires2() + ")"
+		}
+		if sk.Description != "" {
+			line += " — " + sk.Description
+		}
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("\n")
+	return b.String()
+}
+
+// Requires2 renders the skill's declared preconditions as a short list.
+func (s Summary) Requires2() string { return strings.Join(s.Requires, ", ") }
+
+func scopeIndexHint(sc Scope) string {
+	var parts []string
+	add := func(label string, vals []string) {
+		if len(vals) > 0 {
+			parts = append(parts, label+"="+strings.Join(vals, ","))
+		}
+	}
+	add("protocols", sc.Protocols)
+	add("models", sc.Models)
+	add("providers", sc.Providers)
+	add("capabilities", sc.Capabilities)
+	add("modes", sc.Modes)
+	return strings.Join(parts, " ")
 }

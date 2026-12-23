@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/agent"
-	"github.com/vivat-ai/vivat/internal/config"
-	"github.com/vivat-ai/vivat/internal/surface"
 )
 
 // agentRunRetention bounds how long finished background runs stay in memory.
@@ -212,14 +210,13 @@ func (a runApprover) Approve(ctx context.Context, req agent.ApprovalRequest) boo
 
 // startAgentRun launches one prompt turn in the background and returns its
 // run handle immediately.
-func (s *Server) startAgentRun(cfg *config.Config, sess *agent.Session, opts agent.Options, autoApprove bool, prompt string) *agentRun {
+func (s *Server) startAgentRun(sess *agent.Session, opts agent.Options, autoApprove bool, prompt string) *agentRun {
 	now := time.Now().UTC()
 	ctx, cancel := context.WithCancel(context.Background())
 	run := &agentRun{
 		id: newAgentRunID(), sessionID: sess.ID, createdAt: now, updatedAt: now,
 		status: "running", autoApprove: autoApprove, cancel: cancel,
 	}
-	opts.Home = config.Home()
 	opts.Session = sess
 	opts.Approver = runApprover{run: run}
 	opts.Emit = func(ev agent.Event) { run.addEvent(ev) }
@@ -233,26 +230,7 @@ func (s *Server) startAgentRun(cfg *config.Config, sess *agent.Session, opts age
 
 	go func() {
 		defer cancel()
-		var res *agent.Result
-		var err error
-		if s.surface != "" && surface.Active() != s.surface {
-			toolSurfaceMu.Lock()
-			prev := surface.Active()
-			if berr := surface.Bind(s.surface); berr != nil {
-				toolSurfaceMu.Unlock()
-				run.finish(nil, berr)
-				return
-			}
-			res, err = agent.Run(ctx, cfg, opts, prompt)
-			if prev != "" {
-				_ = surface.Bind(prev)
-			} else {
-				surface.Reset()
-			}
-			toolSurfaceMu.Unlock()
-		} else {
-			res, err = agent.Run(ctx, cfg, opts, prompt)
-		}
+		res, err := agent.Run(ctx, opts, prompt)
 		run.finish(res, err)
 	}()
 	return run

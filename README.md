@@ -54,7 +54,12 @@ vivat serve      local daemon + embedded WebUI (assets / tasks / timeline / conf
 vivat mcp        MCP server (tools per pack/surface: generate / understand / recording / image /
                  asset / timeline / voices / models) + skill; `--surface <name>` binds a narrowing preset
 vivat agent      built-in media agent (one-shot or REPL over the same toolbox; sessions/memory/skills
-                 under $VIVAT_HOME; approvals + --max-steps/--max-cost/--json)
+                 under $VIVAT_HOME; approvals + --max-steps/--max-cost/--json; `--agent <id|file.json>`
+                 picks a composable agent definition, default `default` / `editor` / `analyst`)
+vivat agents     agent definitions in $VIVAT_HOME/agents/*.json: tools / skills / instructions /
+                 limits / policy, single-inheritance `extends`, `ls|show|new|explain|rm`
+vivat capabilities  one discoverable catalog over tools, skills and configured models with source,
+                 policy, availability and the reason something is unavailable (`ls|show`)
 vivat surface    named exposure presets: which tools, models and policies an entry point may use
                  (`set/list/show/resolve/rm`; bind with `--surface` or `VIVAT_SURFACE`)
 vivat pack       capability packs (tool subset + skills + model defaults)
@@ -75,8 +80,8 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 | Assets | `asset list/show/get/add/url`, `storage status/gc`, `draft`, `tmp` |
 | Cost audit | `price list/show/validate/add/remove/dir/test` (price packs in `$VIVAT_HOME/prices`) → `job.quote` / `job.billing` on tasks; `usage [--month]` cost report; `gen --max-cost` budget gate |
 | Projects & timelines | `project create <name>` / `project list` (named projects in `$VIVAT_HOME/projects`), `project show <name>`, `project timeline list/create/duplicate/rename/remove/default <name> …`, `project export <name> <timeline...> [--all]`; `timeline … [--project <name> --timeline <id>]`; timeline verbs `create/state/apply/snapshot/storyboard/export/srt/check/vocabulary/preview/probe/beats/templates/fonts/fcpxml/jianying/components/subtitles` |
-| Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install/list/show/new`, `tools ls/size/packs` (+ `--surface`) |
-| Built-in agent | `agent [prompt...]` (one-shot / REPL; tool-calling loop with approvals, budget and `--json` events), `session list/show/tree/resume/fork/clone/rm`, `memory show/edit/append/clear` |
+| Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install/list/show/new`, `tools ls/size/packs` (+ `--surface`), `capabilities ls/show`, `agents ls/show/new/explain/rm` |
+| Built-in agent | `agent [prompt...] [--agent <id|file.json>]` (one-shot / REPL; composable definition → immutable tool/skill/model/limits/policy plan; approvals, budget, `--json` events, session composition record), `session list/show/tree/resume/fork/clone/rm`, `memory show/edit/append/clear` |
 | Operations | `doctor`, `status`, `init`, `config show/get/set/path`, `update`, `version` |
 
 ### WebUI (`vivat serve`)
@@ -91,7 +96,7 @@ The UI follows a calm, low-chrome layout: warm paper surfaces, hairline rules, o
 - **项目 (Projects)** — a vivat project is a folder with `vivat.project.json` that groups multiple timelines and shared `media/`, `fonts/`, `templates/`, `notes/`; named projects live in `$VIVAT_HOME/projects` and are addressed by name everywhere (`vivat project create <name>`, `vivat project list`, `--project <name>`, `vivat project timeline … <name>`, `vivat project export <name> …`). The Projects page lists named projects as cards and creates new ones by name; opening one hides the sidebar and switches to a full-screen NLE with a slim header (back, project name, timeline tabs, **导出**, more menu: 复制为 / 重命名 / 设为默认 / 删除时间线). Each timeline is a tab in the in-page Canvas NLE (no iframe, no sub-app), edited directly over the Go-authoritative document — tracks/clips/overlays, ruler/playhead/zoom, drag-move, trim, split (`S`), delete/duplicate, canvas click-select + drag/resize overlay boxes, Inspector for clip/overlay/track fields, undo/redo via Go snapshots with per-timeline undo/redo/playhead/selection preserved across tab switches, in-page playback with audio graph/fonts/motion workers, Check/Export, plus the older raw-ops/state/snapshot/storyboard tools in 高级与导出. **导出** opens a dialog where any subset of timelines (by title/id) can be rendered with a chosen container/preset/quality; the project media/fonts/templates bin adds shared assets to the active timeline. A timeline **Agent** sidebar runs the same background agent with `vivat_project` / `vivat_timeline` / `vivat_timelines` context (plus path/revision/selection/playhead), refreshes the timeline after `vivat_timeline` writes, and shares revision CAS with human edits. APIs: `GET/POST /api/project`, `/api/project/timeline/{create,duplicate,rename,remove}`, `PUT /api/project/default`, `GET /api/project/resources`, `GET /api/timeline/doc|revision|probe`, `POST /api/timeline/restore`, `GET /api/media?path=&timeline=` (path-allowlisted local media with Range).
 - **设置 (Settings)** — five quiet sections: **供应商** (add/edit/test/delete providers; secrets are write-only and blank inputs keep stored values), **工具** (the MCP tool catalog with forms generated from each tool's JSON schema; `POST /api/tool/<name>` runs the same handler agents call), **用量** (local cost report by month or all time, same numbers as `vivat usage`), **服务** (status: version, paths, browser, counts, and `doctor` checks), **配置** (browser, storage/OSS, disabled tools, model capabilities, and the redacted effective config). Plugins, surfaces and price packs are managed from the CLI (`vivat plugin`, `vivat surface`, `vivat price`) and their JSON APIs; prices still drive the quotes shown in 生成 and 用量.
 
-Notes: `vivat agent` records its text-step token usage on sessions (`vivat session show`), not in `vivat usage` (which sums job billing). `vivat agent --max-cost` relies on the same price-pack quote as `vivat gen`; without a matching price pack the injected cap makes generation tools refuse to run.
+Notes: `vivat agent` records its text-step token usage on sessions (`vivat session show`), not in `vivat usage` (which sums job billing). `vivat agent --max-cost` relies on the same price-pack quote as `vivat gen`; without a matching price pack the injected cap makes generation tools refuse to run. Agent definitions (`vivat agents explain`) show the resolved tools/skills/model/limits/policy, environment facts (Chromium, object storage) and which scoped model skills match configured models; model/provider-specific usage lives in scoped skills (`seed-audio-1-5`, `seed-audio-dubbing`, `seed-audio-separate`, `doubao-tts`, plus plugin-contributed skills) named by `vivat_models` `usageSkills`, and `limitations` reports when local media needs a public URL (`storage.oss`).
 
 **Developing the UI:** `make web-install` once, then run `vivat serve --no-auth --port 11435` and `make web-dev` (Vite on :5173 proxies `/api` to the daemon — HMR + React DevTools). `make web-build` rebuilds `internal/webui/dist` (commit it so `go build` and releases need no node). Offline API reference: `GET /api/tools` (schemas), `POST /api/tool/<name>`, `GET /api/models`, `/api/usage`, `/api/plugins`, `/api/surfaces`, `/api/prices`, `/api/voices`.
 
@@ -186,6 +191,7 @@ Architecture decisions are recorded in [docs/decisions/](docs/decisions/):
 - [0005 — High-level understanding: Responses session + bounded media loop (planned)](docs/decisions/0005-understand-subagent-responses-session.md)
 - [0006 — WebUI NLE (implemented: in-page Canvas NLE, Go-authoritative ops/restore, Agent sidebar)](docs/decisions/0006-webui-nle.md)
 - [0010 — Embedded media agent (CLI-first, Hermes/Pi/artemis-inspired, closed tool surface)](docs/decisions/0010-embedded-agent.md)
+- [0011 — Agent composition control plane: capability catalog, agent specs, scoped skills](docs/decisions/0011-agent-composition.md)
 - [0007 — CLI distribution and self-update via vivat-ai.com](docs/decisions/0007-cli-distribution-and-self-update.md)
 
 ## Provenance

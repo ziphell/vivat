@@ -480,7 +480,7 @@ func cmdModels(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
-		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName, Role: *role})
+		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName, Role: *role, Home: config.Home()})
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-models@1", map[string]any{"count": len(entries), "models": entries})
 			return ExitOK
@@ -499,6 +499,12 @@ func cmdModels(e *env, args []string) int {
 			}
 			if en.InputCaps != nil {
 				line += "  inputs=" + strings.Join(en.InputCaps.Inputs, ",")
+			}
+			if len(en.UsageSkills) > 0 {
+				line += "  usageSkills=" + strings.Join(en.UsageSkills, ",")
+			}
+			if en.PublicURLMaterialization != nil && !en.PublicURLMaterialization.Ready {
+				line += "  needsPublicUrl"
 			}
 			fmt.Fprintln(e.out, line)
 		}

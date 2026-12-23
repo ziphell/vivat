@@ -53,7 +53,7 @@ func handleAsk(ctx context.Context, args map[string]any) (string, bool) {
 	if prompt == "" {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": "prompt is required"}), true
 	}
-	cfg, err := surface.Load()
+	cfg, err := surface.LoadCtx(ctx)
 	if err != nil {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": err.Error()}), true
 	}

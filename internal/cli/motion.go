@@ -20,10 +20,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-const motionUsage = `usage: vivat motion list|show|scaffold|validate|test|install|remove|pack|dir
+const motionUsage = `usage: vivat motion list|show|scaffold|validate|test|install|remove|pack|guide|dir
 
   vivat motion list [--json]                                  built-in + globally installed motion plugins ($VIVAT_HOME/motion)
-  vivat motion show <id> [--json]                             inspect one component manifest/source
+  vivat motion show <id> [--source] [--json]                  inspect one component manifest (--source prints component.js)
   vivat motion scaffold <namespace/name> [--three] [--out dir] [--force]
                                                              create component.json + component.js starter (default: install dir)
   vivat motion validate <dir|id> [--json]                    manifest/schema + forbidden-API checks
@@ -32,6 +32,7 @@ const motionUsage = `usage: vivat motion list|show|scaffold|validate|test|instal
   vivat motion install <dir|zip> [--force] [--json]          validate and install into $VIVAT_HOME/motion/<id>
   vivat motion remove <id> [--json]                          remove an installed motion plugin
   vivat motion pack <dir> [--out pack.zip] [--json]          package a validated motion component as a zip
+  vivat motion guide                                          full component authoring guide (host API, manifest, constraints, examples)
   vivat motion dir                                            print $VIVAT_HOME/motion
 
 Global motion plugins use ids like "acme/price-tag". Put component.json + component.js in
@@ -48,6 +49,98 @@ deterministic (no Date/performance/random/timers/fetch/eval).
 Rendering constraints: the component gets host.canvas (OffscreenCanvas), host.width/height,
 host.fontFamily, optional host.THREE (when three=true). mount/renderFrame may not use eval,
 new Function, fetch, XMLHttpRequest, WebSocket, importScripts, timers or Math.random.`
+
+const motionGuide = motionUsage + `
+
+# Motion component authoring guide
+
+## Workflow (agent-friendly)
+1. vivat motion scaffold acme/my-card [--three] --out ./acme-my-card
+2. edit component.json and component.js
+3. vivat motion validate ./acme-my-card        # manifest + forbidden-API lint
+4. vivat motion test ./acme-my-card --out preview.png   # 3-frame storyboard with default params
+5. vivat motion install ./acme-my-card         # or install a .zip from vivat motion pack
+6. use it: vivat timeline apply cut --ops '[{"op":"add_overlay","kind":"motion","component":"acme/my-card","at":0,"for":4,"params":{"title":"Hi"}}]'
+7. vivat motion show builtin/bar-chart --source   # read built-in component code as a reference
+
+## component.json
+{
+  "id": "acme/my-card",              // required for plugins: <namespace>/<name>, lowercase; builtin/ is reserved
+  "version": 1,                      // optional positive integer
+  "three": false,                    // true -> renderer gets host.THREE (WebGL / Three.js)
+  "fontFamily": "noto-sans-sc",      // safe catalog font id; text draws with host.fontFamily
+  "defaultDuration": 4,              // seconds; used by motion test when --duration is not given
+  "defaultBox": { "x": 0, "y": 0, "w": 1, "h": 1 },   // overlay box in frame fractions; 1x1 = whole frame
+  "contentParams": [                 // required array (may be empty for pure decoration)
+    { "key": "title", "label": "Title", "type": "string", "default": "Hello" },
+    { "key": "accent", "label": "Accent", "type": "color", "default": "#38bdf8" }
+  ],
+  "params": [                        // optional tuning controls
+    { "key": "speed", "label": "Speed", "type": "number", "min": 0.2, "max": 4, "step": 0.1, "default": 1 },
+    { "key": "mode", "label": "Mode", "type": "enum", "options": ["a", "b"], "default": "a" }
+  ]
+}
+Param types: string | multiline | number | boolean | enum | color | asset | list.
+number accepts min/max/step; enum requires options. contentParams and params keys must be unique.
+Unknown/out-of-range params are rejected by timeline check/apply; omitted params get manifest defaults.
+
+## component.js contract
+window.CraftMotion.define({
+  async mount(host, params) {
+    // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, THREE? }
+    // host.width/height are the DOCUMENT pixel size (not the overlay box).
+    // host.THREE exists only when manifest "three": true.
+    // Worker context: no DOM/window/document; only canvas APIs and built-in Math/JSON etc.
+    this.ctx = host.canvas.getContext('2d')
+  },
+  renderFrame(time) {
+    // called per frame; time = seconds since the overlay started (plus overlay in offset)
+    // The canvas starts transparent: clearRect(0,0,W,H) and draw only what you need.
+  },
+  dispose() {}
+})
+- Text: ctx.font = '700 ' + size + 'px ' + host.fontFamily  (never hardcode restricted system fonts).
+- Full-frame defaultBox {0,0,1,1} gives document pixels 1:1. A smaller source box contain-fits the
+  whole canvas picture into the overlay box; keep main content centered for portable placement.
+- Overlay animation/keyframes (delay, easing, loop, slide/scale/fade, rotate/opacity keyframes) are
+  applied by the timeline around the component, OUTSIDE renderFrame; use manifest defaultDuration
+  or explicit duration params for content reveals because a component cannot read overlay duration.
+- Timing is local: vivat timeline snapshot --at 1.5 draws the component at time 1.5 when the overlay
+  starts at 0; overlays are rendered in separate workers, so no shared state across overlays.
+
+## Determinism and security (validated by vivat motion validate)
+Allowed: pure Canvas2D / WebGL drawing, Math (sin/cos/exp/...), JSON, fixed-seed PRNG (integer hash
+or Math.sin-based hash), drawImage of canvases you created, performance-free loops.
+Forbidden (lint error): eval(, new Function, fetch(, XMLHttpRequest, WebSocket, EventSource,
+importScripts(, Date.now, new Date, performance.now, requestAnimationFrame, setInterval(,
+setTimeout(, Math.random, localStorage, sessionStorage.
+Limits: component.js <= 512 KB; package <= 50 MB and 500 files; mount/render have timeouts.
+No network, no filesystem: assets must be shipped inside the plugin folder (served under
+templates/<id>/ for preview) or passed as params (keep params small; images are not resolved yet).
+Same params + time must always paint the same frame (vivat timeline check --render double-draws).
+
+## Rendering and placement tips
+- Use host.width/height for relative layout so landscape and portrait timelines both fit.
+- Clear the canvas every frame and reset ctx.save/restore; keep globalAlpha per element.
+- Cache expensive work in mount (off-screen canvases, textures, geometries) and free it in dispose.
+- Draw text with ctx.measureText and shrink/wrap to the available width instead of clipping.
+- For Three.js set renderer alpha: true, preserveDrawingBuffer: true, setClearColor(0x000000, 0),
+  camera distance adapted to host.width/height aspect, and dispose geometry/material/renderer.
+- Use overlay-level params like box or the timeline animation/keyframes for entry/exit instead of
+  duplicating them inside the component when you want them editable in the timeline.
+
+## Validation and preview
+- vivat motion validate <dir|id|zip> [--json]  -> issues with code/path/message.
+- vivat motion test <dir|id> [--out preview.png] [--width 1280 --height 720 --duration 4]
+  renders default params at intro/middle/late times into a storyboard PNG (needs Chromium; warnings
+  report font fallback or component errors).
+- vivat timeline check <dir> validates overlay params against component.json; --render also draws
+  sample frames twice and checks determinism.
+- Install/remove: vivat motion install <dir|zip> [--force], vivat motion remove <id>.
+- Global library: $VIVAT_HOME/motion/<namespace>/<name>/ ; lookup order is builtin > timeline
+  templates/ > project templates/ > global. A timeline-local template with the same id overrides
+  a global plugin. A component must be installed (or copied to templates/) for snapshot/export/preview.
+`
 
 func cmdMotion(e *env, args []string) int {
 	if len(args) == 0 {
@@ -74,6 +167,9 @@ func cmdMotion(e *env, args []string) int {
 		return motionRemove(e, args[1:])
 	case "pack", "build", "package":
 		return motionPack(e, args[1:])
+	case "guide", "docs":
+		fmt.Fprint(e.out, motionGuide)
+		return ExitOK
 	case "dir", "path":
 		fmt.Fprintln(e.out, timeline.GlobalMotionRoot())
 		return ExitOK
@@ -153,6 +249,8 @@ func motionList(e *env, args []string) int {
 func motionShow(e *env, args []string) int {
 	fs := newFlagSet("motion show")
 	asJSON := fs.Bool("json", false, "JSON output")
+	sourceFlag := fs.Bool("source", false, "include component.js source")
+	codeFlag := fs.Bool("code", false, "alias for --source")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -163,12 +261,21 @@ func motionShow(e *env, args []string) int {
 		return ExitUsage
 	}
 	id := strings.TrimSpace(rest[0])
+	wantSource := *sourceFlag || *codeFlag
 	if strings.HasPrefix(id, "builtin/") {
 		for _, m := range timeline.BuiltinMotions() {
 			if m.ID == id {
 				payload := map[string]any{"ok": true, "id": m.ID, "source": "builtin", "manifest": m.Manifest}
+				code, _ := m.Source["code"].(string)
+				if wantSource {
+					payload["code"] = code
+				}
 				if *asJSON {
 					_ = writeJSON(e.out, "vivat.cli-motion-show@1", payload)
+					return ExitOK
+				}
+				if wantSource {
+					fmt.Fprintf(e.out, "// %s (builtin component.js)\n%s", m.ID, code)
 					return ExitOK
 				}
 				data, _ := json.MarshalIndent(m.Manifest, "", "  ")
@@ -187,6 +294,11 @@ func motionShow(e *env, args []string) int {
 		"ok": true, "id": check.ID, "source": "global", "dir": dir,
 		"valid": check.OK, "manifest": check.Manifest, "issues": check.Issues,
 	}
+	if wantSource {
+		if raw, rerr := os.ReadFile(filepath.Join(dir, "component.js")); rerr == nil {
+			payload["code"] = string(raw)
+		}
+	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-motion-show@1", payload)
 		if !check.OK {
@@ -194,8 +306,17 @@ func motionShow(e *env, args []string) int {
 		}
 		return ExitOK
 	}
-	data, _ := json.MarshalIndent(check.Manifest, "", "  ")
-	fmt.Fprintf(e.out, "%s (global: %s)\n%s\n", id, dir, data)
+	if wantSource {
+		if code, ok := payload["code"].(string); ok {
+			fmt.Fprintf(e.out, "// %s (global component.js at %s)\n%s", id, dir, code)
+		} else {
+			fmt.Fprintln(e.err, "component.js not readable")
+			return ExitError
+		}
+	} else {
+		data, _ := json.MarshalIndent(check.Manifest, "", "  ")
+		fmt.Fprintf(e.out, "%s (global: %s)\n%s\n", id, dir, data)
+	}
 	if !check.OK {
 		for _, issue := range check.Issues {
 			fmt.Fprintf(e.err, "  [%s] %s: %s\n", issue.Code, issue.Path, issue.Message)
@@ -234,13 +355,13 @@ func motionScaffold(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-motion-scaffold@1", map[string]any{
 			"ok": true, "id": id, "dir": dir, "three": *three,
 			"files": []string{filepath.Join(dir, "component.json"), filepath.Join(dir, "component.js")},
-			"next":  []string{"edit component.js", "vivat motion validate " + dir, "vivat motion test " + dir + " --out preview.png"},
+			"next":  []string{"vivat motion guide", "edit component.js", "vivat motion validate " + dir, "vivat motion test " + dir + " --out preview.png"},
 		})
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "created %s motion component %s\n", map[bool]string{true: "Three.js", false: "Canvas2D"}[*three], id)
 	fmt.Fprintf(e.out, "  %s\n  %s\n", filepath.Join(dir, "component.json"), filepath.Join(dir, "component.js"))
-	fmt.Fprintln(e.out, "next: edit component.js → vivat motion validate "+dir+" → vivat motion test "+dir+" --out preview.png")
+	fmt.Fprintln(e.out, "next: vivat motion guide → edit component.js → vivat motion validate "+dir+" → vivat motion test "+dir+" --out preview.png")
 	return ExitOK
 }
 

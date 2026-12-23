@@ -140,10 +140,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	if err := page.Navigate(ctx, base+"/page.html"); err != nil {
 		return nil, err
 	}
-	if err := page.WaitReady(ctx); err != nil {
-		return nil, err
-	}
-	if err := page.WaitFor(ctx, "typeof window.__snapshot === 'function'"); err != nil {
+	if err := page.WaitFor(ctx, `document.readyState === "complete" && typeof window.__snapshot === 'function'`); err != nil {
 		return nil, err
 	}
 	raw, err := page.Eval(ctx, "window.__snapshot("+string(jobJSON)+")")

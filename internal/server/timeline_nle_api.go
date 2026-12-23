@@ -174,6 +174,9 @@ func handleTimelineRestore(w http.ResponseWriter, r *http.Request) {
 	if diff != "" {
 		payload["diff"] = diff
 	}
+	// The written document rides along so the NLE does not need a second
+	// request (and second TLML parse) after every undo/redo.
+	payload["doc"] = &next
 	writeJSON(w, http.StatusOK, payload)
 }
 

@@ -218,8 +218,18 @@ export function useTimelineDoc(
         ops,
         expected_revision: current.revision,
       });
-      // Reload the Go-written document (quantized times / server normalized fields).
-      const fresh = await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
+      // The Go-written document (quantized times / server normalized fields)
+      // rides along in the apply response; older daemons need a reload.
+      const fresh: TimelineDocResponse = result.doc
+        ? {
+            ok: true,
+            path: result.path || current.path,
+            dir: current.dir,
+            revision: result.revision,
+            warnings: current.warnings,
+            doc: result.doc,
+          }
+        : await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
       if (pathRef.current.trim() !== path) return result;
       setData(fresh);
       dataRef.current = fresh;
@@ -253,11 +263,20 @@ export function useTimelineDoc(
     try {
       // Undo/redo deliberately restore an older snapshot (Craft's allowStale):
       // no expected_revision guard; the server bumps revision from the file.
-      await post<TimelineRestoreResponse>('/api/timeline/restore', {
+      const restored = await post<TimelineRestoreResponse>('/api/timeline/restore', {
         path,
         doc: target,
       });
-      const fresh = await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
+      const fresh: TimelineDocResponse = restored.doc
+        ? {
+            ok: true,
+            path: restored.path || current.path,
+            dir: current.dir,
+            revision: restored.revision,
+            warnings: current.warnings,
+            doc: restored.doc,
+          }
+        : await get<TimelineDocResponse>('/api/timeline/doc?path=' + enc(path));
       if (pathRef.current.trim() === path) {
         setData(fresh);
         dataRef.current = fresh;

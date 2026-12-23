@@ -408,6 +408,7 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("ETag", `"`+asset.Sha256+`"`)
+		w.Header().Set("Cache-Control", "private, max-age=86400")
 		// ServeContent streams the file and answers Range requests, which
 		// browser <video> elements need to scrub/seek without re-downloading.
 		http.ServeContent(w, r, id, info.ModTime(), f)

@@ -151,6 +151,11 @@ func handleTimelineApply(w http.ResponseWriter, r *http.Request) {
 	if len(warnings) > 0 {
 		payload["warnings"] = warnings
 	}
+	if !body.DryRun {
+		// Same trade as restore: return the written document so the editor
+		// skips the follow-up GET /api/timeline/doc after each edit.
+		payload["doc"] = next
+	}
 	writeJSON(w, http.StatusOK, payload)
 }
 

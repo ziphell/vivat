@@ -118,3 +118,40 @@ func TestTimelineMediaCacheAndQuickRevision(t *testing.T) {
 		t.Fatalf("b.bin after edit: %d %q", rec.Code, rec.Body.String())
 	}
 }
+
+// apply / restore carry the written document in their responses so the NLE
+// skips the follow-up GET /api/timeline/doc after every edit and undo/redo.
+func TestApplyAndRestoreReturnDoc(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	base := &timeline.Document{Width: 64, Height: 64, FPS: 30, Revision: 1, Tracks: []timeline.Track{
+		{Kind: "video"}, {Kind: "caption"},
+	}}
+	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(base)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	srv := New()
+	rec, payload := doServerJSON(t, srv, http.MethodPost, "/api/timeline/apply", map[string]any{
+		"path": dir,
+		"ops":  []any{map[string]any{"op": "add_overlay", "text": "hi", "at": 0, "for": 1, "preset": "subtitle"}},
+	})
+	if rec.Code != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("apply: %d %s", rec.Code, rec.Body.String())
+	}
+	applied, ok := payload["doc"].(map[string]any)
+	if !ok || applied["revision"].(float64) != 2 {
+		t.Fatalf("apply response doc = %v", payload["doc"])
+	}
+	if tracks, _ := applied["tracks"].([]any); len(tracks) != 2 {
+		t.Fatalf("apply response doc tracks = %v", applied["tracks"])
+	}
+
+	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/timeline/restore", map[string]any{"path": dir, "doc": base})
+	if rec.Code != http.StatusOK || payload["ok"] != true {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body.String())
+	}
+	restored, ok := payload["doc"].(map[string]any)
+	if !ok || restored["revision"].(float64) != 3 {
+		t.Fatalf("restore response doc = %v", payload["doc"])
+	}
+}

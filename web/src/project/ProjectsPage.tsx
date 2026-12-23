@@ -171,6 +171,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   const refreshProject = useCallback(async () => {
     const current = project;
     if (!current) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     try {
       const info = await get<ProjectInfo>('/api/project?id=' + enc(current.id || current.name));
       // Revision-only changes come through the editor's own revision callback;

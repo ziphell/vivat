@@ -364,10 +364,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if err := page.Navigate(ctx, base+"/page.html"); err != nil {
 		return nil, err
 	}
-	if err := page.WaitReady(ctx); err != nil {
-		return nil, err
-	}
-	if err := page.WaitFor(ctx, `typeof window.__render === "function"`); err != nil {
+	if err := page.WaitFor(ctx, `document.readyState === "complete" && typeof window.__render === "function"`); err != nil {
 		return nil, err
 	}
 	renderErr := make(chan error, 1)

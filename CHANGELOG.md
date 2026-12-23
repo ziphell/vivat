@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **低风险性能优化（续）**：
+  - **编辑/撤销少一次往返与解析**：`POST /api/timeline/apply`（非 dry-run）与 `POST /api/timeline/restore` 的响应直接带上写入后的 `doc`，WebUI `useTimelineDoc` 优先采用（旧服务端无 `doc` 时仍回退 `GET /api/timeline/doc`）；每次拖动提交/属性修改/撤销/重做从「写请求 + 再拉整份文档并重新解析」变成单次请求。
+  - **资产 blob 缓存头**：`/api/assets/<id>/blob` 增加 `Cache-Control: private, max-age=86400`（内容寻址 sha256 + ETag，可安全复用缓存）。
+  - **隐藏标签页停止轮询**：项目页 3 秒轮询在 `document.visibilityState === 'hidden'` 时跳过。
+  - **导出/快照合并就绪等待**：页面就绪由 `WaitReady` + `WaitFor` 两次轮询合并为一次 `document.readyState === "complete" && typeof window.__render/__snapshot === "function"` 轮询。
+  - 测试：`TestApplyAndRestoreReturnDoc`（apply/restore 响应的 `doc` 与修订号）；既有 server/timeline/cli/mcp 测试与全量 `go test ./...`、`go vet`、`tsc` 通过；快照/导出耗时冒烟无明显回退。
 - **WebUI 时间线（NLE）性能优化**：
   - **资产视频流式 + Range**：`/api/assets/<id>/blob` 改为 `http.ServeContent` 流式输出（支持 `Range`/206、`Content-Range`、`ETag`），不再整文件 `Read` 进内存；WebUI 预览里 `asset:` 引用的视频拖动/seek/播放不再整段重下。
   - **`/api/media` 引用集合缓存**：按时间线文件 mtime+size 缓存「该时间线引用的本地媒体」集合（上限 64 条，文件变更自动失效），视频 seek 触发的多次 Range 请求不再各自解析整份 TLML；同时给 `/api/media` 的 blob 请求省掉重复 `Load`。

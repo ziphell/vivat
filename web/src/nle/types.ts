@@ -169,6 +169,8 @@ export interface TimelineApplyResponse {
   changed?: boolean;
   diff?: string;
   warnings?: string[];
+  /** The written document (newer daemons); older ones omit it. */
+  doc?: GoDocument;
 }
 
 export interface TimelineRestoreResponse {
@@ -179,4 +181,6 @@ export interface TimelineRestoreResponse {
   written: boolean;
   changed: boolean;
   diff?: string;
+  /** The written document (newer daemons); older ones omit it. */
+  doc?: GoDocument;
 }

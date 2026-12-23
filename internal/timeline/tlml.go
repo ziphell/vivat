@@ -183,6 +183,15 @@ func readStyleAttrs(attrs map[string]string) map[string]any {
 			}
 		case styleBoolKeys[key]:
 			style[key] = parseBoolAttr(raw)
+		case key == "gradient" || key == "backgroundGradient":
+			// Gradients are stored as {angle?, colors[], stops?} so every painter
+			// (snapshot, export, WebUI preview) draws them; a bad value stays as the
+			// raw string so CheckFile / Validate can report it.
+			if g, err := parseLinearGradient(raw); err == nil {
+				style[key] = g
+			} else {
+				style[key] = raw
+			}
 		default:
 			style[key] = raw
 		}
@@ -1520,6 +1529,12 @@ func styleAttrPairs(style map[string]any) []string {
 		if key == "rotate" {
 			out = append(out, fmt.Sprintf("rotate=\"%sdeg\"", trimFloat(toFloat(val))))
 			continue
+		}
+		if key == "gradient" || key == "backgroundGradient" {
+			if g, ok := val.(map[string]any); ok {
+				out = append(out, fmt.Sprintf("%s=\"%s\"", attr, escapeAttr(formatLinearGradient(g))))
+				continue
+			}
 		}
 		out = append(out, fmt.Sprintf("%s=\"%s\"", attr, escapeAttr(styleValueText(val, false))))
 	}

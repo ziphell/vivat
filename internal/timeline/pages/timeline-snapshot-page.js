@@ -24519,8 +24519,11 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     };
   }
   function gradientFill(ctx, gradient, x, y, width, height) {
+    const colors = gradient && Array.isArray(gradient.colors) ? gradient.colors : null;
+    if (!colors || colors.length === 0)
+      return "#ffffff";
     if (typeof ctx.createLinearGradient !== "function")
-      return gradient.colors[0] ?? "#ffffff";
+      return colors[0] ?? "#ffffff";
     const angle = (gradient.angle ?? 180) * Math.PI / 180;
     const dx = Math.sin(angle);
     const dy = -Math.cos(angle);
@@ -24528,8 +24531,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const cy = y + height / 2;
     const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
     const canvasGradient = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
-    const count = gradient.colors.length;
-    gradient.colors.forEach((color, index) => {
+    const count = colors.length;
+    colors.forEach((color, index) => {
       const offset = gradient.stops?.[index] ?? (count > 1 ? index / (count - 1) : 0);
       canvasGradient.addColorStop(Math.min(1, Math.max(0, offset)), color);
     });

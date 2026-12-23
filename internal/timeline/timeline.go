@@ -245,13 +245,23 @@ func (d *Document) Validate() error {
 	if d.Width <= 0 || d.Height <= 0 {
 		return fmt.Errorf("timeline width and height are required")
 	}
-	for ti, track := range d.Tracks {
+	for ti := range d.Tracks {
+		track := &d.Tracks[ti]
 		for ci, clip := range track.Clips {
 			if strings.TrimSpace(clip.Src) == "" {
 				return fmt.Errorf("track %d clip %d: src is required", ti, ci)
 			}
 			if clip.For <= 0 {
 				return fmt.Errorf("track %d clip %d: for (duration) must be > 0", ti, ci)
+			}
+		}
+		if err := normalizeStyleGradients(track.Style); err != nil {
+			return fmt.Errorf("track %s: %w", firstNonEmpty(track.ID, fmt.Sprintf("%d", ti)), err)
+		}
+		for oi := range track.Overlays {
+			ov := &track.Overlays[oi]
+			if err := normalizeStyleGradients(ov.Style); err != nil {
+				return fmt.Errorf("overlay %s: %w", firstNonEmpty(ov.ID, fmt.Sprintf("%d:%d", ti, oi)), err)
 			}
 		}
 	}

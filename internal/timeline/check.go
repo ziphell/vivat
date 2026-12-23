@@ -97,6 +97,18 @@ func CheckFile(arg string) *CheckReport {
 			}
 		}
 	}
+	// style gradients must be valid linear-gradient(...) values (they are
+	// parsed into {angle, colors} objects during TLML parsing).
+	for ti, track := range doc.Tracks {
+		if err := styleGradientProblem(track.Style); err != nil {
+			addIssue("error", "bad-gradient", fmt.Sprintf("track %d (%s): %v", ti, track.ID, err))
+		}
+		for _, ov := range track.Overlays {
+			if err := styleGradientProblem(ov.Style); err != nil {
+				addIssue("error", "bad-gradient", fmt.Sprintf("overlay %s: %v", ov.ID, err))
+			}
+		}
+	}
 	for _, m := range doc.Masks {
 		if !clipIDs[m.ClipID] {
 			addIssue("error", "mask-clip-missing", fmt.Sprintf("mask %s points at clip %s, which does not exist", m.ID, m.ClipID))

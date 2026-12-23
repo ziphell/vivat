@@ -1,3 +1,13 @@
+## Unreleased
+
+- **修复 text/caption overlay 的渐变背景导致 snapshot/export 崩溃**（GitHub #1）：Go 的 TLML 解析（`readStyleAttrs`）此前把 `gradient` / `background-gradient` 属性当成普通字符串放进 `style`，而渲染器（`timeline-snapshot-page.js` / `timeline-export-page.js` 的 `gradientFill`、WebUI 预览合成器）期望 `{angle?, colors[], stops?}` 对象，于是 `gradient.colors.length` 抛 `Cannot read properties of undefined (reading 'length')`。现在：
+  - `readStyleAttrs` 用 `parseLinearGradient` 把 `gradient` / `background-gradient` 解析成对象（非法值保留原字符串）；
+  - `PrintTLML` 写回时用 `formatLinearGradient` 输出合法的 `linear-gradient(...)`（此前还会把模板里的渐变对象打印成 `map[...]`）；
+  - `ValidateTextStyle` 会把 ops 传入的 CSS 渐变字符串规范化为对象，非法渐变直接报错；`Document.Validate()` 校验/规范化 track 与 overlay 的 `style.gradient` / `style.backgroundGradient`；
+  - `timeline check` 新增 `bad-gradient` 检查项（不再放过非法渐变）；
+  - snapshot / export 页面的 `gradientFill` 对缺失/非数组 `colors` 做防御（返回 `#ffffff` 而不是崩溃）。
+  - 测试：`internal/timeline/style_gradient_test.go`（解析为对象、渲染负载、TLML 往返、ops 规范化与非法报错、check 报 `bad-gradient`）；CLI 实测带 `background-gradient` 的 cue 与带 `gradient` 的 title 可以 `timeline snapshot` 与 `timeline export`（像素为渐变色），非法渐变 `check` 返回 `bad-gradient`、snapshot 报清晰错误。
+
 ## 0.1.6 (2026-12-23)
 
 - **WebUI 侧栏左对齐修复**：`.side-nav button` 继承了通用 `button { justify-content: center }`，导致侧栏导航图标与文字整体居中、左侧留白过大；现改为 `justify-content: flex-start`，并把侧栏左右内边距收紧（10px）、按钮左右内边距 8px、图标与文字间距 9px，使品牌标志、导航图标、底部状态点在 18–19px 处对齐，文字从 44px 起（约原来 101px）。窄屏图标轨（≤900px）仍保持图标居中。

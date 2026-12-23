@@ -79,6 +79,87 @@ func parseLinearGradient(raw string) (map[string]any, error) {
 	return out, nil
 }
 
+// gradientValue accepts a gradient stored either as its CSS linear-gradient
+// string or as its {angle?, colors[], stops?} object and returns the object.
+func gradientValue(v any) (map[string]any, error) {
+	switch g := v.(type) {
+	case string:
+		parsed, err := parseLinearGradient(g)
+		if err != nil {
+			return nil, err
+		}
+		return parsed, nil
+	case map[string]any:
+		if err := validateGradientObject(g); err != nil {
+			return nil, err
+		}
+		return g, nil
+	default:
+		return nil, fmt.Errorf("gradient must be a linear-gradient(...) string or a {colors:[...]} object")
+	}
+}
+
+func validateGradientObject(g map[string]any) error {
+	colors, ok := g["colors"]
+	if !ok {
+		return fmt.Errorf("gradient needs colors")
+	}
+	n := 0
+	switch list := colors.(type) {
+	case []string:
+		n = len(list)
+	case []any:
+		n = len(list)
+	default:
+		return fmt.Errorf("gradient colors must be a list of colours")
+	}
+	if n < 2 {
+		return fmt.Errorf("gradient needs at least two colours")
+	}
+	return nil
+}
+
+// normalizeStyleGradients turns style.gradient / style.backgroundGradient into
+// the {angle?, colors[], stops?} object the painters expect (a CSS string is
+// parsed in place; an invalid value is an error).
+func normalizeStyleGradients(style map[string]any) error {
+	if style == nil {
+		return nil
+	}
+	for _, key := range []string{"gradient", "backgroundGradient"} {
+		raw, ok := style[key]
+		if !ok || raw == nil {
+			continue
+		}
+		g, err := gradientValue(raw)
+		if err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+		if _, isString := raw.(string); isString {
+			style[key] = g
+		}
+	}
+	return nil
+}
+
+// styleGradientProblem reports the first invalid style gradient without
+// modifying the style map (used by timeline check).
+func styleGradientProblem(style map[string]any) error {
+	if style == nil {
+		return nil
+	}
+	for _, key := range []string{"gradient", "backgroundGradient"} {
+		raw, ok := style[key]
+		if !ok || raw == nil {
+			continue
+		}
+		if _, err := gradientValue(raw); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return nil
+}
+
 func splitTopLevelCommas(s string) []string {
 	out := make([]string, 0)
 	depth := 0

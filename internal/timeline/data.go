@@ -220,6 +220,9 @@ func ValidateTextStyle(style map[string]any, where string) error {
 	if style == nil {
 		return nil
 	}
+	if err := normalizeStyleGradients(style); err != nil {
+		return fmt.Errorf("%s: %w", where, err)
+	}
 	raw, ok := style["fontFamily"]
 	if !ok || raw == nil {
 		return nil

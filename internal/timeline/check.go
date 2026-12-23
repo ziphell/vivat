@@ -152,7 +152,7 @@ func CheckFile(arg string) *CheckReport {
 				}
 				manifest, ok := MotionManifestFor(dir, ov.ComponentID)
 				if !ok {
-					addIssue("error", "unknown-motion-component", fmt.Sprintf("overlay %s: unknown motion component %q (available: %s)", ov.ID, ov.ComponentID, strings.Join(MotionComponentIDs(dir), ", ")))
+					addIssue("error", "unknown-motion-component", fmt.Sprintf("overlay %s: unknown motion component %q (available: %s; install plugins with `vivat motion install <dir|zip>` into %s)", ov.ID, ov.ComponentID, strings.Join(MotionComponentIDs(dir), ", "), GlobalMotionRoot()))
 					continue
 				}
 				defs := motionParamDefs(manifest)

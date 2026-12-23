@@ -14,16 +14,19 @@ import (
 // under <baseDir>/templates/<id>/component.js (+ component.json). Components
 // whose manifest sets "three": true also get the shared Three.js source.
 func motionTemplateRoots(baseDir string) []string {
-	if strings.TrimSpace(baseDir) == "" {
-		return nil
-	}
-	roots := []string{filepath.Join(baseDir, "templates")}
-	parent := filepath.Dir(filepath.Clean(baseDir))
-	if parent != "" && parent != filepath.Clean(baseDir) {
-		if _, err := os.Stat(filepath.Join(parent, "vivat.project.json")); err == nil {
-			roots = append(roots, filepath.Join(parent, "templates"))
+	var roots []string
+	if strings.TrimSpace(baseDir) != "" {
+		roots = append(roots, filepath.Join(baseDir, "templates"))
+		parent := filepath.Dir(filepath.Clean(baseDir))
+		if parent != "" && parent != filepath.Clean(baseDir) {
+			if _, err := os.Stat(filepath.Join(parent, "vivat.project.json")); err == nil {
+				roots = append(roots, filepath.Join(parent, "templates"))
+			}
 		}
 	}
+	// User-level motion plugins ($VIVAT_HOME/motion/<id>) are shared across
+	// timelines and come last so timeline/project templates can override them.
+	roots = append(roots, GlobalMotionRoot())
 	return roots
 }
 
@@ -39,9 +42,6 @@ func MotionSourcesFor(baseDir string) map[string]any {
 			source["threeCode"] = string(timelineThreeJS)
 		}
 		out[m.ID] = source
-	}
-	if strings.TrimSpace(baseDir) == "" {
-		return out
 	}
 	for _, root := range motionTemplateRoots(baseDir) {
 		_ = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -113,7 +113,7 @@ func MotionManifestFor(baseDir, id string) (map[string]any, bool) {
 			return copyMap(m.Manifest), true
 		}
 	}
-	if baseDir == "" || id == "" {
+	if id == "" {
 		return nil, false
 	}
 	for _, root := range motionTemplateRoots(baseDir) {
@@ -137,10 +137,8 @@ func MotionComponentIDs(baseDir string) []string {
 	for _, m := range tlMotionBuiltin {
 		seen[m.ID] = true
 	}
-	if strings.TrimSpace(baseDir) != "" {
-		for id := range MotionSourcesFor(baseDir) {
-			seen[id] = true
-		}
+	for id := range MotionSourcesFor(baseDir) {
+		seen[id] = true
 	}
 	ids := make([]string, 0, len(seen))
 	for id := range seen {

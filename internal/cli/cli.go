@@ -114,6 +114,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdProject(e, args[1:])
 	case "timeline":
 		return cmdTimeline(e, args[1:])
+	case "motion":
+		return cmdMotion(e, args[1:])
 	case "storage":
 		return cmdStorage(e, args[1:])
 	case "draft":
@@ -182,6 +184,7 @@ Core commands:
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   project create|list|show|timeline ...|export   Manage named vivat projects ($VIVAT_HOME/projects; address by name: --project <name>, project timeline <name> ..., project export <name> ...)
   timeline create|state|apply|snapshot|storyboard|export|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, draft/OTIO
+  motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
   storage status|gc [--dry-run]   Local usage (assets/jobs/tmp/export-jobs) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc

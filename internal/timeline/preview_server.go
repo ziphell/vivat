@@ -212,6 +212,20 @@ func ServePreviewResource(w http.ResponseWriter, r *http.Request, dir, filename,
 					}
 				}
 			}
+			// Global motion plugins ($VIVAT_HOME/motion/<id>/) are served under
+			// the same templates/<id>/... URL so preview pages resolve them
+			// exactly like timeline/project-local templates.
+			if strings.HasPrefix(relSlash, "templates/") {
+				relTemplate := strings.TrimPrefix(relSlash, "templates/")
+				root := GlobalMotionRoot()
+				candidate := filepath.Join(root, filepath.FromSlash(relTemplate))
+				if rc, rerr := filepath.Rel(root, candidate); rerr == nil && !strings.HasPrefix(rc, "..") && !filepath.IsAbs(rc) {
+					if pst, perr := os.Stat(candidate); perr == nil && !pst.IsDir() {
+						http.ServeFile(w, r, candidate)
+						return
+					}
+				}
+			}
 		}
 	}
 	if sourcePage {

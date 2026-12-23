@@ -39,8 +39,18 @@ type MuteOptions struct {
 	Timeout   time.Duration
 }
 
-// MuteResult is the finished muted video stored as an asset.
-type MuteResult struct {
+// RemuxOptions controls a lossless MediaBunny remux: optional trim window and
+// optional audio-track removal (video/audio packets are copied, not re-encoded).
+type RemuxOptions struct {
+	Container    string
+	TrimStart    float64 // seconds (0 = start)
+	TrimEnd      float64 // seconds (0 = to the end)
+	DiscardAudio bool
+	Timeout      time.Duration
+}
+
+// RemuxResult is the finished video stored as an asset.
+type RemuxResult struct {
 	Asset     assets.Asset `json:"asset"`
 	Path      string       `json:"path"`
 	Mime      string       `json:"mime"`
@@ -50,6 +60,9 @@ type MuteResult struct {
 	Height    int          `json:"height,omitempty"`
 	Duration  float64      `json:"duration,omitempty"`
 }
+
+// MuteResult is kept as an alias for callers of the original Mute API.
+type MuteResult = RemuxResult
 
 type muteBridgeState struct {
 	mu       sync.Mutex
@@ -89,8 +102,15 @@ func mutePageHTML() string {
 // hidden Chromium page, so the picture stream is copied bit-for-bit and the
 // output file has no audio track at all. The result is stored as a video asset.
 func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) (*MuteResult, error) {
+	return Remux(ctx, host, ref, RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout})
+}
+
+// Remux copies the source's video (and audio unless DiscardAudio) packets into
+// a new MP4/WebM container, optionally trimming to [TrimStart, TrimEnd]. No
+// decode/re-encode happens; cuts snap to packet boundaries.
+func Remux(ctx context.Context, host *render.Host, ref string, opts RemuxOptions) (*RemuxResult, error) {
 	if host == nil {
-		return nil, errors.New("video mute needs the system Chromium render host")
+		return nil, errors.New("video remux needs the system Chromium render host")
 	}
 	local, err := mediaref.Resolve(ref)
 	if err != nil {
@@ -103,8 +123,31 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 	if probe.MediaType != "video" {
 		return nil, fmt.Errorf("%s is %s, not a video", local.Path, probe.MediaType)
 	}
-	if !probe.HasAudio {
+	if opts.DiscardAudio && !probe.HasAudio {
 		return nil, fmt.Errorf("%s has no audio track — the video is already silent", local.Path)
+	}
+	duration := 0.0
+	if probe.Duration != nil {
+		duration = *probe.Duration
+	}
+	if opts.TrimStart < 0 || opts.TrimEnd < 0 {
+		return nil, errors.New("trim times must be >= 0")
+	}
+	trimStart, trimEnd := opts.TrimStart, opts.TrimEnd
+	hasTrim := trimStart > 0 || trimEnd > 0
+	if hasTrim {
+		if duration > 0 && trimStart >= duration {
+			return nil, fmt.Errorf("trim start %.3fs is past the end of the video (%.3fs)", trimStart, duration)
+		}
+		if trimEnd <= 0 && duration > 0 {
+			trimEnd = duration
+		}
+		if duration > 0 && trimEnd > duration {
+			trimEnd = duration
+		}
+		if trimEnd <= trimStart {
+			return nil, fmt.Errorf("empty trim window: start %.3fs >= end %.3fs", trimStart, trimEnd)
+		}
 	}
 	container := strings.ToLower(strings.TrimSpace(opts.Container))
 	if container == "" {
@@ -127,11 +170,15 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 	if err != nil {
 		return nil, err
 	}
-	jobJSON, err := json.Marshal(map[string]any{"path": inputPath, "container": container})
+	job := map[string]any{"path": inputPath, "container": container, "discardAudio": opts.DiscardAudio}
+	if hasTrim {
+		job["trimStart"], job["trimEnd"] = trimStart, trimEnd
+	}
+	jobJSON, err := json.Marshal(job)
 	if err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp("", "vivat-mute-*.bin")
+	tmp, err := os.CreateTemp("", "vivat-remux-*.bin")
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +191,7 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("start mute bridge: %w", err)
+		return nil, fmt.Errorf("start remux bridge: %w", err)
 	}
 	srv := &http.Server{Handler: muteHandler(jobJSON, state, inputPath)}
 	go func() { _ = srv.Serve(ln) }()
@@ -188,17 +235,17 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 		case <-state.finished:
 		case <-time.After(5 * time.Second):
 			if rerr != nil {
-				return nil, fmt.Errorf("mute page: %w", rerr)
+				return nil, fmt.Errorf("remux page: %w", rerr)
 			}
-			return nil, errors.New("mute page returned without finishing")
+			return nil, errors.New("remux page returned without finishing")
 		case <-ctx.Done():
-			return nil, fmt.Errorf("mute timed out: %w", ctx.Err())
+			return nil, fmt.Errorf("remux timed out: %w", ctx.Err())
 		}
 	case <-ctx.Done():
-		return nil, fmt.Errorf("mute timed out after %s: %w", timeout, ctx.Err())
+		return nil, fmt.Errorf("remux timed out after %s: %w", timeout, ctx.Err())
 	}
 	if msg := state.message(); msg != "" {
-		return nil, fmt.Errorf("mute failed: %s", msg)
+		return nil, fmt.Errorf("remux failed: %s", msg)
 	}
 	state.mu.Lock()
 	werr := state.writeErr
@@ -208,7 +255,7 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 		return nil, werr
 	}
 	if end <= 0 {
-		return nil, errors.New("mute produced no output")
+		return nil, errors.New("remux produced no output")
 	}
 	data := make([]byte, end)
 	if _, rerr := tmp.ReadAt(data, 0); rerr != nil && !errors.Is(rerr, io.EOF) {
@@ -223,11 +270,10 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) 
 	if abs, aerr := pathx.Abs(blob); aerr == nil {
 		blob = abs
 	}
-	duration := 0.0
-	if probe.Duration != nil {
-		duration = *probe.Duration
+	if hasTrim {
+		duration = trimEnd - trimStart
 	}
-	return &MuteResult{
+	return &RemuxResult{
 		Asset: asset, Path: blob, Mime: mime, Container: container,
 		Bytes: len(data), Width: probe.Width, Height: probe.Height, Duration: duration,
 	}, nil

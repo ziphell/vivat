@@ -725,13 +725,10 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 	} else if !probe.HasAudio {
 		return nil, fmt.Errorf("%s has no audio track", local.Path)
 	}
-	clip := timeline.Clip{ID: "source", Src: local.Path, At: 0, In: from, For: to - from}
-	doc := &timeline.Document{
-		Width: width, Height: height, FPS: fps, Revision: 1,
-		Tracks: []timeline.Track{{ID: "media", Kind: trackKind, Clips: []timeline.Clip{clip}}},
-	}
-	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
-		Doc: doc, DocumentPath: local.Path, Container: "mp3", AudioOnly: true, Timeout: 180 * time.Second,
+	res, err := timeline.ExportClip(ctx, host, timeline.ClipExportOptions{
+		Src: local.Path, TrackKind: trackKind, In: from, For: to - from,
+		CanvasWidth: width, CanvasHeight: height, FPS: fps,
+		Container: "mp3", AudioOnly: true, Timeout: 180 * time.Second, DocumentPath: local.Path,
 	})
 	if err != nil {
 		return nil, err

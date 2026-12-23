@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
+	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/videoops"
 )
 
@@ -19,8 +20,8 @@ const videoUsage = `usage: vivat video <action> <media> [flags]
 
 actions:
   probe <media>                                        Inspect a video (metadata, duration, dimensions)
-  trim <media> --from S --to S                         Cut a time range (re-encodes via WebCodecs)
-  split <media> --at S[,S...]                          Cut at time points into multiple video assets
+  trim <media> --from S --to S                         Cut a time range (lossless packet copy by default; --reencode for exact WebCodecs encode)
+  split <media> --at S[,S...]                          Cut at time points into multiple video assets (lossless by default)
   compress <media> [--width W --height H --fps N] [--bitrate KBPS] [--quality low|medium|high|very-high] [--container mp4|webm]
   crop <media> --x X --y Y --w W --h H [--width W --height H]  Crop a pixel rectangle
   mute <media> [--container mp4|webm]                  Remove the audio track losslessly (no video re-encode)
@@ -100,6 +101,7 @@ func cmdVideo(e *env, args []string) int {
 	w := fs.Int("w", 0, "crop: crop width in source pixels")
 	h := fs.Int("h", 0, "crop: crop height in source pixels")
 	outPath := fs.String("out", "", "also write the output to this file (split: a directory of segment files)")
+	reencode := fs.Bool("reencode", false, "trim/split: force WebCodecs re-encode instead of the lossless packet-copy remux")
 	timeout := fs.Duration("timeout", 0, "whole operation timeout (default 30m)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
@@ -141,10 +143,48 @@ func cmdVideo(e *env, args []string) int {
 	}
 	renderOpts := videoops.RenderOptions{
 		Container: *container, Width: *width, Height: *height, FPS: *fps,
-		BitrateKbps: *bitrate, Quality: *quality, Timeout: *timeout,
+		BitrateKbps: *bitrate, Quality: *quality, Reencode: *reencode, Timeout: *timeout,
 	}
 	ctx := context.Background()
-	openHost := func() (*render.Host, error) { return render.New() }
+	var localHost *render.Host
+	defer func() {
+		if localHost != nil {
+			localHost.Close()
+		}
+	}()
+	ensureHost := func() (*render.Host, error) {
+		if localHost != nil {
+			return localHost, nil
+		}
+		h, herr := render.New()
+		if herr != nil {
+			return nil, herr
+		}
+		localHost = h
+		return h, nil
+	}
+	engine := videoops.Engine{
+		ExportFn: func(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error) {
+			if res, handled, xerr := renderhost.TryExportDoc(ctx, opts); handled {
+				return res, xerr
+			}
+			h, herr := ensureHost()
+			if herr != nil {
+				return nil, herr
+			}
+			return timeline.Export(ctx, h, opts)
+		},
+		RemuxFn: func(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
+			if res, handled, xerr := renderhost.TryRecordingRemux(ctx, ref, opts); handled {
+				return res, xerr
+			}
+			h, herr := ensureHost()
+			if herr != nil {
+				return nil, herr
+			}
+			return recording.Remux(ctx, h, ref, opts)
+		},
+	}
 
 	switch action {
 	case "probe", "info":
@@ -181,12 +221,7 @@ func cmdVideo(e *env, args []string) int {
 		return ExitOK
 
 	case "trim":
-		host, herr := openHost()
-		if herr != nil {
-			return fail(herr)
-		}
-		defer host.Close()
-		res, rerr := videoops.Trim(ctx, host, ref, videoops.TrimOptions{From: *from, To: *to, RenderOptions: renderOpts})
+		res, rerr := engine.Trim(ctx, ref, videoops.TrimOptions{From: *from, To: *to, RenderOptions: renderOpts})
 		if rerr != nil {
 			return fail(rerr)
 		}
@@ -207,12 +242,7 @@ func cmdVideo(e *env, args []string) int {
 		return ExitOK
 
 	case "compress":
-		host, herr := openHost()
-		if herr != nil {
-			return fail(herr)
-		}
-		defer host.Close()
-		res, rerr := videoops.Compress(ctx, host, ref, renderOpts)
+		res, rerr := engine.Compress(ctx, ref, renderOpts)
 		if rerr != nil {
 			return fail(rerr)
 		}
@@ -233,12 +263,7 @@ func cmdVideo(e *env, args []string) int {
 		return ExitOK
 
 	case "crop":
-		host, herr := openHost()
-		if herr != nil {
-			return fail(herr)
-		}
-		defer host.Close()
-		res, rerr := videoops.Crop(ctx, host, ref, videoops.CropOptions{X: *x, Y: *y, W: *w, H: *h, RenderOptions: renderOpts})
+		res, rerr := engine.Crop(ctx, ref, videoops.CropOptions{X: *x, Y: *y, W: *w, H: *h, RenderOptions: renderOpts})
 		if rerr != nil {
 			return fail(rerr)
 		}
@@ -263,12 +288,7 @@ func cmdVideo(e *env, args []string) int {
 		if perr != nil {
 			return fail(perr)
 		}
-		host, herr := openHost()
-		if herr != nil {
-			return fail(herr)
-		}
-		defer host.Close()
-		res, rerr := videoops.Split(ctx, host, ref, videoops.SplitOptions{At: cuts, RenderOptions: renderOpts})
+		res, rerr := engine.Split(ctx, ref, videoops.SplitOptions{At: cuts, RenderOptions: renderOpts})
 		if rerr != nil {
 			return fail(rerr)
 		}
@@ -312,11 +332,10 @@ func cmdVideo(e *env, args []string) int {
 		muteOpts := recording.MuteOptions{Container: *container, Timeout: *timeout}
 		res, handled, merr := renderhost.TryRecordingMute(ctx, ref, muteOpts)
 		if !handled {
-			host, herr := openHost()
+			host, herr := ensureHost()
 			if herr != nil {
 				return fail(herr)
 			}
-			defer host.Close()
 			res, merr = recording.Mute(ctx, host, ref, muteOpts)
 		}
 		if merr != nil {
@@ -345,11 +364,10 @@ func cmdVideo(e *env, args []string) int {
 		audioOpts := recording.AudioOptions{From: *from, To: *to}
 		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
 		if !handled {
-			host, herr := openHost()
+			host, herr := ensureHost()
 			if herr != nil {
 				return fail(herr)
 			}
-			defer host.Close()
 			res, aerr = recording.AudioWithOptions(ctx, host, ref, audioOpts)
 		}
 		if aerr != nil {

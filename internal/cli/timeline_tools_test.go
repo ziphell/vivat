@@ -52,7 +52,7 @@ func TestTimelineToolsCLI(t *testing.T) {
 	// add an overlapping caption overlay through apply and re-check: item-overlap error
 	out.Reset()
 	errb.Reset()
-	ops := `[{"op":"add_overlay","kind":"caption","text":"a","at":0,"for":3},{"op":"add_overlay","kind":"caption","text":"b","at":1,"for":2}]`
+	ops := `[{"op":"add_overlay","kind":"caption","text":"a","at":0,"for":3,"track":1},{"op":"add_overlay","kind":"caption","text":"b","at":1,"for":2,"track":1}]`
 	if code := run([]string{"timeline", "apply", dir, "--ops", ops}, &out, &errb); code != ExitOK {
 		t.Fatalf("apply overlap: %d %s", code, errb.String())
 	}

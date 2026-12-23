@@ -76,6 +76,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		FPS:         argFloat(args, "fps", 0),
 		BitrateKbps: argInt(args, "bitrate"),
 		Quality:     argString(args, "quality"),
+		Reencode:    argBool(args, "reencode"),
 		Timeout:     timeoutSecondsFrom(args, 0),
 	}
 	withHost := func() (*render.Host, error) { return render.Shared() }

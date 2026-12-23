@@ -10,8 +10,7 @@ import (
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/config"
-	"github.com/vivat-ai/vivat/internal/gen"
-	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/modelview"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -460,16 +459,6 @@ func providerRemove(e *env, args []string) int {
 	return ExitOK
 }
 
-type modelView struct {
-	ID                string          `json:"id"`
-	Provider          string          `json:"provider"`
-	Model             string          `json:"model"`
-	Protocol          string          `json:"protocol"`
-	Capabilities      []string        `json:"capabilities,omitempty"`
-	RequiresPublicURL bool            `json:"requiresPublicUrl"`
-	InputCaps         *modelcaps.Caps `json:"inputCaps,omitempty"`
-}
-
 func cmdModels(e *env, args []string) int {
 	if len(args) == 0 {
 		fmt.Fprintln(e.err, "usage: vivat models list [--capability <c>] [--model <name>] [--json]")
@@ -490,63 +479,7 @@ func cmdModels(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
-		type protoInfo struct {
-			caps      []protocol.Capability
-			publicURL bool
-			refInputs []string
-		}
-		protos := map[string]protoInfo{}
-		info := func(proto string) protoInfo {
-			if cached, ok := protos[proto]; ok {
-				return cached
-			}
-			var out protoInfo
-			if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
-				md := adapter.Metadata()
-				out.caps = md.Categories
-				out.publicURL = md.RequiresPublicMediaURLs
-				out.refInputs = md.ReferenceInputs
-			}
-			protos[proto] = out
-			return out
-		}
-		var entries []modelView
-		ids := make([]string, 0, len(cfg.Providers))
-		for id := range cfg.Providers {
-			ids = append(ids, id)
-		}
-		sort.Strings(ids)
-		reqCap := protocol.Capability(strings.TrimSpace(*capability))
-		for _, id := range ids {
-			p := cfg.Providers[id]
-			proto := p.Protocol
-			if proto == "" {
-				proto = id
-			}
-			pi := info(proto)
-			for _, m := range p.Models {
-				if *modelName != "" && m != *modelName {
-					continue
-				}
-				if reqCap != "" && !sliceHasCap(pi.caps, reqCap) {
-					continue
-				}
-				view := modelView{
-					ID:                id + "/" + m,
-					Provider:          id,
-					Model:             m,
-					Protocol:          proto,
-					Capabilities:      capStrings(pi.caps),
-					RequiresPublicURL: pi.publicURL,
-				}
-				if sliceHasCap(pi.caps, protocol.CapabilityText) {
-					caps := modelcaps.ResolveWithInputs(cfg, id, m, proto, pi.refInputs)
-					view.InputCaps = &caps
-				}
-				entries = append(entries, view)
-			}
-		}
-		sort.Slice(entries, func(i, j int) bool { return entries[i].ID < entries[j].ID })
+		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName})
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-models@1", map[string]any{"count": len(entries), "models": entries})
 			return ExitOK

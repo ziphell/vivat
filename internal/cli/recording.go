@@ -17,7 +17,7 @@ import (
 
 func cmdRecording(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|mute|beats <media> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	action := strings.ToLower(strings.TrimSpace(args[0]))
@@ -47,7 +47,7 @@ func cmdRecording(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|audio|mute|beats <media> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	ref := rest[0]
@@ -290,7 +290,7 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|audio|mute|beats)\n", action)
+		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|beats; legacy aliases: audio, mute)\n", action)
 		return ExitUsage
 	}
 }

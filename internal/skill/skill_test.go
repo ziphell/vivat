@@ -3,6 +3,8 @@ package skill
 import (
 	"strings"
 	"testing"
+
+	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
 func TestMarkdownBackticksAreBalanced(t *testing.T) {
@@ -18,5 +20,14 @@ func TestMarkdownBackticksAreBalanced(t *testing.T) {
 	// every line must have an even number of backticks inside prose/fences we generate
 	if c := strings.Count(md, "`"); c%2 != 0 {
 		t.Fatalf("odd number of backticks in SKILL.md (%d)", c)
+	}
+}
+
+func TestMarkdownMentionsEveryCatalogTool(t *testing.T) {
+	md := Markdown()
+	for _, tool := range toolbox.Catalog() {
+		if !strings.Contains(md, tool.Name) {
+			t.Errorf("rendered SKILL.md does not mention catalog tool %s", tool.Name)
+		}
 	}
 }

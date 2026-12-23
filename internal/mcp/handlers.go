@@ -23,7 +23,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
-	"github.com/vivat-ai/vivat/internal/modelcaps"
+	"github.com/vivat-ai/vivat/internal/modelview"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -756,16 +756,6 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 	}
 }
 
-type mcpModelView struct {
-	ID                string          `json:"id"`
-	Provider          string          `json:"provider"`
-	Model             string          `json:"model"`
-	Protocol          string          `json:"protocol"`
-	Capabilities      []string        `json:"capabilities,omitempty"`
-	RequiresPublicURL bool            `json:"requiresPublicUrl"`
-	InputCaps         *modelcaps.Caps `json:"inputCaps,omitempty"`
-}
-
 func handleModels(_ context.Context, args map[string]any) (string, bool) {
 	cfg, err := surface.Load()
 	if err != nil {
@@ -778,78 +768,9 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 			allowPatterns = s.Models.Allow
 		}
 	}
-	wantCap := strings.TrimSpace(argString(args, "capability"))
-	wantModel := strings.TrimSpace(argString(args, "model"))
-	type protoInfo struct {
-		caps      []protocol.Capability
-		publicURL bool
-		refInputs []string
-	}
-	cache := map[string]protoInfo{}
-	info := func(proto string) protoInfo {
-		if cached, ok := cache[proto]; ok {
-			return cached
-		}
-		var out protoInfo
-		if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
-			md := adapter.Metadata()
-			out.caps = md.Categories
-			out.publicURL = md.RequiresPublicMediaURLs
-			out.refInputs = md.ReferenceInputs
-		}
-		cache[proto] = out
-		return out
-	}
-	ids := make([]string, 0, len(cfg.Providers))
-	for id := range cfg.Providers {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	entries := make([]mcpModelView, 0)
-	for _, id := range ids {
-		p := cfg.Providers[id]
-		proto := p.Protocol
-		if proto == "" {
-			proto = id
-		}
-		pi := info(proto)
-		caps := make([]string, 0, len(pi.caps))
-		for _, c := range pi.caps {
-			caps = append(caps, string(c))
-		}
-		for _, m := range p.Models {
-			if wantModel != "" && m != wantModel {
-				continue
-			}
-			if bound != "" && !surface.AllowModel(allowPatterns, id, m) {
-				continue
-			}
-			if wantCap != "" {
-				matched := false
-				for _, c := range caps {
-					if c == wantCap {
-						matched = true
-						break
-					}
-				}
-				if !matched {
-					continue
-				}
-			}
-			view := mcpModelView{
-				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto,
-				Capabilities: caps, RequiresPublicURL: pi.publicURL,
-			}
-			for _, c := range pi.caps {
-				if c == protocol.CapabilityText {
-					mc := modelcaps.ResolveWithInputs(cfg, id, m, proto, pi.refInputs)
-					view.InputCaps = &mc
-					break
-				}
-			}
-			entries = append(entries, view)
-		}
-	}
+	entries := modelview.Describe(cfg, modelview.Options{
+		Allow: allowPatterns, Capability: argString(args, "capability"), Model: argString(args, "model"),
+	})
 	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries}), false
 }
 

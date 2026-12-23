@@ -55,14 +55,20 @@ window.__mute = async () => {
         },
       });
       const output = new Output({ format, target: new StreamTarget(writable, { chunked: true }) });
-      const conversion = await Conversion.init({
+      const conversionOptions = {
         input,
         output,
         tracks: 'all',
-        audio: { discard: true },
         copy: { mode: 'forced', shiftTolerance: Infinity },
         showWarnings: false,
-      });
+      };
+      if (job.discardAudio) {
+        conversionOptions.audio = { discard: true };
+      }
+      if (job.trimEnd > job.trimStart) {
+        conversionOptions.trim = { start: job.trimStart, end: job.trimEnd };
+      }
+      const conversion = await Conversion.init(conversionOptions);
       if (!conversion.isValid) {
         const problem = conversion.discardedTracks.find((entry) => entry.reason !== 'discarded_by_user');
         throw new Error(

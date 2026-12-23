@@ -410,6 +410,23 @@ func TryExport(ctx context.Context, opts timeline.ExportOptions) (*timeline.Expo
 	}
 	opts.DocumentPath = absPath(opts.DocumentPath)
 	opts.Doc = nil // the daemon loads the document from the (absolute) path
+	return tryExportCall(ctx, opts)
+}
+
+// TryExportDoc renders an in-memory document (timeline.ExportOptions.Doc)
+// through the warm render host — used by timeline-free atomic operations.
+func TryExportDoc(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, bool, error) {
+	if Disabled() {
+		return nil, false, nil
+	}
+	if opts.Doc == nil {
+		return TryExport(ctx, opts)
+	}
+	opts.DocumentPath = absPath(opts.DocumentPath)
+	return tryExportCall(ctx, opts)
+}
+
+func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, bool, error) {
 	base := opts.Timeout
 	if base <= 0 {
 		base = 30 * time.Minute

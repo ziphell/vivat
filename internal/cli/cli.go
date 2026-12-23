@@ -193,9 +193,9 @@ Core commands:
   task list|show|wait|resume|cancel <id>   Track generation jobs: status/stage/remote task id/error; wait blocks until finished; resume keeps polling the recorded remote task after a restart; cancel stops it
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
-  recording probe|frames|sheet|audio|mute|beats <media>   Inspect source video/audio/image: metadata, frames, contact sheet, audio track (mp3), mute (lossless audio-track removal), beats
+  recording probe|frames|sheet|beats <media>   Inspect source media: metadata (+ understand route menu), frames, contact sheet, beat analysis; legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
   image info|resize|thumbnail|crop|rotate|convert <ref>   Local image inspection and transforms (stored as assets)
-  video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file video operations without a timeline (stored as assets)
+  video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)

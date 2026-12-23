@@ -73,6 +73,7 @@ type fakeExtra struct {
 	audio      *recording.AudioResult
 	beats      *recording.BeatsResult
 	mute       *recording.MuteResult
+	lastRemux  recording.RemuxOptions
 	lastOpRef  string
 	lastOpPath string
 	lastBucket float64
@@ -134,11 +135,12 @@ func (f *fakeOps) recordingBeats(_ context.Context, ref string, bucketSeconds, _
 	return f.extra.beats, nil
 }
 
-func (f *fakeOps) recordingMute(_ context.Context, ref string, _ recording.MuteOptions) (*recording.MuteResult, error) {
+func (f *fakeOps) recordingRemux(_ context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
 	f.extra.lastOpRef = ref
+	f.extra.lastRemux = opts
 	return f.extra.mute, nil
 }
 
@@ -435,6 +437,36 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 	mute, handled, err := TryRecordingMute(context.Background(), "video.mp4", recording.MuteOptions{Container: "mp4"})
 	if err != nil || !handled || mute == nil || mute.Bytes != 2048 || mute.Container != "mp4" {
 		t.Fatalf("TryRecordingMute handled=%v err=%v mute=%+v", handled, err, mute)
+	}
+	if !ops.extra.lastRemux.DiscardAudio {
+		t.Fatalf("mute must map to remux with discardAudio, got %+v", ops.extra.lastRemux)
+	}
+	trimmed, handled, err := TryRecordingRemux(context.Background(), "video.mp4", recording.RemuxOptions{TrimStart: 0.5, TrimEnd: 1.5})
+	if err != nil || !handled || trimmed == nil || ops.extra.lastRemux.TrimStart != 0.5 || ops.extra.lastRemux.TrimEnd != 1.5 || ops.extra.lastRemux.DiscardAudio {
+		t.Fatalf("TryRecordingRemux handled=%v err=%v res=%+v opts=%+v", handled, err, trimmed, ops.extra.lastRemux)
+	}
+}
+
+func TestTryExportDocKeepsInMemoryDocument(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	media := []byte("MP4DATA")
+	ops := &fakeOps{exportOut: &timeline.ExportResult{
+		Data: media, Mime: "video/mp4", Container: "mp4", Bytes: len(media), Duration: 1, Width: 64, Height: 64, FPS: 15,
+	}}
+	startFakeDaemon(t, ops, "tok-doc")
+	doc := &timeline.Document{
+		Width: 64, Height: 64, FPS: 15, Revision: 1,
+		Tracks: []timeline.Track{{ID: "media", Kind: "video", Clips: []timeline.Clip{{ID: "source", Src: "C:/media/a.mp4", At: 0, For: 1}}}},
+	}
+	res, handled, err := TryExportDoc(context.Background(), timeline.ExportOptions{Doc: doc, DocumentPath: "C:/media/a.mp4", Container: "mp4", Settings: timeline.ExportSettings{Width: 32}})
+	if err != nil || !handled || res == nil || !bytes.Equal(res.Data, media) {
+		t.Fatalf("TryExportDoc handled=%v err=%v res=%+v", handled, err, res)
+	}
+	if ops.exportOpts.Doc == nil || len(ops.exportOpts.Doc.Tracks) != 1 || ops.exportOpts.Doc.Tracks[0].Clips[0].Src != "C:/media/a.mp4" || ops.exportOpts.Settings.Width != 32 {
+		t.Fatalf("daemon received doc = %+v", ops.exportOpts.Doc)
+	}
+	if !filepath.IsAbs(ops.exportOpts.DocumentPath) {
+		t.Fatalf("DocumentPath not absolute: %q", ops.exportOpts.DocumentPath)
 	}
 }
 

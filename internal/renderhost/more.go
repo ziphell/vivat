@@ -56,6 +56,11 @@ type recordingMuteReq struct {
 	Options recording.MuteOptions `json:"options"`
 }
 
+type recordingRemuxReq struct {
+	Ref     string                 `json:"ref"`
+	Options recording.RemuxOptions `json:"options"`
+}
+
 // absRef resolves a relative local media reference against the caller's working
 // directory (the daemon has its own); asset:/URL refs pass through unchanged.
 func absRef(ref string) string {
@@ -150,13 +155,19 @@ func TryRecordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivi
 	return tryJSON[recording.BeatsResult](ctx, "recording_beats", recordingBeatsReq{Ref: absRef(ref), BucketSeconds: bucketSeconds, Sensitivity: sensitivity}, 15*time.Minute)
 }
 
-// TryRecordingMute mutes a video on the warm host (recording mute).
-func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
+// TryRecordingRemux losslessly remuxes (optionally trims/mutes) a video on the
+// warm host (recording remux).
+func TryRecordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, bool, error) {
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
 	}
-	return tryJSON[recording.MuteResult](ctx, "recording_mute", recordingMuteReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
+	return tryJSON[recording.RemuxResult](ctx, "recording_remux", recordingRemuxReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
+}
+
+// TryRecordingMute mutes a video on the warm host (recording mute).
+func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
+	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout})
 }
 
 // Status describes the render daemon for `vivat doctor`.

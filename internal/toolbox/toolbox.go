@@ -149,13 +149,13 @@ func Catalog() []Tool {
 			Name:  "vivat_recording",
 			Pack:  "recording",
 			Title: "Inspect source recordings / media",
-			Description: "Local deterministic recording primitives, no shell, no model: " +
+			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) plus the understand route menu (which routes fit the current configuration and what is missing); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=sheet renders a contact sheet PNG asset; action=audio extracts the audio track as an MP3 asset (from/to window -> cut from 0; MP3 source passes through); action=mute removes the audio track losslessly via MediaBunny remux (no re-encode, video packets copied untouched) and stores the video-only MP4/WebM as a video asset; " +
-				"action=beats analyses tempo/beat grid. Frames/sheet/audio/beats need the system Chromium render host (except image inputs/probe).",
+				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/sheet/beats need the system Chromium render host (except image inputs/probe). " +
+				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{
-				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "audio", "mute", "beats"}, "description": "what to do (default probe)"},
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "beats", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
 				"media":           str("media reference: asset:<id>, bare asset id, or local path"),
 				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
 				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
@@ -181,10 +181,10 @@ func Catalog() []Tool {
 			Name:  "vivat_video",
 			Pack:  "video",
 			Title: "Transform a single video",
-			Description: "Deterministic single-file video operations (no timeline needed), stored as assets (no bytes returned): " +
-				"action=probe reads container metadata (duration, size, fps, codec, audio); " +
-				"action=trim cuts [from, to] seconds (re-encoded via WebCodecs, clip placed from 0); " +
-				"action=split cuts at ascending `at` times (seconds) into consecutive video assets; " +
+			Description: "Deterministic single-file media transforms (no timeline needed), stored as assets (no bytes returned): video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/sheet/beats). " +
+				"action=probe is a convenience alias of vivat_recording probe (reads container metadata); " +
+				"action=trim cuts [from, to] seconds: lossless packet-copy remux by default (fast, no quality loss; cuts snap to packet boundaries), or re-encoded via WebCodecs when render options are given or reencode=true; " +
+				"action=split cuts at ascending `at` times (seconds) into consecutive video assets (lossless remux by default, same reencode rule); " +
 				"action=compress re-encodes with width/height (aspect preserved when one side is omitted), fps, bitrate (kbps) and quality (low|medium|high|very-high), container mp4|webm; " +
 				"action=crop cuts a pixel rectangle x/y/w/h from the source frame, optional width/height resizes the cropped result; " +
 				"action=mute removes the audio track losslessly (MediaBunny remux, no video re-encode); " +
@@ -206,6 +206,7 @@ func Catalog() []Tool {
 				"y":               intProp("crop: top edge in source pixels"),
 				"w":               intProp("crop: crop width in source pixels"),
 				"h":               intProp("crop: crop height in source pixels"),
+				"reencode":        boolProp("trim/split: force WebCodecs re-encode instead of the lossless packet-copy remux"),
 				"timeout_seconds": map[string]any{"type": "number", "description": "whole operation timeout in seconds (default 1800)"},
 			}, "action", "media"),
 		},

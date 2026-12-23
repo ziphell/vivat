@@ -1,8 +1,7 @@
 // Package videoops implements deterministic single-file video operations
 // (trim, split, compress, crop, mute, extract audio) without requiring the
-// caller to create a timeline. The heavy lifting reuses the existing local
-// Chromium pipelines: recording.Mute (lossless MediaBunny remux),
-// recording.AudioWithOptions and timeline.Export (WebCodecs).
+// caller to create a timeline. Rendering reuses timeline.ExportClip (WebCodecs)
+// and lossless packet-copy operations reuse recording.Remux (MediaBunny).
 package videoops
 
 import (
@@ -34,6 +33,7 @@ type RenderOptions struct {
 	FPS         float64       // output frame rate (0 = source)
 	BitrateKbps int           // video bitrate in kbps (0 = quality default)
 	Quality     string        // low | medium | high | very-high
+	Reencode    bool          // trim/split: force WebCodecs re-encode instead of lossless remux
 	Timeout     time.Duration // whole render timeout (default 30m)
 }
 
@@ -52,6 +52,7 @@ type Result struct {
 	Duration  float64      `json:"duration,omitempty"`
 	From      float64      `json:"from,omitempty"`
 	To        float64      `json:"to,omitempty"`
+	Lossless  bool         `json:"lossless,omitempty"`
 }
 
 // TrimOptions selects a [From, To] window of the source video.
@@ -96,6 +97,33 @@ type Segment struct {
 	From  float64 `json:"from"`
 	To    float64 `json:"to"`
 	Result
+}
+
+// Engine routes the heavy operations to a render backend. The zero value uses
+// Host (in-process Chromium); CLI callers can override ExportFn / RemuxFn to
+// try the warm render daemon first. ExportFn and RemuxFn, when set, must return
+// a final error (handled=false fallbacks belong inside the function).
+type Engine struct {
+	Host     *render.Host
+	ExportFn func(context.Context, timeline.ExportOptions) (*timeline.ExportResult, error)
+	RemuxFn  func(context.Context, string, recording.RemuxOptions) (*recording.RemuxResult, error)
+}
+
+// HostEngine returns an Engine that runs everything on an in-process host.
+func HostEngine(host *render.Host) Engine { return Engine{Host: host} }
+
+func (e Engine) export(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error) {
+	if e.ExportFn != nil {
+		return e.ExportFn(ctx, opts)
+	}
+	return timeline.Export(ctx, e.Host, opts)
+}
+
+func (e Engine) remux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
+	if e.RemuxFn != nil {
+		return e.RemuxFn(ctx, ref, opts)
+	}
+	return recording.Remux(ctx, e.Host, ref, opts)
 }
 
 type videoSource struct {
@@ -181,28 +209,38 @@ func targetDimensions(sw, sh, reqW, reqH int) (int, int, error) {
 	return roundEven(float64(w)), roundEven(float64(h)), nil
 }
 
-func validateContent(container string, quality string) error {
-	_ = container
-	if quality != "" {
-		switch strings.ToLower(strings.TrimSpace(quality)) {
-		case "low", "medium", "high", "very-high":
-		default:
-			return fmt.Errorf("unknown quality %q (low|medium|high|very-high)", quality)
-		}
+func validateQuality(quality string) error {
+	if quality == "" {
+		return nil
 	}
-	return nil
+	switch strings.ToLower(strings.TrimSpace(quality)) {
+	case "low", "medium", "high", "very-high":
+		return nil
+	default:
+		return fmt.Errorf("unknown quality %q (low|medium|high|very-high)", quality)
+	}
+}
+
+func canRemux(opts RenderOptions) bool {
+	return !opts.Reencode && opts.Width == 0 && opts.Height == 0 && opts.FPS == 0 &&
+		opts.BitrateKbps == 0 && strings.TrimSpace(opts.Quality) == "" && strings.TrimSpace(opts.Container) == ""
+}
+
+func resultFromRemux(res *recording.RemuxResult, from, to float64) *Result {
+	return &Result{
+		Asset: res.Asset, Path: res.Path, Mime: res.Mime, Container: res.Container,
+		Bytes: res.Bytes, Width: res.Width, Height: res.Height, Duration: res.Duration,
+		From: from, To: to, Lossless: true,
+	}
 }
 
 // exportSegment renders [from, to] of the source into one stored asset.
-func exportSegment(ctx context.Context, host *render.Host, src *videoSource, from, to float64, crop map[string]any, width, height int, opts RenderOptions) (*Result, error) {
-	if host == nil {
-		return nil, errors.New("video transforms need the system Chromium render host")
-	}
+func (e Engine) exportSegment(ctx context.Context, src *videoSource, from, to float64, crop map[string]any, width, height int, opts RenderOptions) (*Result, error) {
 	container, mime, err := resolveContainer(opts.Container, src.local.Mime)
 	if err != nil {
 		return nil, err
 	}
-	if err := validateContent(container, opts.Quality); err != nil {
+	if err := validateQuality(opts.Quality); err != nil {
 		return nil, err
 	}
 	fps := opts.FPS
@@ -219,11 +257,6 @@ func exportSegment(ctx context.Context, host *render.Host, src *videoSource, fro
 	if height <= 0 {
 		height = docH
 	}
-	clip := timeline.Clip{ID: "source", Src: src.src, At: 0, In: from, For: to - from, Crop: crop}
-	doc := &timeline.Document{
-		Width: docW, Height: docH, FPS: fps, Revision: 1,
-		Tracks: []timeline.Track{{ID: "video", Kind: "video", Clips: []timeline.Clip{clip}}},
-	}
 	settings := timeline.ExportSettings{
 		Width: width, Height: height, FPS: fps,
 		Quality: strings.ToLower(strings.TrimSpace(opts.Quality)),
@@ -235,9 +268,12 @@ func exportSegment(ctx context.Context, host *render.Host, src *videoSource, fro
 	if timeout <= 0 {
 		timeout = DefaultTimeout
 	}
-	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
-		Doc: doc, DocumentPath: src.local.Path, Container: container, Settings: settings, Timeout: timeout,
+	expOpts := timeline.BuildClipExport(timeline.ClipExportOptions{
+		Src: src.src, TrackKind: "video", In: from, For: to - from, Crop: crop,
+		CanvasWidth: docW, CanvasHeight: docH, FPS: fps,
+		Container: container, Settings: settings, Timeout: timeout, DocumentPath: src.local.Path,
 	})
+	res, err := e.export(ctx, expOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -264,8 +300,11 @@ func aroundSource(w, h int) (int, int) {
 	return w, h
 }
 
-// Trim cuts [From, To] out of the source and stores the re-encoded clip.
-func Trim(ctx context.Context, host *render.Host, ref string, opts TrimOptions) (*Result, error) {
+// Trim cuts [From, To] out of the source. With default settings it losslessly
+// remuxes the packets (MediaBunny) — fast and no quality loss; pass render
+// options (width/height/fps/bitrate/quality) or Reencode=true to re-encode via
+// WebCodecs instead.
+func (e Engine) Trim(ctx context.Context, ref string, opts TrimOptions) (*Result, error) {
 	src, err := loadVideo(ref)
 	if err != nil {
 		return nil, err
@@ -287,15 +326,34 @@ func Trim(ctx context.Context, host *render.Host, ref string, opts TrimOptions) 
 	if to <= from {
 		return nil, fmt.Errorf("empty trim window: from %.3fs >= to %.3fs", from, to)
 	}
-	w, h, err := targetDimensions(src.probe.Width, src.probe.Height, opts.Width, opts.Height)
-	if err != nil {
-		return nil, err
+	if opts.Container != "" || opts.Width > 0 || opts.Height > 0 || opts.FPS > 0 || opts.BitrateKbps > 0 || opts.Quality != "" {
+		if err := validateQuality(opts.Quality); err != nil {
+			return nil, err
+		}
 	}
-	return exportSegment(ctx, host, src, from, to, nil, w, h, opts.RenderOptions)
+	if canRemux(opts.RenderOptions) {
+		remuxed, rerr := e.remux(ctx, ref, recording.RemuxOptions{
+			TrimStart: from, TrimEnd: to, Timeout: opts.Timeout,
+		})
+		if rerr != nil {
+			return nil, rerr
+		}
+		return resultFromRemux(remuxed, from, to), nil
+	}
+	w, h, derr := targetDimensions(src.probe.Width, src.probe.Height, opts.Width, opts.Height)
+	if derr != nil {
+		return nil, derr
+	}
+	return e.exportSegment(ctx, src, from, to, nil, w, h, opts.RenderOptions)
+}
+
+// Trim is the convenience wrapper around HostEngine(host).Trim.
+func Trim(ctx context.Context, host *render.Host, ref string, opts TrimOptions) (*Result, error) {
+	return HostEngine(host).Trim(ctx, ref, opts)
 }
 
 // Compress re-encodes the whole source with the requested delivery settings.
-func Compress(ctx context.Context, host *render.Host, ref string, opts CompressOptions) (*Result, error) {
+func (e Engine) Compress(ctx context.Context, ref string, opts CompressOptions) (*Result, error) {
 	if opts.Width <= 0 && opts.Height <= 0 && opts.FPS <= 0 && opts.BitrateKbps <= 0 &&
 		strings.TrimSpace(opts.Quality) == "" && strings.TrimSpace(opts.Container) == "" {
 		return nil, errors.New("compress needs at least one of width, height, fps, bitrate, quality or container")
@@ -308,12 +366,17 @@ func Compress(ctx context.Context, host *render.Host, ref string, opts CompressO
 	if err != nil {
 		return nil, err
 	}
-	return exportSegment(ctx, host, src, 0, src.duration, nil, w, h, opts)
+	return e.exportSegment(ctx, src, 0, src.duration, nil, w, h, opts)
+}
+
+// Compress is the convenience wrapper around HostEngine(host).Compress.
+func Compress(ctx context.Context, host *render.Host, ref string, opts CompressOptions) (*Result, error) {
+	return HostEngine(host).Compress(ctx, ref, opts)
 }
 
 // Crop cuts a pixel rectangle from the source frame (and optionally resizes it
 // to Width/Height, preserving the cropped aspect when only one is given).
-func Crop(ctx context.Context, host *render.Host, ref string, opts CropOptions) (*Result, error) {
+func (e Engine) Crop(ctx context.Context, ref string, opts CropOptions) (*Result, error) {
 	src, err := loadVideo(ref)
 	if err != nil {
 		return nil, err
@@ -336,11 +399,18 @@ func Crop(ctx context.Context, host *render.Host, ref string, opts CropOptions) 
 		"x": float64(opts.X) / float64(sw), "y": float64(opts.Y) / float64(sh),
 		"w": float64(opts.W) / float64(sw), "h": float64(opts.H) / float64(sh),
 	}
-	return exportSegment(ctx, host, src, 0, src.duration, crop, w, h, opts.RenderOptions)
+	return e.exportSegment(ctx, src, 0, src.duration, crop, w, h, opts.RenderOptions)
+}
+
+// Crop is the convenience wrapper around HostEngine(host).Crop.
+func Crop(ctx context.Context, host *render.Host, ref string, opts CropOptions) (*Result, error) {
+	return HostEngine(host).Crop(ctx, ref, opts)
 }
 
 // Split cuts the source at each time point in opts.At into consecutive clips.
-func Split(ctx context.Context, host *render.Host, ref string, opts SplitOptions) (*SplitResult, error) {
+// Without render options each segment is a lossless remux; render options or
+// Reencode=true switch to a WebCodecs re-encode.
+func (e Engine) Split(ctx context.Context, ref string, opts SplitOptions) (*SplitResult, error) {
 	src, err := loadVideo(ref)
 	if err != nil {
 		return nil, err
@@ -370,9 +440,14 @@ func Split(ctx context.Context, host *render.Host, ref string, opts SplitOptions
 	boundaries = append(boundaries, 0)
 	boundaries = append(boundaries, cuts...)
 	boundaries = append(boundaries, src.duration)
-	w, h, derr := targetDimensions(src.probe.Width, src.probe.Height, opts.Width, opts.Height)
-	if derr != nil {
-		return nil, derr
+	lossless := canRemux(opts.RenderOptions)
+	w, h := 0, 0
+	if !lossless {
+		var derr error
+		w, h, derr = targetDimensions(src.probe.Width, src.probe.Height, opts.Width, opts.Height)
+		if derr != nil {
+			return nil, derr
+		}
 	}
 	out := &SplitResult{Source: src.local.Ref, Duration: src.duration, Segments: make([]Segment, 0, len(boundaries)-1)}
 	for i := 0; i < len(boundaries)-1; i++ {
@@ -380,13 +455,29 @@ func Split(ctx context.Context, host *render.Host, ref string, opts SplitOptions
 		if to-from <= 0.02 {
 			return nil, fmt.Errorf("split produces an empty segment at %.3fs", from)
 		}
-		res, rerr := exportSegment(ctx, host, src, from, to, nil, w, h, opts.RenderOptions)
+		var res *Result
+		var rerr error
+		if lossless {
+			remuxed, merr := e.remux(ctx, ref, recording.RemuxOptions{TrimStart: from, TrimEnd: to, Timeout: opts.Timeout})
+			if merr != nil {
+				rerr = merr
+			} else {
+				res = resultFromRemux(remuxed, from, to)
+			}
+		} else {
+			res, rerr = e.exportSegment(ctx, src, from, to, nil, w, h, opts.RenderOptions)
+		}
 		if rerr != nil {
 			return nil, fmt.Errorf("split segment %d (%.3fs–%.3fs): %w", i+1, from, to, rerr)
 		}
 		out.Segments = append(out.Segments, Segment{Index: i + 1, From: from, To: to, Result: *res})
 	}
 	return out, nil
+}
+
+// Split is the convenience wrapper around HostEngine(host).Split.
+func Split(ctx context.Context, host *render.Host, ref string, opts SplitOptions) (*SplitResult, error) {
+	return HostEngine(host).Split(ctx, ref, opts)
 }
 
 // Mute removes every audio track losslessly (delegates to recording.Mute).

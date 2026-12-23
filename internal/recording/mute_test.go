@@ -83,4 +83,24 @@ func TestMuteRemuxesVideoWithoutAudioTrack(t *testing.T) {
 	if _, err := Mute(ctx, host, out, MuteOptions{}); err == nil || !strings.Contains(err.Error(), "already silent") {
 		t.Fatalf("muting a silent video err = %v", err)
 	}
+	// Lossless trim keeps the audio stream and yields a shorter clip.
+	trimmed, err := Remux(ctx, host, source, RemuxOptions{TrimStart: 0.25, TrimEnd: 0.75})
+	if err != nil {
+		t.Fatalf("remux trim: %v", err)
+	}
+	trimPath := filepath.Join(dir, "trimmed.mp4")
+	trimData, err := os.ReadFile(trimmed.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(trimPath, trimData, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	trimProbe, err := ProbeMedia(trimPath)
+	if err != nil || trimProbe.MediaType != "video" || !trimProbe.HasAudio {
+		t.Fatalf("trimmed probe = %+v (%v)", trimProbe, err)
+	}
+	if trimProbe.Duration == nil || *trimProbe.Duration < 0.3 || *trimProbe.Duration > 0.8 {
+		t.Fatalf("trimmed duration = %v, want ~0.5s", trimProbe.Duration)
+	}
 }

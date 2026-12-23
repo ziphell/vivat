@@ -1,7 +1,9 @@
 package videoops
 
 import (
+	"bytes"
 	"context"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/png"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -34,13 +37,43 @@ func writeTestPNG(t *testing.T, path string, w, h int) {
 	f.Close()
 }
 
+func writeTestWAV(t *testing.T, path string, seconds float64) {
+	t.Helper()
+	const sr = 22050
+	n := int(float64(sr) * seconds)
+	var buf bytes.Buffer
+	buf.WriteString("RIFF")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(36+n*2))
+	buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sr))
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(sr*2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(2))
+	_ = binary.Write(&buf, binary.LittleEndian, uint16(16))
+	buf.WriteString("data")
+	_ = binary.Write(&buf, binary.LittleEndian, uint32(n*2))
+	for i := 0; i < n; i++ {
+		_ = binary.Write(&buf, binary.LittleEndian, int16(8000))
+	}
+	if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func makeTestSource(t *testing.T, host *render.Host, dir string) string {
 	t.Helper()
 	img := filepath.Join(dir, "frame.png")
 	writeTestPNG(t, img, 64, 64)
+	wav := filepath.Join(dir, "tone.wav")
+	writeTestWAV(t, wav, 2.0)
 	doc := &timeline.Document{
 		Width: 64, Height: 64, FPS: 15, Revision: 1,
-		Tracks: []timeline.Track{{ID: "v", Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 2}}}},
+		Tracks: []timeline.Track{
+			{ID: "v", Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 2}}},
+			{ID: "a", Kind: "audio", Clips: []timeline.Clip{{ID: "a1", Src: wav, At: 0, For: 2}}},
+		},
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 180*time.Second)
 	defer cancel()
@@ -71,12 +104,16 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	defer cancel()
 
 	// trim
-	trimmed, err := Trim(ctx, host, source, TrimOptions{From: 0.5, To: 1.5, RenderOptions: RenderOptions{Quality: "low"}})
+	trimmed, err := Trim(ctx, host, source, TrimOptions{From: 0.5, To: 1.5})
 	if err != nil {
 		t.Fatalf("trim: %v", err)
 	}
-	if trimmed.Asset.ID == "" || trimmed.Bytes == 0 || math.Abs(trimmed.Duration-1.0) > 0.05 {
+	if trimmed.Asset.ID == "" || trimmed.Bytes == 0 || math.Abs(trimmed.Duration-1.0) > 0.05 || !trimmed.Lossless {
 		t.Fatalf("trim result = %+v", trimmed)
+	}
+	trimProbe, perr := recording.ProbeMedia(trimmed.Path)
+	if perr != nil || trimProbe.Duration == nil || math.Abs(*trimProbe.Duration-1.0) > 0.25 || !trimProbe.HasAudio {
+		t.Fatalf("trimmed probe = %+v (%v)", trimProbe, perr)
 	}
 
 	// compress (resize preserving aspect: 64x64 -> 32x32)
@@ -98,16 +135,21 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	}
 
 	// split at 0.7 and 1.4 into 3 segments
-	split, err := Split(ctx, host, source, SplitOptions{At: []float64{0.7, 1.4}, RenderOptions: RenderOptions{Quality: "low"}})
+	split, err := Split(ctx, host, source, SplitOptions{At: []float64{0.7, 1.4}})
 	if err != nil {
 		t.Fatalf("split: %v", err)
 	}
 	if len(split.Segments) != 3 {
 		t.Fatalf("segments = %d, want 3", len(split.Segments))
 	}
+	wantDurs := []float64{0.7, 0.7, 0.6}
 	for i, seg := range split.Segments {
-		if seg.Index != i+1 || seg.Asset.ID == "" || seg.Bytes == 0 || seg.To <= seg.From {
+		if seg.Index != i+1 || seg.Asset.ID == "" || seg.Bytes == 0 || seg.To <= seg.From || !seg.Lossless {
 			t.Fatalf("segment %d = %+v", i, seg)
+		}
+		sp, serr := recording.ProbeMedia(seg.Path)
+		if serr != nil || sp.Duration == nil || math.Abs(*sp.Duration-wantDurs[i]) > 0.25 {
+			t.Fatalf("segment %d probe = %+v (%v), want ~%.2fs", i, sp, serr, wantDurs[i])
 		}
 	}
 

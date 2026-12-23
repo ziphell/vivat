@@ -33,7 +33,7 @@ type renderOps interface {
 	recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error)
 	recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error)
 	recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error)
-	recordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, error)
+	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -74,8 +74,8 @@ func (o timelineOps) recordingBeats(ctx context.Context, ref string, bucketSecon
 	return recording.Beats(ctx, o.host, ref, bucketSeconds, sensitivity)
 }
 
-func (o timelineOps) recordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, error) {
-	return recording.Mute(ctx, o.host, ref, opts)
+func (o timelineOps) recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
+	return recording.Remux(ctx, o.host, ref, opts)
 }
 
 type daemon struct {
@@ -274,13 +274,23 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 		}
 		res, rerr := d.ops.recordingBeats(ctx, req.Ref, req.BucketSeconds, req.Sensitivity)
 		setResult(&meta, res, rerr)
+	case "recording_remux":
+		var req recordingRemuxReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingRemux(ctx, req.Ref, req.Options)
+		setResult(&meta, res, rerr)
 	case "recording_mute":
 		var req recordingMuteReq
 		if err := json.Unmarshal(body, &req); err != nil {
 			d.writeError(w, "decode options: "+err.Error())
 			return
 		}
-		res, rerr := d.ops.recordingMute(ctx, req.Ref, req.Options)
+		res, rerr := d.ops.recordingRemux(ctx, req.Ref, recording.RemuxOptions{
+			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout,
+		})
 		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)

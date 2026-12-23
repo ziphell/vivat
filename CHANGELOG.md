@@ -1,5 +1,13 @@
 ## Unreleased
 
+- **媒体工具面分层收口 + 视频原子层架构优化**：
+  - **recording = 看，video = 改**：`vivat_recording` / MCP `vivat_recording` 文档收口为只读源媒体探查（`probe` / `frames` / `sheet` / `beats`）；`vivat recording audio|mute` 与 MCP `action=audio|mute` 仅保留为兼容别名（MCP 返回 `deprecated:true` + 指向 `vivat_video` 的 hint）；音轨抽取/去音轨的正式入口是 `vivat video extract-audio|mute`。
+  - **无损 trim/split 快路径**：`internal/recording.Remux` 泛化 MediaBunny 无损重封装（`TrimStart/TrimEnd/DiscardAudio`），`video trim` / `video split` 默认走 packet-copy remux（不重编码、毫秒级、保留音轨），给定渲染选项或 `--reencode` / MCP `reencode=true` 时才走 WebCodecs 重编码。
+  - **热渲染 daemon 覆盖 video**：`renderhost` 新增 `TryExportDoc`（把内存 `timeline.Document` 走现有 `export` op）与 `TryRecordingRemux`（`recording_remux` op，`recording_mute` 映射到其 DiscardAudio）；CLI `vivat video` 通过 `videoops.Engine{ExportFn,RemuxFn}` 优先走 daemon，不可用回退进程内。
+  - **单 clip 渲染原语**：`timeline.BuildClipExport` / `timeline.ExportClip`（`internal/timeline/clip_export.go`）统一单媒体片段导出；`recording.AudioWithOptions` 与 `videoops` 的 trim/compress/crop 全部复用它，不再各自手搭 Document。
+  - **统一模型目录**：新增 `internal/modelview.Describe(cfg, Options{Allow,Capability,Model})`，CLI `models list`、MCP `vivat_models`、HTTP `/api/models` 共用一份 `Model` 视图（含 inputCaps / referenceInputs / protocol metadata），避免字段漂移。
+  - 测试修复/补充：`TestTimelineToolsCLI` 改为显式同轨验证 `item-overlap`（适配自动分轨语义）；新增 `internal/modelview/modelview_test.go`、`internal/renderhost` 的 `TryExportDoc`/`TryRecordingRemux` 用例、`recording` 的 remux trim 测试、`skill` 覆盖全部 catalog 工具名校验；`videoops` 测试验证无损 trim/split 的真实时长、音轨保留与 `lossless:true`。
+
 - **新增内置转写协议 `dashscope-qwen-asr`（Qwen-Audio-ASR）并兼容影策式 `response.segments`**：
   - 内置 `internal/manifests/dashscope-qwen-asr/manifest.json`：`POST /api/v1/services/aigc/multimodal-generation/generation`（同步、`X-DashScope-SSE: disable`），默认 Base URL `https://dashscope.aliyuncs.com`、默认模型 `qwen-audio-3.1-asr-flash`；音频以 Base64 Data URI（或 URL）作为 `input_audio.data` 发送；`format` 按文件名/MIME 推断（可 `--extra audioFormat=` 覆盖），`sample_rate` 默认 `"16000"`，`speaker_diarization_enabled` 默认 `true`（只有开启才有 `output.sentences[]` 句级时间轴），均可经 `providerOptions.dashscope-qwen-asr.*` / `extra` 覆盖；响应 `output.sentences`（回退顶层 `sentences`、`output.sentence`）归一为毫秒分段，`output.text` / 顶层 `text` 作为全文。
   - 兼容影策主清单 `response.segments = {paths, startPaths, endPaths, textPaths, unit}`：`ManifestSegments` 取第一个非空数组路径，逐项按 `startPaths/endPaths/textPaths` 取值并按 `unit`（缺省 milliseconds，支持 seconds / centiseconds）换算为毫秒；影策 `plugin-packages/` 里使用该结构的插件包可直接 `vivat plugin add` 使用并产出分段与 SRT。

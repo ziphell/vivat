@@ -336,6 +336,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "audio", "media": ref, "asset": res.Asset, "path": res.Path,
 			"mime": res.Mime, "bytes": res.Bytes, "format": res.Format,
 			"from": res.From, "to": res.To, "duration": res.Duration,
+			"deprecated": true, "hint": "legacy alias: prefer vivat_video action=extract_audio",
 		}), false
 	case "mute":
 		host, herr := withHost()
@@ -354,6 +355,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "mute", "media": ref, "asset": res.Asset, "path": res.Path,
 			"mime": res.Mime, "container": res.Container, "bytes": res.Bytes,
 			"width": res.Width, "height": res.Height, "duration": res.Duration,
+			"deprecated": true, "hint": "legacy alias: prefer vivat_video action=mute",
 		}), false
 	case "beats":
 		host, herr := withHost()
@@ -369,7 +371,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "beats", "media": ref, "duration": res.Duration, "analysis": res.Analysis,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|sheet|audio|mute|beats)", action)}), true
+		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|sheet|beats; legacy aliases: audio, mute)", action)}), true
 	}
 }
 

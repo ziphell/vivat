@@ -1,3 +1,7 @@
+## Unreleased
+
+- **导出统一使用硬件视频编码**：移除「冷宿主 + 短/小导出切软件编码（`--disable-accelerated-video-encode`）」启发式，同时移除 `render.LaunchOptions`、`RequestLaunchOptions` 与 `browser.OpenWithArgs`。现在所有导出都默认硬件编码：热宿主（CLI 热渲染 daemon / `vivat serve` / MCP）每个生命周期只付一次约 1.3–1.5s 的编码器初始化，之后每帧约快 25%；也避开了「被短任务拉起的软件编码会话在空闲窗口（默认 10 分钟）内拖慢后续长导出」的粘滞问题。代价是冷进程（或 daemon 空闲退出后）的第一次导出无论长短多约 1.3s（实测 5s 合成：冷硬件 3.19s vs 冷软件 1.77s）；snapshot / storyboard / check 等不探测编码器的命令不受影响。
+
 ## 0.1.7 (2026-12-23)
 
 - **时间线隐藏轨道语义统一，导出时长与播放头边界修复**：

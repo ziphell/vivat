@@ -291,13 +291,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		}
 	}
 	resolved := ResolveExportSettings(doc, settings)
-	// A fresh headless browser spends ~1.3-1.5s initialising the hardware
-	// video encoder on the first encode probe; for shorter/smaller exports
-	// the software encoder is cheaper overall. A warm session is reused as is.
 	docDuration := doc.Duration()
-	if !(opts.AudioOnly || container == "mp3") {
-		host.RequestLaunchOptions(render.LaunchOptions{DisableVideoEncodeAcceleration: preferSoftwareVideoEncode(resolved, docDuration)})
-	}
 	job := map[string]any{
 		"clips":         doc.RenderClips(baseDir),
 		"overlays":      doc.RenderOverlays(baseDir),
@@ -425,18 +419,6 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		Bitrate:   resolved.Bitrate,
 		Quality:   resolved.Quality,
 	}, nil
-}
-
-// preferSoftwareVideoEncode reports whether a cold browser should skip the
-// hardware video encoder. Break-even measured on a laptop: hardware encoder
-// init costs ~1.3s, software encoding is ~25% slower per frame — so software
-// wins up to roughly 48s of 1080p30 (or 12s of 4K30, same pixel-frame budget).
-func preferSoftwareVideoEncode(resolved ResolvedExportSettings, duration float64) bool {
-	if duration <= 0 || resolved.Width <= 0 || resolved.Height <= 0 || resolved.FPS <= 0 {
-		return false
-	}
-	pixelFrames := float64(resolved.Width) * float64(resolved.Height) * duration * resolved.FPS
-	return pixelFrames <= 3.0e9
 }
 
 func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset, fontFiles map[string]string) http.Handler {

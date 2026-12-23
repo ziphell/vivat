@@ -68,11 +68,6 @@ type Session struct {
 // Open launches headless Chromium at browserPath (typically Resolve().Path)
 // with a temporary user-data dir and a random DevTools port.
 func Open(ctx context.Context, browserPath string) (*Session, error) {
-	return OpenWithArgs(ctx, browserPath)
-}
-
-// OpenWithArgs is Open with extra Chromium command-line flags appended.
-func OpenWithArgs(ctx context.Context, browserPath string, extraArgs ...string) (*Session, error) {
 	dir, err := os.MkdirTemp("", "vivat-browser-*")
 	if err != nil {
 		return nil, err
@@ -92,7 +87,6 @@ func OpenWithArgs(ctx context.Context, browserPath string, extraArgs ...string) 
 	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
 		args = append(args, "--no-sandbox")
 	}
-	args = append(args, extraArgs...)
 	args = append(args, "about:blank")
 
 	// The browser process outlives the call that launched it (callers create a

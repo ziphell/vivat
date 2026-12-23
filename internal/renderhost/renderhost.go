@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -100,13 +101,17 @@ type StoryboardMeta struct {
 }
 
 // response is the JSON metadata frame of every daemon answer. The binary
-// payload (image or media bytes) follows the frame.
+// payload (image or media bytes) follows the frame. JSON-only ops carry their
+// result in Result; sheet ops carry the metadata in Sheet and the PNG bytes in
+// the payload.
 type response struct {
-	OK         bool            `json:"ok"`
-	Error      string          `json:"error,omitempty"`
-	Snapshot   *SnapshotMeta   `json:"snapshot,omitempty"`
-	Export     *ExportMeta     `json:"export,omitempty"`
-	Storyboard *StoryboardMeta `json:"storyboard,omitempty"`
+	OK         bool                   `json:"ok"`
+	Error      string                 `json:"error,omitempty"`
+	Snapshot   *SnapshotMeta          `json:"snapshot,omitempty"`
+	Export     *ExportMeta            `json:"export,omitempty"`
+	Storyboard *StoryboardMeta        `json:"storyboard,omitempty"`
+	Sheet      *recording.SheetResult `json:"sheet,omitempty"`
+	Result     json.RawMessage        `json:"result,omitempty"`
 }
 
 // transportError marks failures to reach/read the daemon (as opposed to an

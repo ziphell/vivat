@@ -61,6 +61,7 @@ type Session struct {
 	httpBase    string
 	stderrDone  chan struct{}
 	done        chan struct{}
+	jobHandle   uintptr // Windows kill-on-close job holding the browser tree
 	closeOnce   sync.Once
 }
 
@@ -98,6 +99,7 @@ func OpenWithArgs(ctx context.Context, browserPath string, extraArgs ...string) 
 	// per-render timeout context), so it must not be bound to ctx. ctx only
 	// bounds the startup wait below; Session.Close stops the process.
 	cmd := exec.Command(browserPath, args...)
+	cmd.SysProcAttr = browserSysProcAttr()
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -107,7 +109,7 @@ func OpenWithArgs(ctx context.Context, browserPath string, extraArgs ...string) 
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("launch %s: %w", browserPath, err)
 	}
-	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{}), done: make(chan struct{})}
+	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{}), done: make(chan struct{}), jobHandle: browserJobForProcess(cmd.Process.Pid)}
 	go func() {
 		_ = cmd.Wait()
 		close(s.done)
@@ -183,6 +185,10 @@ func (s *Session) Close() {
 			case <-time.After(2 * time.Second):
 			}
 		}
+		// Closing the job terminates any browser helper process that is still
+		// around and releases its locks on the profile directory.
+		closeBrowserJob(s.jobHandle)
+		s.jobHandle = 0
 		if s.userDataDir != "" {
 			_ = os.RemoveAll(s.userDataDir)
 		}

@@ -1,5 +1,10 @@
 ## Unreleased
 
+- **热渲染 daemon 收尾：覆盖面、doctor 与孤儿浏览器防护**：
+  - **更多命令走热 daemon**：`timeline check --render`（新 op `check_render`）、`timeline beats`（`audio_levels`）、`project export` 前台循环、`recording frames/sheet/audio/mute/beats`（`recording_frames`/`recording_sheet`/`recording_audio`/`recording_beats`/`recording_mute`）：JSON 结果走响应的 `result` 字段，sheet 图像走二进制负载；任何 daemon 不可用仍静默回退进程内渲染；`asset:` 引用原样透传、本地相对路径在 CLI 侧转绝对路径。
+  - **doctor**：新增 `render-host` 检查项——运行中显示 `pid/port/protocol/version`（构建不一致会注明）；不可达的陈旧 sidecar 自动删除并说明。
+  - **孤儿浏览器防护**：Windows 上 daemon 把自己（及所有子进程）放进 kill-on-close Job Object（强杀 daemon 浏览器树一并终止）；同时每个 `browser.Session` 在 Windows 上把启动的浏览器加入自己的 kill-on-close Job（`Close()` 关闭 job 清理残留 helper 与 profile 锁）；Linux 给浏览器子进程设 `Pdeathsig=SIGKILL`。实测强杀 daemon 后 msedge 进程 15→0，正常进程内快照残留 0；另清理了此前测试强杀服务遗留的 orphan 浏览器进程。
+  - 测试：`TestExtraOpsRoundTrip`（新 ops 往返、路径绝对化与 `asset:` 透传）、`TestInspectStates`（absent/running/stale+清理）、`TestPrepareDaemonProcessAssignsJob`（Windows Job 分配）；CLI 冒烟：`timeline check --render` 首跑 1.44s（拉起 daemon+冷浏览器）→ 热 0.25s；`recording frames/sheet/audio/mute/beats`、`timeline beats`、`doctor` 输出正常；三平台 `go build` 通过。
 - **CLI 热渲染 daemon（`internal/renderhost`，借鉴 agent-browser 的 client/daemon 模型）**：`vivat timeline export` / `snapshot` / `storyboard` 默认先试常驻热渲染宿主，多个 CLI 进程复用一个已启动的浏览器与已初始化的视频编码器。
   - sidecar：`$VIVAT_HOME/render-host.json`（protocol、port、token、pid、version、commit、exe 路径 + 大小 + mtime、startedAt），原子写入（0600）。CLI 侧 `ensureDaemon`：sidecar 身份与当前二进制一致 → 直接复用；不一致（升级/重建）→ `POST /shutdown` 旧 daemon 并等端口关闭后重启；缺失 → 分离启动 `vivat __render-host`（Windows `HideWindow + CREATE_NO_WINDOW`，Unix `Setsid`），轮询 sidecar 就绪（最多 8s）。进程内渲染仍作为兜底：daemon 不可达 / 传输失败 → 清 stale sidecar、重启再试一次，仍失败则**静默回退到进程内路径**（结果不变）；daemon 上报的渲染错误按真实错误返回，不会回退重跑；测试二进制不会 spawn daemon。
   - daemon：本进程持有 `render.Shared()` 热浏览器；loopback HTTP + Bearer token；`/render/snapshot|export|storyboard`（8 字节大端元数据长度 + JSON 元数据 + 原始二进制体）；`/health`、`/shutdown`；后写 sidecar 的 daemon 获胜、另一个检测到 sidecar 不再属于自己即退出（解决并发拉起）；空闲退出（`VIVAT_RENDER_DAEMON_IDLE`，默认 `10m`，`0`/`off` 禁用；每秒检查一次归属与空闲）；`VIVAT_RENDER_DAEMON=0|off|false|no` 完全禁用。

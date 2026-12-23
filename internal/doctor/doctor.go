@@ -11,6 +11,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/providercatalog"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
@@ -66,6 +67,10 @@ func RunChecks() []Check {
 	}
 
 	checks = append(checks, browserCheck())
+	// Render daemon: report it and clean a stale sidecar (daemon gone).
+	rh := renderhost.Inspect(true)
+	checks = append(checks, Check{Name: "render-host", Status: "ok", Detail: rh.Detail})
+
 	return checks
 }
 

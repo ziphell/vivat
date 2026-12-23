@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/version"
@@ -26,6 +27,13 @@ type renderOps interface {
 	snapshot(ctx context.Context, opts timeline.SnapshotOptions) (*timeline.SnapshotResult, error)
 	export(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error)
 	storyboard(ctx context.Context, opts timeline.StoryboardOptions) (*timeline.StoryboardResult, error)
+	renderCheck(ctx context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error)
+	audioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error)
+	recordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, error)
+	recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error)
+	recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error)
+	recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error)
+	recordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -40,6 +48,34 @@ func (o timelineOps) export(ctx context.Context, opts timeline.ExportOptions) (*
 
 func (o timelineOps) storyboard(ctx context.Context, opts timeline.StoryboardOptions) (*timeline.StoryboardResult, error) {
 	return timeline.Storyboard(ctx, o.host, opts)
+}
+
+func (o timelineOps) renderCheck(ctx context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
+	return timeline.RunRenderCheck(ctx, o.host, path)
+}
+
+func (o timelineOps) audioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error) {
+	return timeline.AudioLevels(ctx, o.host, path, bucketSeconds)
+}
+
+func (o timelineOps) recordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, error) {
+	return recording.Frames(ctx, o.host, ref, opts)
+}
+
+func (o timelineOps) recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error) {
+	return recording.Sheet(ctx, o.host, ref, opts)
+}
+
+func (o timelineOps) recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error) {
+	return recording.AudioWithOptions(ctx, o.host, ref, opts)
+}
+
+func (o timelineOps) recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error) {
+	return recording.Beats(ctx, o.host, ref, bucketSeconds, sensitivity)
+}
+
+func (o timelineOps) recordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, error) {
+	return recording.Mute(ctx, o.host, ref, opts)
 }
 
 type daemon struct {
@@ -85,6 +121,21 @@ func (d *daemon) handleShutdown(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write([]byte(`{"ok":true}`))
 	d.requestStop()
+}
+
+// setResult fills the JSON result of a JSON-only op.
+func setResult(meta *response, v any, err error) {
+	if err != nil {
+		meta.Error = err.Error()
+		return
+	}
+	raw, merr := json.Marshal(v)
+	if merr != nil {
+		meta.Error = "encode result: " + merr.Error()
+		return
+	}
+	meta.OK = true
+	meta.Result = raw
 }
 
 func (d *daemon) writeError(w http.ResponseWriter, msg string) {
@@ -167,6 +218,70 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 		} else {
 			meta.OK = true
 		}
+	case "check_render":
+		var req checkRenderReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		issues, info, rerr := d.ops.renderCheck(ctx, req.Path)
+		setResult(&meta, RenderCheckResult{Issues: issues, Info: info}, rerr)
+	case "audio_levels":
+		var req audioLevelsReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.audioLevels(ctx, req.Path, req.BucketSeconds)
+		setResult(&meta, res, rerr)
+	case "recording_frames":
+		var req recordingFramesReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		frames, rerr := d.ops.recordingFrames(ctx, req.Ref, req.Options)
+		setResult(&meta, frames, rerr)
+	case "recording_sheet":
+		var req recordingSheetReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingSheet(ctx, req.Ref, req.Options)
+		if rerr != nil {
+			meta.Error = rerr.Error()
+		} else if res != nil {
+			meta.OK = true
+			meta.Sheet = res
+			payload = res.Image
+		} else {
+			meta.OK = true
+		}
+	case "recording_audio":
+		var req recordingAudioReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingAudio(ctx, req.Ref, req.Options)
+		setResult(&meta, res, rerr)
+	case "recording_beats":
+		var req recordingBeatsReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingBeats(ctx, req.Ref, req.BucketSeconds, req.Sensitivity)
+		setResult(&meta, res, rerr)
+	case "recording_mute":
+		var req recordingMuteReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingMute(ctx, req.Ref, req.Options)
+		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)
 		return
@@ -191,6 +306,7 @@ func timelineOpsFor() (renderOps, func(), error) {
 }
 
 func serveWith(openOps func() (renderOps, func(), error), logw io.Writer) int {
+	prepareDaemonProcess()
 	ops, closeOps, err := openOps()
 	if err != nil {
 		fmt.Fprintln(logw, "render host:", err)

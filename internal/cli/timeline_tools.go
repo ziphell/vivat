@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -31,29 +32,45 @@ func timelineCheck(e *env, args []string) int {
 	}
 	report := timeline.CheckFile(rest[0])
 	if *renderFlag {
-		host, herr := render.New()
-		if herr != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		// Prefer the warm render daemon; fall back to an in-process browser.
+		checked, handled, herr := renderhost.TryRenderCheck(ctx, rest[0])
+		var issues []timeline.CheckIssue
+		var info *timeline.CheckRenderInfo
+		var rerr error
+		if handled {
+			if herr != nil {
+				rerr = herr
+			} else if checked != nil {
+				issues = checked.Issues
+				info = checked.Info
+			}
+		} else {
+			host, openErr := render.New()
+			if openErr != nil {
+				herr = openErr
+			} else {
+				defer host.Close()
+				issues, info, rerr = timeline.RunRenderCheck(ctx, host, rest[0])
+			}
+		}
+		cancel()
+		if !handled && herr != nil {
 			report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "no-renderer", Message: herr.Error()})
 			report.OK = false
+		} else if rerr != nil {
+			report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "render-failed", Message: rerr.Error()})
+			report.OK = false
 		} else {
-			defer host.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			issues, info, rerr := timeline.RunRenderCheck(ctx, host, rest[0])
-			cancel()
-			if rerr != nil {
-				report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "render-failed", Message: rerr.Error()})
-				report.OK = false
-			} else {
-				report.Issues = append(report.Issues, issues...)
-				report.Render = info
-				for _, issue := range issues {
-					if issue.Severity == "error" {
-						report.OK = false
-					}
-				}
-				if info != nil && !info.Deterministic {
+			report.Issues = append(report.Issues, issues...)
+			report.Render = info
+			for _, issue := range issues {
+				if issue.Severity == "error" {
 					report.OK = false
 				}
+			}
+			if info != nil && !info.Deterministic {
+				report.OK = false
 			}
 		}
 	}
@@ -205,15 +222,18 @@ func timelineBeats(e *env, args []string) int {
 	if abs, aerr := filepath.Abs(path); aerr == nil {
 		path = abs
 	}
-	host, herr := render.New()
-	if herr != nil {
-		fmt.Fprintln(e.err, "beats need the browser audio decoder:", herr)
-		return ExitCapability
-	}
-	defer host.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	levels, lerr := timeline.AudioLevels(ctx, host, path, 0.01)
+	levels, handled, lerr := renderhost.TryAudioLevels(ctx, path, 0.01)
+	if !handled {
+		host, herr := render.New()
+		if herr != nil {
+			fmt.Fprintln(e.err, "beats need the browser audio decoder:", herr)
+			return ExitCapability
+		}
+		defer host.Close()
+		levels, lerr = timeline.AudioLevels(ctx, host, path, 0.01)
+	}
 	if lerr != nil {
 		fmt.Fprintln(e.err, lerr)
 		return ExitError

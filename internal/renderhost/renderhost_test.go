@@ -13,11 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 type fakeOps struct {
-	mu sync.Mutex
+	mu    sync.Mutex
+	extra fakeExtra
 
 	snapOpts timeline.SnapshotOptions
 	snapOut  *timeline.SnapshotResult
@@ -56,6 +59,87 @@ func (f *fakeOps) storyboard(_ context.Context, opts timeline.StoryboardOptions)
 	f.calls++
 	f.storyboardOpts = opts
 	return f.storyboardOut, f.storyboardErr
+}
+
+type fakeExtra struct {
+	check      *RenderCheckResult
+	checkErr   error
+	levels     *timeline.AudioLevelsResult
+	levelsErr  error
+	frames     []recording.Frame
+	framesErr  error
+	sheet      *recording.SheetResult
+	sheetErr   error
+	audio      *recording.AudioResult
+	beats      *recording.BeatsResult
+	mute       *recording.MuteResult
+	lastOpRef  string
+	lastOpPath string
+	lastBucket float64
+}
+
+func (f *fakeOps) renderCheck(_ context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpPath = path
+	if f.extra.checkErr != nil {
+		return nil, nil, f.extra.checkErr
+	}
+	if f.extra.check != nil {
+		return f.extra.check.Issues, f.extra.check.Info, nil
+	}
+	return nil, nil, nil
+}
+
+func (f *fakeOps) audioLevels(_ context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpPath = path
+	f.extra.lastBucket = bucketSeconds
+	return f.extra.levels, f.extra.levelsErr
+}
+
+func (f *fakeOps) recordingFrames(_ context.Context, ref string, _ recording.FramesOptions) ([]recording.Frame, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.frames, f.extra.framesErr
+}
+
+func (f *fakeOps) recordingSheet(_ context.Context, ref string, _ recording.SheetOptions) (*recording.SheetResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.sheet, f.extra.sheetErr
+}
+
+func (f *fakeOps) recordingAudio(_ context.Context, ref string, _ recording.AudioOptions) (*recording.AudioResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.audio, nil
+}
+
+func (f *fakeOps) recordingBeats(_ context.Context, ref string, bucketSeconds, _ float64) (*recording.BeatsResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	f.extra.lastBucket = bucketSeconds
+	return f.extra.beats, nil
+}
+
+func (f *fakeOps) recordingMute(_ context.Context, ref string, _ recording.MuteOptions) (*recording.MuteResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.mute, nil
 }
 
 func (f *fakeOps) callCount() int {
@@ -292,4 +376,100 @@ func mustAbs(t *testing.T, p string) string {
 		t.Fatal(err)
 	}
 	return abs
+}
+
+func TestExtraOpsRoundTrip(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	ops := &fakeOps{}
+	ops.extra = fakeExtra{
+		check: &RenderCheckResult{
+			Issues: []timeline.CheckIssue{{Severity: "warning", Code: "render-blank", Message: "suspiciously small"}},
+			Info:   &timeline.CheckRenderInfo{Times: []float64{0}, Deterministic: true, Frames: []timeline.CheckRenderFrame{{Time: 0, Bytes: 1200, Identical: true}}},
+		},
+		levels: &timeline.AudioLevelsResult{OK: true, Duration: 2, BucketSeconds: 0.01, RMS: []float64{0.1, 0.2, 0.3}},
+		frames: []recording.Frame{{At: 1.5, Asset: assets.Asset{ID: "asset_frame1"}, Path: "C:/x/f1.jpg", Width: 640, Height: 360, Mime: "image/jpeg"}},
+		sheet:  &recording.SheetResult{Asset: assets.Asset{ID: "asset_sheet1"}, Path: "C:/x/sheet.png", Mime: "image/png", Width: 640, Height: 320, Columns: 4, Times: []float64{0, 1}, Image: []byte("PNGDATA")},
+		audio:  &recording.AudioResult{Asset: assets.Asset{ID: "asset_audio1"}, Path: "C:/x/a.mp3", Mime: "audio/mpeg", Bytes: 1234, Format: "mp3", Duration: 2},
+		beats:  &recording.BeatsResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Analysis: timeline.BeatAnalysis{BPM: 120}},
+		mute:   &recording.MuteResult{Asset: assets.Asset{ID: "asset_mute1"}, Path: "C:/x/m.mp4", Mime: "video/mp4", Container: "mp4", Bytes: 2048, Width: 640, Height: 360, Duration: 2},
+	}
+	startFakeDaemon(t, ops, "tok-extra")
+
+	check, handled, err := TryRenderCheck(context.Background(), "timeline-dir")
+	if err != nil || !handled || check == nil {
+		t.Fatalf("TryRenderCheck handled=%v err=%v res=%+v", handled, err, check)
+	}
+	if len(check.Issues) != 1 || check.Issues[0].Code != "render-blank" || check.Info == nil || len(check.Info.Frames) != 1 {
+		t.Fatalf("check result = %+v", check)
+	}
+	if ops.extra.lastOpPath != mustAbs(t, "timeline-dir") {
+		t.Fatalf("check path = %q", ops.extra.lastOpPath)
+	}
+
+	levels, handled, err := TryAudioLevels(context.Background(), "song.wav", 0.01)
+	if err != nil || !handled || levels == nil || len(levels.RMS) != 3 || ops.extra.lastBucket != 0.01 {
+		t.Fatalf("TryAudioLevels handled=%v err=%v res=%+v bucket=%v", handled, err, levels, ops.extra.lastBucket)
+	}
+
+	frames, handled, err := TryRecordingFrames(context.Background(), "video.mp4", recording.FramesOptions{Count: 2})
+	if err != nil || !handled || len(frames) != 1 || frames[0].Asset.ID != "asset_frame1" || ops.extra.lastOpRef != mustAbs(t, "video.mp4") {
+		t.Fatalf("TryRecordingFrames handled=%v err=%v frames=%+v ref=%q", handled, err, frames, ops.extra.lastOpRef)
+	}
+
+	sheet, handled, err := TryRecordingSheet(context.Background(), "asset:asset_video", recording.SheetOptions{Every: 1})
+	if err != nil || !handled || sheet == nil || !bytes.Equal(sheet.Image, []byte("PNGDATA")) || sheet.Asset.ID != "asset_sheet1" || sheet.Columns != 4 {
+		t.Fatalf("TryRecordingSheet handled=%v err=%v sheet=%+v", handled, err, sheet)
+	}
+	if ops.extra.lastOpRef != "asset:asset_video" {
+		t.Fatalf("asset ref must pass through unchanged, got %q", ops.extra.lastOpRef)
+	}
+
+	audio, handled, err := TryRecordingAudio(context.Background(), "video.mp4", recording.AudioOptions{To: 2})
+	if err != nil || !handled || audio == nil || audio.Bytes != 1234 {
+		t.Fatalf("TryRecordingAudio handled=%v err=%v audio=%+v", handled, err, audio)
+	}
+	beats, handled, err := TryRecordingBeats(context.Background(), "a.wav", 0.02, 0.5)
+	if err != nil || !handled || beats == nil || beats.Analysis.BPM != 120 {
+		t.Fatalf("TryRecordingBeats handled=%v err=%v beats=%+v", handled, err, beats)
+	}
+	mute, handled, err := TryRecordingMute(context.Background(), "video.mp4", recording.MuteOptions{Container: "mp4"})
+	if err != nil || !handled || mute == nil || mute.Bytes != 2048 || mute.Container != "mp4" {
+		t.Fatalf("TryRecordingMute handled=%v err=%v mute=%+v", handled, err, mute)
+	}
+}
+
+func TestInspectStates(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	if st := Inspect(true); st.State != "absent" {
+		t.Fatalf("fresh home: %+v, want absent", st)
+	}
+	// Running daemon (fake).
+	startFakeDaemon(t, &fakeOps{}, "tok-live")
+	st := Inspect(true)
+	if st.State != "running" || st.Port <= 0 || st.PID != os.Getpid() {
+		t.Fatalf("running: %+v", st)
+	}
+	// Sidecar pointing at a dead port is stale and gets cleaned up.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadPort := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	ident, err := currentIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ident.Port = deadPort
+	ident.Token = "dead-token"
+	if err := writeSidecar(ident); err != nil {
+		t.Fatal(err)
+	}
+	st = Inspect(true)
+	if st.State != "stale" {
+		t.Fatalf("dead daemon: %+v, want stale", st)
+	}
+	if _, ok := readSidecar(); ok {
+		t.Fatal("Inspect(true) should remove a stale sidecar")
+	}
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -343,11 +344,24 @@ func projectExport(e *env, args []string) int {
 		return ExitOK
 	}
 
-	host, herr := render.New()
-	if herr != nil {
-		return fail(herr.Error())
+	// The warm render daemon is tried per export; a local browser is only
+	// started when the daemon is unavailable.
+	var localHost *render.Host
+	defer func() {
+		if localHost != nil {
+			localHost.Close()
+		}
+	}()
+	localExport := func(opts timeline.ExportOptions) (*timeline.ExportResult, error) {
+		if localHost == nil {
+			h, herr := render.New()
+			if herr != nil {
+				return nil, herr
+			}
+			localHost = h
+		}
+		return timeline.Export(context.Background(), localHost, opts)
 	}
-	defer host.Close()
 	outputs := make([]map[string]any, 0, len(refs)*len(presets))
 	failures := make([]map[string]any, 0)
 	for _, ref := range refs {
@@ -371,7 +385,7 @@ func projectExport(e *env, args []string) int {
 			if ov.hasQuality {
 				settings.Quality = ov.quality
 			}
-			res, xerr := timeline.Export(context.Background(), host, timeline.ExportOptions{
+			exportOpts := timeline.ExportOptions{
 				DocumentPath:      ref.SourcePath,
 				Container:         container,
 				Settings:          settings,
@@ -379,7 +393,11 @@ func projectExport(e *env, args []string) int {
 				AudioOnly:         audioOnlyEffective,
 				Timeout:           ov.timeout,
 				AllowFontFallback: ov.allowFontFallback,
-			})
+			}
+			res, handled, xerr := renderhost.TryExport(context.Background(), exportOpts)
+			if !handled {
+				res, xerr = localExport(exportOpts)
+			}
 			if xerr != nil {
 				failures = append(failures, map[string]any{
 					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "preset": preset.ID,

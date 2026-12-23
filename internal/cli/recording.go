@@ -11,6 +11,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/understand"
 )
 
@@ -128,20 +129,29 @@ func cmdRecording(e *env, args []string) int {
 				parsedTimes = append(parsedTimes, v)
 			}
 		}
-		var host *render.Host
-		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
-			h, herr := openHost()
-			if herr != nil {
-				return fail(herr)
-			}
-			host = h
-			defer host.Close()
-		}
-		frames, ferr := recording.Frames(ctx, host, ref, recording.FramesOptions{
+		framesOpts := recording.FramesOptions{
 			Times: parsedTimes, Count: *count, Every: *every, FPS: *fps,
 			Sampling: *sampling, Threshold: *threshold, First: *first, Last: *last,
 			Start: *start, End: *end, MaxEdge: *maxEdge,
-		})
+		}
+		var frames []recording.Frame
+		var ferr error
+		handled := false
+		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
+			// The warm render daemon is tried first; a local browser is only
+			// started when the daemon is unavailable.
+			frames, handled, ferr = renderhost.TryRecordingFrames(ctx, ref, framesOpts)
+			if !handled {
+				h, herr := openHost()
+				if herr != nil {
+					return fail(herr)
+				}
+				defer h.Close()
+				frames, ferr = recording.Frames(ctx, h, ref, framesOpts)
+			}
+		} else {
+			frames, ferr = recording.Frames(ctx, nil, ref, framesOpts)
+		}
 		if ferr != nil {
 			return fail(ferr)
 		}
@@ -154,18 +164,25 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "sheet":
-		var host *render.Host
-		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
-			h, herr := openHost()
-			if herr != nil {
-				return fail(herr)
-			}
-			host = h
-			defer host.Close()
-		}
-		res, serr := recording.Sheet(ctx, host, ref, recording.SheetOptions{
+		sheetOpts := recording.SheetOptions{
 			Every: *every, Start: *start, End: *end, Columns: *columns, TileWidth: *tileWidth,
-		})
+		}
+		var res *recording.SheetResult
+		var serr error
+		handled := false
+		if p, perr := recording.ProbeMedia(ref); perr == nil && p.MediaType != "image" {
+			res, handled, serr = renderhost.TryRecordingSheet(ctx, ref, sheetOpts)
+			if !handled {
+				h, herr := openHost()
+				if herr != nil {
+					return fail(herr)
+				}
+				defer h.Close()
+				res, serr = recording.Sheet(ctx, h, ref, sheetOpts)
+			}
+		} else {
+			res, serr = recording.Sheet(ctx, nil, ref, sheetOpts)
+		}
 		if serr != nil {
 			return fail(serr)
 		}
@@ -186,12 +203,16 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "audio":
-		h, herr := openHost()
-		if herr != nil {
-			return fail(herr)
+		audioOpts := recording.AudioOptions{From: *start, To: *end}
+		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
+		if !handled {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			defer h.Close()
+			res, aerr = recording.AudioWithOptions(ctx, h, ref, audioOpts)
 		}
-		defer h.Close()
-		res, aerr := recording.AudioWithOptions(ctx, h, ref, recording.AudioOptions{From: *start, To: *end})
 		if aerr != nil {
 			return fail(aerr)
 		}
@@ -205,12 +226,16 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "mute":
-		h, herr := openHost()
-		if herr != nil {
-			return fail(herr)
+		muteOpts := recording.MuteOptions{Container: *container}
+		res, handled, merr := renderhost.TryRecordingMute(ctx, ref, muteOpts)
+		if !handled {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			defer h.Close()
+			res, merr = recording.Mute(ctx, h, ref, muteOpts)
 		}
-		defer h.Close()
-		res, merr := recording.Mute(ctx, h, ref, recording.MuteOptions{Container: *container})
 		if merr != nil {
 			return fail(merr)
 		}
@@ -243,12 +268,15 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "beats":
-		h, herr := openHost()
-		if herr != nil {
-			return fail(herr)
+		res, handled, berr := renderhost.TryRecordingBeats(ctx, ref, *bucket, *sensitivity)
+		if !handled {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			defer h.Close()
+			res, berr = recording.Beats(ctx, h, ref, *bucket, *sensitivity)
 		}
-		defer h.Close()
-		res, berr := recording.Beats(ctx, h, ref, *bucket, *sensitivity)
 		if berr != nil {
 			return fail(berr)
 		}

@@ -1,0 +1,222 @@
+package renderhost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/timeline"
+)
+
+// RenderCheckResult is the JSON result of the check_render op.
+type RenderCheckResult struct {
+	Issues []timeline.CheckIssue     `json:"issues"`
+	Info   *timeline.CheckRenderInfo `json:"info,omitempty"`
+}
+
+type checkRenderReq struct {
+	Path string `json:"path"`
+}
+
+type audioLevelsReq struct {
+	Path          string  `json:"path"`
+	BucketSeconds float64 `json:"bucketSeconds"`
+}
+
+type recordingFramesReq struct {
+	Ref     string                  `json:"ref"`
+	Options recording.FramesOptions `json:"options"`
+}
+
+type recordingSheetReq struct {
+	Ref     string                 `json:"ref"`
+	Options recording.SheetOptions `json:"options"`
+}
+
+type recordingAudioReq struct {
+	Ref     string                 `json:"ref"`
+	Options recording.AudioOptions `json:"options"`
+}
+
+type recordingBeatsReq struct {
+	Ref           string  `json:"ref"`
+	BucketSeconds float64 `json:"bucketSeconds"`
+	Sensitivity   float64 `json:"sensitivity"`
+}
+
+type recordingMuteReq struct {
+	Ref     string                `json:"ref"`
+	Options recording.MuteOptions `json:"options"`
+}
+
+// absRef resolves a relative local media reference against the caller's working
+// directory (the daemon has its own); asset:/URL refs pass through unchanged.
+func absRef(ref string) string {
+	r := strings.TrimSpace(ref)
+	if r == "" {
+		return r
+	}
+	for _, prefix := range []string{"asset:", "http://", "https://", "data:"} {
+		if strings.HasPrefix(r, prefix) {
+			return r
+		}
+	}
+	return absPath(r)
+}
+
+func tryJSON[T any](ctx context.Context, op string, req any, timeout time.Duration) (*T, bool, error) {
+	if Disabled() {
+		return nil, false, nil
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	resp, _, err := renderCall(callCtx, op, req)
+	if err != nil {
+		return nil, false, nil
+	}
+	if !resp.OK {
+		return nil, true, errors.New(resp.Error)
+	}
+	var out T
+	if len(resp.Result) == 0 || json.Unmarshal(resp.Result, &out) != nil {
+		return nil, false, nil
+	}
+	return &out, true, nil
+}
+
+// TryRenderCheck runs `timeline check --render` on the warm host.
+func TryRenderCheck(ctx context.Context, path string) (*RenderCheckResult, bool, error) {
+	return tryJSON[RenderCheckResult](ctx, "check_render", checkRenderReq{Path: absPath(path)}, 6*time.Minute)
+}
+
+// TryAudioLevels decodes a source's audio levels on the warm host (timeline beats).
+func TryAudioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, bool, error) {
+	return tryJSON[timeline.AudioLevelsResult](ctx, "audio_levels", audioLevelsReq{Path: absPath(path), BucketSeconds: bucketSeconds}, 2*time.Minute)
+}
+
+// TryRecordingFrames extracts frames on the warm host (recording frames).
+func TryRecordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	out, handled, err := tryJSON[[]recording.Frame](ctx, "recording_frames", recordingFramesReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
+	if out == nil {
+		return nil, handled, err
+	}
+	return *out, handled, err
+}
+
+// TryRecordingSheet renders a contact sheet on the warm host (recording sheet).
+func TryRecordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, bool, error) {
+	if Disabled() {
+		return nil, false, nil
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout+time.Minute)
+	defer cancel()
+	resp, payload, err := renderCall(callCtx, "recording_sheet", recordingSheetReq{Ref: absRef(ref), Options: opts})
+	if err != nil {
+		return nil, false, nil
+	}
+	if !resp.OK {
+		return nil, true, errors.New(resp.Error)
+	}
+	if resp.Sheet == nil {
+		return nil, false, nil
+	}
+	res := *resp.Sheet
+	res.Image = payload
+	return &res, true, nil
+}
+
+// TryRecordingAudio extracts the soundtrack on the warm host (recording audio).
+func TryRecordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, bool, error) {
+	return tryJSON[recording.AudioResult](ctx, "recording_audio", recordingAudioReq{Ref: absRef(ref), Options: opts}, 15*time.Minute)
+}
+
+// TryRecordingBeats analyses beats on the warm host (recording beats).
+func TryRecordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, bool, error) {
+	return tryJSON[recording.BeatsResult](ctx, "recording_beats", recordingBeatsReq{Ref: absRef(ref), BucketSeconds: bucketSeconds, Sensitivity: sensitivity}, 15*time.Minute)
+}
+
+// TryRecordingMute mutes a video on the warm host (recording mute).
+func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	return tryJSON[recording.MuteResult](ctx, "recording_mute", recordingMuteReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
+}
+
+// Status describes the render daemon for `vivat doctor`.
+type Status struct {
+	State   string `json:"state"` // absent | stale | running
+	PID     int    `json:"pid,omitempty"`
+	Port    int    `json:"port,omitempty"`
+	Version string `json:"version,omitempty"`
+	Detail  string `json:"detail"`
+}
+
+// Inspect reports the daemon's state. With cleanStale, a sidecar whose daemon
+// no longer answers is removed (like agent-browser's doctor).
+func Inspect(cleanStale bool) Status {
+	path := sidecarPath()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Status{State: "absent", Detail: "not running (starts on demand)"}
+	}
+	var sc Sidecar
+	if json.Unmarshal(raw, &sc) != nil || sc.Port <= 0 || sc.Token == "" {
+		if cleanStale {
+			_ = os.Remove(path)
+		}
+		return Status{State: "stale", Detail: "removed unreadable sidecar"}
+	}
+	if !healthOK(sc) {
+		if cleanStale {
+			removeSidecarIfOwner(sc.Token)
+		}
+		return Status{State: "stale", Detail: fmt.Sprintf("removed stale sidecar (pid %d port %d is not answering)", sc.PID, sc.Port)}
+	}
+	detail := fmt.Sprintf("pid %d, port %d, protocol %d, version %s", sc.PID, sc.Port, sc.Protocol, sc.Version)
+	if want, werr := currentIdentity(); werr == nil && !sc.matches(want) {
+		detail += " (different build — restarts on the next render)"
+	}
+	return Status{State: "running", PID: sc.PID, Port: sc.Port, Version: sc.Version, Detail: detail}
+}
+
+func healthOK(sc Sidecar) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/health", sc.Port), nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "Bearer "+sc.Token)
+	resp, err := renderHTTPClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var body struct {
+		OK bool `json:"ok"`
+	}
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&body) != nil {
+		return false
+	}
+	return body.OK
+}

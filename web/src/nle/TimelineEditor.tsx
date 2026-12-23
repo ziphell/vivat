@@ -371,47 +371,40 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     <div className="nle-page">
       <div className="nle-topbar">
         <div className="nle-editor-identity">
-          {projectContext ? (
-            <>
-              <span className="badge brand">{projectContext.name}</span>
-              <span className="nle-editor-timeline">{timelineTitle || timelineId || 'Timeline'}</span>
-              {timelineId && <code className="nle-editor-id">{timelineId}</code>}
-            </>
-          ) : (
-            <span className="nle-editor-timeline">Timeline</span>
-          )}
+          {!projectContext && <span className="nle-editor-timeline">{timelineTitle || timelineId || '时间线'}</span>}
         </div>
         <div className="nle-topbar-meta">
           {data?.path && (
-            <span className="badge" title={data.path}>
+            <span className="muted" title={data.path} style={{ fontSize: 11 }}>
               rev {revision}
             </span>
           )}
-          {loading && <span className="badge warn">loading…</span>}
-          {busy && <span className="badge warn">writing…</span>}
-          {error && <span className="badge err" title={error}>error</span>}
+          {loading && <span className="badge warn">载入中…</span>}
+          {busy && <span className="badge warn">写入中…</span>}
+          {error && <span className="badge err" title={error}>出错</span>}
         </div>
         <div className="nle-topbar-actions">
-          <button type="button" className="sm" disabled={!canUndo || busy} onClick={() => void doUndo()} title="Undo (Ctrl/Cmd+Z)">
-            ↶ Undo
+          <button type="button" className="sm ghost" disabled={!canUndo || busy} onClick={() => void doUndo()} title="撤销（Ctrl/Cmd+Z）">
+            ↩ 撤销
           </button>
-          <button type="button" className="sm" disabled={!canRedo || busy} onClick={() => void doRedo()} title="Redo (Ctrl/Cmd+Shift+Z)">
-            ↷ Redo
+          <button type="button" className="sm ghost" disabled={!canRedo || busy} onClick={() => void doRedo()} title="重做（Ctrl/Cmd+Shift+Z）">
+            ↪ 重做
           </button>
-          <button type="button" className="sm" disabled={!doc || checkBusy} onClick={() => void doCheck()}>
-            {checkBusy ? 'Checking…' : 'Check'}
+          <button type="button" className="sm ghost" disabled={!doc || checkBusy} onClick={() => void doCheck()} title="检查时间线">
+            {checkBusy ? '检查中…' : '检查'}
           </button>
           <button
             type="button"
-            className="sm"
+            className="sm ghost"
             disabled={!doc}
             onClick={() => {
               setAdvancedOpen(true);
               const node = document.querySelector('.nle-advanced');
               node?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
+            title="原始 ops、状态、快照、分镜与导出"
           >
-            Advanced / Export
+            高级与导出
           </button>
         </div>
       </div>
@@ -438,7 +431,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
       {checkOpen && checkResult && (
         <div className="nle-check-panel card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <strong>Timeline check</strong>
+            <strong>时间线检查</strong>
             <button type="button" className="sm ghost" onClick={() => setCheckOpen(false)}>✕</button>
           </div>
           <JsonView value={checkResult} />
@@ -493,7 +486,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                       />
                     ) : (
                       <div className="muted nle-preview-placeholder">
-                        {loading ? 'Loading timeline…' : 'No document loaded'}
+                        {loading ? '正在载入时间线…' : '尚未载入时间线'}
                       </div>
                     )}
                   </div>
@@ -522,7 +515,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                 />
               ) : (
                 <div className="card nle-timeline-empty muted">
-                  {loading ? 'Loading timeline…' : 'Open a timeline to start editing.'}
+                  {loading ? '正在载入时间线…' : '打开一条时间线开始剪辑。'}
                 </div>
               )}
             </div>
@@ -548,7 +541,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
             open={advancedOpen}
             onToggle={(event) => setAdvancedOpen((event.currentTarget as HTMLDetailsElement).open)}
           >
-            <summary>Advanced · Raw ops / State / Snapshot / Storyboard / Export</summary>
+            <summary>高级 · 原始 ops / 状态 / 快照 / 分镜 / 导出</summary>
             <AdvancedTimelineTools key={timelinePath} timelinePath={timelinePath} />
           </details>
     </div>

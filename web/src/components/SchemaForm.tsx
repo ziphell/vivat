@@ -65,7 +65,7 @@ function JsonObjectField({
           try {
             const parsed = JSON.parse(text);
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-              setErr('must be a JSON object');
+              setErr('需要是 JSON 对象');
               return;
             }
             setErr('');
@@ -98,7 +98,7 @@ function FieldControl({
   if (schema.enum && schema.enum.length > 0) {
     return (
       <select value={value === undefined || value === null ? '' : String(value)} onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}>
-        <option value="">(default)</option>
+        <option value="">默认</option>
         {schema.enum.map((v) => (
           <option key={String(v)} value={String(v)}>
             {String(v)}
@@ -130,7 +130,7 @@ function FieldControl({
     return (
       <input
         value={value === undefined || value === null ? '' : typeof value === 'string' ? value : JSON.stringify(value)}
-        placeholder={desc.slice(0, 90) || 'text or JSON array'}
+        placeholder={desc.slice(0, 90) || '文本或 JSON 数组'}
         onChange={(e) => {
           const raw = e.target.value;
           if (raw.trim() === '') return onChange(undefined);
@@ -170,7 +170,7 @@ function FieldControl({
     case 'array': {
       const itemType = schema.items?.type || 'string';
       if (itemType !== 'string' && itemType !== 'any' && itemType !== undefined) {
-        return <JsonObjectField value={value} onChange={onChange} placeholder="JSON array" />;
+        return <JsonObjectField value={value} onChange={onChange} placeholder="JSON 数组" />;
       }
       if (isRefArray(name, desc)) {
         return <RefList values={Array.isArray(value) ? value : []} onChange={onChange} assets={assets} accept={acceptFor(name)} />;
@@ -229,7 +229,7 @@ export function SchemaForm({
   onChange: (next: Record<string, any>) => void;
   assets?: Asset[];
 }) {
-  if (!schema || !schema.properties) return <div className="muted">This tool takes no arguments.</div>;
+  if (!schema || !schema.properties) return <div className="muted">这个工具不需要参数。</div>;
   const required = new Set(schema.required || []);
   const names = Object.keys(schema.properties);
   const setField = (name: string, v: any) => {

@@ -1,0 +1,791 @@
+import { useEffect, useMemo, useState } from 'react';
+import { del, get, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
+import { JsonView } from '../components/JsonView';
+import { SchemaForm } from '../components/SchemaForm';
+import { errorText, useToast } from '../components/Toast';
+import { Icon } from '../ui/icons';
+
+type Section = 'providers' | 'tools' | 'usage' | 'service' | 'config';
+
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: 'providers', label: '供应商' },
+  { id: 'tools', label: '工具' },
+  { id: 'usage', label: '用量' },
+  { id: 'service', label: '服务' },
+  { id: 'config', label: '配置' },
+];
+
+function parseJSONObject(text: string, name: string): Record<string, any> {
+  if (!text.trim()) return {};
+  let v: any;
+  try {
+    v = JSON.parse(text);
+  } catch (e: any) {
+    throw new Error(`${name}: ${e.message}`);
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error(`${name} 需要是 JSON 对象`);
+  return v;
+}
+
+/* ── Providers ─────────────────────────────────────────────────────────── */
+
+interface ProviderForm {
+  id: string;
+  protocol: string;
+  apiKey: string;
+  keyEnv: string;
+  secretKey: string;
+  baseUrl: string;
+  models: string;
+  headers: string;
+  transport: string;
+  defaults: string;
+  clearApiKey: boolean;
+  clearSecretKey: boolean;
+}
+
+const EMPTY_PROVIDER: ProviderForm = {
+  id: '',
+  protocol: '',
+  apiKey: '',
+  keyEnv: '',
+  secretKey: '',
+  baseUrl: '',
+  models: '',
+  headers: '',
+  transport: '',
+  defaults: '',
+  clearApiKey: false,
+  clearSecretKey: false,
+};
+
+function ProvidersSection() {
+  const push = useToast();
+  const [providers, setProviders] = useState<any[]>([]);
+  const [protocols, setProtocols] = useState<any[]>([]);
+  const [form, setForm] = useState<ProviderForm>(EMPTY_PROVIDER);
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState('');
+
+  const load = () => {
+    get('/api/providers')
+      .then((r) => setProviders(r.providers || []))
+      .catch((e) => push(errorText(e), 'err'));
+    get('/api/protocols')
+      .then((r) => setProtocols(r.protocols || []))
+      .catch(() => {});
+  };
+  useEffect(load, [push]);
+
+  const set = (patch: Partial<ProviderForm>) => setForm((f) => ({ ...f, ...patch }));
+
+  const startNew = () => {
+    setEditing(false);
+    setForm(EMPTY_PROVIDER);
+    setState('');
+    setOpen(true);
+  };
+
+  const edit = (p: any) => {
+    setEditing(true);
+    setForm({
+      id: p.id,
+      protocol: p.protocol || '',
+      apiKey: '',
+      keyEnv: p.keyEnv || '',
+      secretKey: '',
+      baseUrl: p.baseUrl || '',
+      models: (p.models || []).join('\n'),
+      headers: p.headers ? JSON.stringify(p.headers, null, 2) : '',
+      transport: p.transport ? JSON.stringify(p.transport, null, 2) : '',
+      defaults: p.defaults ? JSON.stringify(p.defaults, null, 2) : '',
+      clearApiKey: false,
+      clearSecretKey: false,
+    });
+    setState('');
+    setOpen(true);
+  };
+
+  const save = async () => {
+    setState('保存中…');
+    try {
+      const id = form.id.trim();
+      if (!id) throw new Error('需要供应商名称');
+      if (!form.protocol.trim()) throw new Error('需要协议');
+      const body: Record<string, any> = {
+        id,
+        protocol: form.protocol.trim(),
+        keyEnv: form.keyEnv.trim(),
+        baseUrl: form.baseUrl.trim(),
+        models: form.models.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean),
+        headers: parseJSONObject(form.headers, 'headers'),
+        transport: parseJSONObject(form.transport, 'transport'),
+        defaults: parseJSONObject(form.defaults, 'defaults'),
+        clearApiKey: form.clearApiKey,
+        clearSecretKey: form.clearSecretKey,
+      };
+      if (form.apiKey.trim()) body.apiKey = form.apiKey.trim();
+      if (form.secretKey.trim()) body.secretKey = form.secretKey.trim();
+      const r = await post('/api/providers', body);
+      push((r.created ? '已创建 ' : '已更新 ') + r.provider.id, 'ok');
+      setOpen(false);
+      setEditing(false);
+      setForm(EMPTY_PROVIDER);
+      setState('');
+      load();
+    } catch (e) {
+      setState(errorText(e));
+    }
+  };
+
+  const test = async (id: string) => {
+    setState(`正在测试 ${id}…`);
+    try {
+      const r = await post('/api/providers/' + encodeURIComponent(id) + '/test', {});
+      const detail = (r.checks || []).map((c: any) => `${c.name}=${c.status}${c.detail ? `（${c.detail}）` : ''}`).join('；');
+      const msg = `${id}：${r.ok ? '连接正常' : '连接失败'}${detail ? ' · ' + detail : ''}`;
+      setState(msg);
+      push(msg, r.ok ? 'ok' : 'err');
+    } catch (e) {
+      setState('测试失败：' + errorText(e));
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!confirm(`删除供应商 ${id}？`)) return;
+    try {
+      await del('/api/providers/' + encodeURIComponent(id));
+      push('已删除 ' + id, 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  return (
+    <div className="settings-section">
+      <div className="page-actions" style={{ justifyContent: 'space-between' }}>
+        <div className="muted">模型通过供应商（渠道）接入。密钥只保存在本机，界面不会再次显示。</div>
+        <button type="button" onClick={startNew}>
+          <Icon name="plus" size={14} /> 添加供应商
+        </button>
+      </div>
+
+      <div>
+        {providers.map((p) => (
+          <div className="provider-row" key={p.id}>
+            <span className={`status-dot ${p.hasApiKey || p.keyEnv ? 'ok' : 'warn'}`} title={p.hasApiKey ? '已保存密钥' : p.keyEnv ? `读取环境变量 ${p.keyEnv}` : '缺少密钥'} />
+            <span className="provider-id">{p.id}</span>
+            <div className="provider-meta">
+              <span>
+                {p.protocol}
+                {p.baseUrl ? <> · <span className="mono">{p.baseUrl}</span></> : null}
+              </span>
+              <span>{(p.models || []).join('、') || '未列出模型'}</span>
+            </div>
+            <div className="provider-actions">
+              <button type="button" className="sm ghost" onClick={() => void test(p.id)}>测试</button>
+              <button type="button" className="sm ghost" onClick={() => edit(p)}>编辑</button>
+              <button type="button" className="sm ghost danger" onClick={() => void remove(p.id)}>删除</button>
+            </div>
+          </div>
+        ))}
+        {providers.length === 0 && (
+          <div className="empty" style={{ minHeight: '30vh' }}>
+            <div className="empty-title">还没有供应商</div>
+            <div className="empty-hint">添加一个渠道并填入 API Key，就可以开始生成。也可以在终端运行 <code>vivat init</code>。</div>
+          </div>
+        )}
+      </div>
+
+      {state && !open && <div className="muted">{state}</div>}
+
+      {open && (
+        <div className="panel" style={{ padding: 18, display: 'grid', gap: 14 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h3 style={{ fontSize: 14 }}>{editing ? `编辑供应商 · ${form.id}` : '添加供应商'}</h3>
+            <button type="button" className="icon-btn sm" onClick={() => setOpen(false)} aria-label="关闭">
+              <Icon name="close" size={14} />
+            </button>
+          </div>
+          <div className="settings-grid">
+            <label className="field">
+              <span className="lab">名称</span>
+              <input value={form.id} readOnly={editing} onChange={(e) => set({ id: e.target.value })} placeholder="例如 ark-main" />
+            </label>
+            <label className="field">
+              <span className="lab">协议</span>
+              <input list="protocolList" value={form.protocol} onChange={(e) => set({ protocol: e.target.value })} placeholder="例如 tokendance-ark-image" />
+              <datalist id="protocolList">
+                {protocols.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {(p.name || '') + (p.capabilities && p.capabilities.length ? ' · ' + p.capabilities.join('/') : '')}
+                  </option>
+                ))}
+              </datalist>
+            </label>
+            <label className="field span2">
+              <span className="lab">API 地址（Base URL）</span>
+              <input value={form.baseUrl} onChange={(e) => set({ baseUrl: e.target.value })} placeholder="https://…（留空使用协议默认地址）" />
+            </label>
+            <label className="field">
+              <span className="lab">API Key</span>
+              <input type="password" autoComplete="new-password" value={form.apiKey} onChange={(e) => set({ apiKey: e.target.value })} placeholder={editing ? '留空则保持不变' : '粘贴密钥'} />
+            </label>
+            <label className="field">
+              <span className="lab">或读取环境变量</span>
+              <input value={form.keyEnv} onChange={(e) => set({ keyEnv: e.target.value })} placeholder="例如 ARK_API_KEY" />
+            </label>
+            <label className="field span2">
+              <span className="lab">模型列表</span>
+              <textarea rows={2} value={form.models} onChange={(e) => set({ models: e.target.value })} placeholder="每行或逗号分隔一个模型 ID" />
+            </label>
+          </div>
+
+          <details>
+            <summary>高级</summary>
+            <div className="settings-grid" style={{ marginTop: 10 }}>
+              <label className="field">
+                <span className="lab">Secret Key（签名鉴权）</span>
+                <input type="password" autoComplete="new-password" value={form.secretKey} onChange={(e) => set({ secretKey: e.target.value })} placeholder={editing ? '留空则保持不变' : ''} />
+              </label>
+              <label className="field">
+                <span className="lab">Headers JSON</span>
+                <textarea rows={2} value={form.headers} onChange={(e) => set({ headers: e.target.value })} placeholder='{"X-Header":"value"}' />
+              </label>
+              <label className="field">
+                <span className="lab">Transport JSON</span>
+                <textarea rows={2} value={form.transport} onChange={(e) => set({ transport: e.target.value })} placeholder='{"image":"inline"}' />
+              </label>
+              <label className="field">
+                <span className="lab">Defaults JSON</span>
+                <textarea rows={2} value={form.defaults} onChange={(e) => set({ defaults: e.target.value })} placeholder='{"image":"model-id"}' />
+              </label>
+              <label className="row gap-sm">
+                <input type="checkbox" checked={form.clearApiKey} onChange={(e) => set({ clearApiKey: e.target.checked })} /> 清除已保存的 API Key
+              </label>
+              <label className="row gap-sm">
+                <input type="checkbox" checked={form.clearSecretKey} onChange={(e) => set({ clearSecretKey: e.target.checked })} /> 清除已保存的 Secret Key
+              </label>
+            </div>
+          </details>
+
+          <div className="row">
+            <button type="button" className="primary" onClick={() => void save()}>保存</button>
+            <button type="button" onClick={() => setOpen(false)}>取消</button>
+            {state && <span className="muted">{state}</span>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Tools ─────────────────────────────────────────────────────────────── */
+
+function ToolsSection({ assets, refreshAssets }: { assets: Asset[]; refreshAssets: () => void }) {
+  const push = useToast();
+  const [tools, setTools] = useState<ToolRow[]>([]);
+  const [meta, setMeta] = useState<any>(null);
+  const [sel, setSel] = useState('');
+  const [args, setArgs] = useState<Record<string, any>>({});
+  const [res, setRes] = useState<ToolResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [q, setQ] = useState('');
+
+  const load = () => {
+    get('/api/tools')
+      .then((r) => {
+        setMeta(r);
+        const list: ToolRow[] = r.tools || [];
+        setTools(list);
+        setSel((cur) => (cur && list.some((t) => t.name === cur) ? cur : list.find((t) => t.enabled)?.name || ''));
+      })
+      .catch((e) => push(errorText(e), 'err'));
+  };
+  useEffect(load, [push]);
+
+  const tool = tools.find((t) => t.name === sel);
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    return tools.filter((t) => (showAll || t.enabled) && (!needle || t.name.toLowerCase().includes(needle) || (t.title || '').toLowerCase().includes(needle)));
+  }, [tools, showAll, q]);
+
+  const run = async () => {
+    if (!sel) return;
+    setBusy(true);
+    setRes(null);
+    try {
+      const r = await toolCall(sel, args);
+      setRes(r);
+      push(r.isError ? `${sel} 失败` : `${sel} 完成`, r.isError ? 'err' : 'ok');
+      refreshAssets();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="settings-section" style={{ maxWidth: 'none' }}>
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="muted">
+          {meta?.enabled ?? '…'} 个可用工具{meta?.surface ? ` · 已绑定 surface ${meta.surface}` : ''} · 与 MCP / CLI 共用同一实现
+        </div>
+        <label className="row gap-sm muted">
+          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> 显示未启用的工具
+        </label>
+      </div>
+      <div className="tool-split">
+        <div>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索工具" aria-label="搜索工具" style={{ marginBottom: 8, height: 30, fontSize: 12.5 }} />
+          <div className="tool-list">
+            {shown.map((t) => (
+              <button
+                key={t.name}
+                type="button"
+                className={`tool-item${sel === t.name ? ' active' : ''}${t.enabled ? '' : ' off'}`}
+                onClick={() => {
+                  setSel(t.name);
+                  setArgs({});
+                  setRes(null);
+                }}
+              >
+                <span className="t-name">{t.title || t.name}</span>
+                <span className="t-meta">{t.name}{!t.enabled ? ' · 未启用' : t.writesConfig ? ' · 写配置' : ''}</span>
+              </button>
+            ))}
+            {shown.length === 0 && <div className="muted" style={{ padding: 8 }}>没有匹配的工具。</div>}
+          </div>
+        </div>
+        <div>
+          {!tool ? (
+            <div className="muted">选择一个工具。</div>
+          ) : (
+            <div className="panel" style={{ padding: 18, display: 'grid', gap: 12 }}>
+              <div>
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <h3 style={{ fontSize: 14 }}>{tool.title || tool.name}</h3>
+                  <span className="mono muted">{tool.name}</span>
+                </div>
+                <p className="muted" style={{ marginTop: 6, fontSize: 12, lineHeight: 1.6 }}>{tool.description}</p>
+                {tool.gateReason && <div className="muted" style={{ color: 'var(--warn)' }}>{tool.gateReason}</div>}
+              </div>
+              <SchemaForm schema={tool.inputSchema} value={args} onChange={setArgs} assets={assets} />
+              <div className="row">
+                <button type="button" className="primary" disabled={busy || !tool.enabled} onClick={() => void run()}>
+                  {busy ? '运行中…' : '运行'}
+                </button>
+                <button type="button" onClick={() => { setArgs({}); setRes(null); }}>重置</button>
+                {!tool.enabled && <span className="muted">当前服务不可调用此工具</span>}
+              </div>
+              {res && (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  <div className="row gap-sm">
+                    <span className={`status-dot ${res.isError ? 'err' : 'ok'}`} />
+                    <span className="muted">{res.isError ? '失败' : '完成'}</span>
+                  </div>
+                  {res.data?.error && <div style={{ color: 'var(--err)', fontSize: 12.5 }}>{res.data.error}</div>}
+                  {res.data !== undefined ? <JsonView value={res.data} /> : <pre className="text">{res.text}</pre>}
+                  {res.data !== undefined && typeof res.text === 'string' && res.text && (
+                    <details>
+                      <summary>原始文本</summary>
+                      <pre className="text" style={{ marginTop: 6 }}>{res.text}</pre>
+                    </details>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Usage ─────────────────────────────────────────────────────────────── */
+
+function shiftMonth(ym: string, delta: number): string {
+  const [y, m] = ym.split('-').map(Number);
+  const d = new Date(y || new Date().getFullYear(), (m || 1) - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function UsageSection() {
+  const now = new Date();
+  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const [month, setMonth] = useState(thisMonth);
+  const [allTime, setAllTime] = useState(false);
+  const [report, setReport] = useState<any>(null);
+
+  const load = () => {
+    const qs = allTime ? '' : '?month=' + encodeURIComponent(month);
+    get('/api/usage' + qs)
+      .then(setReport)
+      .catch(() => {});
+  };
+  useEffect(load, [month, allTime]);
+
+  const items: any[] = report?.items || [];
+  return (
+    <div className="settings-section">
+      <div className="row" style={{ justifyContent: 'space-between' }}>
+        <div className="row gap-sm">
+          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, -1))} disabled={allTime} title="上个月" aria-label="上个月">
+            <Icon name="arrow-left" size={15} />
+          </button>
+          <span className="seg mini">
+            <button type="button" className={!allTime ? 'active' : ''} onClick={() => setAllTime(false)}>
+              {month}
+            </button>
+            <button type="button" className={allTime ? 'active' : ''} onClick={() => setAllTime(true)}>
+              全部
+            </button>
+          </span>
+          <button type="button" className="icon-btn" onClick={() => setMonth((m) => shiftMonth(m, 1))} disabled={allTime} title="下个月" aria-label="下个月">
+            <Icon name="chevron-right" size={15} />
+          </button>
+        </div>
+        <span className="muted">本地任务计费记录 · 不是账单</span>
+      </div>
+
+      {report && (
+        <>
+          <div className="usage-hero">
+            <div className="usage-total">
+              {report.totalCost}
+              <small>{report.currency}</small>
+            </div>
+            <div className="usage-side">
+              <div>
+                <b>{report.jobs}</b>任务（{report.succeeded} 成功）
+              </div>
+              <div>
+                <b>{report.priced}</b>已计价
+              </div>
+              <div>
+                <b>{report.unpriced + report.unbilled}</b>未计价
+              </div>
+              <div>
+                <b>{report.window}</b>时间窗口
+              </div>
+            </div>
+          </div>
+          {items.length > 0 ? (
+            <div className="usage-rows">
+              {items.map((it: any) => (
+                <div className="usage-row" key={it.key}>
+                  <span className="mono">{it.key}</span>
+                  <span>
+                    <span className="u-jobs">{it.jobs} 次{it.partial ? ` · ${it.partial} 部分` : ''}</span>
+                    <span className="u-cost">{it.cost} {report.currency}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty" style={{ minHeight: '20vh' }}>
+              <div className="empty-hint">这个时间段还没有计费记录。</div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ── Service ───────────────────────────────────────────────────────────── */
+
+function ServiceSection({ assets }: { assets: Asset[] }) {
+  const [status, setStatus] = useState<any>(null);
+  const [doctor, setDoctor] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = () => {
+    setBusy(true);
+    get('/api/status')
+      .then(setStatus)
+      .catch(() => {})
+      .finally(() => setBusy(false));
+    get('/api/doctor')
+      .then(setDoctor)
+      .catch(() => {});
+  };
+  useEffect(load, []);
+
+  const checks: any[] = doctor?.checks || [];
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <h3>本地服务</h3>
+        <dl className="service-list">
+          <dt>版本</dt>
+          <dd>{status?.version || '—'}</dd>
+          <dt>数据目录</dt>
+          <dd className="mono">{status?.home || '—'}</dd>
+          <dt>配置文件</dt>
+          <dd className="mono">{status?.configPath || '—'}</dd>
+          <dt>浏览器</dt>
+          <dd className="mono" style={{ fontSize: 11.5 }}>{status?.browser || '未找到'}</dd>
+          <dt>供应商 / 模型</dt>
+          <dd>{status ? `${status.providers} 个供应商 · ${status.models} 个模型` : '—'}</dd>
+          <dt>作品 / 任务</dt>
+          <dd>{assets.length} 件作品 · {status?.tasks ?? '—'} 个任务</dd>
+          <dt>工具</dt>
+          <dd>{status?.mcpTools ?? '—'} 个可用</dd>
+        </dl>
+      </div>
+      <div className="settings-block">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>环境检查 {doctor && (doctor.ok ? <span className="badge ok">正常</span> : <span className="badge err">有问题</span>)}</h3>
+          <button type="button" className="sm ghost" onClick={load} disabled={busy}>
+            <Icon name="refresh" size={13} /> {busy ? '检查中…' : '重新检查'}
+          </button>
+        </div>
+        {checks.map((c, i) => (
+          <div className="check-row" key={i}>
+            <span className={`status-dot ${c.status === 'ok' ? 'ok' : c.status === 'fail' ? 'err' : 'warn'}`} style={{ marginTop: 5 }} />
+            <span className="c-name">{c.name}</span>
+            <span className="c-detail">{c.detail || (c.status === 'ok' ? '正常' : '')}</span>
+          </div>
+        ))}
+        {checks.length === 0 && <div className="muted">正在检查…</div>}
+      </div>
+    </div>
+  );
+}
+
+/* ── Config ────────────────────────────────────────────────────────────── */
+
+function ConfigSection() {
+  const push = useToast();
+  const [loaded, setLoaded] = useState<any>(null);
+  const [cfgPath, setCfgPath] = useState('');
+  const [state, setState] = useState('');
+  const [f, setF] = useState<Record<string, any>>({});
+
+  const load = () => {
+    get('/api/config')
+      .then((r) => {
+        setCfgPath(r.path || '');
+        setLoaded(r.config || {});
+        const cfg = r.config || {};
+        const b = cfg.browser || {};
+        const s = cfg.storage || {};
+        const o = s.oss || {};
+        const t = cfg.tools || {};
+        setF({
+          browserPath: b.path || '',
+          browserChannel: b.channel || '',
+          storageBackend: s.backend || '',
+          ossProvider: o.provider || '',
+          ossBucket: o.bucket || '',
+          ossRegion: o.region || '',
+          ossEndpoint: o.endpoint || '',
+          ossPublicBaseUrl: o.publicBaseUrl || '',
+          ossPathPrefix: o.pathPrefix || '',
+          ossObjectTtl: o.objectTtl || '',
+          ossAccessKeyId: '',
+          ossAccessKeySecret: '',
+          toolsAllowConfig: !!t.allowConfig,
+          toolsDisabled: (t.disabled || []).join(', '),
+          modelsCapabilities: JSON.stringify((cfg.models || {}).capabilities || {}, null, 2),
+        });
+      })
+      .catch((e) => push(errorText(e), 'err'));
+  };
+  useEffect(load, [push]);
+
+  const set = (patch: Record<string, any>) => setF((cur) => ({ ...cur, ...patch }));
+
+  const save = async () => {
+    setState('保存中…');
+    try {
+      const split = (v: string) => v.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+      const oss = {
+        provider: f.ossProvider.trim(),
+        bucket: f.ossBucket.trim(),
+        region: f.ossRegion.trim(),
+        endpoint: f.ossEndpoint.trim(),
+        publicBaseUrl: f.ossPublicBaseUrl.trim(),
+        pathPrefix: f.ossPathPrefix.trim(),
+        objectTtl: f.ossObjectTtl.trim(),
+        accessKeyId: f.ossAccessKeyId.trim(),
+        accessKeySecret: f.ossAccessKeySecret.trim(),
+      };
+      const capsRaw = (f.modelsCapabilities || '').trim();
+      let caps: any = {};
+      if (capsRaw && capsRaw !== '{}') {
+        try {
+          caps = JSON.parse(capsRaw);
+        } catch (e: any) {
+          throw new Error('模型能力：' + e.message);
+        }
+        if (!caps || typeof caps !== 'object' || Array.isArray(caps)) throw new Error('模型能力需要是 JSON 对象');
+      }
+      const body = {
+        browser: { path: f.browserPath.trim(), channel: f.browserChannel.trim() },
+        storage: { backend: f.storageBackend, oss },
+        tools: { allowConfig: !!f.toolsAllowConfig, disabled: split(f.toolsDisabled || '') },
+        models: Object.assign({}, (loaded && loaded.models) || {}, { capabilities: caps }),
+      };
+      await put('/api/config', body);
+      setState('');
+      push('配置已保存', 'ok');
+      load();
+    } catch (e) {
+      setState(errorText(e));
+      push(errorText(e), 'err');
+    }
+  };
+
+  return (
+    <div className="settings-section">
+      <div className="muted">保存在 <code className="mono">{cfgPath || '…'}</code>。密钥只写不读，留空表示保持原值。</div>
+
+      <div className="settings-block">
+        <h3>浏览器渲染</h3>
+        <div className="settings-grid">
+          <label className="field">
+            <span className="lab"> Chromium 路径</span>
+            <input value={f.browserPath || ''} onChange={(e) => set({ browserPath: e.target.value })} placeholder="自动检测" />
+          </label>
+          <label className="field">
+            <span className="lab">通道</span>
+            <input value={f.browserChannel || ''} onChange={(e) => set({ browserChannel: e.target.value })} placeholder="stable / beta / dev" />
+          </label>
+        </div>
+      </div>
+
+      <div className="settings-block">
+        <h3>存储</h3>
+        <div className="settings-grid">
+          <label className="field">
+            <span className="lab">后端</span>
+            <select value={f.storageBackend || ''} onChange={(e) => set({ storageBackend: e.target.value })}>
+              <option value="">本地（默认）</option>
+              <option value="local">local</option>
+              <option value="oss">oss</option>
+            </select>
+          </label>
+          <label className="field">
+            <span className="lab">OSS 提供商</span>
+            <input value={f.ossProvider || ''} onChange={(e) => set({ ossProvider: e.target.value })} placeholder="aliyun / s3 …" />
+          </label>
+          <label className="field">
+            <span className="lab">Bucket</span>
+            <input value={f.ossBucket || ''} onChange={(e) => set({ ossBucket: e.target.value })} />
+          </label>
+          <label className="field">
+            <span className="lab">Region</span>
+            <input value={f.ossRegion || ''} onChange={(e) => set({ ossRegion: e.target.value })} />
+          </label>
+        </div>
+        <details style={{ marginTop: 10 }}>
+          <summary>OSS 详细设置</summary>
+          <div className="settings-grid" style={{ marginTop: 10 }}>
+            <label className="field">
+              <span className="lab">Endpoint</span>
+              <input value={f.ossEndpoint || ''} onChange={(e) => set({ ossEndpoint: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="lab">公开访问地址</span>
+              <input value={f.ossPublicBaseUrl || ''} onChange={(e) => set({ ossPublicBaseUrl: e.target.value })} />
+            </label>
+            <label className="field">
+              <span className="lab">路径前缀</span>
+              <input value={f.ossPathPrefix || ''} onChange={(e) => set({ ossPathPrefix: e.target.value })} placeholder="vivat/" />
+            </label>
+            <label className="field">
+              <span className="lab">对象有效期</span>
+              <input value={f.ossObjectTtl || ''} onChange={(e) => set({ ossObjectTtl: e.target.value })} placeholder="7d" />
+            </label>
+            <label className="field">
+              <span className="lab">Access Key ID</span>
+              <input value={f.ossAccessKeyId || ''} autoComplete="off" onChange={(e) => set({ ossAccessKeyId: e.target.value })} placeholder="留空保持原值" />
+            </label>
+            <label className="field">
+              <span className="lab">Access Key Secret</span>
+              <input type="password" autoComplete="new-password" value={f.ossAccessKeySecret || ''} onChange={(e) => set({ ossAccessKeySecret: e.target.value })} placeholder="留空保持原值" />
+            </label>
+          </div>
+        </details>
+      </div>
+
+      <div className="settings-block">
+        <h3>工具</h3>
+        <div className="settings-grid">
+          <label className="field">
+            <span className="lab">停用的工具（逗号分隔）</span>
+            <input value={f.toolsDisabled || ''} onChange={(e) => set({ toolsDisabled: e.target.value })} placeholder="例如 vivat_delete" />
+          </label>
+          <label className="row gap-sm" style={{ alignSelf: 'end', paddingBottom: 8 }}>
+            <input type="checkbox" checked={!!f.toolsAllowConfig} onChange={(e) => set({ toolsAllowConfig: e.target.checked })} /> 允许工具修改配置
+          </label>
+        </div>
+      </div>
+
+      <details className="settings-block" style={{ paddingTop: 0 }}>
+        <summary>模型能力（理解路由）</summary>
+        <label className="field" style={{ marginTop: 10 }}>
+          <span className="lab">models.capabilities · 键为 &lt;provider&gt;/&lt;model&gt;，值形如 {'{'}inputs:[text,image,audio,video], maxImages{'}'}</span>
+          <textarea rows={6} value={f.modelsCapabilities || ''} onChange={(e) => set({ modelsCapabilities: e.target.value })} />
+        </label>
+      </details>
+
+      <div className="row">
+        <button type="button" className="primary" onClick={() => void save()}>保存配置</button>
+        {state && <span className="muted">{state}</span>}
+      </div>
+
+      <details className="settings-block">
+        <summary>当前生效的配置（已脱敏）</summary>
+        <div style={{ marginTop: 10 }}>
+          <JsonView value={loaded || {}} />
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/* ── Page ──────────────────────────────────────────────────────────────── */
+
+export function SettingsPage({
+  assets,
+  refreshAssets,
+  section,
+  onSection,
+}: {
+  assets: Asset[];
+  refreshAssets: () => void;
+  section?: string;
+  onSection: (s: Section) => void;
+}) {
+  const active: Section = SECTIONS.some((s) => s.id === section) ? (section as Section) : 'providers';
+  return (
+    <div>
+      <div className="page-head">
+        <div>
+          <h1 className="page-title">设置</h1>
+          <div className="page-sub">供应商、工具、用量与本地服务。</div>
+        </div>
+      </div>
+      <div className="settings-tabs" role="tablist" aria-label="设置分区">
+        {SECTIONS.map((s) => (
+          <button key={s.id} type="button" role="tab" aria-selected={active === s.id} className={active === s.id ? 'active' : ''} onClick={() => onSection(s.id)}>
+            {s.label}
+          </button>
+        ))}
+      </div>
+      {active === 'providers' && <ProvidersSection />}
+      {active === 'tools' && <ToolsSection assets={assets} refreshAssets={refreshAssets} />}
+      {active === 'usage' && <UsageSection />}
+      {active === 'service' && <ServiceSection assets={assets} />}
+      {active === 'config' && <ConfigSection />}
+    </div>
+  );
+}
+

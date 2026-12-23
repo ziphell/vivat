@@ -6,6 +6,7 @@ import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor
 import { AgentSidebar } from '../nle/AgentSidebar';
 import { createPlayheadStore, type PlayheadStore } from '../nle/preview/playhead.tsx';
 import type { NleSelection } from '../nle/selection.ts';
+import { Icon } from '../ui/icons';
 import { ProjectBin } from './ProjectBin.tsx';
 import type { ProjectContext, ProjectInfo, ProjectListResponse, ProjectTimelineInfo } from './types.ts';
 import './project.css';
@@ -25,12 +26,14 @@ const enc = (value: string) => encodeURIComponent(value);
 export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: boolean) => void }) {
   const push = useToast();
   const [nameDraft, setNameDraft] = useState('');
+  const [creating, setCreating] = useState(false);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [storeDir, setStoreDir] = useState('');
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [activeId, setActiveId] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogMode | null>(null);
   const [dialogId, setDialogId] = useState('');
   const [dialogTitle, setDialogTitle] = useState('');
@@ -142,6 +145,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       });
       rememberProject(info.root, info);
       setNameDraft('');
+      setCreating(false);
       void loadProjects();
       push(`已创建项目 ${info.name}`, 'ok');
     } catch (e) {
@@ -300,7 +304,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
         project: project.id || project.name, id: activeTimeline.id,
       });
       setProject(info);
-      push(`默认时间线已设为 ${activeTimeline.id}`, 'ok');
+      push(`默认时间线已设为 ${activeTimeline.title}`, 'ok');
     } catch (e) {
       push(errorText(e), 'err');
     }
@@ -318,7 +322,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   };
 
   const toggleExportId = (id: string) => {
-    setExportIds((previous) => previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]);
+    setExportIds((previous) => (previous.includes(id) ? previous.filter((item) => item !== id) : [...previous, id]));
   };
 
   const submitExport = async () => {
@@ -332,7 +336,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     setExportResults([]);
     const rows: ExportResultRow[] = [];
     for (let i = 0; i < selected.length; i += 1) {
-      const tl = selected[i];
+      const tl = selected[i]!;
       setExportProgress(`正在导出 ${tl.title}（${i + 1}/${selected.length}）…`);
       try {
         const result = await post<{ asset?: Asset; bytes?: number; duration?: number; mime?: string }>(
@@ -381,6 +385,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     setProject(null);
     setActiveId('');
     setError('');
+    setMenuOpen(false);
     try {
       localStorage.removeItem('vivat.projectName');
       localStorage.removeItem('vivat.projectId');
@@ -389,155 +394,177 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     }
   };
 
-  return (
-    <div className={`projects-page${nleActive ? ' nle-mode' : ''}`}>
-      {!nleActive && (
-      <div className="projects-topbar">
-        <div className="projects-store-row">
-          <strong>项目</strong>
-          <div className="projects-store-list">
+  /* ── Project index ─────────────────────────────────────────────────── */
+  if (!nleActive) {
+    return (
+      <div className="projects-page">
+        <div className="projects-index">
+          <div className="page-head">
+            <div>
+              <h1 className="page-title">项目</h1>
+              <div className="page-sub">每个项目都有共享的素材、字体、模板与多条时间线，保存在本地项目库。</div>
+            </div>
+            <div className="page-actions">
+              <button type="button" className="icon-btn" onClick={() => void loadProjects()} title="刷新项目列表" aria-label="刷新项目列表">
+                <Icon name="refresh" size={15} />
+              </button>
+            </div>
+          </div>
+
+          {error && <div className="nle-banner err">{error}</div>}
+
+          <div className="project-cards">
             {projects.map((item) => (
               <button
                 key={item.id || item.root}
                 type="button"
-                className={`project-pick ${project?.root === item.root ? 'active' : ''}`}
+                className="project-card"
                 title={item.root}
                 onClick={() => void openProjectByName(item.name)}
               >
-                <span>{item.name}</span>
-                <span className="muted">{item.timelines?.length ?? 0} 条时间线</span>
+                <span className="pc-name">{item.name}</span>
+                <span className="pc-meta">{item.timelines?.length ?? 0} 条时间线</span>
               </button>
             ))}
-            {projects.length === 0 && <span className="muted">暂无项目 — 在下方输入名称创建</span>}
+            {creating ? (
+              <div className="project-create-card">
+                <input
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void createProject();
+                    if (e.key === 'Escape') {
+                      setCreating(false);
+                      setNameDraft('');
+                    }
+                  }}
+                  placeholder="项目名称，例如 我的短剧"
+                  aria-label="项目名称"
+                />
+                <div className="row" style={{ justifyContent: 'flex-end' }}>
+                  <button type="button" className="sm ghost" onClick={() => { setCreating(false); setNameDraft(''); }}>
+                    取消
+                  </button>
+                  <button type="button" className="sm primary" disabled={loading} onClick={() => void createProject()}>
+                    {loading ? '创建中…' : '创建'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="project-card new" onClick={() => setCreating(true)}>
+                <Icon name="plus" size={20} />
+                <span>新建项目</span>
+              </button>
+            )}
           </div>
-          <button type="button" className="sm ghost" onClick={() => void loadProjects()} title="刷新项目列表">↻</button>
-          {project && (
-            <button type="button" className="sm" onClick={closeProject}>
-              项目列表
+
+          {storeDir && <div className="muted" style={{ fontSize: 11 }}>项目库：{storeDir}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  /* ── NLE workspace (full screen) ───────────────────────────────────── */
+  return (
+    <div className="projects-page nle-mode">
+      <div className="project-header">
+        <div className="ph-left">
+          <button type="button" className="icon-btn" onClick={closeProject} title="返回项目列表" aria-label="返回项目列表">
+            <Icon name="arrow-left" size={16} />
+          </button>
+          <img className="nle-header-logo" src="/brand/logo-mark.svg" alt="" />
+          <span className="ph-name" title={`${project!.name}\n${project!.root}`}>{project!.name}</span>
+        </div>
+        <div className="project-tabs" role="tablist" aria-label="时间线">
+          {project!.timelines.map((tl) => (
+            <button
+              key={tl.id}
+              type="button"
+              role="tab"
+              aria-selected={tl.id === activeTimeline!.id}
+              className={`project-tab${tl.id === activeTimeline!.id ? ' active' : ''}`}
+              onClick={() => selectTab(tl.id)}
+              title={`${tl.title} · ${tl.id} · rev ${tl.revision}`}
+            >
+              <span className="project-tab-title">{tl.title}</span>
             </button>
+          ))}
+          <button type="button" className="project-tab project-tab-add" onClick={() => openDialog('new')} title="新建时间线" aria-label="新建时间线">
+            <Icon name="plus" size={14} />
+          </button>
+        </div>
+        <div className="ph-actions">
+          <button type="button" className="sm" onClick={openExportDialog}>
+            <Icon name="download" size={13} /> 导出
+          </button>
+          <button type="button" className="icon-btn" onClick={() => setMenuOpen((v) => !v)} title="更多" aria-label="更多操作" aria-expanded={menuOpen}>
+            <Icon name="more" size={16} />
+          </button>
+          {menuOpen && (
+            <>
+              <div className="menu-scrim" onClick={() => setMenuOpen(false)} />
+              <div className="menu" role="menu">
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openDialog('duplicate'); }}>复制为…</button>
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openDialog('rename'); }}>重命名</button>
+                {activeTimeline!.id !== project!.defaultTimeline && (
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void setDefaultActive(); }}>设为默认时间线</button>
+                )}
+                <hr />
+                <button type="button" role="menuitem" className="danger" onClick={() => { setMenuOpen(false); void removeActive(); }}>删除时间线</button>
+              </div>
+            </>
           )}
         </div>
-        <div className="projects-path-row">
-          <label className="field grow">
-            <span className="lab">新建项目名称（项目按名称点名，存放在本地项目库）</span>
-            <input
-              value={nameDraft}
-              onChange={(e) => setNameDraft(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void createProject()}
-              placeholder="我的短剧"
-            />
-          </label>
-          <div className="projects-path-actions">
-            <button type="button" className="primary" disabled={loading} onClick={() => void createProject()}>
-              {loading ? '处理中…' : '创建项目'}
-            </button>
-          </div>
-        </div>
-        {storeDir && <div className="muted" style={{ fontSize: 11 }}>项目库：{storeDir}</div>}
       </div>
-      )}
 
-      {error && <div className="nle-banner err" style={nleActive ? { margin: '8px 14px 0' } : undefined}>{error}</div>}
+      {error && <div className="nle-banner err" style={{ margin: '8px 14px 0' }}>{error}</div>}
 
-      {!project && (
-        <div className="nle-empty">
-          <h2>Projects</h2>
-          <p className="muted">
-            一个项目包含多条时间线（tabs），共享 <code>media/</code>、<code>fonts/</code>、<code>templates/</code> 和项目 Agent 上下文。
-            点击上方项目名称打开已有项目，或输入名称后点 <strong>创建项目</strong>；项目保存在 <code>$VIVAT_HOME/projects</code>，所有命令都可用项目名点名。
-          </p>
+      <div className="project-workspace">
+        <div className="project-bin-col">
+          <ProjectBin
+            projectRef={project!.id || project!.name}
+            timelinePath={activeTimeline!.path}
+            editorRef={editorRef}
+          />
         </div>
-      )}
-
-      {project && activeTimeline && (
-        <div className="project-shell">
-          <div className="project-header card">
-            <div className="project-title-row">
-              <div className="project-title">
-                <img className="nle-header-logo" src="/brand/logo-mark.svg" alt="vivat" />
-                <button type="button" className="sm project-back-btn" onClick={closeProject} title="返回项目列表">← 项目列表</button>
-                <strong>{project.name}</strong>
-                <span className="badge">Project</span>
-                <code className="project-root" title={project.root}>{project.root}</code>
-              </div>
-              <div className="project-actions">
-                <button type="button" className="sm primary" onClick={() => openDialog('new')}>+ 新建时间线</button>
-                <button type="button" className="sm" onClick={openExportDialog}>导出…</button>
-                <button type="button" className="sm" onClick={() => openDialog('duplicate')}>复制为…</button>
-                <button type="button" className="sm" onClick={() => openDialog('rename')}>重命名</button>
-                {activeTimeline.id !== project.defaultTimeline && (
-                  <button type="button" className="sm" onClick={() => void setDefaultActive()}>设为默认</button>
-                )}
-                <button type="button" className="sm danger" onClick={() => void removeActive()}>删除时间线</button>
-              </div>
-            </div>
-            <div className="project-tabs" role="tablist" aria-label="Timeline tabs">
-              {project.timelines.map((tl) => (
-                <button
-                  key={tl.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={tl.id === activeTimeline.id}
-                  className={`project-tab ${tl.id === activeTimeline.id ? 'active' : ''}`}
-                  onClick={() => selectTab(tl.id)}
-                  title={`${tl.id} · ${tl.path}`}
-                >
-                  <span className="project-tab-title">
-                    {tl.id === project.defaultTimeline ? '★ ' : ''}{tl.title}
-                  </span>
-                  <span className="project-tab-meta">rev {tl.revision}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="project-workspace">
-            <div className="project-bin-col">
-              <ProjectBin
-                projectRef={project.id || project.name}
-                timelinePath={activeTimeline.path}
-                editorRef={editorRef}
-              />
-            </div>
-            <div className="project-editor-col">
-              <TimelineEditor
-                key={activeTimeline.id}
-                ref={editorRef}
-                timelinePath={activeTimeline.path}
-                timelineId={activeTimeline.id}
-                timelineTitle={activeTimeline.title}
-                projectContext={projectContext}
-                onProjectChanged={handleProjectRenamed}
-                onRevisionChange={(rev) => handleRevisionChange(activeTimeline.id, rev)}
-                onContextChange={setEditorContext}
-                hideAgent
-              />
-            </div>
-            <div className="project-agent-col">
-              <AgentSidebar
-                timelinePath={activeTimeline.path}
-                timelineId={activeTimeline.id}
-                timelineTitle={activeTimeline.title}
-                projectContext={projectContext}
-                revision={activeTimeline.revision}
-                selection={contextForActive?.selection ?? null}
-                playheadStore={contextForActive?.playheadStore ?? fallbackPlayhead}
-                onTimelineChanged={handleAgentTimelineChanged}
-              />
-            </div>
-          </div>
+        <div className="project-editor-col">
+          <TimelineEditor
+            key={activeTimeline!.id}
+            ref={editorRef}
+            timelinePath={activeTimeline!.path}
+            timelineId={activeTimeline!.id}
+            timelineTitle={activeTimeline!.title}
+            projectContext={projectContext}
+            onProjectChanged={handleProjectRenamed}
+            onRevisionChange={(rev) => handleRevisionChange(activeTimeline!.id, rev)}
+            onContextChange={setEditorContext}
+            hideAgent
+          />
         </div>
-      )}
+        <div className="project-agent-col">
+          <AgentSidebar
+            timelinePath={activeTimeline!.path}
+            timelineId={activeTimeline!.id}
+            timelineTitle={activeTimeline!.title}
+            projectContext={projectContext}
+            revision={activeTimeline!.revision}
+            selection={contextForActive?.selection ?? null}
+            playheadStore={contextForActive?.playheadStore ?? fallbackPlayhead}
+            onTimelineChanged={handleAgentTimelineChanged}
+          />
+        </div>
+      </div>
 
-      {exportOpen && project && (
+      {exportOpen && (
         <div className="nle-modal-backdrop" onPointerDown={() => !exportBusy && setExportOpen(false)}>
-          <div className="nle-modal card project-export-modal" onPointerDown={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>导出时间线（点名导出）</h3>
-            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
-              勾选要导出的时间线（按名称 / id），一次可导出多条，结果会存入本地资产库。
+          <div className="nle-modal project-export-modal" role="dialog" aria-label="导出时间线" onPointerDown={(e) => e.stopPropagation()}>
+            <h3>导出时间线</h3>
+            <div className="muted" style={{ fontSize: 12 }}>
+              勾选要导出的时间线，结果会存入作品库。
             </div>
             <div className="project-export-list">
-              {project.timelines.map((tl) => (
+              {project!.timelines.map((tl) => (
                 <label key={tl.id} className="project-export-row">
                   <input
                     type="checkbox"
@@ -549,22 +576,22 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                     <strong>{tl.title}</strong>
                     <code>{tl.id}</code>
                   </span>
-                  <span className="muted">rev {tl.revision}</span>
+                  <span className="muted" style={{ fontSize: 11 }}>rev {tl.revision}</span>
                 </label>
               ))}
             </div>
-            <div className="row" style={{ marginTop: 6 }}>
+            <div className="row" style={{ marginTop: 2 }}>
               <button
                 type="button"
                 className="sm ghost"
                 disabled={exportBusy}
-                onClick={() => setExportIds(exportIds.length === project.timelines.length ? [] : project.timelines.map((tl) => tl.id))}
+                onClick={() => setExportIds(exportIds.length === project!.timelines.length ? [] : project!.timelines.map((tl) => tl.id))}
               >
-                {exportIds.length === project.timelines.length ? '取消全选' : '全选'}
+                {exportIds.length === project!.timelines.length ? '取消全选' : '全选'}
               </button>
               <span className="muted" style={{ fontSize: 12 }}>已选 {exportIds.length} 条</span>
             </div>
-            <div className="projects-path-row" style={{ marginTop: 10 }}>
+            <div className="settings-grid">
               <label className="field">
                 <span className="lab">容器</span>
                 <select value={exportContainer} disabled={exportBusy} onChange={(e) => setExportContainer(e.target.value)}>
@@ -594,13 +621,13 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 </select>
               </label>
             </div>
-            {exportProgress && <div className="nle-banner info" style={{ marginTop: 10 }}>{exportProgress}</div>}
+            {exportProgress && <div className="nle-banner info">{exportProgress}</div>}
             {exportResults.length > 0 && (
               <div className="project-export-results">
                 {exportResults.map((row) => (
                   <div key={row.timelineId} className={`project-export-result ${row.ok ? 'ok' : 'err'}`}>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <strong>{row.title} <code>{row.timelineId}</code></strong>
+                      <strong>{row.title} <code className="mono" style={{ color: 'var(--ink-3)', fontWeight: 400 }}>{row.timelineId}</code></strong>
                       <span className={`badge ${row.ok ? 'ok' : 'err'}`}>{row.ok ? '完成' : '失败'}</span>
                     </div>
                     {row.ok && row.result?.asset && (
@@ -617,7 +644,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 ))}
               </div>
             )}
-            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 4 }}>
               <button type="button" onClick={() => setExportOpen(false)} disabled={exportBusy}>关闭</button>
               <button type="button" className="primary" disabled={exportBusy || exportIds.length === 0} onClick={() => void submitExport()}>
                 {exportBusy ? '导出中…' : `导出选中（${exportIds.length}）`}
@@ -629,12 +656,10 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
 
       {dialog && (
         <div className="nle-modal-backdrop" onPointerDown={() => !dialogBusy && setDialog(null)}>
-          <div className="nle-modal card" onPointerDown={(e) => e.stopPropagation()}>
-            <h3 style={{ marginTop: 0 }}>
-              {dialog === 'new' ? '新建时间线' : dialog === 'duplicate' ? '复制时间线' : '重命名时间线'}
-            </h3>
+          <div className="nle-modal" role="dialog" onPointerDown={(e) => e.stopPropagation()}>
+            <h3>{dialog === 'new' ? '新建时间线' : dialog === 'duplicate' ? '复制时间线' : '重命名时间线'}</h3>
             <label className="field">
-              <span className="lab">时间线 id（小写字母/数字/连字符，创建后不可变）</span>
+              <span className="lab">时间线 id（小写字母、数字与连字符，创建后不可变）</span>
               <input
                 value={dialogId}
                 disabled={dialog !== 'new' && dialog !== 'duplicate'}
@@ -643,7 +668,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 autoFocus={dialog !== 'rename'}
               />
             </label>
-            <label className="field" style={{ marginTop: 8 }}>
+            <label className="field">
               <span className="lab">显示名称</span>
               <input
                 value={dialogTitle}
@@ -653,7 +678,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 onKeyDown={(e) => e.key === 'Enter' && void submitDialog()}
               />
             </label>
-            <div className="row" style={{ justifyContent: 'flex-end', marginTop: 12 }}>
+            <div className="row dialog-actions">
               <button type="button" onClick={() => setDialog(null)} disabled={dialogBusy}>取消</button>
               <button type="button" className="primary" disabled={dialogBusy} onClick={() => void submitDialog()}>
                 {dialogBusy ? '处理中…' : '确定'}

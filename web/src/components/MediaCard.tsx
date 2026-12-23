@@ -44,8 +44,8 @@ export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string 
     };
   }, [a]);
 
-  if (err) return <div className="media-stage"><div className="placeholder">error: {err}</div></div>;
-  if (!a) return <div className="media-stage"><div className="placeholder">loading {id || 'asset'}…</div></div>;
+  if (err) return <div className="media-stage"><div className="placeholder">无法载入：{err}</div></div>;
+  if (!a) return <div className="media-stage"><div className="placeholder">正在载入 {id || '作品'}…</div></div>;
   const url = assetURL(a.id);
   switch (a.mediaType) {
     case 'image':
@@ -67,7 +67,7 @@ export function MediaPreview({ asset, id }: { asset?: Asset | null; id?: string 
         </div>
       );
     case 'text':
-      return <pre className="text-preview">{text ?? '(loading text…)'}</pre>;
+      return <pre className="text-preview">{text ?? '（正在载入文本…）'}</pre>;
     default:
       return (
         <div className="media-stage">

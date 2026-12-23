@@ -2,38 +2,88 @@ import { useCallback, useEffect, useState } from 'react';
 import { get, type Asset } from './api';
 import { ToastProvider } from './components/Toast';
 import { AgentPage } from './pages/Agent';
-import { AssetsPage } from './pages/Assets';
-import { OpsPage } from './pages/Ops';
-import { OverviewPage } from './pages/Overview';
-import { PlaygroundPage, type PendingRef } from './pages/Playground';
-import { TasksPage } from './pages/Tasks';
+import { CreatePage, type PendingRef } from './pages/Create';
+import { LibraryPage } from './pages/Library';
+import { SettingsPage } from './pages/Settings';
 import ProjectsPage from './project/ProjectsPage';
-import { ToolsPage } from './pages/Tools';
+import { Icon } from './ui/icons';
 
-type Tab = 'overview' | 'playground' | 'agent' | 'tools' | 'assets' | 'tasks' | 'projects' | 'ops';
-const TABS: { id: Tab; label: string; hint: string }[] = [
-  { id: 'overview', label: 'Overview', hint: '总览' },
-  { id: 'playground', label: 'Playground', hint: '生成台' },
-  { id: 'agent', label: 'Agent', hint: '媒体 Agent' },
-  { id: 'tools', label: 'Tools', hint: '工具' },
-  { id: 'assets', label: 'Assets', hint: '资产库' },
-  { id: 'tasks', label: 'Tasks', hint: '任务' },
-  { id: 'projects', label: 'Projects', hint: '项目与 NLE' },
-  { id: 'ops', label: 'Ops', hint: '运维' },
+type Tab = 'create' | 'agent' | 'library' | 'projects' | 'settings';
+
+const NAV: { id: Tab; label: string; icon: string; hint: string }[] = [
+  { id: 'create', label: '生成', icon: 'spark', hint: '生成图像、视频、音频与文本' },
+  { id: 'agent', label: '对话', icon: 'chat', hint: '和媒体 Agent 一起工作' },
+  { id: 'library', label: '作品', icon: 'grid', hint: '作品库与任务记录' },
+  { id: 'projects', label: '项目', icon: 'film', hint: '项目时间线与剪辑' },
+  { id: 'settings', label: '设置', icon: 'sliders', hint: '供应商、工具与用量' },
 ];
 
-function initialTab(): Tab {
+const ALIAS: Record<string, [Tab, string | undefined]> = {
+  create: ['create', undefined],
+  playground: ['create', undefined],
+  overview: ['create', undefined],
+  agent: ['agent', undefined],
+  library: ['library', undefined],
+  assets: ['library', undefined],
+  tasks: ['library', 'tasks'],
+  projects: ['projects', undefined],
+  timeline: ['projects', undefined],
+  settings: ['settings', undefined],
+  ops: ['settings', undefined],
+  tools: ['settings', 'tools'],
+};
+
+function parseHash(): [Tab, string | undefined] {
   const raw = location.hash.replace(/^#\/?/, '');
-  const h = (raw === 'timeline' ? 'projects' : raw) as Tab;
-  return TABS.some((t) => t.id === h) ? h : 'overview';
+  const [head, tail] = raw.split('/');
+  const hit = ALIAS[(head || '').toLowerCase()];
+  if (!hit) return ['create', undefined];
+  const sub = tail || hit[1];
+  return [hit[0], sub];
+}
+
+type Theme = 'auto' | 'light' | 'dark';
+const THEMES: Theme[] = ['auto', 'light', 'dark'];
+const THEME_ICON: Record<Theme, string> = { auto: 'monitor', light: 'sun', dark: 'moon' };
+const THEME_LABEL: Record<Theme, string> = { auto: '主题：跟随系统', light: '主题：浅色', dark: '主题：深色' };
+
+function readTheme(): Theme {
+  try {
+    const t = localStorage.getItem('vivat.theme') as Theme | null;
+    return t && THEMES.includes(t) ? t : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+function applyTheme(t: Theme) {
+  const el = document.documentElement;
+  if (t === 'auto') el.removeAttribute('data-theme');
+  else el.setAttribute('data-theme', t);
 }
 
 export function App() {
-  const [tab, setTab] = useState<Tab>(initialTab);
+  const [route, setRoute] = useState<[Tab, string | undefined]>(parseHash);
+  const [tab, sub] = route;
   const [nleFullscreen, setNleFullscreen] = useState(false);
   const [assets, setAssets] = useState<Asset[]>([]);
   const [status, setStatus] = useState<any>(null);
   const [pendingRefs, setPendingRefs] = useState<PendingRef[]>([]);
+  const [theme, setTheme] = useState<Theme>(readTheme);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const cycleTheme = () => {
+    const next = THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]!;
+    setTheme(next);
+    try {
+      localStorage.setItem('vivat.theme', next);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const refreshAssets = useCallback(() => {
     get('/api/assets')
@@ -48,11 +98,11 @@ export function App() {
   useEffect(() => {
     get('/api/status')
       .then(setStatus)
-      .catch(() => {});
+      .catch(() => setStatus(null));
   }, [tab]);
 
   useEffect(() => {
-    const onHash = () => setTab(initialTab());
+    const onHash = () => setRoute(parseHash());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -61,19 +111,21 @@ export function App() {
     if (tab !== 'projects') setNleFullscreen(false);
   }, [tab]);
 
-  const go = (t: Tab) => {
+  const go = useCallback((t: Tab, sub?: string) => {
     if (t !== 'projects') setNleFullscreen(false);
-    setTab(t);
-    if (location.hash.replace(/^#\/?/, '') !== t) history.replaceState(null, '', '#' + t);
-  };
+    setRoute([t, sub]);
+    const hash = '#' + t + (sub ? '/' + sub : '');
+    if (location.hash !== hash) history.replaceState(null, '', hash);
+  }, []);
 
   const useRefFromAssets = (accept: string, ref: string) => {
     setPendingRefs((p) => [...p, { accept, ref }]);
-    go('playground');
+    go('create');
   };
 
   const consumePendingRefs = useCallback(() => setPendingRefs([]), []);
   const full = tab === 'projects' && nleFullscreen;
+  const flush = tab === 'agent' || full;
 
   return (
     <ToastProvider>
@@ -84,43 +136,53 @@ export function App() {
               <img className="brand-lockup" src="/brand/logo-lockup.svg" alt="vivat" />
               <img className="brand-mark" src="/brand/logo-mark.svg" alt="vivat" />
             </div>
-            <nav className="side-nav" aria-label="WebUI navigation">
-              {TABS.map((t) => (
+            <nav className="side-nav" aria-label="主导航">
+              {NAV.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   className={tab === t.id ? 'active' : ''}
                   onClick={() => go(t.id)}
                   title={t.hint}
+                  aria-current={tab === t.id ? 'page' : undefined}
                 >
+                  <Icon name={t.icon} />
                   <span className="side-nav-label">{t.label}</span>
-                  <span className="side-nav-hint">{t.hint}</span>
                 </button>
               ))}
             </nav>
-            <div className="sidebar-meta">
-              {status?.surface && <span className="badge brand">surface: {status.surface}</span>}
-              {status?.version && <span>v{status.version}</span>}
+            <div className="sidebar-foot">
+              <span className={`status-dot ${status ? 'ok' : 'err'}`} title={status ? '本地服务已连接' : '本地服务未连接'} />
+              <span className="ver" title={status?.home || ''}>{status?.version ? `vivat ${status.version}` : '离线'}</span>
+              <button type="button" className="icon-btn" onClick={cycleTheme} title={THEME_LABEL[theme]} aria-label={THEME_LABEL[theme]}>
+                <Icon name={THEME_ICON[theme]} size={15} />
+              </button>
             </div>
           </aside>
         )}
         <main className="app-main">
-          <div className="app-main-inner">
-            {tab === 'overview' && <OverviewPage assets={assets} onGoto={go} />}
-            {tab === 'playground' && (
-              <PlaygroundPage
+          <div className={`app-main-inner${flush ? ' flush' : ''}`}>
+            {tab === 'create' && (
+              <CreatePage
                 assets={assets}
                 refreshAssets={refreshAssets}
                 pendingRefs={pendingRefs}
                 consumePendingRefs={consumePendingRefs}
+                onGotoSettings={() => go('settings')}
               />
             )}
             {tab === 'agent' && <AgentPage />}
-            {tab === 'tools' && <ToolsPage assets={assets} refreshAssets={refreshAssets} />}
-            {tab === 'assets' && <AssetsPage assets={assets} refreshAssets={refreshAssets} onUseRef={useRefFromAssets} />}
-            {tab === 'tasks' && <TasksPage />}
+            {tab === 'library' && (
+              <LibraryPage
+                assets={assets}
+                refreshAssets={refreshAssets}
+                onUseRef={useRefFromAssets}
+                view={sub === 'tasks' ? 'tasks' : 'works'}
+                onView={(v) => go('library', v === 'tasks' ? 'tasks' : undefined)}
+              />
+            )}
             {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} />}
-            {tab === 'ops' && <OpsPage />}
+            {tab === 'settings' && <SettingsPage assets={assets} refreshAssets={refreshAssets} section={sub} onSection={(s) => go('settings', s === 'providers' ? undefined : s)} />}
           </div>
         </main>
       </div>

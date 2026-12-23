@@ -879,7 +879,7 @@ export function TimelineView({
   const deleteTrack = (track: GoTrack) => {
     if (!track.id) return;
     const hasContent = (track.clips?.length ?? 0) > 0 || (track.overlays?.length ?? 0) > 0;
-    if (hasContent && !window.confirm(`Delete ${trackDisplayLabel(track, tracks)} (${track.id}) and everything on it?`)) return;
+    if (hasContent && !window.confirm(`删除轨道 ${trackDisplayLabel(track, tracks)}（${track.id}）以及轨道上的全部内容？`)) return;
     void onApply([removeTrackOp(track.id)], 'remove track');
   };
 
@@ -890,7 +890,7 @@ export function TimelineView({
         <span className="muted">/ {fmtClock(total)}</span>
         <span className="nle-tl-divider" />
         <label className="nle-inline">
-          zoom
+          缩放
           <input
             type="range"
             min={24}
@@ -901,14 +901,14 @@ export function TimelineView({
             style={{ width: 110 }}
           />
         </label>
-        <button type="button" className="sm" onClick={fitZoom} title="Fit timeline to width">Fit</button>
+        <button type="button" className="sm ghost" onClick={fitZoom} title="让时间线适应宽度">适应</button>
         <span className="nle-tl-divider" />
         <select value={addKind} onChange={(e) => setAddKind(e.target.value)} style={{ width: 'auto' }}>
-          <option value="video">video track</option>
-          <option value="audio">audio track</option>
-          <option value="caption">caption track</option>
-          <option value="text">text track</option>
-          <option value="graphics">graphics track</option>
+          <option value="video">视频轨</option>
+          <option value="audio">音频轨</option>
+          <option value="caption">字幕轨</option>
+          <option value="text">文字轨</option>
+          <option value="graphics">图形轨</option>
         </select>
         <button
           type="button"
@@ -916,7 +916,7 @@ export function TimelineView({
           disabled={disabled}
           onClick={() => void onApply([addTrackOp(addKind)], 'add track')}
         >
-          + Add track
+          ＋ 轨道
         </button>
         {lockHint ? (
           <span className="nle-lock-hint" role="status">{lockHint}</span>
@@ -933,7 +933,7 @@ export function TimelineView({
           onPointerDown={() => onSelect(null, 'replace')}
         >
           <div className="nle-tl-ruler-row">
-            <div className="nle-tl-corner">Tracks</div>
+            <div className="nle-tl-corner">轨道</div>
             <div
               className="nle-tl-ruler"
               ref={rulerRef}
@@ -1175,19 +1175,19 @@ export function TimelineView({
           >
             {clip && (
               <>
-                <button type="button" disabled={!inside} onClick={split}>Split at playhead</button>
-                <button type="button" disabled={!inside} onClick={trimStart}>Trim start to playhead</button>
-                <button type="button" disabled={!inside} onClick={trimEnd}>Trim end to playhead</button>
-                <button type="button" onClick={duplicate}>Duplicate</button>
+                <button type="button" disabled={!inside} onClick={split}>在播放头处分割</button>
+                <button type="button" disabled={!inside} onClick={trimStart}>入点裁到播放头</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>出点裁到播放头</button>
+                <button type="button" onClick={duplicate}>复制一份</button>
               </>
             )}
             {overlay && (
               <>
-                <button type="button" disabled={!inside} onClick={trimStart}>Trim start to playhead</button>
-                <button type="button" disabled={!inside} onClick={trimEnd}>Trim end to playhead</button>
+                <button type="button" disabled={!inside} onClick={trimStart}>入点裁到播放头</button>
+                <button type="button" disabled={!inside} onClick={trimEnd}>出点裁到播放头</button>
               </>
             )}
-            <button type="button" className="danger" onClick={remove}>Delete</button>
+            <button type="button" className="danger" onClick={remove}>删除</button>
           </div>
         );
       })()}

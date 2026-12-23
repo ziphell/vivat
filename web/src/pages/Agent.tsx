@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, fmtTime, get, type Asset } from '../api';
-import { MediaPreview } from '../components/MediaCard';
-import { JsonView } from '../components/JsonView';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { api, assetURL, get, type Asset } from '../api';
 import { errorText, useToast } from '../components/Toast';
+import { relTime, approxTokens } from '../ui/format';
+import { Icon } from '../ui/icons';
+import { Markdown } from '../ui/markdown';
 
 interface SessionInfo {
   id: string;
@@ -34,6 +35,7 @@ interface AgentEvent {
   type: string;
   step?: number;
   text?: string;
+  reasoning?: string;
   toolCalls?: { id?: string; name: string; arguments?: Record<string, any> }[];
   callId?: string;
   name?: string;
@@ -43,7 +45,6 @@ interface AgentEvent {
   durationMs?: number;
   message?: string;
   status?: string;
-  format?: string;
   session?: string;
   steps?: number;
   toolCallsCount?: number;
@@ -61,7 +62,6 @@ interface RunResponse {
   reportStatus?: string;
   usage?: { inputTokens?: number; outputTokens?: number; estimated?: boolean };
   error?: string;
-  events?: AgentEvent[];
 }
 
 interface PendingApproval {
@@ -79,7 +79,6 @@ interface RunDetail {
   session: string;
   status: string; // running | waiting_approval | done | error | canceled
   events?: AgentEvent[];
-  eventCount?: number;
   pendingApproval?: PendingApproval | null;
   result?: {
     status: string;
@@ -94,11 +93,46 @@ interface RunDetail {
   error?: string;
 }
 
-function entryBadge(e: AgentEntry) {
-  if (e.type === 'interrupted') return <span className="badge warn">interrupted</span>;
-  const cls = e.type === 'tool_result' ? (e.isError ? 'err' : '') : e.role === 'assistant' ? 'brand' : 'ok';
-  const label = e.type === 'tool_result' ? `tool result · ${e.name || ''}` : e.role || e.type;
-  return <span className={'badge ' + cls}>{label}</span>;
+type Block =
+  | { kind: 'user'; entry: AgentEntry }
+  | { kind: 'prose'; entry: AgentEntry }
+  | { kind: 'activity'; key: string; entries: AgentEntry[] }
+  | { kind: 'note'; entry: AgentEntry };
+
+function buildBlocks(entries: AgentEntry[]): Block[] {
+  const blocks: Block[] = [];
+  let act: AgentEntry[] | null = null;
+  const flush = () => {
+    if (act && act.length) blocks.push({ kind: 'activity', key: 'act-' + (act[0]?.id || blocks.length), entries: act });
+    act = null;
+  };
+  for (const e of entries) {
+    if (e.type === 'message' && e.role === 'user') {
+      flush();
+      blocks.push({ kind: 'user', entry: e });
+      continue;
+    }
+    if (e.type === 'message' && e.role === 'assistant') {
+      const hasTools = (e.toolCalls?.length ?? 0) > 0;
+      if (hasTools || !(e.content || '').trim()) {
+        if (hasTools || e.reasoning) (act ??= []).push(e);
+        continue;
+      }
+      flush();
+      blocks.push({ kind: 'prose', entry: e });
+      continue;
+    }
+    if (e.type === 'tool_result') {
+      (act ??= []).push(e);
+      continue;
+    }
+    if (e.type === 'interrupted') {
+      flush();
+      blocks.push({ kind: 'note', entry: e });
+    }
+  }
+  flush();
+  return blocks;
 }
 
 function extractAssets(content?: string): Asset[] {
@@ -113,14 +147,205 @@ function extractAssets(content?: string): Asset[] {
     };
     if (Array.isArray(data.assets)) data.assets.forEach(push);
     if (data.asset) push(data.asset);
-    if (data.job && Array.isArray(data.job.assets)) {
-      /* job.assets are ids only; nothing to preview without metadata */
-    }
+    if (Array.isArray(data.items)) data.items.forEach(push);
     return out;
   } catch {
     return [];
   }
 }
+
+function fmtMs(ms?: number): string {
+  if (ms == null) return '';
+  if (ms < 1000) return `${ms}ms`;
+  return `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)}s`;
+}
+
+interface ActRow {
+  key: string;
+  tool: string;
+  args?: Record<string, any>;
+  flag?: string;
+  done?: boolean;
+  err?: boolean;
+  result?: string;
+  assets?: Asset[];
+  reasoning?: string;
+  narration?: string;
+  thinking?: boolean;
+}
+
+function entryRows(entries: AgentEntry[]): { rows: ActRow[]; notes: string[] } {
+  const rows: ActRow[] = [];
+  const notes: string[] = [];
+  for (const e of entries) {
+    if (e.type === 'message' && e.role === 'assistant') {
+      const calls = e.toolCalls || [];
+      if (calls.length) {
+        calls.forEach((call, i) => {
+          rows.push({
+            key: call.id || `${e.id}-${i}`,
+            tool: call.name,
+            args: call.arguments,
+            reasoning: i === 0 ? e.reasoning : undefined,
+            narration: i === 0 ? e.content || undefined : undefined,
+          });
+        });
+      } else if (e.reasoning) {
+        rows.push({ key: e.id, tool: '思考', reasoning: e.reasoning, thinking: true, done: true });
+      }
+    } else if (e.type === 'tool_result') {
+      const target =
+        [...rows].reverse().find((r) => !r.done && r.tool !== '思考' && ((e.toolCallId && r.key === e.toolCallId) || (!e.toolCallId && r.tool === e.name))) ||
+        [...rows].reverse().find((r) => !r.done && r.tool !== '思考');
+      if (target) {
+        target.done = true;
+        target.result = e.content || '';
+        target.err = !!e.isError;
+        target.flag = fmtMs(e.durationMs);
+        target.assets = extractAssets(e.content);
+      }
+    } else if (e.type === 'interrupted') {
+      notes.push(e.content || '本轮已中断');
+    }
+  }
+  return { rows, notes };
+}
+
+function liveRows(events: AgentEvent[]): { rows: ActRow[]; notes: string[] } {
+  const rows: ActRow[] = [];
+  const notes: string[] = [];
+  let pendingReasoning = '';
+  let pendingText = '';
+  for (const ev of events) {
+    if (ev.type === 'assistant') {
+      if (ev.reasoning) pendingReasoning += (pendingReasoning ? '\n' : '') + ev.reasoning;
+      if (ev.text) pendingText += (pendingText ? '\n' : '') + ev.text;
+    } else if (ev.type === 'tool_call') {
+      rows.push({
+        key: ev.callId || `${ev.name}-${rows.length}`,
+        tool: ev.name || 'tool',
+        args: ev.arguments,
+        reasoning: pendingReasoning || undefined,
+        narration: pendingText || undefined,
+      });
+      pendingReasoning = '';
+      pendingText = '';
+    } else if (ev.type === 'tool_result') {
+      const target =
+        [...rows].reverse().find((r) => !r.done && ev.callId && r.key === ev.callId) ||
+        [...rows].reverse().find((r) => !r.done);
+      if (target) {
+        target.done = true;
+        target.result = ev.content || '';
+        target.err = !!ev.isError;
+        target.flag = fmtMs(ev.durationMs);
+        target.assets = extractAssets(ev.content);
+      }
+    } else if (ev.type === 'error' || ev.type === 'retry') {
+      if (ev.message) notes.push(ev.message);
+    }
+  }
+  if (!rows.length && (pendingReasoning || pendingText)) {
+    return { rows, notes: [...notes, ...(pendingText ? [pendingText] : [])] };
+  }
+  return { rows, notes };
+}
+
+function argsPreview(args?: Record<string, any>): string {
+  if (!args) return '';
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(args)) {
+    let s = typeof v === 'string' ? v : JSON.stringify(v);
+    if (s && s.length > 46) s = s.slice(0, 46) + '…';
+    parts.push(`${k}: ${s}`);
+    if (parts.join(', ').length > 90) break;
+  }
+  return parts.join(', ');
+}
+
+function ActivityBlock({
+  rows,
+  notes,
+  live,
+  open,
+  onToggle,
+}: {
+  rows: ActRow[];
+  notes: string[];
+  live?: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const tools = rows.filter((r) => !r.thinking);
+  const failed = rows.some((r) => r.err) || notes.length > 0;
+  const totalMs = rows.reduce((sum, r) => {
+    const m = /^([\d.]+)(ms|s)$/.exec(r.flag || '');
+    if (!m) return sum;
+    return sum + (m[2] === 'ms' ? Number(m[1]) : Number(m[1]) * 1000);
+  }, 0);
+  const summary = live
+    ? `正在工作${tools.length ? ` · ${tools.length} 个工具` : ''}`
+    : `${rows.length ? (tools.length ? `活动 · ${tools.length} 个工具` : '活动') : '活动'}${totalMs >= 1000 ? ` · ${(totalMs / 1000).toFixed(totalMs < 10000 ? 1 : 0)}s` : ''}${failed ? ' · 有错误' : ''}`;
+  return (
+    <details
+      className="activity"
+      open={open}
+      onToggle={(e) => {
+        const next = (e.currentTarget as HTMLDetailsElement).open;
+        if (next !== open) onToggle();
+      }}
+    >
+      <summary>
+        <span className={`act-summary-dot${live ? ' running' : failed ? ' err' : ''}`} />
+        <span>{summary}</span>
+      </summary>
+      <div className="activity-body">
+        {rows.map((r) => (
+          <div className="act-step" key={r.key}>
+            <div className="act-line">
+              <span className="act-tool">{r.tool}</span>
+              <span className="act-args">{argsPreview(r.args)}</span>
+              {r.err ? (
+                <span className="act-flag err">失败</span>
+              ) : !r.done && !live && !r.thinking ? (
+                <span className="act-flag">未完成</span>
+              ) : r.flag ? (
+                <span className="act-flag">{r.flag}</span>
+              ) : null}
+            </div>
+            {r.narration && <div className="act-reason" style={{ fontStyle: 'normal' }}>{r.narration}</div>}
+            {r.reasoning && <div className="act-reason">{r.reasoning}</div>}
+            {r.result && (
+              <pre className="act-out">{r.result.length > 600 ? r.result.slice(0, 600) + '\n…' : r.result}</pre>
+            )}
+            {r.assets && r.assets.length > 0 && (
+              <div className="act-assets">
+                {r.assets.map((a) => (
+                  <a key={a.id} href={assetURL(a.id)} target="_blank" rel="noreferrer" title={a.id}>
+                    {a.mediaType === 'image' ? (
+                      <img src={assetURL(a.id)} alt={a.id} />
+                    ) : (
+                      <span className="act-asset-tag">{a.mediaType || a.mime || 'file'}</span>
+                    )}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {notes.map((n, i) => (
+          <div className="act-note" key={i}>{n}</div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+const SUGGESTIONS = [
+  '生成一张 1024x1024 的极简海报：雾中的山',
+  '看看我现在配置了哪些模型和供应商',
+  '把作品库里最新的一张图做成 9:16 竖版视频',
+];
 
 export function AgentPage() {
   const push = useToast();
@@ -131,6 +356,7 @@ export function AgentPage() {
   const [yes, setYes] = useState(false);
   const [maxSteps, setMaxSteps] = useState('30');
   const [maxCost, setMaxCost] = useState('');
+  const [optsOpen, setOptsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [final, setFinal] = useState<RunResponse | null>(null);
@@ -140,12 +366,25 @@ export function AgentPage() {
   const [pendingApproval, setPendingApproval] = useState<PendingApproval | null>(null);
   const [approvalReason, setApprovalReason] = useState('');
   const [deciding, setDeciding] = useState(false);
+  const [openActs, setOpenActs] = useState<Set<string>>(new Set());
+
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = taRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(200, Math.max(44, el.scrollHeight)) + 'px';
+  }, [prompt]);
 
   const loadSessions = useCallback(() => {
     get('/api/agent/sessions')
       .then((r) => setSessions(r.sessions || []))
-      .catch((e) => push(errorText(e), 'err'));
-  }, [push]);
+      .catch(() => {});
+  }, []);
 
   const loadDetail = useCallback((id: string) => {
     if (!id) {
@@ -162,39 +401,31 @@ export function AgentPage() {
   }, [loadSessions]);
 
   useEffect(() => {
-    if (sessionId) loadDetail(sessionId);
-    else setEntries([]);
+    loadDetail(sessionId);
   }, [sessionId, loadDetail]);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ block: 'end' });
+  }, [entries, events, final]);
 
   const selectSession = (id: string) => {
     setSessionId(id);
     setEvents([]);
     setFinal(null);
     setErr('');
+    setPendingApproval(null);
   };
 
-  const removeSession = async (s: SessionInfo) => {
-    if (!confirm('Delete session ' + s.id + '? This cannot be undone.')) return;
+  const newChat = () => selectSession('');
+
+  const removeSession = async (s: SessionInfo, ev: MouseEvent) => {
+    ev.stopPropagation();
+    if (!confirm('删除这段对话？此操作不可撤销。')) return;
     try {
       await api('/api/agent/sessions/' + encodeURIComponent(s.id), { method: 'DELETE' });
-      push('deleted ' + s.id, 'ok');
-      if (sessionId === s.id) selectSession('');
+      push('已删除对话', 'ok');
+      if (sessionId === s.id) newChat();
       loadSessions();
-    } catch (e) {
-      push(errorText(e), 'err');
-    }
-  };
-
-  const cloneSession = async (id: string) => {
-    try {
-      const r = await api('/api/agent/sessions/' + encodeURIComponent(id) + '/clone', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: '{}',
-      });
-      push('cloned to ' + r.id, 'ok');
-      loadSessions();
-      selectSession(r.id);
     } catch (e) {
       push(errorText(e), 'err');
     }
@@ -207,7 +438,7 @@ export function AgentPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ entry: entryId }),
       });
-      push('forked to ' + r.id, 'ok');
+      push('已从此处开启新分支', 'ok');
       loadSessions();
       selectSession(r.id);
     } catch (e) {
@@ -217,16 +448,14 @@ export function AgentPage() {
 
   const run = async () => {
     const text = prompt.trim();
-    if (!text) {
-      push('enter a prompt first', 'err');
-      return;
-    }
+    if (!text || busy) return;
     setBusy(true);
     setErr('');
     setEvents([]);
     setFinal(null);
     setPendingApproval(null);
     setApprovalReason('');
+    setPrompt('');
     try {
       const body: Record<string, any> = { prompt: text, yes, background: true };
       if (sessionId) body.session = sessionId;
@@ -239,17 +468,17 @@ export function AgentPage() {
       });
       setRunId(r.run);
       setRunStatus('running');
-      if (r.session && r.session !== sessionId) setSessionId(r.session);
-      setPrompt('');
-      loadSessions();
+      if (r.session && r.session !== sessionIdRef.current) {
+        setSessionId(r.session);
+        loadSessions();
+      }
     } catch (e) {
       setErr(errorText(e));
-      push(errorText(e), 'err');
       setBusy(false);
     }
   };
 
-  // Poll the background run until it finishes, showing events and approvals.
+  // Poll the background run until it finishes, showing live activity and approvals.
   useEffect(() => {
     if (!runId) return;
     let stopped = false;
@@ -266,12 +495,13 @@ export function AgentPage() {
           setRunId('');
           setRunStatus('');
           setPendingApproval(null);
+          setEvents([]);
           if (d.result) {
             setFinal({
               ok: true,
               session: d.session,
               status: d.result.status,
-              text: d.result.text,
+              text: '',
               steps: d.result.steps,
               toolCalls: d.result.toolCalls,
               reportStatus: d.result.reportStatus,
@@ -282,19 +512,16 @@ export function AgentPage() {
             setErr(d.error);
             push(d.error, 'err');
           } else if (d.status === 'canceled') {
-            push('run canceled', 'err');
-          } else if (d.result && d.result.status === 'ok') {
-            push('run finished', 'ok');
+            push('已停止', '');
           }
           loadSessions();
-          loadDetail(d.session);
+          if (d.session === sessionIdRef.current) loadDetail(d.session);
           return;
         }
         timer = window.setTimeout(tick, 600);
       } catch (e) {
         if (!stopped) {
           setErr(errorText(e));
-          push(errorText(e), 'err');
           setBusy(false);
           setRunId('');
           setRunStatus('');
@@ -335,280 +562,271 @@ export function AgentPage() {
         headers: { 'content-type': 'application/json' },
         body: '{}',
       });
-      push('cancel requested', 'ok');
+      push('正在停止…', '');
     } catch (e) {
       push(errorText(e), 'err');
     }
   };
 
-  return (
-    <div>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
-        <h2 style={{ margin: 0 }}>Agent</h2>
-        <div className="row">
-          <button onClick={loadSessions}>Refresh sessions</button>
-          <button className="primary" onClick={() => selectSession('')}>New session</button>
+  const blocks = useMemo(() => buildBlocks(entries), [entries]);
+  const live = useMemo(() => liveRows(events), [events]);
+  const current = sessions.find((s) => s.id === sessionId);
+  const hasLive = !!runId && (live.rows.length > 0 || events.length > 0);
+  const hasContent = blocks.length > 0 || hasLive;
+
+  const toggleAct = (key: string) => {
+    setOpenActs((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const onComposerKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      void run();
+    }
+  };
+
+  const usageLine = final
+    ? [
+        `${final.steps} 步`,
+        final.toolCalls ? `${final.toolCalls} 个工具` : '',
+        final.usage ? `${approxTokens(final.usage.inputTokens)} 输入 · ${approxTokens(final.usage.outputTokens)} 输出` : '',
+        final.reportStatus && final.reportStatus !== 'ok' ? `report: ${final.reportStatus}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+
+  let thread: ReactNode = null;
+  if (!hasContent) {
+    thread = (
+      <div className="agent-empty">
+        <h2>有什么想做的？</h2>
+        <p>把目标告诉 vivat，它会自己挑选工具、生成作品、必要时先征求你的同意。</p>
+        <div className="sample-prompts">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} type="button" onClick={() => setPrompt(s)}>
+              {s}
+            </button>
+          ))}
         </div>
       </div>
-      <div className="split">
-        {/* sessions sidebar */}
-        <div className="list">
-          {sessionId === '' && (
-            <div className="list-item active">
-              <span className="name">New session</span>
-              <span className="meta">created when you send the first prompt</span>
+    );
+  } else {
+    thread = (
+      <div className="agent-thread">
+        {blocks.map((b) => {
+          if (b.kind === 'user') {
+            return (
+              <div className="chat-user-wrap" key={b.entry.id}>
+                <div className="chat-user">{b.entry.content}</div>
+                <div className="chat-meta">
+                  <span>{relTime(b.entry.at)}</span>
+                </div>
+              </div>
+            );
+          }
+          if (b.kind === 'prose') {
+            return (
+              <div className="chat-assistant" key={b.entry.id}>
+                <Markdown text={b.entry.content || ''} />
+                <div className="chat-meta">
+                  <span>{relTime(b.entry.at)}</span>
+                  {sessionId && (
+                    <button type="button" className="link" onClick={() => void forkFromEntry(sessionId, b.entry.id)} title="从这条回复开始一段新对话">
+                      分支
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }
+          if (b.kind === 'activity') {
+            const built = entryRows(b.entries);
+            return (
+              <ActivityBlock
+                key={b.key}
+                rows={built.rows}
+                notes={built.notes}
+                open={openActs.has(b.key)}
+                onToggle={() => toggleAct(b.key)}
+              />
+            );
+          }
+          return (
+            <div className="chat-assistant" key={b.entry.id}>
+              <div className="muted">{b.entry.content || '本轮已中断'}</div>
+            </div>
+          );
+        })}
+
+        {hasLive && <ActivityBlock rows={live.rows} notes={live.notes} live open={openActs.has('live')} onToggle={() => toggleAct('live')} />}
+
+        {final && (
+          <div className="muted" style={{ fontSize: 11.5 }}>
+            {final.status === 'ok' ? '完成' : final.status}
+            {usageLine ? ` · ${usageLine}` : ''}
+            {final.status === 'ok' && final.toolCalls > 0 ? '' : ''}
+          </div>
+        )}
+        <div ref={threadEndRef} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="agent-page">
+      <aside className="agent-sessions">
+        <div className="agent-sessions-head">
+          <span className="agent-sessions-title">对话</span>
+          <button type="button" className="icon-btn sm" onClick={newChat} title="新对话" aria-label="新对话">
+            <Icon name="plus" size={15} />
+          </button>
+        </div>
+        <div className="agent-session-list">
+          {!sessionId && (
+            <div className="session-item active">
+              <span className="s-title">新对话</span>
+              <span className="s-meta">发送第一条消息后保存</span>
             </div>
           )}
           {sessions.map((s) => (
             <div
               key={s.id}
-              className={'list-item' + (sessionId === s.id ? ' active' : '')}
-              style={{ cursor: 'pointer' }}
+              className={'session-item' + (sessionId === s.id ? ' active' : '')}
               onClick={() => selectSession(s.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => e.key === 'Enter' && selectSession(s.id)}
+              title={s.title || s.id}
             >
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <span className="name">{s.title || s.id}</span>
-                <span className="row gap-sm" onClick={(ev) => ev.stopPropagation()}>
-                  <button className="sm ghost" title="clone session" onClick={() => cloneSession(s.id)}>⧉</button>
-                  <button className="sm ghost" title="delete session" onClick={() => removeSession(s)}>✕</button>
-                </span>
-              </div>
-              <span className="meta">
-                {s.id} · {fmtTime(s.updatedAt)} · {s.entries} entries{s.model ? ' · ' + s.model : ''}
+              <span className="s-title">{s.title || '未命名对话'}</span>
+              <span className="s-meta">
+                {relTime(s.updatedAt)}
+                {s.model ? ` · ${s.model}` : ''}
               </span>
+              <button type="button" className="s-del" onClick={(ev) => void removeSession(s, ev)} title="删除对话" aria-label="删除对话">
+                <Icon name="close" size={12} />
+              </button>
             </div>
           ))}
-          {sessions.length === 0 && <div className="muted">No sessions yet.</div>}
         </div>
+        <div className="agent-sessions-foot">与 <code>vivat agent</code> 共用会话</div>
+      </aside>
 
-        <div style={{ display: 'grid', gap: 12 }}>
-          {/* composer */}
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>{sessionId ? 'Continue ' + sessionId : 'New session'}</h3>
-            <label className="field">
-              <span className="lab">Prompt</span>
-              <textarea
-                rows={3}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder='e.g. "生成一段 8 秒竖版海边落日视频，配一行中文字幕，导出成片"'
-              />
-            </label>
-            <div className="row top-align" style={{ marginTop: 8 }}>
-              <label className="row gap-sm" style={{ marginTop: 18 }} title="Allow paid generation and write tool calls without confirmation">
-                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> auto-approve paid/write tools
-              </label>
-              <label className="field" style={{ maxWidth: 110 }}>
-                <span className="lab">max_steps</span>
-                <input type="number" value={maxSteps} onChange={(e) => setMaxSteps(e.target.value)} />
-              </label>
-              <label className="field" style={{ maxWidth: 130 }}>
-                <span className="lab">max_cost (元)</span>
-                <input type="number" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="no cap" />
-              </label>
-              <button className="primary" style={{ marginTop: 18 }} disabled={busy} onClick={run}>
-                {runStatus === 'waiting_approval' ? 'waiting approval…' : busy ? 'running…' : 'Run'}
-              </button>
-              {busy && (
-                <button className="sm danger" style={{ marginTop: 24 }} onClick={cancelRun}>cancel</button>
-              )}
+      <section className="agent-main">
+        <header className="agent-head">
+          <div style={{ minWidth: 0 }}>
+            <div className="ah-title">{current?.title || (sessionId ? '对话' : '新对话')}</div>
+            <div className="ah-meta">
+              {current?.model || 'vivat agent'}
+              {sessionId && current?.updatedAt ? ` · ${relTime(current.updatedAt)}` : ''}
             </div>
-            <p className="muted" style={{ marginTop: 6 }}>
-              Same loop as <code>vivat agent</code>. Without auto-approve, paid/write tool calls pause the run for your approval below
-              (approve once / always for this run / reject — a rejection is returned to the model).
-            </p>
           </div>
+          {sessionId && (
+            <button type="button" className="sm ghost" onClick={newChat} title="开始新对话">
+              <Icon name="plus" size={14} /> 新对话
+            </button>
+          )}
+        </header>
 
+        <div className="agent-scroll">{thread}</div>
+
+        <div className="agent-composer-wrap">
           {pendingApproval && (
-            <div className="card" style={{ borderColor: 'var(--warn)', background: '#fdf6e7' }}>
-              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                <h3 style={{ margin: 0 }}>
-                  Approval needed{' '}
-                  <span className="badge warn">{pendingApproval.kind === 'spend' ? 'paid tool' : 'write tool'}</span>
-                </h3>
+            <div className="approval" style={{ marginBottom: 12 }}>
+              <span className="approval-kicker">需要你的许可</span>
+              <div className="approval-title">
                 <span className="mono">
                   {pendingApproval.tool}
-                  {pendingApproval.action ? ' · ' + pendingApproval.action : ''}
+                  {pendingApproval.action ? ` · ${pendingApproval.action}` : ''}
                 </span>
+                <span className="badge warn">{pendingApproval.kind === 'spend' ? '付费操作' : '写入操作'}</span>
               </div>
-              {pendingApproval.summary && <p style={{ margin: '6px 0' }}>{pendingApproval.summary}</p>}
-              <details open>
-                <summary>arguments</summary>
-                <pre className="json">{JSON.stringify(pendingApproval.args || {}, null, 2)}</pre>
-              </details>
-              <label className="field" style={{ marginTop: 8 }}>
-                <span className="lab">reason (optional, recorded in the trace)</span>
-                <input
-                  value={approvalReason}
-                  onChange={(e) => setApprovalReason(e.target.value)}
-                  placeholder="e.g. yes, this is the shot I want"
-                />
-              </label>
-              <div className="row" style={{ marginTop: 8 }}>
-                <button className="primary" disabled={deciding} onClick={() => decide('approve')}>
-                  Approve once
-                </button>
-                <button disabled={deciding} onClick={() => decide('always')}>
-                  Always allow (this run)
-                </button>
-                <button className="danger" disabled={deciding} onClick={() => decide('reject')}>
-                  Reject
-                </button>
-              </div>
-              <p className="muted" style={{ marginTop: 6 }}>
-                Approving runs the tool call and continues the run; rejecting returns “approval denied” to the model so it can adapt.
-                “Always” auto-approves the remaining paid/write calls in this run.
-              </p>
-            </div>
-          )}
-
-          {err && <div className="card" style={{ color: 'var(--err)' }}>{err}</div>}
-
-          {/* this run's events */}
-          {(events.length > 0 || final) && (
-            <div className="card">
-              <h3 style={{ marginTop: 0 }}>
-                Run{' '}
-                {final ? (
-                  <span className={'badge ' + (final.status === 'ok' ? 'ok' : 'warn')}>{final.status}</span>
-                ) : runStatus ? (
-                  <span className={'badge ' + (runStatus === 'waiting_approval' ? 'warn' : '')}>{runStatus.replace('_', ' ')}</span>
-                ) : null}
-              </h3>
-              {final?.text && <pre className="text">{final.text}</pre>}
-              {final && (
-                <div className="muted" style={{ marginTop: 4 }}>
-                  {final.steps} steps · {final.toolCalls} tool calls
-                  {final.usage ? ` · tokens ${final.usage.inputTokens ?? 0} in / ${final.usage.outputTokens ?? 0} out${final.usage.estimated ? ' (estimated)' : ''}` : ''}
-                  {final.reportStatus && final.reportStatus !== 'ok' ? ` · report: ${final.reportStatus}` : ''}
-                  {final.session ? ' · session ' + final.session : ''}
-                </div>
-              )}
-              <div style={{ display: 'grid', gap: 6, marginTop: 10 }}>
-                {events.map((ev, i) => {
-                  if (ev.type === 'tool_call') {
-                    return (
-                      <div key={i} className="mono" style={{ fontSize: 12 }}>
-                        → <b>{ev.name}</b> {ev.arguments ? JSON.stringify(ev.arguments) : ''}
-                      </div>
-                    );
-                  }
-                  if (ev.type === 'tool_result') {
-                    return (
-                      <details key={i}>
-                        <summary>
-                          ← <b>{ev.name}</b> {ev.isError ? 'error' : 'ok'} {ev.durationMs != null ? ev.durationMs + 'ms' : ''}{' '}
-                          {(ev.content || '').slice(0, 80)}
-                        </summary>
-                        <pre className="json">{ev.content || ''}</pre>
-                        {extractAssets(ev.content).length > 0 && (
-                          <div className="grid" style={{ marginTop: 6 }}>
-                            {extractAssets(ev.content).map((a) => (
-                              <MediaPreview key={a.id} asset={a} />
-                            ))}
-                          </div>
-                        )}
-                      </details>
-                    );
-                  }
-                  if (ev.type === 'usage' && (ev as any).usage) {
-                    const u = (ev as any).usage;
-                    return (
-                      <div key={i} className="muted mono" style={{ fontSize: 11 }}>
-                        usage step {ev.step}: {JSON.stringify(u)} {ev.usageSource ? '(' + ev.usageSource + ')' : ''}
-                      </div>
-                    );
-                  }
-                  if (ev.type === 'approval_resolved') {
-                    return (
-                      <div key={i} className="mono" style={{ fontSize: 12 }}>
-                        ✔ <b>{ev.name}</b> {ev.message}
-                      </div>
-                    );
-                  }
-                  if (ev.type === 'approval_request') {
-                    return (
-                      <div key={i} className="badge warn">
-                        approval requested: {ev.message || ev.name}
-                      </div>
-                    );
-                  }
-                  if (ev.type === 'error') {
-                    return (
-                      <div key={i} style={{ color: 'var(--err)' }}>
-                        error: {ev.message}
-                      </div>
-                    );
-                  }
-                  return null;
-                })}
-              </div>
+              {pendingApproval.summary && <div className="approval-summary">{pendingApproval.summary}</div>}
               <details>
-                <summary>raw events</summary>
-                <JsonView value={events} />
+                <summary>查看参数</summary>
+                <pre className="json" style={{ marginTop: 6 }}>{JSON.stringify(pendingApproval.args || {}, null, 2)}</pre>
               </details>
+              <div className="approval-actions">
+                <button type="button" className="primary sm" disabled={deciding} onClick={() => void decide('approve')}>
+                  允许一次
+                </button>
+                <button type="button" className="sm" disabled={deciding} onClick={() => void decide('always')}>
+                  本次运行始终允许
+                </button>
+                <button type="button" className="sm ghost danger" disabled={deciding} onClick={() => void decide('reject')}>
+                  拒绝
+                </button>
+                <span className="spacer" />
+                <input value={approvalReason} onChange={(e) => setApprovalReason(e.target.value)} placeholder="备注（可选）" aria-label="备注" />
+              </div>
             </div>
           )}
 
-          {/* session transcript */}
-          <div className="card">
-            <h3 style={{ marginTop: 0 }}>
-              Transcript {sessionId && <span className="mono" style={{ fontWeight: 400 }}>{sessionId}</span>}
-            </h3>
-            {entries.length === 0 ? (
-              <div className="muted">No entries yet{sessionId ? '' : ' — new session starts on your first prompt.'}</div>
-            ) : (
-              <div style={{ display: 'grid', gap: 8 }}>
-                {entries.map((e) => (
-                  <div key={e.id} className="card" style={{ background: 'var(--surface)' }}>
-                    <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <span className="row gap-sm">
-                        {entryBadge(e)} <span className="mono muted">{e.id}</span>
-                      </span>
-                      <span className="row gap-sm">
-                        <span className="muted">{fmtTime(e.at)}</span>
-                        {sessionId && e.type !== 'interrupted' && (
-                          <button
-                            className="sm ghost"
-                            title="fork a new session from this entry"
-                            onClick={() => forkFromEntry(sessionId, e.id)}
-                          >
-                            fork
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                    {e.toolCalls && e.toolCalls.length > 0 && (
-                      <div className="chips" style={{ marginTop: 6 }}>
-                        {e.toolCalls.map((c) => (
-                          <span key={c.id} className="badge">
-                            {c.name} {JSON.stringify(c.arguments || {})}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                    {e.content && (
-                      <pre className="text" style={{ marginTop: 6, background: 'var(--paper)' }}>
-                        {e.content}
-                      </pre>
-                    )}
-                    {e.type === 'tool_result' && e.isError && (
-                      <span className="badge err" style={{ marginTop: 4 }}>error · {e.durationMs}ms</span>
-                    )}
-                    {e.type === 'tool_result' && extractAssets(e.content).length > 0 && (
-                      <div className="grid" style={{ marginTop: 6 }}>
-                        {extractAssets(e.content).map((a) => (
-                          <MediaPreview key={a.id} asset={a} />
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+          {err && <div className="agent-error" style={{ padding: '0 0 8px' }}>{err}</div>}
+
+          {(busy || runStatus) && !pendingApproval && (
+            <div className="agent-status">
+              <span className={`status-dot ${runStatus === 'waiting_approval' ? 'warn' : 'running'}`} />
+              <span>{runStatus === 'waiting_approval' ? '等待你的许可…' : '正在工作…'}</span>
+              {busy && (
+                <button type="button" className="link" style={{ marginLeft: 'auto' }} onClick={() => void cancelRun()}>
+                  停止
+                </button>
+              )}
+            </div>
+          )}
+
+          {optsOpen && (
+            <div className="agent-opts" style={{ maxWidth: 760, margin: '0 auto 8px' }}>
+              <label title="自动批准付费与写入类工具调用">
+                <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> 自动批准
+              </label>
+              <label>
+                步数上限
+                <input type="number" value={maxSteps} onChange={(e) => setMaxSteps(e.target.value)} />
+              </label>
+              <label>
+                预算（元）
+                <input type="text" value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder="不限" />
+              </label>
+            </div>
+          )}
+
+          <div className="agent-composer">
+            <textarea
+              ref={taRef}
+              rows={1}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={onComposerKey}
+              placeholder="告诉 vivat 你想做什么…"
+              aria-label="消息"
+            />
+            <div className="agent-composer-foot">
+              <button type="button" className="sm ghost" onClick={() => setOptsOpen((v) => !v)} aria-expanded={optsOpen}>
+                选项{yes ? ' · 自动批准' : ''}
+              </button>
+              <span className="hint">⌘/Ctrl + Enter 发送</span>
+              <span className="spacer" />
+              {busy ? (
+                <button type="button" className="sm danger" onClick={() => void cancelRun()}>
+                  <Icon name="stop" size={12} /> 停止
+                </button>
+              ) : (
+                <button type="button" className="send-btn" disabled={!prompt.trim()} onClick={() => void run()} title="发送（⌘/Ctrl + Enter）" aria-label="发送">
+                  <Icon name="send" size={15} />
+                </button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 }

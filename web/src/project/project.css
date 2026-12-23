@@ -1,85 +1,17 @@
-.projects-page { display: flex; flex-direction: column; gap: 12px; }
-.projects-topbar { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: grid; gap: 8px; }
-.projects-path-row { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; }
-.projects-path-row .field { min-width: 180px; }
-.projects-path-actions { display: flex; gap: 6px; align-items: center; padding-bottom: 2px; }
-.project-shell { display: flex; flex-direction: column; gap: 10px; }
-.project-header { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
-.project-title-row { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
-.project-title { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
-.project-title strong { font-size: 16px; }
-.project-root { font-size: 10px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; max-width: 520px; white-space: nowrap; }
-.project-actions { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
-.project-tabs { display: flex; gap: 5px; flex-wrap: wrap; align-items: stretch; }
-.project-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; min-width: 96px; }
-.project-tab:hover { border-color: var(--muted); }
-.project-tab.active { background: #fdf0f4; border-color: var(--brand); box-shadow: inset 0 -2px 0 var(--brand); }
-.project-tab-title { font-size: 12px; font-weight: 600; }
-.project-tab-meta { font-size: 10px; color: var(--muted); font-family: var(--mono); }
-.project-workspace { display: grid; grid-template-columns: 230px minmax(0, 1fr) 350px; gap: 10px; align-items: start; }
-@media (max-width: 1500px) {
-  .project-workspace { grid-template-columns: 220px minmax(0, 1fr); }
-  .project-agent-col { grid-column: 1 / -1; position: static; }
-}
-@media (max-width: 1180px) { .project-workspace { grid-template-columns: 1fr; } }
-.project-bin-col { min-width: 0; position: sticky; top: 64px; }
-.project-editor-col { min-width: 0; }
-.project-agent-col { min-width: 0; position: sticky; top: 64px; }
-.project-bin { background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 8px; display: flex; flex-direction: column; gap: 8px; max-height: 760px; overflow: auto; }
-.project-bin-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-.project-bin-section { border-top: 1px solid var(--line-soft); padding-top: 6px; display: grid; gap: 4px; }
-.project-bin-section:first-of-type { border-top: 0; padding-top: 0; }
-.project-bin-title { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
-.project-bin-row { display: flex; align-items: center; gap: 5px; justify-content: space-between; font-size: 11px; }
-.project-bin-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.project-bin-row button { flex: none; padding: 2px 6px; font-size: 10px; }
-.project-bin-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-.project-bin-collapsed { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 6px; }
-.nle-editor-identity { display: flex; align-items: center; gap: 6px; min-width: 0; flex-wrap: wrap; }
-.nle-editor-timeline { font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nle-editor-id { font-size: 10px; color: var(--muted); }
-.nle-modal-backdrop { position: fixed; inset: 0; z-index: 120; background: rgba(15, 15, 20, 0.35); display: flex; align-items: center; justify-content: center; padding: 20px; }
-.nle-modal { width: min(440px, 100%); padding: 16px; box-shadow: 0 18px 50px rgba(0,0,0,0.22); }
-.projects-standalone { display: flex; flex-direction: column; gap: 10px; }
+/* Project index + NLE shell styles live with the design tokens in ../app.css. */
 
-.project-export-modal { width: min(640px, 100%); max-height: 82vh; overflow: auto; }
-.project-export-list { display: grid; gap: 4px; max-height: 240px; overflow: auto; border: 1px solid var(--line-soft); border-radius: 8px; padding: 6px; }
-.project-export-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
-.project-export-row:hover { background: var(--surface); }
-.project-export-name { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; }
-.project-export-name code { font-size: 10px; color: var(--muted); }
-.project-export-results { display: grid; gap: 8px; margin-top: 10px; }
-.project-export-result { border: 1px solid var(--line); border-radius: 8px; padding: 8px; display: grid; gap: 6px; }
-.project-export-result.ok { border-color: #b7dfc8; }
-.project-export-result.err { border-color: #f1bdbb; }
-.project-export-result .media-stage { max-height: 220px; }
+.projects-page { min-height: 100%; }
 
-.projects-store-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.projects-store-list { display: flex; gap: 5px; flex-wrap: wrap; flex: 1; min-width: 0; }
-.project-pick { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
-.project-pick:hover { border-color: var(--muted); }
-.project-pick.active { background: #fdf0f4; border-color: var(--brand); box-shadow: inset 0 -2px 0 var(--brand); }
-.project-pick .muted { font-size: 10px; }
-.projects-open-folder summary { cursor: pointer; font-size: 12px; }
-
-/* Full-screen secondary page for the NLE (no global sidebar / page padding). */
-.projects-page.nle-mode { min-height: 100vh; gap: 0; }
-.projects-page.nle-mode .project-shell { gap: 0; }
-.projects-page.nle-mode .project-header {
-  border-radius: 0; border-left: 0; border-right: 0; border-top: 0;
-  padding: 8px 16px; position: sticky; top: 0; z-index: 30;
-  box-shadow: 0 1px 0 var(--line-soft);
+/* The NLE workspace owns its scroll; cards inside it are flat panels. */
+.projects-page.nle-mode .card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: none;
 }
-.projects-page.nle-mode .project-workspace { padding: 10px 14px 24px; grid-template-columns: 220px minmax(0, 1fr) 340px; }
-.projects-page.nle-mode .project-bin-col, .projects-page.nle-mode .project-agent-col { top: 88px; }
-.projects-page.nle-mode .project-title strong { font-size: 17px; }
-.project-back-btn { margin-right: 2px; }
-@media (max-width: 1500px) {
-  .projects-page.nle-mode .project-workspace { grid-template-columns: 210px minmax(0, 1fr); }
-  .projects-page.nle-mode .project-agent-col { grid-column: 1 / -1; position: static; }
+.projects-page.nle-mode .nle-topbar {
+  padding: 0 2px;
 }
-@media (max-width: 1180px) {
-  .projects-page.nle-mode .project-workspace { grid-template-columns: 1fr; }
+.projects-page.nle-mode .nle-advanced {
+  margin-top: 2px;
 }
-
-.nle-header-logo { width: 26px; height: 26px; border-radius: 6px; display: block; flex: none; }

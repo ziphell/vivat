@@ -52,15 +52,15 @@ export function RefList({
       <div className="ref-list">
         {values.map((v, i) => (
           <div className="ref-row" key={i}>
-            <input value={v} onChange={(e) => setAt(i, e.target.value)} placeholder="asset:<id> | path | URL" />
-            <button type="button" className="sm ghost" onClick={() => setAt(i, '')} title="remove">
+            <input value={v} onChange={(e) => setAt(i, e.target.value)} placeholder="asset:<id>、本地路径或 URL" />
+            <button type="button" className="sm ghost" onClick={() => setAt(i, '')} title="移除">
               ✕
             </button>
           </div>
         ))}
         <div className="ref-row">
           <select value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">{opts.length ? `pick ${accept === 'any' ? '' : accept} asset… (${opts.length})` : 'no matching assets yet'}</option>
+            <option value="">{opts.length ? `从作品库选择（${opts.length}）` : '作品库里还没有可用的素材'}</option>
             {opts.map((a) => (
               <option key={a.id} value={a.id}>
                 {a.id} · {a.mediaType} · {a.mime || ''}
@@ -76,14 +76,14 @@ export function RefList({
               setPick('');
             }}
           >
-            + asset
+            ＋ 加入
           </button>
         </div>
         <div className="ref-row">
           <input
             value={manual}
             onChange={(e) => setManual(e.target.value)}
-            placeholder="or type a path / URL / asset:<id>"
+            placeholder="或输入路径 / URL / asset:<id>"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -101,7 +101,7 @@ export function RefList({
               setManual('');
             }}
           >
-            + add
+            ＋ 加入
           </button>
         </div>
       </div>

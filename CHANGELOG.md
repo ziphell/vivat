@@ -1,5 +1,13 @@
 ## Unreleased
 
+- **motion 新增 6 个高频场景模板（内置 31→37）**：
+  - `builtin/cta-endcard` 片尾关注引导卡：头像/名称/@handle/主文案/关注按钮（点击后变“已关注”+波纹）/互动数据（点赞/评论/分享图标 + 数值），可选暗色底板。
+  - `builtin/comment-card` 评论 / 作者回复卡片：头像、昵称、时间、评论正文（自动换行 + 超出省略号）、点赞心形弹跳、嵌套作者回复；`style=dark|light`。
+  - `builtin/chapter-card` 章节标题 / 前情提要卡：可选背景图（压暗 + 慢推）、章节标签、大标题、副标题、要点列表；`align=left|center`、`dim`。
+  - `builtin/spec-table` 参数对照表：表头 `columns` + `rows`（每行 `项目|值1|值2...`，最多 8 行 4 列），`highlightColumn` 高亮列、斑马纹、逐行入场。
+  - `builtin/kpi-dashboard` 数据看板 / 年度总结：多指标卡片（`标签|数值|单位|变化`，最多 12 个，数字滚动、趋势涨跌箭头、进度线），`columns` 1-4、可选背景图/深色网格背景。
+  - `builtin/compare-vs` 双方案 VS 对比：左右图片卡（或首字占位）、名称、VS 徽章、对比项表格、胜出方高亮/推荐徽章（`winner=none|left|right`）。
+  - 同步：`internal/timeline/data/motion-builtin.json` 37 项；`vivat motion guide`/skill/MCP 描述与示例补全；Craft runtime 与 WebUI dist 重建；Craft `builtin-motion.test.ts` 37 项。验证：6 个模板隔离 VIVAT_HOME 快照目检、Craft 292+ 测试与 Go 测试通过。
 - **motion 视频纹理（host.videoFrame）+ 视频模板 + 3D 导演预演 `builtin/previz-shot` + 插件示例（内置 31 个）**：
   - **视频纹理链路**：motion worker host 新增 `await host.videoFrame(ref, time)`：worker 向宿主页请求帧（`video-frame-request`），Craft MotionHost 主线程用 HTMLVideoElement 按时间 seek → drawImage 到 OffscreenCanvas → createImageBitmap 返回（每个 URL 一个 video 元素串行 seek，LRU 8 个，8s 加载/3s seek 超时，dispose 释放）；支持 `asset:<id>`、插件相对文件、http(s)/data URL。Craft `motion-host.ts` 同步并重建 runtime；vivat snapshot/export 页 bundle 注入同一协议与解码逻辑，预览服务器与渲染页原有 `/vivat-asset`、`/motion-files` 路由继续复用。
   - **模板视频支持**：`builtin/screen-mockup` 新增 `video` 素材（优先于 `image`），async renderFrame 每帧取视频帧重绘屏幕纹理；`builtin/image-parallax` 新增 `video` 主层（优先于 `image`）。

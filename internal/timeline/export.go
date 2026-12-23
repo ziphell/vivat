@@ -303,7 +303,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		// keeps the duration the player shows (trailing black/silence) and matches this report.
 		"duration":         docDuration,
 		"container":        container,
-		"motionComponents": MotionSourcesFor(baseDir),
+		"motionComponents": MotionSourcesForDocument(doc, baseDir),
 	}
 	if fd := ProjectFontDir(baseDir); fd != "" {
 		job["fontDirectory"] = fd

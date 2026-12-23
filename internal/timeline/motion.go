@@ -80,6 +80,39 @@ func MotionSourcesFor(baseDir string) map[string]any {
 	return out
 }
 
+// MotionSourcesForDocument returns only the motion component sources actually
+// referenced by visible overlays of doc. Snapshot/export/storyboard jobs use it
+// instead of MotionSourcesFor so a timeline without motion overlays carries no
+// component code (and the ~750KB Three.js runtime is only attached when a
+// referenced component declares "three": true).
+func MotionSourcesForDocument(doc *Document, baseDir string) map[string]any {
+	out := map[string]any{}
+	if doc == nil {
+		return out
+	}
+	used := map[string]bool{}
+	for _, track := range doc.Tracks {
+		if track.Hidden {
+			continue
+		}
+		for _, ov := range track.Overlays {
+			if ov.Kind == "motion" && strings.TrimSpace(ov.ComponentID) != "" {
+				used[strings.TrimSpace(ov.ComponentID)] = true
+			}
+		}
+	}
+	if len(used) == 0 {
+		return out
+	}
+	all := MotionSourcesFor(baseDir)
+	for id := range used {
+		if source, ok := all[id]; ok {
+			out[id] = source
+		}
+	}
+	return out
+}
+
 // motionRenderManifest returns a shallow copy of a motion manifest prepared for
 // the snapshot/export pages: fontFamily is normalized to the catalog font id
 // (defaulting to Noto Sans SC), and fontFamilyStack carries the catalog CSS

@@ -2,6 +2,7 @@ package timeline
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -234,5 +235,43 @@ func TestMotionManifestJSONRoundtripScaffold(t *testing.T) {
 	code, _ := os.ReadFile(filepath.Join(dir, "component.js"))
 	if !strings.Contains(string(code), "WebGLRenderer") || !strings.Contains(string(code), "CraftMotion.define") {
 		t.Fatalf("three scaffold code unexpected")
+	}
+}
+
+func TestMotionSourcesForDocumentOnlyIncludesUsedComponents(t *testing.T) {
+	doc, _, err := ParseTLML(`<timeline width="640" height="360" fps="30"><track kind="video"></track><track kind="graphics">` +
+		`<motion id="m1" component="builtin/title-rise" at="0s" for="2s"/></track></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := MotionSourcesForDocument(doc, "")
+	if len(sources) != 1 {
+		t.Fatalf("sources = %v, want only title-rise", sources)
+	}
+	tr, ok := sources["builtin/title-rise"].(map[string]any)
+	if !ok || tr["threeCode"] != nil {
+		t.Fatalf("title-rise source = %+v", sources["builtin/title-rise"])
+	}
+	if _, has := sources["builtin/glass-card-three"]; has {
+		t.Fatal("unused glass-card-three (and its Three.js runtime) should not be in the job")
+	}
+
+	doc3, _, err := ParseTLML(`<timeline width="640" height="360" fps="30"><track kind="graphics">` +
+		`<motion id="m1" component="builtin/glass-card-three" at="0s" for="2s"/></track></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s3 := MotionSourcesForDocument(doc3, "")
+	glass, ok := s3["builtin/glass-card-three"].(map[string]any)
+	if !ok || len(fmt.Sprint(glass["threeCode"])) < 100000 {
+		t.Fatalf("three component should carry threeCode: %+v", glass)
+	}
+
+	none, _, err := ParseTLML(`<timeline width="640" height="360" fps="30"><track kind="video"></track></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := MotionSourcesForDocument(none, ""); len(got) != 0 {
+		t.Fatalf("no motion overlays should carry no components, got %v", got)
 	}
 }

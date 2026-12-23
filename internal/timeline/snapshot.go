@@ -98,7 +98,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		"width":            doc.Width,
 		"height":           doc.Height,
 		"at":               opts.At,
-		"motionComponents": MotionSourcesFor(baseDir),
+		"motionComponents": MotionSourcesForDocument(doc, baseDir),
 	}
 	if fd := ProjectFontDir(baseDir); fd != "" {
 		job["fontDirectory"] = fd

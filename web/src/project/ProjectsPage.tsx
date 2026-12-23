@@ -454,6 +454,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
           <div className="project-header card">
             <div className="project-title-row">
               <div className="project-title">
+                <img className="nle-header-logo" src="/brand/logo-mark.svg" alt="vivat" />
                 <button type="button" className="sm project-back-btn" onClick={closeProject} title="返回项目列表">← 项目列表</button>
                 <strong>{project.name}</strong>
                 <span className="badge">Project</span>

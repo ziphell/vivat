@@ -81,3 +81,5 @@
 @media (max-width: 1180px) {
   .projects-page.nle-mode .project-workspace { grid-template-columns: 1fr; }
 }
+
+.nle-header-logo { width: 26px; height: 26px; border-radius: 6px; display: block; flex: none; }

@@ -22,6 +22,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
+	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/subtitles"
@@ -155,6 +156,16 @@ func LoadAdapter(protocolID string, capability protocol.Capability) (protocol.Ad
 	return nil, fmt.Errorf("protocol %q not found (see `vivat protocol list`)", protocolID)
 }
 
+// ResolveModelCaps resolves a model's input capabilities from config overrides
+// and the protocol manifest's declared referenceInputs.
+func ResolveModelCaps(cfg *config.Config, providerID, modelID, protocolID string) modelcaps.Caps {
+	var refs []string
+	if adapter, err := LoadAdapter(protocolID, ""); err == nil {
+		refs = adapter.Metadata().ReferenceInputs
+	}
+	return modelcaps.ResolveWithInputs(cfg, providerID, modelID, protocolID, refs)
+}
+
 func hasCapability(caps []protocol.Capability, want protocol.Capability) bool {
 	for _, c := range caps {
 		if c == want {
@@ -231,7 +242,44 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	}
 	// No provider given: find providers that offer the model.
 	if modelFlag == "" {
-		return "", "", errors.New("provider and model are required (use <provider>/<model> or --provider/--model)")
+		// No default was configured. Pick an unambiguous configured model for
+		// this capability (provider default, or the provider's only model).
+		type candidate struct{ provider, model string }
+		var candidates []candidate
+		ids := make([]string, 0, len(cfg.Providers))
+		for id := range cfg.Providers {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			p := cfg.Providers[id]
+			proto := strings.TrimSpace(p.Protocol)
+			if proto == "" {
+				proto = id
+			}
+			if adapter, aerr := LoadAdapter(proto, capability); aerr != nil || adapter == nil {
+				continue
+			}
+			model := strings.TrimSpace(p.Defaults[string(capability)])
+			if model == "" && len(p.Models) == 1 {
+				model = strings.TrimSpace(p.Models[0])
+			}
+			if model != "" {
+				candidates = append(candidates, candidate{provider: id, model: model})
+			}
+		}
+		switch len(candidates) {
+		case 1:
+			return candidates[0].provider, candidates[0].model, nil
+		case 0:
+			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model or set models.defaults.%s", capability, capability)
+		default:
+			options := make([]string, 0, len(candidates))
+			for _, c := range candidates {
+				options = append(options, c.provider+"/"+c.model)
+			}
+			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model (available: %s) or set models.defaults.%s", capability, strings.Join(options, ", "), capability)
+		}
 	}
 	var candidates []string
 	for id, p := range cfg.Providers {

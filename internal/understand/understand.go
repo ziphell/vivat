@@ -163,7 +163,7 @@ func ProbeRoutes(cfg *config.Config, probe *recording.Probe) []RouteOption {
 		if protocolID == "" {
 			protocolID = providerID
 		}
-		caps = modelcaps.Resolve(cfg, providerID, modelID, protocolID)
+		caps = gen.ResolveModelCaps(cfg, providerID, modelID, protocolID)
 	}
 	_, _, asrErr := resolveTarget(cfg, protocol.CapabilityTranscription, "", "")
 	durMs := int64(0)
@@ -180,6 +180,9 @@ func ProbeRoutes(cfg *config.Config, probe *recording.Probe) []RouteOption {
 		var missing []string
 		if modelErr != "" {
 			missing = append(missing, modelErr)
+			if (mode == ModeTranscript || mode == ModeTranscriptFrames) && asrErr != nil {
+				missing = append(missing, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
+			}
 		} else {
 			missing = missingFor(mode, facts, caps, asrErr == nil)
 		}
@@ -214,10 +217,10 @@ func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []s
 		need(caps.Image, "model does not accept image input")
 		need(f.HasPicture, "file has no picture")
 	case ModeTranscript:
-		need(hasASR, "no transcription model configured (set models.defaults.transcription)")
+		need(hasASR, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
 		need(f.HasAudio, "file has no sound")
 	case ModeTranscriptFrames:
-		need(hasASR, "no transcription model configured (set models.defaults.transcription)")
+		need(hasASR, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
 		need(caps.Image, "model does not accept image input")
 		need(f.HasPicture, "file has no picture")
 		need(f.HasAudio, "file has no sound")
@@ -366,7 +369,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if protocolID == "" {
 		protocolID = providerID
 	}
-	caps := modelcaps.Resolve(cfg, providerID, modelID, protocolID)
+	caps := gen.ResolveModelCaps(cfg, providerID, modelID, protocolID)
 	asrProvider, asrModel, asrErr := resolveTarget(cfg, protocol.CapabilityTranscription, opts.ASRProvider, opts.ASRModel)
 	explicitASR := strings.TrimSpace(opts.ASRProvider) != "" || strings.TrimSpace(opts.ASRModel) != ""
 	if explicitASR && asrErr != nil {
@@ -1003,7 +1006,7 @@ func resolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 			return surface.ResolveTarget(cfg, capability, id, def)
 		}
 	}
-	return "", "", fmt.Errorf("no %s model selected: pass provider/model or set models.defaults.%s (or a provider's defaults map)", capability, capability)
+	return gen.ResolveTarget(cfg, capability, "", "")
 }
 
 // BuildPrompt is kept for callers/tests that only need the plain text context

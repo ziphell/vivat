@@ -494,6 +494,48 @@ func mcpTracePath(jobID string) string {
 	return ""
 }
 
+// mcpTaskSummary is the compact task-list view: enough to find the job and
+// call vivat_task action=show for its full record.
+type mcpTaskSummary struct {
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind,omitempty"`
+	Capability string     `json:"capability,omitempty"`
+	Status     string     `json:"status"`
+	Provider   string     `json:"provider,omitempty"`
+	Model      string     `json:"model,omitempty"`
+	Stage      string     `json:"stage,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Assets     []string   `json:"assets,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+func summarizeTask(job jobs.Job) mcpTaskSummary {
+	return mcpTaskSummary{
+		ID: job.ID, Kind: job.Kind, Capability: job.Capability, Status: job.Status,
+		Provider: job.Provider, Model: job.Model, Stage: job.Stage,
+		CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Assets: job.Assets, Error: job.Error,
+	}
+}
+
+func parseTaskSince(raw string) (time.Time, error) {
+	if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+		return t, nil
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		return t, nil
+	}
+	if strings.HasSuffix(strings.ToLower(raw), "d") {
+		if n, err := strconv.Atoi(strings.TrimSuffix(strings.ToLower(raw), "d")); err == nil && n >= 0 {
+			return time.Now().Add(-time.Duration(n) * 24 * time.Hour), nil
+		}
+	}
+	if d, err := time.ParseDuration(raw); err == nil && d >= 0 {
+		return time.Now().Add(-d), nil
+	}
+	return time.Time{}, fmt.Errorf("invalid since %q (use RFC3339, YYYY-MM-DD, or a duration like 24h / 7d)", raw)
+}
+
 func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 	store := jobs.NewStore(config.Home())
 	switch argString(args, "action") {
@@ -504,10 +546,53 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
 		}
-		if list == nil {
-			list = []jobs.Job{}
+		if sinceRaw := strings.TrimSpace(argString(args, "since")); sinceRaw != "" {
+			since, serr := parseTaskSince(sinceRaw)
+			if serr != nil {
+				return jsonPayload("vivat.mcp-task@1", map[string]any{"error": serr.Error()}), true
+			}
+			filtered := list[:0]
+			for _, job := range list {
+				if !job.CreatedAt.Before(since) {
+					filtered = append(filtered, job)
+				}
+			}
+			list = filtered
 		}
-		return jsonPayload("vivat.mcp-task@1", map[string]any{"count": len(list), "tasks": list}), false
+		total := len(list)
+		limit := argInt(args, "limit")
+		if limit <= 0 {
+			limit = 20
+		}
+		if limit > 200 {
+			limit = 200
+		}
+		offset := argInt(args, "offset")
+		if offset < 0 {
+			offset = 0
+		}
+		if offset > total {
+			offset = total
+		}
+		end := offset + limit
+		if end > total {
+			end = total
+		}
+		page := list[offset:end]
+		var tasks any
+		if argBool(args, "full") {
+			tasks = page
+		} else {
+			summaries := make([]mcpTaskSummary, 0, len(page))
+			for _, job := range page {
+				summaries = append(summaries, summarizeTask(job))
+			}
+			tasks = summaries
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{
+			"count": len(page), "total": total, "offset": offset, "limit": limit,
+			"hasMore": offset+len(page) < total, "full": argBool(args, "full"), "tasks": tasks,
+		}), false
 	case "show":
 		id := argString(args, "id")
 		if id == "" {
@@ -630,7 +715,11 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
 		}
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"asset": asset}), false
+		payload := map[string]any{"asset": asset}
+		if p := assetFilePath(asset.ID); p != "" {
+			payload["path"] = p
+		}
+		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "url":
 		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
 		if id == "" {
@@ -693,6 +782,7 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 	type protoInfo struct {
 		caps      []protocol.Capability
 		publicURL bool
+		refInputs []string
 	}
 	cache := map[string]protoInfo{}
 	info := func(proto string) protoInfo {
@@ -701,8 +791,10 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 		}
 		var out protoInfo
 		if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
-			out.caps = adapter.Metadata().Categories
-			out.publicURL = adapter.Metadata().RequiresPublicMediaURLs
+			md := adapter.Metadata()
+			out.caps = md.Categories
+			out.publicURL = md.RequiresPublicMediaURLs
+			out.refInputs = md.ReferenceInputs
 		}
 		cache[proto] = out
 		return out
@@ -749,7 +841,7 @@ func handleModels(_ context.Context, args map[string]any) (string, bool) {
 			}
 			for _, c := range pi.caps {
 				if c == protocol.CapabilityText {
-					mc := modelcaps.Resolve(cfg, id, m, proto)
+					mc := modelcaps.ResolveWithInputs(cfg, id, m, proto, pi.refInputs)
 					view.InputCaps = &mc
 					break
 				}

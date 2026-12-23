@@ -291,7 +291,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 			var inputCaps *modelcaps.Caps
 			for _, c := range pi.caps {
 				if c == protocol.CapabilityText {
-					mc := modelcaps.Resolve(cfg, id, m, proto)
+					mc := modelcaps.ResolveWithInputs(cfg, id, m, proto, pi.refInputs)
 					inputCaps = &mc
 					break
 				}

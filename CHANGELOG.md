@@ -1,3 +1,17 @@
+## Unreleased
+
+- **反馈修复（模型能力 / CLI 解析 / MCP schema / 默认模型 / 体验）**：
+  - `vivat_models`（CLI `models list`、MCP、WebUI `/api/models`）的 `inputCaps` 现在优先采用协议插件清单的 `referenceInputs`（image/video/audio），`source` 标明 `manifest:<protocol>` / `config:<key>` / `protocol-default`；不再默认写死 `maxImages:20`（只有 `models.capabilities` 显式配置时才输出），`understand` / `ask` 的能力判断同步。
+  - CLI 参数解析（`parseWithLeadingPositional`）支持 flag 与位置参数任意混排并正确识别布尔 flag、`--` 终止符与负数参数值；修复 `vivat understand <media> "<prompt>" --provider ... --model ... --json` 中 prompt 后面的 flags 被忽略的问题。
+  - MCP `vivat_timeline` schema 只强制 `action`，`path` 由各 action 在 handler 校验（`templates` / `vocabulary` / `fonts` / `components` 可省略 path，时间线动作仍可用 project+timeline）。
+  - `vivat_task action=list` 默认返回紧凑摘要（id / kind / capability / status / provider / model / stage / createdAt / assets / error），支持 `limit`（默认 20，最大 200）/`offset`/`since`（RFC3339、YYYY-MM-DD、时长）/`full=true`（完整记录），返回 `count/total/offset/limit/hasMore`。
+  - 默认模型缺失时 `understand` / `ask` 自动选择唯一可用的同能力模型（provider 默认或唯一模型），否则错误列出候选并提示 `--provider/--model` 或 `models.defaults.<capability>`；`vivat_recording probe` 的 understand 路由菜单在缺默认文本模型时仍按路由给出缺失项（如 transcription 路由同时提示缺 ASR 默认模型）。
+  - `vivat ask` 命中内容寻址去重、复用旧资产时返回 `reused:true` 与 `reusedAssets`（避免误读 `assets[0].source.jobId` 为本次 job）。
+  - `vivat gen` / `vivat understand` / `vivat ask` 新增 `--quiet`：只输出答案文本（文本类）或每行一个资产 id（生成类），抑制进度/附加信息，便于脚本管道。
+  - `vivat image resize` 等变换返回的 `info` 改为描述新资产（新尺寸/MIME/asset ref/路径），源图信息放到 `source`；`vivat_image` MCP 同口径。
+  - `vivat asset show`（CLI 与 MCP `vivat_asset action=show`）返回本地 blob `path`。
+  - 同步 `skill print` 说明与 Craft `sources/vivat/guide.md` 到 0.1.8 能力（插件导入、MCP 11 工具、timeline 无浏览器可用纯动作、renderhost 等）。
+
 ## 0.1.8 (2026-12-23)
 
 - **时间线多视频轨合成**：预览、快照与导出按轨道顺序叠加绘制所有可见视频轨（不再只画最上层），下层画面可透过上层空档、透明区域或缩放后的留白显示；转场、关键帧、遮罩、混合模式与滤镜继续生效。

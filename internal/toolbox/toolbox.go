@@ -207,6 +207,10 @@ func Catalog() []Tool {
 			InputSchema: schema(object{
 				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task) or cancel"},
 				"id":                    str("job id (show / wait / resume / cancel)"),
+				"limit":                 intProp("for list: page size (default 20, max 200)"),
+				"offset":                intProp("for list: number of newest tasks to skip (default 0)"),
+				"since":                 str("for list: only tasks created at/after this time — RFC3339, YYYY-MM-DD, or a duration like 24h / 7d"),
+				"full":                  boolProp("for list: return complete job records instead of concise summaries"),
 				"timeout_seconds":       map[string]any{"type": "number", "description": "for wait / resume: timeout in seconds (default 1800 = 30m)"},
 				"poll_interval_seconds": map[string]any{"type": "number", "description": "for wait: how often to check the job record (default 1)"},
 			}, "action"),
@@ -294,7 +298,7 @@ func Catalog() []Tool {
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
 				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
-				"path":                str("timeline directory (containing index.tlml.html) or path to the source file"),
+				"path":                str("timeline directory (containing index.tlml.html) or path to the source file — required for timeline actions (not for vocabulary/templates/fonts/components); or use project + timeline"),
 				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path)"),
 				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
 				"ops":                 map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
@@ -339,7 +343,7 @@ func Catalog() []Tool {
 				"os":                  str("for jianying: platform in the draft block — windows (default) or mac"),
 				"cover":               str("for jianying_otio: cover image path declared as an extra media reference"),
 				"track":               str("for srt_export: export only this caption track"),
-			}, "action", "path"),
+			}, "action"),
 		},
 		{
 			Name:  "vivat_project",

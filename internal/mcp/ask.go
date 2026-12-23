@@ -88,6 +88,12 @@ func handleAsk(ctx context.Context, args map[string]any) (string, bool) {
 		if len(res.Assets) > 0 {
 			payload["assets"] = res.Assets
 		}
+		if res.Reused {
+			payload["reused"] = true
+		}
+		if len(res.ReusedAssets) > 0 {
+			payload["reusedAssets"] = res.ReusedAssets
+		}
 		if res.Job != nil {
 			payload["job"] = res.Job
 		}

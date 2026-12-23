@@ -49,10 +49,12 @@ type Options struct {
 	Quality int    // jpeg quality, default 85
 }
 
-// Result is a stored transformed image.
+// Result is a stored transformed image. Info describes the stored output
+// asset; Source describes the input image (useful to compare dimensions).
 type Result struct {
 	Op     string       `json:"op"`
 	Info   Info         `json:"info"`
+	Source *Info        `json:"source,omitempty"`
 	Asset  assets.Asset `json:"asset"`
 	Path   string       `json:"path"`
 	Width  int          `json:"width"`
@@ -205,8 +207,12 @@ func Apply(ref string, opts Options) (*Result, error) {
 		blob = abs
 	}
 	bounds := out.Bounds()
+	outInfo := Info{
+		Ref: "asset:" + asset.ID, AssetID: asset.ID, Path: blob, Mime: mime, Format: format,
+		Width: bounds.Dx(), Height: bounds.Dy(), Bytes: int64(len(data)), MediaType: "image",
+	}
 	return &Result{
-		Op: op, Info: info, Asset: asset, Path: blob,
+		Op: op, Info: outInfo, Source: &info, Asset: asset, Path: blob,
 		Width: bounds.Dx(), Height: bounds.Dy(),
 	}, nil
 }

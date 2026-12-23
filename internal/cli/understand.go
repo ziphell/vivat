@@ -49,6 +49,7 @@ func cmdUnderstand(e *env, args []string) int {
 	asrModel := fs.String("asr-model", "", "transcription model id or <provider>/<model>")
 	timeout := fs.Duration("timeout", 0, "overall timeout per model call (default 30m), e.g. 45m")
 	asJSON := fs.Bool("json", false, "JSON output")
+	quiet := fs.Bool("quiet", false, "print only the answer text (for scripts)")
 	trailingJSON := false
 	filtered := make([]string, 0, len(args))
 	for _, a := range args {
@@ -119,7 +120,7 @@ func cmdUnderstand(e *env, args []string) int {
 		Frames: frames, FramesSet: framesSet, NoAudio: !*audio, MaxEdge: *maxEdge,
 		Provider: *provider, Model: *model, ASRProvider: *asrProvider, ASRModel: *asrModel,
 		Timeout: *timeout, Progress: func(stage string) {
-			if !*asJSON {
+			if !*asJSON && !*quiet {
 				fmt.Fprintln(e.err, "[understand]", stage)
 			}
 		},
@@ -141,6 +142,12 @@ func cmdUnderstand(e *env, args []string) int {
 			fmt.Fprintln(e.err, "error:", uerr)
 		}
 		return ExitError
+	}
+	if *quiet {
+		if res.Text != "" {
+			fmt.Fprintln(e.out, res.Text)
+		}
+		return ExitOK
 	}
 	if *asJSON {
 		payload := map[string]any{

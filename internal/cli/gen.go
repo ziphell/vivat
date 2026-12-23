@@ -18,6 +18,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -73,6 +74,7 @@ func cmdGen(e *env, args []string) int {
 	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
+	quiet := fs.Bool("quiet", false, "print only the result: answer text for text requests, otherwise one asset id per line")
 	background := fs.Bool("background", false, "return the job id immediately instead of waiting for the result (the helper keeps running; use `vivat task wait <id>` or `vivat task show <id>`)")
 	idempotencyKey := fs.String("idempotency-key", "", "idempotency key: the same key + same request replays the existing job locally (7d) and is sent as request.extra.idempotencyKey where the protocol supports it; a different request with the same key fails; 'auto' derives a stable key from the request content; omit to always run a new job")
 	jobIDFlag := fs.String("job-id", "", "")
@@ -226,11 +228,11 @@ func cmdGen(e *env, args []string) int {
 			return ExitError
 		}
 		if reservation != nil && reservation.Replayed {
-			return replayGenResult(e, req, reservation, *asJSON, *srtOut, *background)
+			return replayGenResult(e, req, reservation, *asJSON, *srtOut, *background, *quiet)
 		}
 	}
 	if *dryRun || genbg.InlineMode() {
-		return runGenAndPrint(e, cfg, req, *asJSON, *srtOut)
+		return runGenAndPrint(e, cfg, req, *asJSON, *srtOut, *quiet)
 	}
 	protocolID := cfg.Providers[providerID].Protocol
 	if protocolID == "" {
@@ -251,7 +253,7 @@ func cmdGen(e *env, args []string) int {
 		TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
 		MaxCostMicros: req.MaxCostMicros,
 	}
-	return startGenTask(e, req, spec, *asJSON, *srtOut, *background)
+	return startGenTask(e, req, spec, *asJSON, *srtOut, *background, *quiet)
 }
 
 func resultJob(r *gen.Result) *jobs.Job {
@@ -602,12 +604,26 @@ func cmdAsset(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
+		blobPath := ""
+		if p, perr := store.BlobPath(asset.ID); perr == nil {
+			if abs, aerr := pathx.Abs(p); aerr == nil {
+				p = abs
+			}
+			blobPath = p
+		}
 		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-asset@1", map[string]any{"asset": asset})
+			payload := map[string]any{"asset": asset}
+			if blobPath != "" {
+				payload["path"] = blobPath
+			}
+			_ = writeJSON(e.out, "vivat.cli-asset@1", payload)
 			return ExitOK
 		}
 		data, _ := json.MarshalIndent(asset, "", "  ")
 		fmt.Fprintln(e.out, string(data))
+		if blobPath != "" {
+			fmt.Fprintf(e.out, "path: %s\n", blobPath)
+		}
 		return ExitOK
 	case "url", "link":
 		return cmdAssetURL(e, args[1:])

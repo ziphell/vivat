@@ -101,15 +101,41 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
-// parseWithLeadingPositional parses flags that may follow a leading positional
-// argument (Go's flag package stops at the first non-flag token).
+// parseWithLeadingPositional parses flags interleaved with positional
+// arguments (Go's flag package stops at the first non-flag token). Flags and
+// their values are collected in order and parsed together, so
+// `cmd <positional> <positional...> --flag value --json` works as printed in
+// usage text.
 func parseWithLeadingPositional(fs *flag.FlagSet, args []string) ([]string, error) {
-	var positional []string
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		positional = append(positional, args[0])
-		args = args[1:]
+	var positional, flags []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			positional = append(positional, args[i+1:]...)
+			break
+		}
+		if len(a) < 2 || a[0] != '-' || a == "-" {
+			positional = append(positional, a)
+			continue
+		}
+		flags = append(flags, a)
+		name := strings.TrimLeft(a, "-")
+		if strings.Contains(name, "=") {
+			continue
+		}
+		f := fs.Lookup(name)
+		if f == nil {
+			continue // unknown flag: let fs.Parse report it
+		}
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); ok && bf.IsBoolFlag() {
+			continue
+		}
+		if i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(flags); err != nil {
 		return nil, err
 	}
 	positional = append(positional, fs.Args()...)
@@ -467,6 +493,7 @@ func cmdModels(e *env, args []string) int {
 		type protoInfo struct {
 			caps      []protocol.Capability
 			publicURL bool
+			refInputs []string
 		}
 		protos := map[string]protoInfo{}
 		info := func(proto string) protoInfo {
@@ -475,8 +502,10 @@ func cmdModels(e *env, args []string) int {
 			}
 			var out protoInfo
 			if adapter, err := gen.LoadAdapter(proto, ""); err == nil {
-				out.caps = adapter.Metadata().Categories
-				out.publicURL = adapter.Metadata().RequiresPublicMediaURLs
+				md := adapter.Metadata()
+				out.caps = md.Categories
+				out.publicURL = md.RequiresPublicMediaURLs
+				out.refInputs = md.ReferenceInputs
 			}
 			protos[proto] = out
 			return out
@@ -511,7 +540,7 @@ func cmdModels(e *env, args []string) int {
 					RequiresPublicURL: pi.publicURL,
 				}
 				if sliceHasCap(pi.caps, protocol.CapabilityText) {
-					caps := modelcaps.Resolve(cfg, id, m, proto)
+					caps := modelcaps.ResolveWithInputs(cfg, id, m, proto, pi.refInputs)
 					view.InputCaps = &caps
 				}
 				entries = append(entries, view)

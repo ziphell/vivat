@@ -21,7 +21,7 @@ import (
 )
 
 // runGenAndPrint executes a generation request in-process and prints its result.
-func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, srtOut string) int {
+func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, srtOut string, quiet bool) int {
 	result, err := gen.Run(context.Background(), cfg, req)
 	if err != nil {
 		if req.JobID != "" && (result == nil || result.Job == nil) {
@@ -34,11 +34,11 @@ func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, sr
 		}
 		return ExitError
 	}
-	return printGenResult(e, result, asJSON, srtOut)
+	return printGenResult(e, result, asJSON, srtOut, quiet)
 }
 
 // printGenResult renders a generation result (dry-run plan, JSON or text).
-func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int {
+func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quiet bool) int {
 	if result.DryRun {
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-gen-plan@1", map[string]any{"plan": result.Plan})
@@ -92,6 +92,16 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string) int 
 	tracePath := ""
 	if result.Job != nil {
 		tracePath = traceFileFor(result.Job.ID)
+	}
+	if quiet {
+		if result.Text != "" {
+			fmt.Fprintln(e.out, result.Text)
+		} else {
+			for _, a := range result.Assets {
+				fmt.Fprintln(e.out, a.ID)
+			}
+		}
+		return ExitOK
 	}
 	if asJSON {
 		payload := map[string]any{
@@ -295,7 +305,7 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		Timeout:          timeout,
 		MaxCostMicros:    spec.MaxCostMicros,
 		JobID:            jobID,
-	}, asJSON, srtOut)
+	}, asJSON, srtOut, false)
 }
 
 func filepathIsAbs(p string) bool {
@@ -307,7 +317,7 @@ func filepathIsAbs(p string) bool {
 // its result. Running every generation as a detached helper means a caller
 // timeout or disconnect cannot lose a paid synchronous upstream response: the
 // helper keeps the HTTP request alive and stores the result on the job/assets.
-func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut string, background bool) int {
+func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut string, background bool, quiet bool) int {
 	if req.DryRun {
 		msg := "--dry-run cannot be combined with --background"
 		if asJSON {
@@ -388,12 +398,12 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		return ExitOK
 	}
 
-	return waitGenJob(e, jobID, placeholder, asJSON, srtOut, req.Timeout, false)
+	return waitGenJob(e, jobID, placeholder, asJSON, srtOut, req.Timeout, false, quiet)
 }
 
 // replayGenResult returns a job from the local idempotency ledger without
 // creating a new job or calling the provider again.
-func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReservation, asJSON bool, srtOut string, background bool) int {
+func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReservation, asJSON bool, srtOut string, background bool, quiet bool) int {
 	job := reservation.Job
 	if job == nil {
 		msg := "idempotency replay has no job record"
@@ -433,9 +443,9 @@ func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReserv
 			return ExitError
 		}
 		res.Replayed = true
-		return printGenResult(e, res, asJSON, srtOut)
+		return printGenResult(e, res, asJSON, srtOut, quiet)
 	}
-	return waitGenJob(e, job.ID, *job, asJSON, srtOut, req.Timeout, true)
+	return waitGenJob(e, job.ID, *job, asJSON, srtOut, req.Timeout, true, quiet)
 }
 
 // traceFileFor returns the trace JSONL path when a non-empty trace exists.
@@ -452,7 +462,7 @@ func traceFileFor(jobID string) string {
 
 // waitGenJob polls a job record until it reaches a terminal state and prints
 // the result. replayed marks results served from the idempotency ledger.
-func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut string, timeout time.Duration, replayed bool) int {
+func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut string, timeout time.Duration, replayed bool, quiet bool) int {
 	store := jobs.NewStore(config.Home())
 	effectiveTimeout := timeout
 	if effectiveTimeout <= 0 {
@@ -470,7 +480,7 @@ func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut 
 			}
 			return ExitError
 		}
-		if !asJSON && job.Stage != "" && job.Stage != lastStage {
+		if !asJSON && !quiet && job.Stage != "" && job.Stage != lastStage {
 			lastStage = job.Stage
 			fmt.Fprintf(e.err, "[%s] %s\n", job.ID, job.Stage)
 		}
@@ -486,7 +496,7 @@ func waitGenJob(e *env, jobID string, placeholder jobs.Job, asJSON bool, srtOut 
 				return ExitError
 			}
 			res.Replayed = replayed
-			return printGenResult(e, res, asJSON, srtOut)
+			return printGenResult(e, res, asJSON, srtOut, quiet)
 		case jobs.StatusFailed, jobs.StatusCanceled, jobs.StatusInterrupted:
 			msg := job.Error
 			if msg == "" {

@@ -62,6 +62,11 @@ type Result struct {
 	Assets       []assets.Asset `json:"assets,omitempty"`
 	Job          *jobs.Job      `json:"job,omitempty"`
 	Usage        map[string]any `json:"usage,omitempty"`
+	// Reused is true when the result content matched an existing content-addressed
+	// asset (assets[0].source then points at the earlier job); ReusedAssets lists
+	// those asset ids so callers do not mistake them for this job's output.
+	Reused       bool     `json:"reused,omitempty"`
+	ReusedAssets []string `json:"reusedAssets,omitempty"`
 }
 
 // Run executes one ask call (fresh or thread follow-up).
@@ -88,7 +93,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if proto == "" {
 		proto = providerID
 	}
-	caps := modelcaps.Resolve(cfg, providerID, modelID, proto)
+	caps := gen.ResolveModelCaps(cfg, providerID, modelID, proto)
 	attachments, err := buildAttachments(opts, caps)
 	if err != nil {
 		return nil, err
@@ -136,7 +141,7 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	if proto == "" {
 		proto = providerID
 	}
-	caps := modelcaps.Resolve(cfg, providerID, modelID, proto)
+	caps := gen.ResolveModelCaps(cfg, providerID, modelID, proto)
 	newAttachments, err := buildAttachments(opts, caps)
 	if err != nil {
 		return nil, err
@@ -198,6 +203,14 @@ func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, sys
 		res.Text = vl.Text
 		res.Assets = append(res.Assets, vl.Assets...)
 		res.Usage = vl.Usage
+		if res.Job != nil {
+			for _, a := range res.Assets {
+				if a.Source.JobID != "" && a.Source.JobID != res.Job.ID {
+					res.Reused = true
+					res.ReusedAssets = append(res.ReusedAssets, a.ID)
+				}
+			}
+		}
 	}
 	if verr != nil {
 		return res, verr
@@ -381,5 +394,5 @@ func resolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 			return surface.ResolveTarget(cfg, capability, id, def)
 		}
 	}
-	return "", "", fmt.Errorf("no %s model selected: pass provider/model or set models.defaults.%s (or a provider's defaults map)", capability, capability)
+	return gen.ResolveTarget(cfg, capability, "", "")
 }

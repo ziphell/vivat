@@ -124,3 +124,25 @@ func TestGateDropsTimelineWithoutBrowser(t *testing.T) {
 		t.Fatal("expected a gate reason without browser")
 	}
 }
+
+func TestTimelineSchemaRequiresOnlyActionAndTaskHasPaging(t *testing.T) {
+	for _, tool := range Catalog() {
+		switch tool.Name {
+		case "vivat_timeline":
+			req, _ := tool.InputSchema["required"].([]string)
+			if len(req) != 1 || req[0] != "action" {
+				t.Fatalf("vivat_timeline required = %v, want [action]", req)
+			}
+			if _, ok := tool.InputSchema["properties"].(object)["path"]; !ok {
+				t.Fatal("vivat_timeline path property missing")
+			}
+		case "vivat_task":
+			props, _ := tool.InputSchema["properties"].(object)
+			for _, name := range []string{"limit", "offset", "since", "full"} {
+				if _, ok := props[name]; !ok {
+					t.Fatalf("vivat_task schema missing %s", name)
+				}
+			}
+		}
+	}
+}

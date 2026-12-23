@@ -18,6 +18,7 @@ func cmdAsk(e *env, args []string) int {
 	model := fs.String("model", "", "text model id or <provider>/<model>")
 	timeout := fs.Duration("timeout", 0, "overall timeout (default 30m), e.g. 10m")
 	asJSON := fs.Bool("json", false, "JSON output")
+	quiet := fs.Bool("quiet", false, "print only the answer text (for scripts)")
 	var images, files stringList
 	fs.Var(&images, "image", "image attachment: asset:<id> or local path (repeatable)")
 	fs.Var(&files, "file", "text file attachment path (repeatable)")
@@ -65,7 +66,7 @@ func cmdAsk(e *env, args []string) int {
 		Prompt: p, System: *system, Thread: strings.TrimSpace(*thread),
 		Provider: *provider, Model: *model, Images: []string(images), Files: fileSpecs,
 		Timeout: *timeout, Progress: func(stage string) {
-			if !*asJSON {
+			if !*asJSON && !*quiet {
 				fmt.Fprintln(e.err, "[ask]", stage)
 			}
 		},
@@ -84,10 +85,22 @@ func cmdAsk(e *env, args []string) int {
 		}
 		return ExitError
 	}
+	if *quiet {
+		if res.Text != "" {
+			fmt.Fprintln(e.out, res.Text)
+		}
+		return ExitOK
+	}
 	if *asJSON {
 		payload := map[string]any{
 			"ok": true, "text": res.Text, "facts": res.Facts,
 			"provider": res.Provider, "model": res.Model, "assets": res.Assets,
+		}
+		if res.Reused {
+			payload["reused"] = true
+		}
+		if len(res.ReusedAssets) > 0 {
+			payload["reusedAssets"] = res.ReusedAssets
 		}
 		if res.Thread != "" {
 			payload["thread"] = res.Thread

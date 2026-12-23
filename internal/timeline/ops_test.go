@@ -123,10 +123,11 @@ func TestApplyOverlays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(next.Tracks) != 3 {
-		t.Fatalf("tracks = %d, want text track created", len(next.Tracks))
+	// tracks: video, caption-1 (existing cue), caption-2 (new cue overlaps the existing cue), text
+	if len(next.Tracks) != 4 {
+		t.Fatalf("tracks = %d, want video + two caption lanes + text track", len(next.Tracks))
 	}
-	textTrack := next.Tracks[2]
+	textTrack := next.Tracks[3]
 	if textTrack.Kind != "text" || len(textTrack.Overlays) != 1 {
 		t.Fatalf("text track = %+v", textTrack)
 	}
@@ -135,10 +136,11 @@ func TestApplyOverlays(t *testing.T) {
 		t.Fatalf("title overlay = %+v", ov)
 	}
 	capTrack := next.Tracks[1]
-	if len(capTrack.Overlays) != 2 {
-		t.Fatalf("caption overlays = %d", len(capTrack.Overlays))
+	cap2 := next.Tracks[2]
+	if cap2.Kind != "caption" || len(capTrack.Overlays) != 1 || len(cap2.Overlays) != 1 {
+		t.Fatalf("caption lanes = %+v / %+v, want the overlapping cue on a second caption track", capTrack.Overlays, cap2.Overlays)
 	}
-	upd := capTrack.Overlays[1]
+	upd := cap2.Overlays[0]
 	if upd.Text != "Subtitle updated" || upd.Style["bold"] != true {
 		t.Fatalf("updated overlay = %+v", upd)
 	}
@@ -149,8 +151,8 @@ func TestApplyOverlays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(next2.Tracks[1].Overlays) != 1 {
-		t.Fatalf("overlays after remove = %d", len(next2.Tracks[1].Overlays))
+	if len(next2.Tracks[2].Overlays) != 0 {
+		t.Fatalf("overlays after remove = %d", len(next2.Tracks[2].Overlays))
 	}
 }
 

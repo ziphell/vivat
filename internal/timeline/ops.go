@@ -448,6 +448,29 @@ func opMoveTrack(doc *Document, op Op) error {
 	return nil
 }
 
+// overlayTrackWithRoom picks the first item track of kind whose overlays all sit
+// outside [at, at+dur); when every such track is busy it inserts a new track of
+// the kind (above the existing ones, so later overlays stack on top).
+func overlayTrackWithRoom(doc *Document, kind string, at, dur float64) int {
+	for i := range doc.Tracks {
+		t := &doc.Tracks[i]
+		if t.Kind != kind {
+			continue
+		}
+		busy := false
+		for _, o := range t.Overlays {
+			if o.At < at+dur-1e-6 && o.At+o.For > at+1e-6 {
+				busy = true
+				break
+			}
+		}
+		if !busy {
+			return i
+		}
+	}
+	return insertTrack(doc, Track{Kind: kind})
+}
+
 func clipTrack(doc *Document, kind string) int {
 	for i, t := range doc.Tracks {
 		if t.Kind == kind {
@@ -1242,9 +1265,17 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	} else if kind == "media" || kind == "motion" || kind == "shape" {
 		trackKind = "graphics"
 	}
-	ti := clipTrack(doc, trackKind)
-	if ti < 0 {
-		ti = insertTrack(doc, Track{Kind: trackKind})
+	ti := -1
+	if explicit, ok := opInt(op, "track"); ok {
+		if explicit < 0 || explicit >= len(doc.Tracks) {
+			return fmt.Errorf("track %d is out of range (0..%d)", explicit, len(doc.Tracks)-1)
+		}
+		if doc.Tracks[explicit].Kind != trackKind {
+			return fmt.Errorf("track %d is %q; %s overlays go on a %s track", explicit, doc.Tracks[explicit].Kind, kind, trackKind)
+		}
+		ti = explicit
+	} else {
+		ti = overlayTrackWithRoom(doc, trackKind, at, dur)
 	}
 	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
 	if src, ok := opString(op, "src"); ok {

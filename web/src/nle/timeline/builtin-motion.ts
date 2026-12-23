@@ -83,16 +83,136 @@ const GLASS_CARD_MANIFEST: MotionComponentManifest = {
 
 const GLASS_CARD_CODE = `
 (function () {
-  function titleTexture(T, text, accent, family) {
-    const canvas = new OffscreenCanvas(512, 128)
+  function accentRgba(hex, alpha) {
+    const s = String(hex || '#38bdf8').replace('#', '')
+    const full = s.length === 3 ? s.split('').map(function (c) { return c + c }).join('') : s
+    const n = parseInt(full, 16)
+    if (!isFinite(n) || full.length !== 6) return 'rgba(56,189,248,' + alpha + ')'
+    return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + alpha + ')'
+  }
+
+  function roundedShape(T, w, h, r) {
+    const s = new T.Shape()
+    const x = -w / 2, y = -h / 2
+    const rr = Math.min(r, w / 2, h / 2)
+    s.moveTo(x + rr, y)
+    s.lineTo(x + w - rr, y)
+    s.quadraticCurveTo(x + w, y, x + w, y + rr)
+    s.lineTo(x + w, y + h - rr)
+    s.quadraticCurveTo(x + w, y + h, x + w - rr, y + h)
+    s.lineTo(x + rr, y + h)
+    s.quadraticCurveTo(x, y + h, x, y + h - rr)
+    s.lineTo(x, y + rr)
+    s.quadraticCurveTo(x, y, x + rr, y)
+    return s
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    const rr = Math.min(r, w / 2, h / 2)
+    ctx.beginPath()
+    ctx.moveTo(x + rr, y)
+    ctx.lineTo(x + w - rr, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + rr)
+    ctx.lineTo(x + w, y + h - rr)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h)
+    ctx.lineTo(x + rr, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - rr)
+    ctx.lineTo(x, y + rr)
+    ctx.quadraticCurveTo(x, y, x + rr, y)
+    ctx.closePath()
+  }
+
+  function faceTexture(T, text, accent, family, aspect) {
+    const cw = 1024
+    const ch = Math.round(cw / aspect)
+    const canvas = new OffscreenCanvas(cw, ch)
     const ctx = canvas.getContext('2d')
-    ctx.clearRect(0, 0, 512, 128)
-    ctx.fillStyle = '#ffffff'
-    ctx.font = '700 62px ' + family
+    const pad = Math.round(cw * 0.035)
+    const radius = Math.round(cw * 0.075)
+    ctx.clearRect(0, 0, cw, ch)
+
+    // frosted glass body: soft white top-left, accent glow bottom-right
+    const base = ctx.createLinearGradient(0, 0, cw, ch)
+    base.addColorStop(0, 'rgba(255,255,255,0.34)')
+    base.addColorStop(0.45, 'rgba(255,255,255,0.10)')
+    base.addColorStop(1, 'rgba(255,255,255,0.04)')
+    roundRectPath(ctx, pad, pad, cw - pad * 2, ch - pad * 2, radius)
+    ctx.fillStyle = base
+    ctx.fill()
+
+    ctx.save()
+    roundRectPath(ctx, pad, pad, cw - pad * 2, ch - pad * 2, radius)
+    ctx.clip()
+    const glow = ctx.createRadialGradient(cw * 0.82, ch * 0.86, 10, cw * 0.82, ch * 0.86, cw * 0.78)
+    glow.addColorStop(0, accentRgba(accent, 0.62))
+    glow.addColorStop(0.55, accentRgba(accent, 0.18))
+    glow.addColorStop(1, accentRgba(accent, 0))
+    ctx.fillStyle = glow
+    ctx.fillRect(0, 0, cw, ch)
+
+    // diagonal glass sheen
+    const sheen = ctx.createLinearGradient(cw * 0.1, 0, cw * 0.6, ch)
+    sheen.addColorStop(0, 'rgba(255,255,255,0)')
+    sheen.addColorStop(0.42, 'rgba(255,255,255,0.20)')
+    sheen.addColorStop(0.55, 'rgba(255,255,255,0.03)')
+    sheen.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.fillStyle = sheen
+    ctx.beginPath()
+    ctx.moveTo(cw * 0.16, 0)
+    ctx.lineTo(cw * 0.44, 0)
+    ctx.lineTo(cw * 0.04, ch)
+    ctx.lineTo(cw * -0.24, ch)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+
+    // glowing rim
+    roundRectPath(ctx, pad, pad, cw - pad * 2, ch - pad * 2, radius)
+    ctx.lineWidth = Math.max(3, cw * 0.006)
+    const rim = ctx.createLinearGradient(0, 0, cw, ch)
+    rim.addColorStop(0, 'rgba(255,255,255,0.90)')
+    rim.addColorStop(0.45, 'rgba(255,255,255,0.26)')
+    rim.addColorStop(0.7, accentRgba(accent, 0.55))
+    rim.addColorStop(1, 'rgba(255,255,255,0.70)')
+    ctx.strokeStyle = rim
+    ctx.stroke()
+
+    // centered title (shrinks to fit)
+    ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillText(String(text ?? ''), 16, 64)
+    let fontSize = Math.round(ch * 0.27)
+    ctx.font = '700 ' + fontSize + 'px ' + family
+    const maxW = cw - pad * 2 - cw * 0.18
+    const title = String(text ?? '')
+    while (title.length > 1 && ctx.measureText(title).width > maxW && fontSize > 24) {
+      fontSize = Math.round(fontSize * 0.92)
+      ctx.font = '700 ' + fontSize + 'px ' + family
+    }
+    ctx.shadowColor = 'rgba(0,0,0,0.32)'
+    ctx.shadowBlur = Math.round(fontSize * 0.18)
+    ctx.shadowOffsetY = Math.round(fontSize * 0.05)
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(title, cw / 2, ch * 0.42)
+    ctx.shadowColor = 'transparent'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
+
+    // accent underline
+    const textW = ctx.measureText(title).width
+    const barW = Math.min(cw * 0.26, Math.max(cw * 0.14, textW * 0.45))
+    const barH = Math.max(6, Math.round(ch * 0.03))
+    roundRectPath(ctx, cw / 2 - barW / 2, ch * 0.64, barW, barH, barH / 2)
     ctx.fillStyle = accent
-    ctx.fillRect(16, 104, 104, 6)
+    ctx.fill()
+
+    // footer dots
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath()
+      ctx.arc(cw / 2 + i * cw * 0.028, ch * 0.78, Math.max(3, cw * 0.006), 0, Math.PI * 2)
+      ctx.fill()
+    }
+
     const texture = new T.CanvasTexture(canvas)
     if ('SRGBColorSpace' in T) texture.colorSpace = T.SRGBColorSpace
     texture.needsUpdate = true
@@ -118,8 +238,11 @@ const GLASS_CARD_CODE = `
       this.renderer = renderer
 
       const scene = new T.Scene()
-      const camera = new T.PerspectiveCamera(38, host.width / host.height, 0.1, 100)
-      camera.position.set(0, 0, 3.6)
+      const aspect = host.width / host.height
+      // keep the whole card inside the frame for landscape and portrait timelines
+      const cameraZ = Math.max(2.7, 3.9 / Math.max(0.2, aspect))
+      const camera = new T.PerspectiveCamera(38, aspect, 0.1, 100)
+      camera.position.set(0, 0, cameraZ)
       this.scene = scene
       this.camera = camera
 
@@ -127,41 +250,74 @@ const GLASS_CARD_CODE = `
       scene.add(group)
       this.group = group
       this.disposables = []
+      this.fades = []
 
-      const geometry = new T.BoxGeometry(2.2, 1.35, 0.18)
-      const material = new T.MeshStandardMaterial({
-        color: new T.Color(accent),
-        roughness: 0.22,
-        metalness: 0.35,
-        transparent: true,
-        opacity: 0.86,
+      const W = 2.2
+      const H = 1.35
+      const D = 0.12
+      const shape = roundedShape(T, W, H, 0.16)
+      const geometry = new T.ExtrudeGeometry(shape, {
+        depth: D,
+        bevelEnabled: true,
+        bevelThickness: 0.035,
+        bevelSize: 0.035,
+        bevelSegments: 3,
+        curveSegments: 12,
+        steps: 1,
       })
-      this.mesh = new T.Mesh(geometry, material)
-      group.add(this.mesh)
-      this.disposables.push(geometry, material)
+      geometry.translate(0, 0, -D / 2)
+      const bodyMaterial = new T.MeshStandardMaterial({
+        color: new T.Color(accent),
+        emissive: new T.Color(accent),
+        emissiveIntensity: 0.22,
+        roughness: 0.18,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.58,
+      })
+      const body = new T.Mesh(geometry, bodyMaterial)
+      group.add(body)
+      this.disposables.push(geometry, bodyMaterial)
+      this.fades.push({ material: bodyMaterial, base: 0.58 })
 
-      const texture = titleTexture(T, params.title, accent, this.family)
-      const titleGeometry = new T.PlaneGeometry(1.7, 0.425)
-      const titleMaterial = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })
-      const title = new T.Mesh(titleGeometry, titleMaterial)
-      title.position.set(-0.1, 0.12, 0.18)
-      title.renderOrder = 2
-      group.add(title)
-      this.disposables.push(texture, titleGeometry, titleMaterial)
+      const texture = faceTexture(T, params.title, accent, this.family, W / H)
+      const faceGeometry = new T.PlaneGeometry(W, H)
+      const faceMaterial = new T.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false })
+      const face = new T.Mesh(faceGeometry, faceMaterial)
+      face.position.z = D / 2 + 0.045
+      face.renderOrder = 2
+      group.add(face)
+      this.disposables.push(texture, faceGeometry, faceMaterial)
+      this.fades.push({ material: faceMaterial, base: 1 })
 
-      const light = new T.DirectionalLight(0xffffff, 2.4)
-      light.position.set(3, 4, 5)
-      scene.add(light)
-      scene.add(new T.AmbientLight(0xffffff, 0.55))
+      const backMaterial = faceMaterial.clone()
+      backMaterial.map = texture
+      const back = new T.Mesh(faceGeometry, backMaterial)
+      back.rotation.y = Math.PI
+      back.position.z = -(D / 2 + 0.045)
+      back.renderOrder = 2
+      group.add(back)
+      this.disposables.push(backMaterial)
+      this.fades.push({ material: backMaterial, base: 1 })
+
+      const key = new T.DirectionalLight(0xffffff, 2.0)
+      key.position.set(3, 4, 5)
+      scene.add(key)
+      const rimLight = new T.DirectionalLight(new T.Color(accent), 1.4)
+      rimLight.position.set(-3, -2, 4)
+      scene.add(rimLight)
+      scene.add(new T.AmbientLight(0xffffff, 0.75))
     },
     renderFrame(time) {
-      const enter = Math.min(1, Math.max(0, time / 1))
+      const clamp = function (v) { return Math.min(1, Math.max(0, v)) }
+      const enter = clamp(time / 0.8)
       const ease = 1 - Math.pow(1 - enter, 3)
       const speed = this.params.spin ?? 0.8
-      this.mesh.rotation.y = Math.sin(time * speed) * 0.42
-      this.mesh.rotation.x = Math.cos(time * speed * 0.7) * 0.18
-      this.group.position.y = Math.sin(time * speed) * 0.12
-      this.group.scale.setScalar(0.7 + ease * 0.3)
+      this.group.rotation.y = Math.sin(time * speed) * 0.42 + (1 - ease) * 0.55
+      this.group.rotation.x = Math.sin(time * speed * 0.7) * 0.14
+      this.group.position.y = Math.sin(time * speed * 0.85) * 0.08
+      this.group.scale.setScalar(0.78 + ease * 0.22)
+      for (const entry of this.fades ?? []) entry.material.opacity = entry.base * ease
       this.renderer.render(this.scene, this.camera)
     },
     dispose() {
@@ -169,6 +325,7 @@ const GLASS_CARD_CODE = `
         if (item && typeof item.dispose === 'function') item.dispose()
       }
       this.disposables = []
+      this.fades = []
       this.renderer?.dispose?.()
       this.renderer = null
     },

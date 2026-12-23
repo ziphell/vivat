@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **WebUI 侧栏左对齐修复**：`.side-nav button` 继承了通用 `button { justify-content: center }`，导致侧栏导航图标与文字整体居中、左侧留白过大；现改为 `justify-content: flex-start`，并把侧栏左右内边距收紧（10px）、按钮左右内边距 8px、图标与文字间距 9px，使品牌标志、导航图标、底部状态点在 18–19px 处对齐，文字从 44px 起（约原来 101px）。窄屏图标轨（≤900px）仍保持图标居中。
 - **WebUI 多语言（跟随浏览器语言，默认英文，可切中文）**：新增 `web/src/ui/i18n.tsx`（轻量字典 + React 上下文，无第三方依赖）。首次打开时读取 `navigator.languages`：优先匹配 `zh*`（中文）或 `en*`（英文），**都不匹配时默认英文**；用户点侧栏底部的语言按钮（中文界面显示 `EN`，英文界面显示 `中文`）可随时切换，选择记在 `localStorage` 的 `vivat.lang` 并更新 `<html lang>`。整站文案接入 `t()`：导航、生成页、对话页（含活动摘要/审批/选项/示例提示词/相对时间）、作品与任务、设置全部分区、项目页与 NLE 顶栏/时间线工具栏/右键菜单/项目素材/Agent 侧栏、参考列表与工具表单占位文案；NLE Inspector 的预设名（混合模式、转场、效果、文字样式、字体）另用 `p()` 预设字典译成英文（如 Normal/Multiply、Cinematic、Warm sun…）。英文文案支持 `singular|plural` 形式按 `n` 选择单复数。英文模式整站扫描无中文残留（用户会话标题与工具结果内容除外）。
 - **WebUI 重设计（安静的工作室）**：以「简约、克制、以人为本」重做整体布局、视觉与交互——暖纸色表面、发丝分隔线、单一品牌强调色、随系统自动的浅/深色主题（侧栏可切换 跟随系统→浅色→深色）、统一的 24px 线性图标、标题/正文/元信息三级字号，技术细节一律折叠到「更多选项 / 高级」。
   - 导航从 8 个入口收敛为 5 个：**生成 / 对话 / 作品 / 项目 / 设置**；移除 Overview 统计卡片墙与「Quick actions」；`#overview`/`#playground`→`#create`，`#assets`→`#library`，`#tasks`→`#library/tasks`，`#tools`→`#settings/tools`，`#ops`→`#settings` 旧链接仍然可用。

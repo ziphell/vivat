@@ -116,3 +116,15 @@ func splitList(raw string) []string {
 	}
 	return out
 }
+
+// MatchingScoped returns the scoped summaries whose appliesTo matches facts.
+// Unscoped (generic) skills are not included.
+func MatchingScoped(summaries []Summary, facts ModelFacts) []Summary {
+	var out []Summary
+	for _, s := range summaries {
+		if s.AppliesTo.Scoped() && s.AppliesTo.Matches(facts) {
+			out = append(out, s)
+		}
+	}
+	return out
+}

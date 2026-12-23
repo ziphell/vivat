@@ -58,9 +58,40 @@ func Chat(ctx context.Context, cfg *config.Config, req Request) (*Result, error)
 	if err != nil {
 		return nil, err
 	}
+	return ChatTarget(ctx, cfg, providerID, modelID, req)
+}
+
+// ChatTarget runs one tool-capable text call against an already-resolved
+// provider/model target. It never consults the process-global surface binding
+// (the caller passes the narrowed config view), so per-run surfaces compose
+// without global state.
+func ChatTarget(ctx context.Context, cfg *config.Config, providerID, modelID string, req Request) (*Result, error) {
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	if len(req.Messages) == 0 {
+		return nil, errors.New("messages are required")
+	}
+	providerID = strings.TrimSpace(providerID)
+	modelID = strings.TrimSpace(modelID)
+	if providerID == "" || modelID == "" {
+		return nil, errors.New("provider and model are required")
+	}
 	p, ok := cfg.Providers[providerID]
 	if !ok {
 		return nil, fmt.Errorf("provider %q is not configured", providerID)
+	}
+	if len(p.Models) > 0 {
+		allowed := false
+		for _, m := range p.Models {
+			if m == modelID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, fmt.Errorf("model %q is not in provider %q's model list (%s)", modelID, providerID, strings.Join(p.Models, ", "))
+		}
 	}
 	protocolID := strings.TrimSpace(p.Protocol)
 	if protocolID == "" {

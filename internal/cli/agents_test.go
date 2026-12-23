@@ -309,3 +309,17 @@ func mustLoad(t *testing.T, home, id string) *agent.Session {
 	}
 	return sess
 }
+
+func TestFormatEntryLineComposition(t *testing.T) {
+	comp := agent.Composition{
+		Spec: "editor", Provider: "p", Model: "m", Tools: []string{"a", "b"},
+		Policy: agent.Policy{Spend: "deny", Write: "ask"}, Digest: "abcd1234",
+	}
+	data, _ := json.Marshal(comp)
+	line := formatEntryLine(agent.Entry{ID: "e1", Type: agent.EntryComposition, Content: string(data)})
+	for _, want := range []string{"agent editor", "p/m", "2 tools", "spend=deny", "digest abcd1234"} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("composition line missing %q: %s", want, line)
+		}
+	}
+}

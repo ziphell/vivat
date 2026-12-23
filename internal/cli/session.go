@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -221,6 +222,17 @@ func formatEntryLine(en agent.Entry) string {
 		fmt.Fprintf(&b, ": %s", truncateLine(en.Content, 160))
 	case agent.EntryInterrupted:
 		fmt.Fprintf(&b, ": %s", truncateLine(en.Content, 160))
+	case agent.EntryComposition:
+		var c agent.Composition
+		if json.Unmarshal([]byte(en.Content), &c) == nil && c.Spec != "" {
+			fmt.Fprintf(&b, " agent %s · %s/%s · %d tools · policy spend=%s write=%s", c.Spec, c.Provider, c.Model, len(c.Tools), c.Policy.Spend, c.Policy.Write)
+			if c.Surface != "" {
+				fmt.Fprintf(&b, " · surface %s", c.Surface)
+			}
+			fmt.Fprintf(&b, " · digest %s", c.Digest)
+		} else {
+			fmt.Fprintf(&b, ": %s", truncateLine(en.Content, 160))
+		}
 	}
 	if len(en.Usage) > 0 {
 		u := pricing.NormalizeUsage(en.Usage)

@@ -132,8 +132,8 @@ func validateDeclarative(input pluginInput) ([]protocol.Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(adapters) == 0 {
-		return nil, fmt.Errorf("plugin does not provide an executable provider")
+	if len(adapters) == 0 && len(input.Manifest.Contributes.Skills) == 0 {
+		return nil, fmt.Errorf("plugin does not provide an executable provider or a skill contribution")
 	}
 	if err := validatePluginSkills(input); err != nil {
 		return nil, err

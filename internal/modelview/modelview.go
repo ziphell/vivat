@@ -213,10 +213,8 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			}
 			facts := skill.ModelFacts{Provider: id, Model: m, Protocol: proto, Capabilities: caps, Modes: modeIDs}
 			var usageSkills []string
-			for _, sk := range allSkills {
-				if sk.AppliesTo.Scoped() && sk.AppliesTo.Matches(facts) {
-					usageSkills = append(usageSkills, sk.Name)
-				}
+			for _, sk := range skill.MatchingScoped(allSkills, facts) {
+				usageSkills = append(usageSkills, sk.Name)
 			}
 			entries = append(entries, Model{
 				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,

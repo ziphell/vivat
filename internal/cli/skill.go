@@ -91,7 +91,14 @@ func cmdSkill(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, s := range list {
-			fmt.Fprintf(e.out, "%-22s %-8s %s\n", s.Name, s.Source, s.Description)
+			line := fmt.Sprintf("%-22s %-8s", s.Name, s.Source)
+			if hint := scopeHint(s.AppliesTo); hint != "" {
+				line += " [" + hint + "]"
+			}
+			if len(s.Requires) > 0 {
+				line += " requires=" + strings.Join(s.Requires, ",")
+			}
+			fmt.Fprintf(e.out, "%s %s\n", line, s.Description)
 		}
 		return ExitOK
 	case "new":

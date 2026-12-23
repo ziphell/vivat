@@ -152,10 +152,7 @@ func Resolve(cfg *config.Config, home string, spec *Spec, opts ResolveOptions) (
 		chatCfg = narrow
 	}
 	chat := func(ctx context.Context, req agentllm.Request) (*agentllm.Result, error) {
-		r := req
-		r.ProviderID = providerID
-		r.Model = modelID
-		return agentllm.Chat(ctx, chatCfg, r)
+		return agentllm.ChatTarget(ctx, chatCfg, providerID, modelID, req)
 	}
 
 	// 9. Per-run scope wrapper (context-carried surface for tool handlers).
@@ -281,18 +278,25 @@ func selectTools(spec *Spec, ceilingTools []toolbox.Tool, cfg *config.Config, ce
 	}
 
 	intended := map[string]bool{}
-	if len(spec.Tools.Packs) > 0 {
-		expanded, err := toolbox.Resolve(spec.Tools.Packs, nil)
-		if err != nil {
-			return nil, nil, fmt.Errorf("agent %q: %w", spec.ID, err)
-		}
-		for _, t := range expanded {
+	if len(spec.Tools.Packs) == 0 && len(spec.Tools.Include) == 0 {
+		// exclude-only: start from the full ceiling set and subtract.
+		for _, t := range ceilingTools {
 			intended[t.Name] = true
 		}
-	}
-	for _, n := range spec.Tools.Include {
-		if n = strings.TrimSpace(n); n != "" {
-			intended[n] = true
+	} else {
+		if len(spec.Tools.Packs) > 0 {
+			expanded, err := toolbox.Resolve(spec.Tools.Packs, nil)
+			if err != nil {
+				return nil, nil, fmt.Errorf("agent %q: %w", spec.ID, err)
+			}
+			for _, t := range expanded {
+				intended[t.Name] = true
+			}
+		}
+		for _, n := range spec.Tools.Include {
+			if n = strings.TrimSpace(n); n != "" {
+				intended[n] = true
+			}
 		}
 	}
 	for _, n := range spec.Tools.Exclude {
@@ -405,10 +409,8 @@ func selectSkills(spec *Spec, cfg *config.Config, ceilingName string, surfaceRes
 			Provider: m.Provider, Model: m.Model, Protocol: m.Protocol,
 			Capabilities: m.Capabilities, Modes: modes,
 		}
-		for _, s := range all {
-			if s.AppliesTo.Scoped() && s.AppliesTo.Matches(facts) {
-				matched[s.Name] = true
-			}
+		for _, s := range skill.MatchingScoped(all, facts) {
+			matched[s.Name] = true
 		}
 	}
 
@@ -482,6 +484,9 @@ func selectSkills(spec *Spec, cfg *config.Config, ceilingName string, surfaceRes
 		if !preloadSet[n] {
 			preloadSet[n] = true
 			preloadNames = append(preloadNames, n)
+		}
+		if s := byName[n]; s.AppliesTo.Scoped() && !matched[n] {
+			warnings = append(warnings, fmt.Sprintf("preload skill %s is scoped (%s) but no configured model matches it right now", n, ScopeText(s.AppliesTo)))
 		}
 	}
 

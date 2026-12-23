@@ -1,14 +1,21 @@
 package agentspec
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/agent"
+	"github.com/vivat-ai/vivat/internal/agentllm"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
 func writeRaw(home, id, content string) error {
@@ -445,5 +452,81 @@ func TestExplainAndCompositionRecord(t *testing.T) {
 	last, ok := loaded.LastComposition()
 	if !ok || last.Model != "other" {
 		t.Fatalf("last composition = %+v (ok=%v)", last, ok)
+	}
+}
+
+func TestToolsExcludeOnlyStartsFromCeiling(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	def, err := Resolve(testCfg(), home, &Spec{ID: "no-config", Tools: ToolsSpec{Exclude: []string{"vivat_config", "vivat_doctor"}}}, ResolveOptions{Home: home, Platform: "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := toolSet(def)
+	if tools["vivat_config"] || tools["vivat_doctor"] {
+		t.Fatalf("excluded tools still present: %v", tools)
+	}
+	if !tools["vivat_generate"] || !tools["vivat_models"] || !tools["memory"] {
+		t.Fatalf("exclude-only spec should start from the ceiling set: %v", tools)
+	}
+	if got, want := len(tools), len(toolbox.Catalog())-2+5; got != want {
+		t.Fatalf("tool count = %d, want %d", got, want)
+	}
+}
+
+func TestPreloadScopedSkillWithoutModelWarns(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	def, err := Resolve(testCfg(), home, &Spec{ID: "pre", Skills: SkillsSpec{Preload: []string{"seed-audio-1-5"}}}, ResolveOptions{Home: home, Platform: "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(def.Prompt.Preloaded) != 1 || def.Prompt.Preloaded[0].Name != "seed-audio-1-5" {
+		t.Fatalf("preloaded = %+v", def.Prompt.Preloaded)
+	}
+	if !strings.Contains(strings.Join(def.Warnings, "|"), "preload skill seed-audio-1-5 is scoped") {
+		t.Fatalf("expected preload warning, got %v", def.Warnings)
+	}
+}
+
+func TestModelFuncIgnoresProcessSurface(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok-from-target"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Providers: map[string]config.Provider{
+			"fake": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"m1"}},
+			"ark":  {Protocol: "volcengine-ark-audio", APIKey: "k", Models: []string{"doubao-seed-audio-1-5-261128"}},
+		},
+		Models: config.Models{Defaults: map[string]string{"text": "fake/m1"}},
+		Surfaces: map[string]config.Surface{
+			"ark-only": {Models: config.SurfaceModels{Providers: []string{"ark"}}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	surface.Reset()
+	t.Cleanup(surface.Reset)
+	def, err := ResolveSpec(cfg, home, "default", ResolveOptions{Home: home, Platform: "cli"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bind an unrelated process surface AFTER resolving: the Definition's model
+	// caller must keep hitting its own resolved target (no surface.Active()).
+	if err := surface.Bind("ark-only"); err != nil {
+		t.Fatal(err)
+	}
+	res, err := def.Chat(context.Background(), agentllm.Request{Messages: []agentllm.Message{{Role: "user", Content: "hi"}}})
+	if err != nil {
+		t.Fatalf("Chat with a different bound surface: %v", err)
+	}
+	if res.Text != "ok-from-target" {
+		t.Fatalf("text = %q", res.Text)
 	}
 }

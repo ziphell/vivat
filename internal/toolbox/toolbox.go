@@ -54,14 +54,10 @@ func Catalog() []Tool {
 			Name:  "vivat_generate",
 			Pack:  "generate",
 			Title: "Generate media",
-			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider " +
-				"and return the stored asset ids; text-capability requests (chat / multimodal understanding) also return the model output in `text`; " +
-				"transcription returns timed segments and stores a text asset and an SRT asset by default (transcript_format: both|text|srt). " +
-				"Inspect the model first with vivat_models (capability, protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool before calling — it carries model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys). " +
-				"Every non-dry-run generation is recorded as a job task executed by a detached helper process; by default the call waits for the terminal record and returns the result, so a client timeout/cancellation cannot lose a paid synchronous response (the helper keeps running and the result stays on the job via vivat_task action=show/wait). " +
-				"Set background=true to return the job id immediately instead of waiting; the job tracks stage and remote task id and can be resumed with vivat_task action=resume or cancelled with action=cancel. " +
-				"Use dry_run=true to inspect the outgoing request without sending it (no job is recorded). " +
-				"Pass idempotency_key (or \"auto\" to derive a stable key from the request content): the same key + same request replays the existing job without calling the provider again, and is sent upstream where the protocol accepts an idempotency key; a different request under the same key is rejected. For first/last-frame image-to-video pass first_frame_ref / last_frame_ref (or prefix image_refs entries with first_frame= / last_frame=). timeout_seconds defaults to 1800 (30m). Set VIVAT_TRACE=1 (CLI: --trace) to record redacted raw upstream request/response JSONL to $VIVAT_HOME/traces/<job>.jsonl and return its path as trace.",
+			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider and return stored asset ids; text requests also return the model output in `text`; transcription returns timed segments and stores text + SRT assets by default (transcript_format: both|text|srt). " +
+				"Inspect the model first with vivat_models (protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool — model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys) lives there. " +
+				"Non-dry-run calls run as a detached job and wait by default (background=true returns the job id immediately; vivat_task show/wait/resume/cancel manages it). dry_run=true returns the request plan without sending. " +
+				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records redacted upstream JSONL to $VIVAT_HOME/traces/<job>.jsonl.",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
@@ -87,10 +83,10 @@ func Catalog() []Tool {
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like a.b=c); which keys a model reads is in vivat_models or its usage skill"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
-				"idempotency_key":   str("local + upstream idempotency key: same key + same request replays the existing job (7d); same key + different request is rejected; \"auto\" derives a stable key from the request content; omit to always run a new job"),
-				"background":        boolProp("return the running job id immediately instead of waiting for the result (check it with vivat_task show / wait)"),
+				"idempotency_key":   str("local + upstream idempotency key: same key + request replays the existing job (7d); a different request under the same key is rejected; \"auto\" derives a stable key from the request content"),
+				"background":        boolProp("return the running job id immediately instead of waiting"),
 				"timeout_seconds":   map[string]any{"type": "number", "description": "upstream request timeout in seconds (default 1800 = 30m)"},
-				"max_cost":          map[string]any{"type": "number", "description": "budget gate: refuse to run if the pre-execution cost quote (high bound for estimated quotes) exceeds this amount in the price-pack currency (e.g. CNY); requires a complete quote from an installed price pack; dry_run returns the quote in plan.quote"},
+				"max_cost":          map[string]any{"type": "number", "description": "budget gate: refuse if the pre-call quote (high bound for estimated quotes) exceeds this amount in the price-pack currency; needs a complete quote from an installed price pack; dry_run returns plan.quote"},
 			}, "capability"),
 		},
 		{
@@ -267,7 +263,7 @@ func Catalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models available on configured providers (ids are <provider>/<model>), optionally filtered by capability, model name or role. Entries with kind=processing are input-media tools (cutout, erase, smart crop, expand, video matte/enhance), not generation models; roles lists their capability roles (e.g. cutout, cutout-mask, entity-segment, layer-decomposition, erase, smart-crop, expand, video-matte, video-enhance).",
+			Description: "List models on configured providers (ids are <provider>/<model>), optionally filtered by capability, model or role. Entries carry capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, roles, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, erase, smart crop, expand, video matte/enhance), not generation models.",
 			InputSchema: schema(object{
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name"),

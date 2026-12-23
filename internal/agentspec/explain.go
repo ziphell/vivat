@@ -98,8 +98,8 @@ func ExplainSpec(cfg *config.Config, home, ref string, opts ResolveOptions) (*Ex
 			Provider: m.Provider, Model: m.Model, Protocol: m.Protocol,
 			Capabilities: m.Capabilities, Modes: modes,
 		}
-		for _, s := range skills {
-			if active[s.Name] && s.AppliesTo.Scoped() && s.AppliesTo.Matches(factsM) {
+		for _, s := range skill.MatchingScoped(skills, factsM) {
+			if active[s.Name] {
 				matches[s.Name] = append(matches[s.Name], m.ID)
 			}
 		}

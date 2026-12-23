@@ -335,7 +335,13 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 				"track":    trackIndex,
 				"hidden":   track.Hidden,
 			}
+			// `hidden` drops a track's picture only; sound is controlled by muted/solo/volume. A
+			// legacy hidden sound track (no hide control is offered for sound tracks) is treated
+			// as silent, matching trackAudible in the preview.
 			audible := !track.Muted && (!anySolo || track.Solo)
+			if track.Kind == "audio" && track.Hidden {
+				audible = false
+			}
 			if clip.Volume != nil {
 				item["volume"] = *clip.Volume
 			}
@@ -412,12 +418,35 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 
 // RenderOverlays projects caption/text/media overlays into the painter's format.
 func (d *Document) RenderOverlays(baseDir string) []map[string]any {
+	return d.renderOverlays(baseDir, false)
+}
+
+// RenderAudioOverlays projects the media overlays on hidden overlay tracks: `hidden` only drops
+// their picture, so a sound-carrying picture-in-picture is still mixed (its own muted/volume
+// decides).
+func (d *Document) RenderAudioOverlays(baseDir string) []map[string]any {
+	out := make([]map[string]any, 0)
+	for _, item := range d.renderOverlays(baseDir, true) {
+		if item["kind"] != "media" {
+			continue
+		}
+		if src, ok := item["src"].(string); !ok || src == "" {
+			continue
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// renderOverlays projects the overlays of visible (hidden=false) or hidden (hidden=true) overlay
+// tracks into the painter's format; the id fallback counts within that selection.
+func (d *Document) renderOverlays(baseDir string, hidden bool) []map[string]any {
 	out := make([]map[string]any, 0)
 	for _, track := range d.Tracks {
 		if track.Kind != "caption" && track.Kind != "text" && track.Kind != "graphics" {
 			continue
 		}
-		if track.Hidden {
+		if track.Hidden != hidden {
 			continue
 		}
 		for i, ov := range track.Overlays {

@@ -64,6 +64,11 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 	fontDir, localFontDir, enabled := projectFontDirs(baseDir)
 	for ti := range doc.Tracks {
 		track := &doc.Tracks[ti]
+		// A hidden track renders and sounds nothing, so its fonts never reach the film (the
+		// same visible-only rule the preview and export use for overlays).
+		if track.Hidden {
+			continue
+		}
 		where := fmt.Sprintf("track %d (%s)", ti, track.ID)
 		checkFamily(where, track.Style)
 		for oi := range track.Overlays {
@@ -73,7 +78,7 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 			if !enabled {
 				continue
 			}
-			if !track.Hidden && (ov.Kind == "text" || ov.Kind == "caption") && strings.TrimSpace(ov.Text) != "" {
+			if (ov.Kind == "text" || ov.Kind == "caption") && strings.TrimSpace(ov.Text) != "" {
 				merged := map[string]any{}
 				for k, v := range track.Style {
 					merged[k] = v

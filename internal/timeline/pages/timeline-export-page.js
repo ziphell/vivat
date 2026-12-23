@@ -35864,7 +35864,7 @@ self.onmessage = async function (event) {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const audioOnly = job.audioOnly === true || job.container === "mp3";
-    const duration = Math.max(job.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0), job.overlays.reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0));
+    const duration = Math.max(job.duration ?? 0, job.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0), job.overlays.reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0), (job.audioOverlays ?? []).reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0));
     if (duration <= 0) {
       bridge().finish("this cut has no duration");
       return;
@@ -36012,7 +36012,7 @@ self.onmessage = async function (event) {
           ...clip.automation?.length ? { automation: clip.automation } : {},
           ...clip.audioEffect ? { audioEffect: clip.audioEffect } : {}
         })),
-        ...job.overlays.filter((overlay) => overlay.kind === "media" && !!overlay.src && !(overlay.srcType === "image" || STILL.test(overlay.src)) && overlay.muted === false && (overlay.volume ?? 1) > 0).map((overlay) => ({
+        ...[...job.overlays, ...(job.audioOverlays ?? [])].filter((overlay) => overlay.kind === "media" && !!overlay.src && !(overlay.srcType === "image" || STILL.test(overlay.src)) && overlay.muted === false && (overlay.volume ?? 1) > 0).map((overlay) => ({
           path: overlay.src,
           start: overlay.start,
           in: overlay.in ?? 0,

@@ -299,11 +299,15 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		host.RequestLaunchOptions(render.LaunchOptions{DisableVideoEncodeAcceleration: preferSoftwareVideoEncode(resolved, docDuration)})
 	}
 	job := map[string]any{
-		"clips":            doc.RenderClips(baseDir),
-		"overlays":         doc.RenderOverlays(baseDir),
-		"width":            resolved.Width,
-		"height":           resolved.Height,
-		"fps":              resolved.FPS,
+		"clips":         doc.RenderClips(baseDir),
+		"overlays":      doc.RenderOverlays(baseDir),
+		"audioOverlays": doc.RenderAudioOverlays(baseDir),
+		"width":         resolved.Width,
+		"height":        resolved.Height,
+		"fps":           resolved.FPS,
+		// The document's own length: hidden tracks still occupy the timeline, so the film
+		// keeps the duration the player shows (trailing black/silence) and matches this report.
+		"duration":         docDuration,
 		"container":        container,
 		"motionComponents": MotionSourcesFor(baseDir),
 	}

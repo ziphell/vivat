@@ -588,8 +588,10 @@ function TrackInspector({
           <span>id</span><code>{trackId}</code>
           <span>kind</span><code>{track.kind}</code>
         </div>
-        <Check checked={track.hidden === true} label="hidden" disabled={disabled}
-          onChange={(v) => apply({ hidden: v })} />
+        {track.kind !== 'audio' && (
+          <Check checked={track.hidden === true} label="hidden" disabled={disabled}
+            onChange={(v) => apply({ hidden: v })} />
+        )}
         <Check checked={track.locked === true} label="locked" disabled={disabled}
           onChange={(v) => apply({ locked: v })} />
         <Check checked={track.muted === true} label="muted" disabled={disabled}

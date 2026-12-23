@@ -69,11 +69,13 @@ export function usePreviewEngine(
 
   const clock = useMemo(() => new MasterTimelineClock(), []);
   const audio = useMemo(() => new RealtimeAudioGraph(clock), [clock]);
+  const limitRef = useRef(Number.POSITIVE_INFINITY);
   const playingRef = useRef(playing);
   playingRef.current = playing;
 
   const seek = useCallback((value: number) => {
-    const next = Math.max(0, Number.isFinite(value) ? value : 0);
+    // The ruler ends at the cut's own length; nothing can seek past it.
+    const next = Math.max(0, Math.min(limitRef.current, Number.isFinite(value) ? value : 0));
     playheadStore.set(next);
     clock.seek(next);
     audio.seek(next);
@@ -87,8 +89,14 @@ export function usePreviewEngine(
   }, [clock, playheadStore, setPlaying]);
 
   useEffect(() => {
-    if (editDoc) clock.setLimit(durationOf(editDoc));
-  }, [clock, editDoc]);
+    if (!editDoc) return;
+    const duration = durationOf(editDoc);
+    limitRef.current = duration;
+    clock.setLimit(duration);
+    // A cut can shrink under the playhead (the clip under it deleted, an undo, an external
+    // edit): keep the ruler inside the cut — an empty cut returns to 0.
+    if (playheadStore.get() > duration + 1e-6) seek(duration);
+  }, [clock, editDoc, playheadStore, seek]);
 
   // Resolve preview resource bases once per timeline path. The token URL
   // serves relative media/fonts/templates; absolute paths use /api/media.

@@ -250,7 +250,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
 
   const seekBy = useCallback((delta: number) => {
     const total = doc ? Math.max(0, durationOfGoDoc(doc)) : 0;
-    const next = Math.max(0, Math.min(Math.max(total, 0.001), playheadStore.get() + delta));
+    const next = Math.max(0, Math.min(total, playheadStore.get() + delta));
     engine.seek(next);
   }, [doc, engine, playheadStore]);
 

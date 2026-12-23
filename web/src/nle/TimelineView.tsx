@@ -635,7 +635,9 @@ export function TimelineView({
   pxRef.current = pxPerSecond;
   const tracks = doc.tracks ?? [];
   const movables = useMemo(() => selectedMovables(doc, selections), [doc, selections]);
-  const total = Math.max(5, goDuration(doc));
+  // The ruler reaches exactly the cut's own length (hidden tracks included; the preview there is
+  // a black frame), the same span the exporter renders. Layout keeps its own minimum width.
+  const total = goDuration(doc);
   const laneWidth = Math.max(360, total * pxPerSecond + 120);
   const step = tickStep(pxPerSecond);
   const ticks = useMemo(() => {
@@ -976,14 +978,16 @@ export function TimelineView({
                     {track.language && <span className="badge">{track.language}</span>}
                   </div>
                   <div className="nle-track-actions">
-                    <button
-                      type="button"
-                      className={`sm ${track.hidden ? 'active' : ''}`}
-                      title={track.hidden ? 'show track' : 'hide track'}
-                      onClick={(e) => { e.stopPropagation(); applyTrackFlag(track, { hidden: !track.hidden }); }}
-                    >
-                      {track.hidden ? 'H' : 'V'}
-                    </button>
+                    {!isAudio && (
+                      <button
+                        type="button"
+                        className={`sm ${track.hidden ? 'active' : ''}`}
+                        title={track.hidden ? 'show track' : 'hide track'}
+                        onClick={(e) => { e.stopPropagation(); applyTrackFlag(track, { hidden: !track.hidden }); }}
+                      >
+                        {track.hidden ? 'H' : 'V'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={`sm ${track.locked ? 'active' : ''}`}

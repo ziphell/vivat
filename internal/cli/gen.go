@@ -226,6 +226,7 @@ func cmdGen(e *env, args []string) int {
 		req.Extra["muteVideoRefs"] = true
 	}
 	if !*dryRun {
+		gen.ApplyRequestDefaults(cfg, &req)
 		reservation, rerr := gen.ReserveIdempotency(&req)
 		if rerr != nil {
 			if *asJSON {

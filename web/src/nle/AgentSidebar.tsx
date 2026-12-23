@@ -15,6 +15,14 @@ interface SessionInfo {
   model?: string;
 }
 
+interface AgentDef {
+  id: string;
+  name?: string;
+  description?: string;
+  source?: string;
+  error?: string;
+}
+
 interface AgentEntry {
   id: string;
   at?: string;
@@ -123,6 +131,14 @@ export function AgentSidebar({
   const [entries, setEntries] = useState<AgentEntry[]>([]);
   const [prompt, setPrompt] = useState('');
   const [yes, setYes] = useState(false);
+  const [agentDefs, setAgentDefs] = useState<AgentDef[]>([]);
+  const [agentId, setAgentId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vivat.nle.agent') || 'editor';
+    } catch {
+      return 'editor';
+    }
+  });
   const [busy, setBusy] = useState(false);
   const [events, setEvents] = useState<AgentEvent[]>([]);
   const [result, setResult] = useState<RunDetail['result']>(null);
@@ -156,6 +172,12 @@ export function AgentSidebar({
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
+
+  useEffect(() => {
+    get('/api/agent/agents')
+      .then((r) => setAgentDefs(r.agents || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadDetail(sessionId);
@@ -215,6 +237,7 @@ export function AgentSidebar({
         timeline_context: timelineContext,
       };
       if (sessionId) body.session = sessionId;
+      if (agentId) body.agent = agentId;
       const r = await api('/api/agent/run', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -487,6 +510,29 @@ export function AgentSidebar({
           }}
         />
         <div className="nle-agent-controls">
+          <select
+            className="nle-agent-select"
+            value={agentId}
+            title={t('选择 Agent 定义')}
+            aria-label={t('Agent 定义')}
+            onChange={(e) => {
+              const v = e.target.value;
+              setAgentId(v);
+              try {
+                if (v) localStorage.setItem('vivat.nle.agent', v);
+                else localStorage.removeItem('vivat.nle.agent');
+              } catch {
+                /* ignore */
+              }
+            }}
+          >
+            <option value="">{t('跟随会话 / 默认')}</option>
+            {agentDefs.filter((a) => !a.error).map((a) => (
+              <option key={a.id} value={a.id} title={a.description}>
+                {a.name || a.id}
+              </option>
+            ))}
+          </select>
           <label className="nle-check" title="Allow paid generation and write tool calls without confirmation">
             <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} />
             <span>auto-approve</span>

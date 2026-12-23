@@ -393,6 +393,7 @@ type ManifestContributions struct {
 	Providers        []ManifestProvider        `json:"providers,omitempty"`
 	PaymentProviders []ManifestPaymentProvider `json:"paymentProviders,omitempty"`
 	Skills           []ManifestSkill           `json:"skills,omitempty"`
+	Tools            []ManifestTool            `json:"tools,omitempty"`
 	Workflows        []ManifestWorkflow        `json:"workflows,omitempty"`
 	CanvasNodes      []ManifestCanvasNode      `json:"canvasNodes,omitempty"`
 	Transforms       []ManifestTransform       `json:"transforms,omitempty"`
@@ -407,6 +408,22 @@ type ManifestContributions struct {
 type ManifestSMSProvider struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+// ManifestTool is a declarative tool contributed by a plugin: it wraps a
+// builtin catalog tool (baseTool) with fixed arguments and a caller-argument
+// mapping (dotted paths into the base tool's arguments). InputSchema is the
+// tool's own JSON schema. No plugin code executes for a tool call.
+type ManifestTool struct {
+	Name        string            `json:"name"`
+	Pack        string            `json:"pack,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Policy      string            `json:"policy,omitempty"`
+	BaseTool    string            `json:"baseTool"`
+	Fixed       map[string]any    `json:"fixed,omitempty"`
+	Map         map[string]string `json:"map,omitempty"`
+	InputSchema map[string]any    `json:"inputSchema,omitempty"`
 }
 
 // ManifestSkill is a declarative markdown skill contributed by a plugin: the

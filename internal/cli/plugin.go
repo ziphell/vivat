@@ -14,6 +14,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
 type installedPluginView struct {
@@ -132,13 +133,57 @@ func validateDeclarative(input pluginInput) ([]protocol.Adapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(adapters) == 0 && len(input.Manifest.Contributes.Skills) == 0 {
-		return nil, fmt.Errorf("plugin does not provide an executable provider or a skill contribution")
+	if len(adapters) == 0 && len(input.Manifest.Contributes.Skills) == 0 && len(input.Manifest.Contributes.Tools) == 0 {
+		return nil, fmt.Errorf("plugin does not provide an executable provider, a skill or a tool contribution")
 	}
 	if err := validatePluginSkills(input); err != nil {
 		return nil, err
 	}
+	if err := validatePluginTools(input); err != nil {
+		return nil, err
+	}
 	return adapters, nil
+}
+
+// validatePluginTools checks contributes.tools: snake_case non-colliding name,
+// a builtin base tool, a policy that never relaxes the base tool's policy, safe
+// map paths and an object inputSchema.
+func validatePluginTools(input pluginInput) error {
+	tools := input.Manifest.Contributes.Tools
+	if len(tools) == 0 {
+		return nil
+	}
+	for _, t := range tools {
+		name := strings.TrimSpace(t.Name)
+		if !toolbox.ValidPluginToolName(name) {
+			return fmt.Errorf("tool contribution %q: invalid name (use snake_case: lowercase letters, digits, underscore)", name)
+		}
+		if toolbox.IsBuiltinTool(name) {
+			return fmt.Errorf("tool contribution %q collides with a builtin tool", name)
+		}
+		base := strings.TrimSpace(t.BaseTool)
+		if !toolbox.IsBuiltinTool(base) {
+			return fmt.Errorf("tool contribution %q: baseTool %q is not a builtin tool (plugin tools cannot wrap other plugin tools)", name, base)
+		}
+		basePolicy, ok := toolbox.PolicyOf(base)
+		raw := strings.ToLower(strings.TrimSpace(t.Policy))
+		if raw != "" {
+			if !ok || toolbox.Kind(raw) != basePolicy.Kind {
+				return fmt.Errorf("tool contribution %q: policy %q must match the base tool policy %q (a contributed tool cannot relax approvals)", name, raw, string(basePolicy.Kind))
+			}
+		}
+		for key, target := range t.Map {
+			if strings.TrimSpace(key) == "" || !toolbox.ValidPluginToolPath(target) {
+				return fmt.Errorf("tool contribution %q: invalid map entry %q -> %q (use dotted paths like extra.audioVoice)", name, key, target)
+			}
+		}
+		if t.InputSchema != nil {
+			if typ, _ := t.InputSchema["type"].(string); typ != "" && typ != "object" {
+				return fmt.Errorf("tool contribution %q: inputSchema type must be object", name)
+			}
+		}
+	}
+	return nil
 }
 
 // maxPluginSkillBytes bounds a plugin-contributed skill markdown file.

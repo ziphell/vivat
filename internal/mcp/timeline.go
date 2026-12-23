@@ -24,14 +24,27 @@ import (
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
+	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
 // BuildContentHandlers returns the tools that answer with rich MCP content
 // blocks (text + image) instead of a single text block.
 func BuildContentHandlers() map[string]ContentHandler {
-	return map[string]ContentHandler{
+	m := map[string]ContentHandler{
 		"vivat_timeline": handleTimeline,
 	}
+	for _, pt := range toolbox.PluginTools() {
+		def := pt
+		base := m[def.BaseTool]
+		if base == nil {
+			continue
+		}
+		name := def.Name
+		m[name] = func(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
+			return base(ctx, toolbox.ResolvePluginToolArgs(def, args))
+		}
+	}
+	return m
 }
 
 func timelineText(fields map[string]any, isError bool) ([]map[string]any, bool) {

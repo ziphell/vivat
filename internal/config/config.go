@@ -91,6 +91,25 @@ type Provider struct {
 	Headers   map[string]string `json:"headers,omitempty"`
 	Transport map[string]string `json:"transport,omitempty"`
 	Defaults  map[string]string `json:"defaults,omitempty"`
+	// RequestDefaults are applied by the generation path only when the caller
+	// leaves the corresponding field unset (explicit call arguments always
+	// win). providerOptions is keyed by the protocol provider namespace.
+	RequestDefaults *RequestDefaults `json:"requestDefaults,omitempty"`
+}
+
+// RequestDefaults holds per-provider request option defaults (provider-level
+// layer of the defaults chain: manifest expression default < provider request
+// defaults < surface/model selection < explicit call arguments).
+type RequestDefaults struct {
+	AspectRatio     string                    `json:"aspectRatio,omitempty"`
+	Resolution      string                    `json:"resolution,omitempty"`
+	Quality         string                    `json:"quality,omitempty"`
+	Duration        int                       `json:"duration,omitempty"`
+	Count           int                       `json:"count,omitempty"`
+	GenerateAudio   *bool                     `json:"generateAudio,omitempty"`
+	TimeoutSeconds  int                       `json:"timeoutSeconds,omitempty"`
+	ProviderOptions map[string]map[string]any `json:"providerOptions,omitempty"`
+	Extra           map[string]any            `json:"extra,omitempty"`
 }
 
 // Models holds cross-provider defaults and aliases.

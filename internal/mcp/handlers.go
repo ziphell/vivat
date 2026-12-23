@@ -27,13 +27,14 @@ import (
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/trace"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
 
 // BuildHandlers returns the tool handlers for the fixed tool catalog.
 func BuildHandlers() map[string]Handler {
-	return map[string]Handler{
+	h := map[string]Handler{
 		"vivat_generate":   handleGenerate,
 		"vivat_understand": handleUnderstand,
 		"vivat_ask":        handleAsk,
@@ -48,6 +49,19 @@ func BuildHandlers() map[string]Handler {
 		"vivat_doctor":     handleDoctor,
 		"vivat_project":    handleProject,
 	}
+	// Declarative plugin-contributed tools wrap a builtin tool handler.
+	for _, pt := range toolbox.PluginTools() {
+		def := pt
+		base := h[def.BaseTool]
+		if base == nil {
+			continue
+		}
+		name := def.Name
+		h[name] = func(ctx context.Context, args map[string]any) (string, bool) {
+			return base(ctx, toolbox.ResolvePluginToolArgs(def, args))
+		}
+	}
+	return h
 }
 
 func jsonPayload(format string, fields map[string]any) string {
@@ -251,6 +265,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		req.Extra["muteVideoRefs"] = true
 	}
 	if !dryRun {
+		gen.ApplyRequestDefaults(cfg, &req)
 		reservation, rerr := gen.ReserveIdempotency(&req)
 		if rerr != nil {
 			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error()}), true
@@ -824,12 +839,13 @@ func mcpProtocolExists(id string) bool {
 }
 
 type mcpProviderView struct {
-	ID       string            `json:"id"`
-	Protocol string            `json:"protocol"`
-	BaseURL  string            `json:"baseUrl,omitempty"`
-	Models   []string          `json:"models,omitempty"`
-	Defaults map[string]string `json:"defaults,omitempty"`
-	APIKey   string            `json:"apiKey,omitempty"`
+	ID              string                  `json:"id"`
+	Protocol        string                  `json:"protocol"`
+	BaseURL         string                  `json:"baseUrl,omitempty"`
+	Models          []string                `json:"models,omitempty"`
+	Defaults        map[string]string       `json:"defaults,omitempty"`
+	APIKey          string                  `json:"apiKey,omitempty"`
+	RequestDefaults *config.RequestDefaults `json:"requestDefaults,omitempty"`
 }
 
 func redactedProviderView(cfg *config.Config, id string) mcpProviderView {
@@ -838,7 +854,7 @@ func redactedProviderView(cfg *config.Config, id string) mcpProviderView {
 	if strings.TrimSpace(p.APIKey) != "" {
 		key = "<redacted>"
 	}
-	return mcpProviderView{ID: id, Protocol: p.Protocol, BaseURL: p.BaseURL, Models: p.Models, Defaults: p.Defaults, APIKey: key}
+	return mcpProviderView{ID: id, Protocol: p.Protocol, BaseURL: p.BaseURL, Models: p.Models, Defaults: p.Defaults, APIKey: key, RequestDefaults: p.RequestDefaults}
 }
 
 func providerTestChecks(cfg *config.Config, id string) ([]doctor.Check, bool) {

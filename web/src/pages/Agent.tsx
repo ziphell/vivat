@@ -16,6 +16,14 @@ interface SessionInfo {
   model?: string;
 }
 
+interface AgentDef {
+  id: string;
+  name?: string;
+  description?: string;
+  source?: string;
+  error?: string;
+}
+
 interface AgentEntry {
   id: string;
   parentId?: string;
@@ -361,6 +369,14 @@ export function AgentPage() {
   const [entries, setEntries] = useState<AgentEntry[]>([]);
   const [prompt, setPrompt] = useState('');
   const [yes, setYes] = useState(false);
+  const [agentDefs, setAgentDefs] = useState<AgentDef[]>([]);
+  const [agentId, setAgentId] = useState<string>(() => {
+    try {
+      return localStorage.getItem('vivat.agent') || '';
+    } catch {
+      return '';
+    }
+  });
   const [maxSteps, setMaxSteps] = useState('30');
   const [maxCost, setMaxCost] = useState('');
   const [optsOpen, setOptsOpen] = useState(false);
@@ -406,6 +422,12 @@ export function AgentPage() {
   useEffect(() => {
     loadSessions();
   }, [loadSessions]);
+
+  useEffect(() => {
+    get('/api/agent/agents')
+      .then((r) => setAgentDefs(r.agents || []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     loadDetail(sessionId);
@@ -466,6 +488,7 @@ export function AgentPage() {
     try {
       const body: Record<string, any> = { prompt: text, yes, background: true };
       if (sessionId) body.session = sessionId;
+      if (agentId) body.agent = agentId;
       if (maxSteps.trim()) body.max_steps = Number(maxSteps);
       if (maxCost.trim()) body.max_cost = Number(maxCost);
       const r = await api('/api/agent/run', {
@@ -793,6 +816,30 @@ export function AgentPage() {
 
           {optsOpen && (
             <div className="agent-opts" style={{ maxWidth: 760, margin: '0 auto 8px' }}>
+              <label title={t('选择 Agent 定义')}>
+                {t('Agent 定义')}
+                <select
+                  value={agentId}
+                  aria-label={t('Agent 定义')}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setAgentId(v);
+                    try {
+                      if (v) localStorage.setItem('vivat.agent', v);
+                      else localStorage.removeItem('vivat.agent');
+                    } catch {
+                      /* ignore */
+                    }
+                  }}
+                >
+                  <option value="">{t('跟随会话 / 默认')}</option>
+                  {agentDefs.filter((a) => !a.error).map((a) => (
+                    <option key={a.id} value={a.id} title={a.description}>
+                      {a.name || a.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label title={t('自动批准付费与写入类工具调用')}>
                 <input type="checkbox" checked={yes} onChange={(e) => setYes(e.target.checked)} /> {t('自动批准')}
               </label>

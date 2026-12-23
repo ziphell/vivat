@@ -877,3 +877,9 @@ details.body { margin-top: 8px; }
 .projects-page .nle-banner.err { border-color: color-mix(in srgb, var(--err) 35%, var(--line)); background: var(--err-soft); color: var(--err); }
 
 .nle-header-logo { width: 24px; height: 24px; display: block; flex: none; }
+
+.nle-agent-select {
+  max-width: 130px;
+  height: 26px;
+  font-size: 12px;
+}

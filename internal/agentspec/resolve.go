@@ -303,7 +303,14 @@ func selectTools(spec *Spec, ceilingTools []toolbox.Tool, cfg *config.Config, ce
 		delete(intended, strings.TrimSpace(n))
 	}
 
+	explicitInclude := map[string]bool{}
+	for _, n := range spec.Tools.Include {
+		if n = strings.TrimSpace(n); n != "" {
+			explicitInclude[strings.ToLower(n)] = true
+		}
+	}
 	selected := map[string]bool{}
+	extra := map[string]toolbox.Tool{} // inventory tools explicitly included beyond the platform packs (no surface bound)
 	for name := range intended {
 		if _, ok := ceiling[name]; ok {
 			selected[name] = true
@@ -318,6 +325,12 @@ func selectTools(spec *Spec, ceilingTools []toolbox.Tool, cfg *config.Config, ce
 				warnings = append(warnings, fmt.Sprintf("tool %s is unavailable: %s", name, reason))
 			} else if ceilingName != "" {
 				warnings = append(warnings, fmt.Sprintf("tool %s is not allowed by surface %q", name, ceilingName))
+			} else if explicitInclude[strings.ToLower(name)] {
+				// With no surface bound an explicit include may add any
+				// inventory tool (e.g. a plugin-contributed tool) beyond the
+				// platform default packs.
+				selected[name] = true
+				extra[name] = t
 			} else {
 				warnings = append(warnings, fmt.Sprintf("tool %s is outside the platform default packs for this entry — add a pack or include it in a surface", name))
 			}
@@ -325,10 +338,13 @@ func selectTools(spec *Spec, ceilingTools []toolbox.Tool, cfg *config.Config, ce
 	}
 	out := make([]toolbox.Tool, 0, len(selected))
 	for _, ct := range toolbox.Catalog() {
-		if selected[ct.Name] {
-			if t, ok := ceiling[ct.Name]; ok {
-				out = append(out, t)
-			}
+		if !selected[ct.Name] {
+			continue
+		}
+		if t, ok := ceiling[ct.Name]; ok {
+			out = append(out, t)
+		} else if t, ok := extra[ct.Name]; ok {
+			out = append(out, t)
 		}
 	}
 	return out, warnings, nil

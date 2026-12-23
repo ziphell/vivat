@@ -337,6 +337,9 @@ func ValidateManifest(manifest Manifest) error {
 	if err := validateSkillContributions(manifest.Contributes.Skills); err != nil {
 		return err
 	}
+	if err := validateToolContributions(manifest.Contributes.Tools); err != nil {
+		return err
+	}
 	if len(manifest.Contributes.Providers) == 0 {
 		return validatePaymentProviderContributions(manifest)
 	}
@@ -608,13 +611,68 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 }
 
 func hasNonProviderContribution(contributes ManifestContributions) bool {
-	if len(contributes.SMSProviders) > 0 || len(contributes.Skills) > 0 {
+	if len(contributes.SMSProviders) > 0 || len(contributes.Skills) > 0 || len(contributes.Tools) > 0 {
 		return true
 	}
 	return len(contributes.PaymentProviders) > 0 || len(contributes.Workflows) > 0 || len(contributes.CanvasNodes) > 0 || len(contributes.Transforms) > 0 || len(contributes.Commands) > 0 || len(contributes.AssetSources) > 0 || len(contributes.UsageObservers) > 0 || len(contributes.AICapabilities) > 0 || len(contributes.Agents) > 0 || len(contributes.ImportExport) > 0
 }
 
 var skillContributionNameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+var toolContributionNameRE = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var toolPathSegmentRE = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// validateToolContributions checks contributes.tools structural rules: safe
+// tool name (unique), builtin-looking baseTool name, policy enum, safe dotted
+// map targets and an object inputSchema.
+func validateToolContributions(tools []ManifestTool) error {
+	seen := make(map[string]struct{}, len(tools))
+	allowedPolicy := map[string]bool{"": true, "read": true, "local": true, "write": true, "spend": true}
+	for index, tool := range tools {
+		name := strings.TrimSpace(tool.Name)
+		if !toolContributionNameRE.MatchString(name) {
+			return fmt.Errorf("tool contribution %d requires a snake_case name (lowercase letters, digits, underscore)", index)
+		}
+		if _, dup := seen[name]; dup {
+			return fmt.Errorf("duplicate tool contribution %q", name)
+		}
+		seen[name] = struct{}{}
+		if strings.TrimSpace(tool.BaseTool) == "" {
+			return fmt.Errorf("tool contribution %q requires baseTool", name)
+		}
+		if !allowedPolicy[strings.ToLower(strings.TrimSpace(tool.Policy))] {
+			return fmt.Errorf("tool contribution %q has unsupported policy %q (read|local|write|spend)", name, tool.Policy)
+		}
+		for key, target := range tool.Map {
+			if strings.TrimSpace(key) == "" || !safeDottedToolPath(target) {
+				return fmt.Errorf("tool contribution %q has invalid map entry %q -> %q", name, key, target)
+			}
+		}
+		if tool.InputSchema != nil {
+			if typ, _ := tool.InputSchema["type"].(string); typ != "" && typ != "object" {
+				return fmt.Errorf("tool contribution %q inputSchema type must be object", name)
+			}
+		}
+	}
+	return nil
+}
+
+func safeDottedToolPath(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) > 6 {
+		return false
+	}
+	for _, p := range parts {
+		if !toolPathSegmentRE.MatchString(p) {
+			return false
+		}
+	}
+	return true
+}
 
 // validateSkillContributions checks contributes.skills entries: kebab-case
 // names (unique), a safe relative markdown path, and known appliesTo keys.

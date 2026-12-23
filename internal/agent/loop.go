@@ -462,7 +462,7 @@ func (r *runner) executeBatch(ctx context.Context, calls []agentllm.ToolCall, pa
 }
 
 func isDryRun(name string, args map[string]any) bool {
-	if name != "vivat_generate" {
+	if !toolbox.IsGenerateTool(name) {
 		return false
 	}
 	dry, _ := args["dry_run"].(bool)
@@ -488,7 +488,7 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 			if remaining <= 0 {
 				return jsonError("budget exhausted: the run's max cost has been reached"), true
 			}
-			if call.Name == "vivat_generate" {
+			if toolbox.IsGenerateTool(call.Name) {
 				limit := float64(remaining) / 1_000_000
 				if cur, ok := args["max_cost"].(float64); !ok || cur <= 0 || cur > limit {
 					args["max_cost"] = limit

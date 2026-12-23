@@ -109,8 +109,21 @@ var toolPolicies = map[string]Policy{
 	},
 }
 
-// PolicyOf returns the classification for a catalog tool.
-func PolicyOf(name string) (Policy, bool) {
+func staticPolicyOf(name string) (Policy, bool) {
 	p, ok := toolPolicies[strings.TrimSpace(name)]
 	return p, ok
+}
+
+// PolicyOf returns the classification for a catalog tool, including
+// declarative plugin-contributed tools (their declared policy kind, which can
+// never be laxer than the base tool's).
+func PolicyOf(name string) (Policy, bool) {
+	name = strings.TrimSpace(name)
+	if p, ok := toolPolicies[name]; ok {
+		return p, true
+	}
+	if pt, ok := PluginToolByName(name); ok {
+		return Policy{Kind: pt.Policy}, true
+	}
+	return Policy{}, false
 }

@@ -411,6 +411,7 @@ func normalizeTranscriptFormat(capability protocol.Capability, raw string) (stri
 // provider call, including attempts that fail local preflight checks, so paid
 // upstream work is never started without a durable record.
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
+	ApplyRequestDefaults(cfg, &req)
 	home := config.Home()
 	jobStore := jobs.NewStore(home)
 	assetStore := assets.NewStore(home)

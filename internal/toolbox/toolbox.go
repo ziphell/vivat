@@ -49,6 +49,13 @@ func arrOf(item string, desc string) map[string]any {
 
 // Catalog returns the canonical tool list in fixed order.
 func Catalog() []Tool {
+	base := builtinCatalog()
+	return append(base, pluginToolCatalog()...)
+}
+
+// builtinCatalog returns the embedded tool list in fixed order (no plugin
+// contributions).
+func builtinCatalog() []Tool {
 	return []Tool{
 		{
 			Name:  "vivat_generate",
@@ -481,6 +488,14 @@ func IsKnownName(name string) bool {
 			return true
 		}
 	}
+	if strings.HasPrefix(name, "plugin:") {
+		id := strings.TrimPrefix(name, "plugin:")
+		for _, pt := range pluginTools() {
+			if pt.Plugin == id {
+				return true
+			}
+		}
+	}
 	return false
 }
 
@@ -503,6 +518,9 @@ func PackNames() []string {
 	}
 	for name := range compositePacks {
 		seen[name] = true
+	}
+	for _, pt := range pluginTools() {
+		seen["plugin:"+pt.Plugin] = true
 	}
 	out := make([]string, 0, len(seen))
 	for name := range seen {
@@ -560,6 +578,20 @@ func Resolve(packs []string, disabled []string) ([]Tool, error) {
 				}
 			}
 			return nil
+		}
+		if strings.HasPrefix(name, "plugin:") {
+			found := false
+			for _, pt := range pluginTools() {
+				if "plugin:"+pt.Plugin == name {
+					if !disabledSet[pt.Name] {
+						selected[pt.Name] = true
+					}
+					found = true
+				}
+			}
+			if found {
+				return nil
+			}
 		}
 		if _, ok := byName[name]; ok {
 			if !disabledSet[name] {

@@ -341,13 +341,14 @@ func dedupeModels(values []string) []string {
 }
 
 type providerView struct {
-	ID       string            `json:"id"`
-	Protocol string            `json:"protocol"`
-	BaseURL  string            `json:"baseUrl,omitempty"`
-	Models   []string          `json:"models,omitempty"`
-	Defaults map[string]string `json:"defaults,omitempty"`
-	APIKey   string            `json:"apiKey,omitempty"`
-	Headers  map[string]string `json:"headers,omitempty"`
+	ID              string                  `json:"id"`
+	Protocol        string                  `json:"protocol"`
+	BaseURL         string                  `json:"baseUrl,omitempty"`
+	Models          []string                `json:"models,omitempty"`
+	Defaults        map[string]string       `json:"defaults,omitempty"`
+	APIKey          string                  `json:"apiKey,omitempty"`
+	Headers         map[string]string       `json:"headers,omitempty"`
+	RequestDefaults *config.RequestDefaults `json:"requestDefaults,omitempty"`
 }
 
 func providerViews(cfg *config.Config) []providerView {
@@ -365,13 +366,14 @@ func providerViews(cfg *config.Config) []providerView {
 			proto = id
 		}
 		out = append(out, providerView{
-			ID:       id,
-			Protocol: proto,
-			BaseURL:  p.BaseURL,
-			Models:   p.Models,
-			Defaults: p.Defaults,
-			APIKey:   p.APIKey,
-			Headers:  p.Headers,
+			ID:              id,
+			Protocol:        proto,
+			BaseURL:         p.BaseURL,
+			Models:          p.Models,
+			Defaults:        p.Defaults,
+			APIKey:          p.APIKey,
+			Headers:         p.Headers,
+			RequestDefaults: p.RequestDefaults,
 		})
 	}
 	return out

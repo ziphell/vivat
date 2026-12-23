@@ -77,9 +77,14 @@ Declarative files `$VIVAT_HOME/agents/<id>.json` (or `--agent ./file.json`):
   warning and reason. A bound surface cannot be widened/swapped by a spec.
 - `policy: spend|write = deny` refuses those kinds before the approver; `--yes`
   cannot override it.
+- `tools` semantics: an `exclude`-only block starts from the ceiling set and
+  subtracts; when **no surface is bound** an explicit `tools.include` may also
+  add any inventory tool (e.g. a plugin-contributed tool) beyond the platform
+  default packs; a bound surface always remains the ceiling.
 - `vivat agents ls|show|new|explain|rm`; HTTP `GET /api/agent/agents` and
   `GET /api/agent/agents/<id>[/explain]`. `explain` reports composition, warnings,
-  environment facts and scoped-skill → matched-model mapping.
+  environment facts and scoped-skill → matched-model mapping (only skills that
+  are part of the composition are reported as matched).
 
 ### 3. Execution plane contract (`internal/agent`)
 
@@ -91,6 +96,8 @@ Definition, Approver, Emit, Chat?, FixedPrompt?}, prompt)` no longer reads
 config, `surface.Active()`, `mcp.BuildHandlers()` or `skill.List()`.
 `agent` no longer imports `config`, `mcp`, `surface`, `protocol` or `skill`.
 Builtin tools are constructed through `agent.BuiltinTools(BuiltinOptions)`.
+The model caller uses `agentllm.ChatTarget(ctx, cfg, provider, model, req)` so it
+never consults the process-global surface either.
 
 ### 4. Session composition record
 
@@ -120,7 +127,8 @@ run concurrently without crossing scopes.
 - One short skill per protocol/mode family, sections per scenario; the manifest
   `documentation` stays the protocol reference. Bundled: `seed-audio-1-5`
   (T2A/TA2A/TI2A/video_ref, prompt rules, limits), `seed-audio-dubbing`
-  (requires public-url), `seed-audio-separate`, `doubao-tts`.
+  (requires public-url), `seed-audio-separate`, `doubao-tts`, `seedream`,
+  `seedance` (`volcengine-ark-seedance` / `-25`).
 - Plugins can contribute skills declaratively: `contributes.skills`
   (`name`, `description`, `whenToUse`, `path`, `appliesTo`, `requires`), with
   `plugin validate/pack/add` checking the file exists, ≤16 KB, safe path and
@@ -158,8 +166,66 @@ run concurrently without crossing scopes.
 
 - No Cordis-style full pluginization, dynamic code plugins, external MCP client,
   shell/bash tool, multi-agent or subagent.
-- No `contributes.tools` yet (the capability registry leaves the provider seam).
-- No provider-level request-option defaults (e.g. a default voice) yet.
-- WebUI agent selector / NLE sidebar defaulting to `editor` is deferred to a
-  front-end change; the HTTP API (`agent` field on `/api/agent/run`,
-  `/api/agent/agents`, `/api/capabilities`) is ready.
+- No provider-level defaults for arbitrary protocol fields beyond the typed
+  `requestDefaults` fields (`aspectRatio/resolution/quality/duration/count/
+  generateAudio/timeoutSeconds/providerOptions/extra`); unknown request-shaping
+  knobs still go through `providerOptions`/`extra`.
+- Skill catalog scanning is intentionally not cached across calls: plugin add /
+  remove and skill-file edits take effect on the next load.
+- WebUI agent selector is present on the Agent page and the NLE sidebar; a
+  separate capabilities browser UI is deferred (CLI/HTTP exist).
+
+## Additions (same day): closing the loop
+
+### Provider request defaults
+
+`config.Provider.RequestDefaults` (JSON `providers.<id>.requestDefaults`) adds
+the provider layer of the defaults chain: manifest expression default <
+provider request defaults < surface/model selection < explicit call arguments.
+Fields: `aspectRatio`, `resolution`, `quality`, `duration`, `count`,
+`generateAudio` (tri-state pointer), `timeoutSeconds`, `providerOptions`
+(namespaced maps) and `extra` (recursive map merge). `gen.ApplyRequestDefaults`
+fills only unset fields, deep-copies defaults (the config is never mutated
+through a request) and runs at the top of `gen.Run`, and in the MCP/CLI
+generation paths before `ReserveIdempotency`, so dry-run plans, idempotency keys
+and background helpers all see the merged request. Set it with
+`vivat config set providers.<id>.requestDefaults '{...}'`; provider views show
+it. Explicit arguments always win.
+
+### Plugin-contributed tools (`contributes.tools`)
+
+Declarative tools in a plugin manifest wrap a **builtin** base tool:
+`{name, pack?, title?, description?, policy?, baseTool, fixed?, map?, inputSchema?}`.
+`fixed` arguments are deep-copied and overlaid by caller arguments mapped via
+`map` (caller key → dotted path in the base tool's arguments, e.g.
+`extra.audioVoice`; an empty map passes caller args through). Constraints:
+`name` snake_case, unique, not colliding with a builtin; `baseTool` must be a
+builtin tool; `policy` may only equal the base tool's policy kind (a spend
+wrapper cannot claim read) so approvals and budgets cannot be relaxed; map
+paths are safe dotted identifiers; `inputSchema.type` must be `object`.
+`plugin validate/pack/add` enforce all of this; plugins may contribute skills
+only, tools only, or both (provider-less manifests are valid).
+
+Inventory and execution: `toolbox.Catalog()` merges valid contributed tools
+(`source: "plugin"`, virtual pack `plugin:<id>` or the declared `pack`);
+`PolicyOf` returns their policy; `Resolve` recognises the `plugin:<id>` pack and
+direct tool names, but default packs (`all`) never include plugin tools
+(explicit opt-in through a surface `tools.include` or an agent spec
+`tools.include`). `mcp.BuildHandlers` / `BuildContentHandlers` wrap the base
+handler (including rich content blocks), so CLI, MCP, HTTP `/api/tool` and the
+built-in agent all dispatch contributed tools through one path. Budget
+injection and dry-run detection follow the base tool (`IsGenerateTool`), so a
+`vivat_generate` wrapper is still gated by `max_cost`/approval.
+
+### WebUI selector
+
+`web/src/pages/Agent.tsx` (options panel) and `web/src/nle/AgentSidebar.tsx`
+load `GET /api/agent/agents` and send `agent` on `POST /api/agent/run`
+(persisted in localStorage; the Agent page defaults to “session / default”, the
+NLE sidebar defaults to `editor`); the embedded dist was rebuilt.
+
+### Shared helpers
+
+`skill.MatchingScoped` unifies scoped-skill matching in modelview, agentspec
+selection and explain; `skill.MarkdownFor(home)` already renders the index;
+`agentllm.ChatTarget` keeps model calls independent of the process surface.

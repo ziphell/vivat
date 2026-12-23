@@ -92,13 +92,14 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	if err := FontPolicyError(doc, baseDir, opts.AllowFontFallback); err != nil {
 		return nil, err
 	}
+	motionSources := MotionSourcesForDocument(doc, baseDir)
 	job := map[string]any{
 		"clips":            doc.RenderClips(baseDir),
 		"overlays":         doc.RenderOverlays(baseDir),
 		"width":            doc.Width,
 		"height":           doc.Height,
 		"at":               opts.At,
-		"motionComponents": MotionSourcesForDocument(doc, baseDir),
+		"motionComponents": motionSources,
 	}
 	if fd := ProjectFontDir(baseDir); fd != "" {
 		job["fontDirectory"] = fd
@@ -106,20 +107,21 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	if opts.MaxEdge > 0 {
 		job["maxEdge"] = opts.MaxEdge
 	}
-	jobJSON, err := json.Marshal(job)
-	if err != nil {
-		return nil, err
-	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("start page server: %w", err)
 	}
 	fonts, fontFiles := collectProjectFonts(baseDir)
-	srv := &http.Server{Handler: snapshotHandler(fonts, fontFiles)}
+	base := "http://" + ln.Addr().String()
+	AttachMotionAssetBases(motionSources, base)
+	jobJSON, err := json.Marshal(job)
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{Handler: withRenderAssets(snapshotHandler(fonts, fontFiles), baseDir)}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
-	base := "http://" + ln.Addr().String()
 
 	timeout := opts.Timeout
 	if timeout <= 0 {

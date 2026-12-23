@@ -292,6 +292,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}
 	resolved := ResolveExportSettings(doc, settings)
 	docDuration := doc.Duration()
+	motionSources := MotionSourcesForDocument(doc, baseDir)
 	job := map[string]any{
 		"clips":         doc.RenderClips(baseDir),
 		"overlays":      doc.RenderOverlays(baseDir),
@@ -303,7 +304,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		// keeps the duration the player shows (trailing black/silence) and matches this report.
 		"duration":         docDuration,
 		"container":        container,
-		"motionComponents": MotionSourcesForDocument(doc, baseDir),
+		"motionComponents": motionSources,
 	}
 	if fd := ProjectFontDir(baseDir); fd != "" {
 		job["fontDirectory"] = fd
@@ -320,10 +321,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if doc.MasterFade != nil && (doc.MasterFade.FadeIn > 0 || doc.MasterFade.FadeOut > 0) {
 		job["masterFade"] = map[string]any{"fadeIn": doc.MasterFade.FadeIn, "fadeOut": doc.MasterFade.FadeOut}
 	}
-	jobJSON, err := json.Marshal(job)
-	if err != nil {
-		return nil, err
-	}
+	var jobJSON []byte
 
 	tmp, err := os.CreateTemp("", "vivat-export-*.bin")
 	if err != nil {
@@ -341,10 +339,15 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if err != nil {
 		return nil, fmt.Errorf("start export bridge: %w", err)
 	}
-	srv := &http.Server{Handler: exportHandler(jobJSON, state, fonts, fontFiles)}
+	base := "http://" + ln.Addr().String()
+	AttachMotionAssetBases(motionSources, base)
+	jobJSON, err = json.Marshal(job)
+	if err != nil {
+		return nil, err
+	}
+	srv := &http.Server{Handler: withRenderAssets(exportHandler(jobJSON, state, fonts, fontFiles), baseDir)}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
-	base := "http://" + ln.Addr().String()
 
 	timeout := opts.Timeout
 	if timeout <= 0 {

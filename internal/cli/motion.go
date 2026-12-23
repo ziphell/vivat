@@ -47,8 +47,10 @@ window.CraftMotion.define({ mount(host, params), renderFrame(time), dispose() })
 deterministic (no Date/performance/random/timers/fetch/eval).
 
 Rendering constraints: the component gets host.canvas (OffscreenCanvas), host.width/height,
-host.fontFamily, optional host.THREE (when three=true). mount/renderFrame may not use eval,
-new Function, fetch, XMLHttpRequest, WebSocket, importScripts, timers or Math.random.`
+host.fontFamily, host.loadImage(ref) (async: asset:/plugin-relative file/URL -> ImageBitmap|null),
+host.resolveAsset(ref) (resolved URL string) and optional host.THREE (when three=true).
+mount/renderFrame may not use eval, new Function, fetch, XMLHttpRequest, WebSocket,
+importScripts, timers or Math.random.`
 
 const motionGuide = motionUsage + `
 
@@ -87,7 +89,7 @@ Unknown/out-of-range params are rejected by timeline check/apply; omitted params
 ## component.js contract
 window.CraftMotion.define({
   async mount(host, params) {
-    // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, THREE? }
+    // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, loadImage, resolveAsset, THREE? }
     // host.width/height are the DOCUMENT pixel size (not the overlay box).
     // host.THREE exists only when manifest "three": true.
     // Worker context: no DOM/window/document; only canvas APIs and built-in Math/JSON etc.
@@ -100,6 +102,12 @@ window.CraftMotion.define({
   dispose() {}
 })
 - Text: ctx.font = '700 ' + size + 'px ' + host.fontFamily  (never hardcode restricted system fonts).
+- Images: declare a param with "type": "asset" and pass "asset:asset_<id>" (library asset), a file
+  relative to the plugin folder (e.g. "assets/logo.png"), or an http(s)/data URL. In mount, load it
+  once with «const bitmap = await host.loadImage(ref)» (returns ImageBitmap or null); draw with
+  ctx.drawImage or upload as a Three.js texture, and call bitmap.close() in dispose.
+  host.resolveAsset(ref) returns the resolved URL string when you need it directly.
+  Images are supported in snapshot/export/preview; video textures are not resolved yet.
 - Full-frame defaultBox {0,0,1,1} gives document pixels 1:1. A smaller source box contain-fits the
   whole canvas picture into the overlay box; keep main content centered for portable placement.
 - Overlay animation/keyframes (delay, easing, loop, slide/scale/fade, rotate/opacity keyframes) are
@@ -208,11 +216,11 @@ func motionList(e *env, args []string) int {
 		return ExitUsage
 	}
 	type motionView struct {
-		ID       string         `json:"id"`
-		Source   string         `json:"source"` // builtin | global
-		Dir      string         `json:"dir,omitempty"`
-		Valid    bool           `json:"valid,omitempty"`
-		Manifest map[string]any `json:"manifest,omitempty"`
+		ID       string                         `json:"id"`
+		Source   string                         `json:"source"` // builtin | global
+		Dir      string                         `json:"dir,omitempty"`
+		Valid    bool                           `json:"valid,omitempty"`
+		Manifest map[string]any                 `json:"manifest,omitempty"`
 		Issues   []timeline.MotionManifestIssue `json:"issues,omitempty"`
 	}
 	views := make([]motionView, 0)

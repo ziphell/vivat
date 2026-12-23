@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/mcp"
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
@@ -125,6 +126,7 @@ func cmdMCP(e *env, args []string) int {
 		return ExitError
 	}
 	server := mcp.NewServer(resolved)
+	defer render.CloseShared()
 	server.Surface = bound
 	server.In = os.Stdin
 	server.Out = os.Stdout

@@ -80,6 +80,37 @@ type exportState struct {
 	once     sync.Once
 	finalMsg string
 	progress float64
+
+	rangeMu sync.Mutex
+	ranges  map[string]*os.File
+}
+
+// rangedFile returns a cached open handle for path (the page reads a source
+// many times over the bridge; opening it per request is wasted syscalls).
+func (s *exportState) rangedFile(path string) (*os.File, error) {
+	s.rangeMu.Lock()
+	defer s.rangeMu.Unlock()
+	if f, ok := s.ranges[path]; ok {
+		return f, nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	if s.ranges == nil {
+		s.ranges = make(map[string]*os.File)
+	}
+	s.ranges[path] = f
+	return f, nil
+}
+
+func (s *exportState) closeRanges() {
+	s.rangeMu.Lock()
+	defer s.rangeMu.Unlock()
+	for _, f := range s.ranges {
+		_ = f.Close()
+	}
+	s.ranges = nil
 }
 
 func (s *exportState) finish(msg string) {
@@ -104,6 +135,23 @@ func exportPageHTMLFor(styleTag, bootstrap string) string {
 <script>
 window.editExport = (() => {
   const pending = [];
+  // Coalesce contiguous chunk writes into bigger POSTs: the muxer emits many
+  // small chunks and one loopback round-trip per chunk is wasted work.
+  const CHUNK_BATCH = 2 << 20;
+  let batch = null;
+  let posting = Promise.resolve();
+  const flushChunks = () => {
+    if (!batch || batch.size === 0) { batch = null; return; }
+    const b = batch;
+    batch = null;
+    const body = new Blob(b.parts);
+    // Post batches one at a time so earlier chunks land before later ones
+    // (e.g. the corrected moov atom must overwrite the original one).
+    const p = posting.then(() => fetch('/bridge/chunk?pos=' + encodeURIComponent(b.pos), { method: 'POST', body })).catch(() => undefined);
+    posting = p;
+    pending.push(p);
+  };
+  let lastProgressAt = -1e9;
   return {
     job: async () => (await fetch('/bridge/job')).json(),
     readFile: async (path) => {
@@ -122,11 +170,29 @@ window.editExport = (() => {
       return new Uint8Array(await res.arrayBuffer());
     },
     sendChunk: (data, position) => {
-      const p = fetch('/bridge/chunk?pos=' + encodeURIComponent(position), { method: 'POST', body: data });
-      pending.push(p.catch(() => undefined));
+      const copy = data instanceof Uint8Array ? data.slice() : data instanceof ArrayBuffer ? new Uint8Array(data.slice(0)) : new Uint8Array(data);
+      if (copy.length === 0) return;
+      if (batch && batch.pos + batch.size === position) {
+        batch.parts.push(copy);
+        batch.size += copy.length;
+        if (batch.size >= CHUNK_BATCH) flushChunks();
+        return;
+      }
+      flushChunks();
+      batch = { pos: position, parts: [copy], size: copy.length };
+      if (batch.size >= CHUNK_BATCH) flushChunks();
     },
-    progress: (ratio) => { void fetch('/bridge/progress?ratio=' + encodeURIComponent(ratio), { method: 'POST' }); },
+    progress: (ratio) => {
+      // The render loop reports every frame; send at most ~10 updates/s and
+      // always send 1 (done).
+      const now = performance.now();
+      const done = Number(ratio) >= 1;
+      if (!done && now - lastProgressAt < 100) return;
+      lastProgressAt = now;
+      void fetch('/bridge/progress?ratio=' + encodeURIComponent(ratio), { method: 'POST' }).catch(() => undefined);
+    },
     finish: (message) => {
+      flushChunks();
       Promise.all(pending).then(() => fetch('/bridge/finish', { method: 'POST', body: message == null ? '' : String(message) }));
     },
   };
@@ -225,6 +291,13 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		}
 	}
 	resolved := ResolveExportSettings(doc, settings)
+	// A fresh headless browser spends ~1.3-1.5s initialising the hardware
+	// video encoder on the first encode probe; for shorter/smaller exports
+	// the software encoder is cheaper overall. A warm session is reused as is.
+	docDuration := doc.Duration()
+	if !(opts.AudioOnly || container == "mp3") {
+		host.RequestLaunchOptions(render.LaunchOptions{DisableVideoEncodeAcceleration: preferSoftwareVideoEncode(resolved, docDuration)})
+	}
 	job := map[string]any{
 		"clips":            doc.RenderClips(baseDir),
 		"overlays":         doc.RenderOverlays(baseDir),
@@ -261,6 +334,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		_ = os.Remove(tmpPath)
 	}()
 	state := &exportState{file: tmp, finished: make(chan struct{})}
+	defer state.closeRanges()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -352,6 +426,18 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}, nil
 }
 
+// preferSoftwareVideoEncode reports whether a cold browser should skip the
+// hardware video encoder. Break-even measured on a laptop: hardware encoder
+// init costs ~1.3s, software encoding is ~25% slower per frame — so software
+// wins up to roughly 48s of 1080p30 (or 12s of 4K30, same pixel-frame budget).
+func preferSoftwareVideoEncode(resolved ResolvedExportSettings, duration float64) bool {
+	if duration <= 0 || resolved.Width <= 0 || resolved.Height <= 0 || resolved.FPS <= 0 {
+		return false
+	}
+	pixelFrames := float64(resolved.Width) * float64(resolved.Height) * duration * resolved.FPS
+	return pixelFrames <= 3.0e9
+}
+
 func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset, fontFiles map[string]string) http.Handler {
 	mux := http.NewServeMux()
 	page := exportPageHTMLFor(fontFaceStyle(fonts), fontLoadBootstrap("/export-page.js", fonts))
@@ -413,12 +499,11 @@ func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset,
 			http.Error(w, "invalid range", http.StatusBadRequest)
 			return
 		}
-		f, err := os.Open(path)
+		f, err := state.rangedFile(path)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
 		}
-		defer f.Close()
 		buf := make([]byte, end-start)
 		n, rerr := f.ReadAt(buf, start)
 		if rerr != nil && !errors.Is(rerr, io.EOF) {

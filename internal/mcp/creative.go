@@ -250,7 +250,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 	fail := func(err error) (string, bool) {
 		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": err.Error()}), true
 	}
-	withHost := func() (*render.Host, error) { return render.New() }
+	withHost := func() (*render.Host, error) { return render.Shared() }
 	switch action {
 	case "probe":
 		p, err := recording.ProbeMedia(ref)

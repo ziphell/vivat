@@ -155,7 +155,9 @@ func handleTimelineApply(w http.ResponseWriter, r *http.Request) {
 }
 
 func renderHostOr503(w http.ResponseWriter) (*render.Host, bool) {
-	host, err := render.New()
+	// Shared per-process host: the daemon keeps one headless browser warm
+	// across snapshot / export / storyboard requests.
+	host, err := render.Shared()
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 		return nil, false

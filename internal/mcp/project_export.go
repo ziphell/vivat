@@ -240,7 +240,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 		return jsonPayload("vivat.mcp-project@1", fields), false
 	}
 
-	host, herr := render.New()
+	host, herr := render.Shared()
 	if herr != nil {
 		return fail(herr.Error())
 	}

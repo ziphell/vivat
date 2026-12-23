@@ -60,12 +60,18 @@ type Session struct {
 	browserWS   string
 	httpBase    string
 	stderrDone  chan struct{}
+	done        chan struct{}
 	closeOnce   sync.Once
 }
 
 // Open launches headless Chromium at browserPath (typically Resolve().Path)
 // with a temporary user-data dir and a random DevTools port.
 func Open(ctx context.Context, browserPath string) (*Session, error) {
+	return OpenWithArgs(ctx, browserPath)
+}
+
+// OpenWithArgs is Open with extra Chromium command-line flags appended.
+func OpenWithArgs(ctx context.Context, browserPath string, extraArgs ...string) (*Session, error) {
 	dir, err := os.MkdirTemp("", "vivat-browser-*")
 	if err != nil {
 		return nil, err
@@ -85,6 +91,7 @@ func Open(ctx context.Context, browserPath string) (*Session, error) {
 	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
 		args = append(args, "--no-sandbox")
 	}
+	args = append(args, extraArgs...)
 	args = append(args, "about:blank")
 
 	// The browser process outlives the call that launched it (callers create a
@@ -100,7 +107,11 @@ func Open(ctx context.Context, browserPath string) (*Session, error) {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("launch %s: %w", browserPath, err)
 	}
-	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{})}
+	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{}), done: make(chan struct{})}
+	go func() {
+		_ = cmd.Wait()
+		close(s.done)
+	}()
 	found := make(chan string, 1)
 	go func() {
 		defer close(s.stderrDone)
@@ -144,12 +155,27 @@ func (s *Session) UserDataDir() string { return s.userDataDir }
 // BrowserWS returns the browser-level DevTools websocket URL.
 func (s *Session) BrowserWS() string { return s.browserWS }
 
+// Alive reports whether the browser process is still running.
+func (s *Session) Alive() bool {
+	select {
+	case <-s.done:
+		return false
+	default:
+		return true
+	}
+}
+
 // Close kills the browser process and removes its temporary profile.
 func (s *Session) Close() {
 	s.closeOnce.Do(func() {
 		if s.cmd != nil && s.cmd.Process != nil {
 			_ = s.cmd.Process.Kill()
-			_ = s.cmd.Wait()
+		}
+		if s.done != nil {
+			select {
+			case <-s.done:
+			case <-time.After(3 * time.Second):
+			}
 		}
 		if s.stderrDone != nil {
 			select {

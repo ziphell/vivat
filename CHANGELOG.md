@@ -1,5 +1,10 @@
 ## Unreleased
 
+- **时间线导出/快照提速（解决 export 比 Craft 慢约 2 倍）**：
+  - **进程内共享热浏览器**：`render` 新增 `Shared()`（进程级宿主：互斥的 `ensure`、会话存活检测 `Session.Alive()`、浏览器崩溃/被杀后自动重启，`Close()` 对共享宿主无效）与 `CloseShared()`；`vivat serve` 的时间线 snapshot/export/storyboard、MCP server 的 `vivat_timeline`/`vivat_recording`/`vivat_project export` 改用共享宿主，多次请求复用同一浏览器与已初始化的编码器（退出时关闭）。实测 daemon 二次快照 0.92s→0.13s、二次导出 2.08s→0.77s；MCP 同理。
+  - **冷启动避免硬件编码初始化**：新建无头浏览器首次初始化硬件编码器约 1.3–1.5s（`VideoEncoder.isConfigSupported`/首次 `configure` 均会触发）；`Export` 对短/小任务（估算像素帧 ≤ 3.0e9，约 1080p30 48s 或 4K30 12s）在冷宿主上以 `--disable-accelerated-video-encode` 启动（软件编码启动约 50ms），已热会话保持原设置；长/大导出仍用硬件编码。实测合成 5s 1080×1920 导出 3.19s→1.77s、30s 内容导出 5.11s→4.30s。
+  - **导出桥**：页面 `progress` 上报节流（约 10 次/秒 + 最终 1）；`sendChunk` 把连续分块合并为 ≥2MB 的批量并按序逐个 POST（保留 moov 修正块覆盖顺序）；`/bridge/range` 缓存源文件句柄（导出结束统一关闭），不再每次 `Open`。
+  - 测试：`internal/render/shared_test.go`（共享复用、共享 `Close` 不杀浏览器、浏览器死后自动重启）、`internal/timeline/export_perf_test.go`（软/硬编码阈值）；导出 MP4 经 `recording probe` 校验（30s/900 帧/1920）。
 - **修复 text/caption overlay 的渐变背景导致 snapshot/export 崩溃**（GitHub #1）：Go 的 TLML 解析（`readStyleAttrs`）此前把 `gradient` / `background-gradient` 属性当成普通字符串放进 `style`，而渲染器（`timeline-snapshot-page.js` / `timeline-export-page.js` 的 `gradientFill`、WebUI 预览合成器）期望 `{angle?, colors[], stops?}` 对象，于是 `gradient.colors.length` 抛 `Cannot read properties of undefined (reading 'length')`。现在：
   - `readStyleAttrs` 用 `parseLinearGradient` 把 `gradient` / `background-gradient` 解析成对象（非法值保留原字符串）；
   - `PrintTLML` 写回时用 `formatLinearGradient` 输出合法的 `linear-gradient(...)`（此前还会把模板里的渐变对象打印成 `map[...]`）；

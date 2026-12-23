@@ -362,7 +362,9 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 }
 
 func newRenderHost() (*render.Host, error) {
-	return render.New()
+	// Shared per-process host: the MCP server keeps one headless browser
+	// warm across tool calls.
+	return render.Shared()
 }
 
 // assetFilePath returns the absolute blob path of a stored asset ("" if unknown).

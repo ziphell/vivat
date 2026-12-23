@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/server"
 	"github.com/vivat-ai/vivat/internal/surface"
 )
@@ -102,6 +103,7 @@ func serveCmd(e *env, args []string, open bool) int {
 		}
 	}
 	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound})}
+	defer render.CloseShared()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	go func() {

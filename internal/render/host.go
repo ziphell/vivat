@@ -13,32 +13,128 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/browser"
 )
 
-// Host owns a lazily launched headless Chromium session.
+// LaunchOptions tune how the headless browser is launched. They only take
+// effect before the browser session is started; later changes are ignored
+// because a running session stays as it was launched.
+type LaunchOptions struct {
+	// DisableVideoEncodeAcceleration adds --disable-accelerated-video-encode:
+	// WebCodecs encodes with the software H.264/HEVC encoder. A fresh headless
+	// browser otherwise spends ~1.3-1.5s initialising the hardware encoder on
+	// the first encode probe; software encode starts in ~50ms but is slightly
+	// slower per frame, so it pays off for short/small exports.
+	DisableVideoEncodeAcceleration bool
+}
+
+func (o LaunchOptions) extraArgs() []string {
+	var args []string
+	if o.DisableVideoEncodeAcceleration {
+		args = append(args, "--disable-accelerated-video-encode")
+	}
+	return args
+}
+
+// Host owns a lazily launched headless Chromium session. One Host keeps one
+// browser process alive and opens a new page per render, so the browser, GPU
+// process and codec initialisation are paid once instead of per call.
 type Host struct {
 	browserPath string
-	session     *browser.Session
+
+	mu      sync.Mutex
+	session *browser.Session
+	opts    LaunchOptions
+	shared  bool
 }
 
 // New resolves the browser and returns a render host. The browser process is
 // only launched on the first render call.
 func New() (*Host, error) {
+	return NewWithOptions(LaunchOptions{})
+}
+
+// NewWithOptions is New with explicit launch options.
+func NewWithOptions(opts LaunchOptions) (*Host, error) {
 	info := browser.Resolve()
 	if !info.Found {
 		return nil, errors.New("no Chromium found — set VIVAT_BROWSER_BIN, configure browser.path, or run `vivat browser install`")
 	}
-	return &Host{browserPath: info.Path}, nil
+	return &Host{browserPath: info.Path, opts: opts}, nil
+}
+
+var (
+	sharedMu  sync.Mutex
+	sharedPtr *Host
+)
+
+// Shared returns the process-wide render host used by long-lived entry points
+// (the HTTP daemon and the MCP server): the browser stays warm across calls.
+// The returned host ignores Close; the process exit stops the browser.
+func Shared() (*Host, error) {
+	sharedMu.Lock()
+	defer sharedMu.Unlock()
+	if sharedPtr != nil {
+		return sharedPtr, nil
+	}
+	h, err := New()
+	if err != nil {
+		return nil, err
+	}
+	h.shared = true
+	sharedPtr = h
+	return h, nil
+}
+
+// CloseShared stops the shared host's browser, if one is running, and drops
+// the shared host. Long-lived entry points (daemon, MCP server) defer it so no
+// headless browser outlives the process.
+func CloseShared() {
+	sharedMu.Lock()
+	h := sharedPtr
+	sharedPtr = nil
+	sharedMu.Unlock()
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	sess := h.session
+	h.session = nil
+	h.mu.Unlock()
+	if sess != nil {
+		sess.Close()
+	}
+}
+
+// RequestLaunchOptions records launch options for the next browser launch.
+// It is a no-op once a browser session is running (the warm session is reused
+// as it is).
+func (h *Host) RequestLaunchOptions(opts LaunchOptions) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	if h.session == nil {
+		h.opts = opts
+	}
+	h.mu.Unlock()
 }
 
 func (h *Host) ensure(ctx context.Context) (*browser.Session, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	if h.session != nil {
-		return h.session, nil
+		if h.session.Alive() {
+			return h.session, nil
+		}
+		// The browser process died (crash, external kill): start a fresh one.
+		h.session.Close()
+		h.session = nil
 	}
-	sess, err := browser.Open(ctx, h.browserPath)
+	sess, err := browser.OpenWithArgs(ctx, h.browserPath, h.opts.extraArgs()...)
 	if err != nil {
 		return nil, err
 	}
@@ -51,11 +147,18 @@ func (h *Host) Session(ctx context.Context) (*browser.Session, error) {
 	return h.ensure(ctx)
 }
 
-// Close stops the browser process.
+// Close stops the browser process. Shared hosts ignore Close (they live for
+// the process lifetime).
 func (h *Host) Close() {
-	if h.session != nil {
-		h.session.Close()
-		h.session = nil
+	if h == nil || h.shared {
+		return
+	}
+	h.mu.Lock()
+	sess := h.session
+	h.session = nil
+	h.mu.Unlock()
+	if sess != nil {
+		sess.Close()
 	}
 }
 

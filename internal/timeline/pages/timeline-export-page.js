@@ -34926,6 +34926,18 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     return owner;
   }
+  function activeClipOnTrack(clips, time) {
+    let active = null;
+    for (const clip of clips) {
+      if (clip.kind === "audio" || clip.hidden)
+        continue;
+      if (time < clip.start || time >= clip.start + clip.duration)
+        continue;
+      if (!active || clip.start >= active.start)
+        active = clip;
+    }
+    return active;
+  }
   function pictureTracksOf(clips) {
     const tracks = new Map;
     for (const clip of clips) {
@@ -34940,39 +34952,43 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     return tracks;
   }
   var held = (target, local) => Math.min(Math.max(0, local), Math.max(0, target.duration - 0.001));
+  function transitionFrameOnTrack(clips, time) {
+    const current = clips.find((item) => time >= item.start && time < item.start + item.duration);
+    if (!current)
+      return null;
+    const next = clips.find((item) => Math.abs(item.start - (current.start + current.duration)) < 0.000001);
+    const previous = clips.find((item) => Math.abs(item.start + item.duration - current.start) < 0.000001);
+    if (next?.transition) {
+      const half = next.transition.duration / 2;
+      const cut = current.start + current.duration;
+      if (time >= cut - half) {
+        return {
+          kind: next.transition.kind,
+          progress: Math.min(1, Math.max(0, (time - (cut - half)) / next.transition.duration)),
+          from: { clip: current, local: held(current, time - current.start) },
+          to: { clip: next, local: held(next, time - next.start) }
+        };
+      }
+    }
+    if (current.transition && previous) {
+      const half = current.transition.duration / 2;
+      if (time < current.start + half) {
+        return {
+          kind: current.transition.kind,
+          progress: Math.min(1, Math.max(0, (time - (current.start - half)) / current.transition.duration)),
+          from: { clip: previous, local: held(previous, time - previous.start) },
+          to: { clip: current, local: held(current, time - current.start) }
+        };
+      }
+    }
+    return null;
+  }
   function transitionFrameAt(tracks, time) {
     const trackIndexes = [...tracks.keys()].sort((left, right) => right - left);
     for (const trackIndex of trackIndexes) {
-      const clips = tracks.get(trackIndex);
-      const current = clips.find((item) => time >= item.start && time < item.start + item.duration);
-      if (!current)
-        continue;
-      const next = clips.find((item) => Math.abs(item.start - (current.start + current.duration)) < 0.000001);
-      const previous = clips.find((item) => Math.abs(item.start + item.duration - current.start) < 0.000001);
-      if (next?.transition) {
-        const half = next.transition.duration / 2;
-        const cut = current.start + current.duration;
-        if (time >= cut - half) {
-          return {
-            kind: next.transition.kind,
-            progress: Math.min(1, Math.max(0, (time - (cut - half)) / next.transition.duration)),
-            from: { clip: current, local: held(current, time - current.start) },
-            to: { clip: next, local: held(next, time - next.start) }
-          };
-        }
-      }
-      if (current.transition && previous) {
-        const half = current.transition.duration / 2;
-        if (time < current.start + half) {
-          return {
-            kind: current.transition.kind,
-            progress: Math.min(1, Math.max(0, (time - (current.start - half)) / current.transition.duration)),
-            from: { clip: previous, local: held(previous, time - previous.start) },
-            to: { clip: current, local: held(current, time - current.start) }
-          };
-        }
-      }
-      return null;
+      const transition = transitionFrameOnTrack(tracks.get(trackIndex), time);
+      if (transition)
+        return transition;
     }
     return null;
   }
@@ -35098,8 +35114,6 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.restore();
     const pictures = pictureTracksOf(clips);
-    const transition = transitionFrameAt(pictures, time);
-    const owner = ownerAt(clips, time);
     const drawClip = async (clip, local, alphaScale) => {
       const source = pictureOf(clip, local);
       const picture = isThenable2(source) ? await source : source;
@@ -35134,7 +35148,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       }
       picture.release?.();
     };
-    if (transition) {
+    const drawTransition = async (transition) => {
       if (isLayeredTransition(transition.kind)) {
         await drawClip(transition.from.clip, transition.from.local, 1);
         const arrival = arrivalStyle(transition.kind, transition.progress);
@@ -35163,8 +35177,18 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.restore();
       }
-    } else if (owner) {
-      await drawClip(owner, time - owner.start, 1);
+    };
+    const trackIndexes = [...pictures.keys()].sort((left, right) => left - right);
+    for (const trackIndex of trackIndexes) {
+      const onTrack = pictures.get(trackIndex);
+      const transition = transitionFrameOnTrack(onTrack, time);
+      if (transition) {
+        await drawTransition(transition);
+        continue;
+      }
+      const activeClip = activeClipOnTrack(onTrack, time);
+      if (activeClip)
+        await drawClip(activeClip, time - activeClip.start, 1);
     }
     for (const overlay of overlaysAt(overlays, time)) {
       const local = time - overlay.start;

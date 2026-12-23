@@ -322,6 +322,60 @@ func TestValidateRejectsInvalid(t *testing.T) {
 	}
 }
 
+func TestSnapshotCompositesMultipleVideoTracks(t *testing.T) {
+	host, err := render.New()
+	if err != nil {
+		t.Skip("no Chromium available:", err)
+	}
+	defer host.Close()
+	dir := t.TempDir()
+	writePNG(t, filepath.Join(dir, "green.png"), 64, 64, color.RGBA{R: 0, G: 255, B: 0, A: 255})
+	writePNG(t, filepath.Join(dir, "red.png"), 64, 64, color.RGBA{R: 255, G: 0, B: 0, A: 255})
+	tlmlHTML := `<!doctype html><meta charset="utf-8">
+<script type="text/tlml" id="timeline-source">
+<timeline width="64" height="64" fps="30" revision="1">
+  <track kind="video" name="lower"><clip id="c1" src="green.png" at="0s" for="3s"/></track>
+  <track kind="video" name="upper"><clip id="c2" src="red.png" at="0s" for="1s" scale="0.5"/></track>
+</timeline>
+</script>`
+	if err := os.WriteFile(filepath.Join(dir, DefaultSourceFile), []byte(tlmlHTML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	// While the upper clip is active, the centre is red and the corner still shows the lower
+	// green track — the two tracks are composited, not just the topmost one.
+	res, err := Snapshot(ctx, host, SnapshotOptions{DocumentPath: dir, At: 0.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := jpeg.Decode(bytes.NewReader(res.Image))
+	if err != nil {
+		t.Fatalf("decode jpeg: %v", err)
+	}
+	cr, cg, cb, _ := img.At(32, 32).RGBA()
+	if cr>>8 < 0xC0 || cg>>8 > 0x40 || cb>>8 > 0x40 {
+		t.Fatalf("centre = %02x%02x%02x, want red", cr>>8, cg>>8, cb>>8)
+	}
+	er, eg, eb, _ := img.At(4, 4).RGBA()
+	if er>>8 > 0x40 || eg>>8 < 0xC0 || eb>>8 > 0x40 {
+		t.Fatalf("corner = %02x%02x%02x, want green lower track", er>>8, eg>>8, eb>>8)
+	}
+	// After the upper clip ends, the lower track is still visible on its own.
+	after, err := Snapshot(ctx, host, SnapshotOptions{DocumentPath: dir, At: 1.5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgAfter, err := jpeg.Decode(bytes.NewReader(after.Image))
+	if err != nil {
+		t.Fatalf("decode jpeg: %v", err)
+	}
+	r2, g2, b2, _ := imgAfter.At(32, 32).RGBA()
+	if r2>>8 > 0x40 || g2>>8 < 0xC0 || b2>>8 > 0x40 {
+		t.Fatalf("centre after upper ends = %02x%02x%02x, want green", r2>>8, g2>>8, b2>>8)
+	}
+}
+
 func TestSnapshotImageClip(t *testing.T) {
 	host, err := render.New()
 	if err != nil {

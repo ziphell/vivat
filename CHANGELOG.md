@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **`builtin/previz-shot` 支持场景图背景（`backdrop` asset）**：生图模型直出的普通宽幅场景图即可用。`backdropMode=cylinder`（默认）：场景图包在场景后方圆柱幕布上，相机移动/环绕时与 3D 人偶/道具产生视差；`backdropMode=screen`：贴屏铺满。新增 `backdropRotation`（调整场景图朝向）、`backdropDim`（压暗 0–0.8）；有 backdrop 时自动去掉不透明地面，仅保留半透明网格（`grid` 可关）。runtime / WebUI dist / motion-builtin.json / skill 同步；验证：`09-previz-scene-backdrop.webm`（1280x720 生成式日落场景图 + 相机推近，0.5s/3.5s 帧目检无边缘露出）。
 - **`builtin/previz-shot` 新增 `transparent` 透明叠加模式**：`transparent:true`（或 scene.background 为 `"transparent"`）时渲染器 alpha 开启、不画不透明地面平面，仅保留半透明网格（`grid` 可关）、3D 人偶/物体与 HUD，可直接作为 graphics overlay 透明叠在实拍/底图/视频轨上；Craft runtime 与 vivat `motion-builtin.json`/runtime/WebUI dist 同步。验证：`08-previz-transparent-overlay.webm`（3D 预演叠在视频轨上）目检正常。
 - **Agent 组合闭环（续）：provider 请求默认值 · 声明式插件工具 `contributes.tools` · WebUI Agent 选择器 · 更多 scoped skills**：
   - **Provider 级请求默认值**：`config.Provider.RequestDefaults`（JSON `providers.<id>.requestDefaults`：`aspectRatio/resolution/quality/duration/count/generateAudio(三态)/timeoutSeconds/providerOptions`（按命名空间）/`extra`（递归合并））；`gen.ApplyRequestDefaults` 只填未设置字段、深拷贝不污染 config，在 `gen.Run` 顶部与 MCP/CLI 生成路径的 `ReserveIdempotency` 之前应用 → dry-run 计划、幂等键、后台 helper 一致看到合并后的请求；显式参数永远优先。配置入口 `vivat config set providers.<id>.requestDefaults '{...}'`；`provider list/show` JSON 与 MCP provider 视图包含 requestDefaults。

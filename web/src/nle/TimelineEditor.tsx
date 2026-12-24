@@ -261,7 +261,12 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
       const target = event.target as HTMLElement | null;
       if (target) {
         const tag = target.tagName;
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+        const isRange = tag === 'INPUT' && (target as HTMLInputElement).type === 'range';
+        // A focused slider keeps Space for the transport (a drag leaves it focused); its other
+        // keys stay the slider's own. Text entry keeps every key for typing.
+        if (!(isRange && event.code === 'Space')) {
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+        }
       }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
         event.preventDefault();

@@ -180,7 +180,25 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
       {previewUrl && (
         <div className="card">
           <h3>Preview</h3>
-          <iframe className="preview" src={previewUrl} title="timeline preview" />
+          {/* The container takes whatever box it is given; the player page keeps the picture's
+              own ratio inside it and greys the rest. */}
+          <div style={{ overflow: 'hidden', borderRadius: 8, background: '#171717' }}>
+            <iframe
+              className="preview"
+              src={previewUrl}
+              title="timeline preview"
+              onLoad={(event) => {
+                const frame = event.currentTarget;
+                try {
+                  frame.focus({ preventScroll: true });
+                } catch {
+                  /* older browsers: focus without options */
+                  frame.focus();
+                }
+              }}
+              style={{ display: 'block', width: '100%', height: 420, border: 0, background: '#171717' }}
+            />
+          </div>
         </div>
       )}
 

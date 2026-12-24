@@ -1,3 +1,7 @@
+## 0.1.12 (2026-12-24)
+
+- **motion 分析精化与 understand 测量复用**：`vivat recording analyze` 改进 cut/transition 与 motion peak（fast_camera_move/flash）分类与阈值（motion-page 采样指标细化、分类结果带置信度/测量窗口）；`recording frames` 的 `sampling=changes` 现在会扫描完整区间再均匀抽稀保留首尾帧，避免开头密集运动占满帧数导致后半段漏检；`understand` 在 frames 路线会用本地测得的画面变化窗口规划抽帧时间，并把测量数值（而非 cut 标签）作为 motion facts 写入提示词与结果（无 Chromium 时静默降级）；prepared 缓存版本 2 区分新旧证据。
+
 ## 0.1.11 (2026-12-24)
 
 - **understand-tool 与 recording-tool 解耦**：`vivat_recording`（CLI/MCP）的 `probe` 只返回媒体元数据，不再附带模型相关 understand 路由菜单（`routes` 字段/文本与对 understand 包的依赖移除）；程序化分析仅由 recording-tool 提供（probe / frames / analyze / sheet / beats），understand 只做云端理解编排与证据准备，不再嵌入 motion/镜头分析结果。

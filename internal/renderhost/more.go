@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -61,6 +62,12 @@ type recordingRemuxReq struct {
 	Options recording.RemuxOptions `json:"options"`
 }
 
+type cutoutLocalReq struct {
+	Ref        string        `json:"ref"`
+	LocalModel string        `json:"localModel,omitempty"`
+	Timeout    time.Duration `json:"timeout,omitempty"`
+}
+
 // absRef resolves a relative local media reference against the caller's working
 // directory (the daemon has its own); asset:/URL refs pass through unchanged.
 func absRef(ref string) string {
@@ -84,6 +91,11 @@ func tryJSON[T any](ctx context.Context, op string, req any, timeout time.Durati
 	defer cancel()
 	resp, _, err := renderCall(callCtx, op, req)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			// The caller gave up (Ctrl-C, canceled context): report it instead of
+			// silently falling back to in-process rendering of the same work.
+			return nil, true, cerr
+		}
 		return nil, false, nil
 	}
 	if !resp.OK {
@@ -132,6 +144,9 @@ func TryRecordingSheet(ctx context.Context, ref string, opts recording.SheetOpti
 	defer cancel()
 	resp, payload, err := renderCall(callCtx, "recording_sheet", recordingSheetReq{Ref: absRef(ref), Options: opts})
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, true, cerr
+		}
 		return nil, false, nil
 	}
 	if !resp.OK {
@@ -168,6 +183,20 @@ func TryRecordingRemux(ctx context.Context, ref string, opts recording.RemuxOpti
 // TryRecordingMute mutes a video on the warm host (recording mute).
 func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
 	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout})
+}
+
+// TryCutoutLocal runs a local-model cutout on the warm render daemon. The
+// daemon owns the browser and the single-concurrency cutout queue, so CLI and
+// MCP callers simply send a request and wait; handled=false means the daemon is
+// disabled or unreachable and the caller should run in-process instead.
+func TryCutoutLocal(ctx context.Context, ref string, opts matting.Options) (*matting.Result, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	return tryJSON[matting.Result](ctx, "cutout_local", cutoutLocalReq{
+		Ref: absRef(ref), LocalModel: opts.LocalModel, Timeout: opts.Timeout,
+	}, timeout+time.Minute)
 }
 
 // Status describes the render daemon for `vivat doctor`.

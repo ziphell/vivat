@@ -194,6 +194,8 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 				stem = strings.TrimSuffix(name, ".json")
 			} else if strings.HasSuffix(name, ".log") {
 				stem = strings.TrimSuffix(name, ".log")
+			} else if strings.HasSuffix(name, ".lock") {
+				stem = strings.TrimSuffix(name, ".lock")
 			} else {
 				continue
 			}

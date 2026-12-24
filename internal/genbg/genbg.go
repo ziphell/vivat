@@ -24,6 +24,10 @@ func InlineMode() bool {
 	return os.Getenv("VIVAT_GEN_INLINE") == "1"
 }
 
+// HelperEnv marks the detached helper process launched for a generation job
+// (the job record carries helper=true so `vivat task cancel` may stop it).
+const HelperEnv = "VIVAT_GEN_HELPER"
+
 // Spec is the JSON request written for the helper process. References stay as
 // the original strings (path / URL / asset:<id>) and are resolved by the helper.
 type Spec struct {
@@ -96,7 +100,7 @@ func Launch(jobID string, spec Spec) (string, int, error) {
 	cmd := exec.Command(exe, "gen", spec.Capability, "--request-file", specPath, "--job-id", jobID, "--json")
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), HelperEnv+"=1")
 	cmd.SysProcAttr = proc.DetachedSysProcAttr()
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()

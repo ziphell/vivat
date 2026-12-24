@@ -342,7 +342,7 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		ID: jobID, Kind: "generate", Capability: string(req.Capability), Status: jobs.StatusRunning,
 		Provider: req.ProviderID, Protocol: spec.Protocol, Model: req.Model,
 		PromptChars: len([]rune(req.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
-		IdempotencyKey: key,
+		Helper: true, IdempotencyKey: key,
 	}
 	if err := store.Save(placeholder); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -359,14 +359,15 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		return ExitError
 	}
 	// The helper may already have written its own job record (running with its
-	// own PID, or even a terminal state) before this write-back. Only stamp the
-	// PID on our untouched placeholder; never clobber a newer record.
-	if cur, lerr := store.Load(jobID); lerr == nil && cur.PID == 0 {
-		cur.PID = pid
-		cur.UpdatedAt = time.Now().UTC()
-		_ = store.Save(cur)
-		placeholder = cur
-	} else if lerr == nil {
+	// own PID, or even a terminal state) before this write-back. Stamp the PID
+	// only on the untouched placeholder; the locked Update never clobbers a
+	// newer record written by the helper or a concurrent cancel.
+	if cur, lerr := store.Update(jobID, func(j *jobs.Job) error {
+		if j.PID == 0 {
+			j.PID = pid
+		}
+		return nil
+	}); lerr == nil {
 		placeholder = cur
 	} else {
 		placeholder.PID = pid
@@ -544,13 +545,14 @@ func markJobFailed(jobID string, cause error) {
 		return
 	}
 	store := jobs.NewStore(config.Home())
-	job, err := store.Load(jobID)
-	if err != nil {
-		return
-	}
-	job.Status = jobs.StatusFailed
-	job.Error = cause.Error()
-	now := time.Now().UTC()
-	job.FinishedAt = &now
-	_ = store.Save(job)
+	_, _ = store.Update(jobID, func(job *jobs.Job) error {
+		if job.Status == jobs.StatusCanceled || job.Status == jobs.StatusSucceeded {
+			return nil
+		}
+		job.Status = jobs.StatusFailed
+		job.Error = cause.Error()
+		now := time.Now().UTC()
+		job.FinishedAt = &now
+		return nil
+	})
 }

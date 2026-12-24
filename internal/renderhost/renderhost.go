@@ -387,6 +387,9 @@ func TrySnapshot(ctx context.Context, opts timeline.SnapshotOptions) (*timeline.
 	defer cancel()
 	resp, payload, err := renderCall(callCtx, "snapshot", opts)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, true, cerr
+		}
 		return nil, false, nil
 	}
 	var partial *timeline.SnapshotResult
@@ -435,6 +438,9 @@ func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.
 	defer cancel()
 	resp, payload, err := renderCall(callCtx, "export", opts)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, true, cerr
+		}
 		return nil, false, nil
 	}
 	if !resp.OK {
@@ -461,6 +467,9 @@ func TryStoryboard(ctx context.Context, opts timeline.StoryboardOptions) (*timel
 	defer cancel()
 	resp, payload, err := renderCall(callCtx, "storyboard", opts)
 	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, true, cerr
+		}
 		return nil, false, nil
 	}
 	if !resp.OK {

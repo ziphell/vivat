@@ -11,11 +11,15 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -34,6 +38,7 @@ type renderOps interface {
 	recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error)
 	recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error)
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
+	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -78,6 +83,16 @@ func (o timelineOps) recordingRemux(ctx context.Context, ref string, opts record
 	return recording.Remux(ctx, o.host, ref, opts)
 }
 
+func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	return matting.CutoutLocal(ctx, o.host, cfg, req.Ref, matting.Options{
+		Engine: "local", LocalModel: req.LocalModel, Timeout: req.Timeout,
+	})
+}
+
 type daemon struct {
 	token  string
 	port   int
@@ -85,9 +100,29 @@ type daemon struct {
 	idle   time.Duration
 	last   atomic.Int64 // unix nanos of the last activity
 	active atomic.Int32 // requests in flight
+	// exportSlots bounds concurrent video exports in this daemon (nil means
+	// unlimited). Extra exports wait in FIFO order while still counting as
+	// active, so the idle timeout never stops the daemon with work queued.
+	exportSlots chan struct{}
 
 	stopOnce sync.Once
 	stopCh   chan struct{}
+}
+
+// exportParallel reads VIVAT_RENDER_EXPORT_PARALLEL: how many background/CLI
+// exports the warm render host runs at once. Default 1 (rendering one export
+// already uses the browser, encoder and GPU); 0 or a negative value disables
+// the limit.
+func exportParallel() int {
+	raw := strings.TrimSpace(os.Getenv("VIVAT_RENDER_EXPORT_PARALLEL"))
+	if raw == "" {
+		return 1
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 1
+	}
+	return n
 }
 
 func (d *daemon) touch() { d.last.Store(time.Now().UnixNano()) }
@@ -160,6 +195,24 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
+	if op == "export" && d.exportSlots != nil {
+		if err := ctx.Err(); err != nil {
+			d.writeError(w, "export wait: "+err.Error())
+			return
+		}
+		select {
+		case d.exportSlots <- struct{}{}:
+			if err := ctx.Err(); err != nil {
+				<-d.exportSlots
+				d.writeError(w, "export wait: "+err.Error())
+				return
+			}
+			defer func() { <-d.exportSlots }()
+		case <-ctx.Done():
+			d.writeError(w, "export wait: "+ctx.Err().Error())
+			return
+		}
+	}
 	var meta response
 	var payload []byte
 	switch op {
@@ -292,6 +345,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout,
 		})
 		setResult(&meta, res, rerr)
+	case "cutout_local":
+		var req cutoutLocalReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.cutoutLocal(ctx, req)
+		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)
 		return
@@ -336,7 +397,11 @@ func serveWith(openOps func() (renderOps, func(), error), logw io.Writer) int {
 		return 1
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
-	d := &daemon{token: token, port: port, ops: ops, idle: idleTimeout(), stopCh: make(chan struct{})}
+	var exportSlots chan struct{}
+	if n := exportParallel(); n > 0 {
+		exportSlots = make(chan struct{}, n)
+	}
+	d := &daemon{token: token, port: port, ops: ops, idle: idleTimeout(), stopCh: make(chan struct{}), exportSlots: exportSlots}
 	d.touch()
 
 	mux := http.NewServeMux()

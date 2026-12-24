@@ -4,15 +4,20 @@
 package jobs
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/gofrs/flock"
 
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/proc"
@@ -48,6 +53,10 @@ type Job struct {
 	Error       string         `json:"error,omitempty"`
 	// PID is the process running the job (used to detect interrupted jobs).
 	PID int `json:"pid,omitempty"`
+	// Helper is true when the job runs in the detached helper process spawned
+	// by `vivat gen` (so `vivat task cancel` may stop that process); jobs run
+	// in-process by an MCP server or `vivat serve` leave it false.
+	Helper bool `json:"helper,omitempty"`
 	// RemoteTaskID / ResultID are the upstream task identifiers once the
 	// provider accepted the request; they let a job be resumed after a restart.
 	RemoteTaskID string `json:"remoteTaskId,omitempty"`
@@ -99,6 +108,13 @@ func NewStore(home string) *Store {
 	return &Store{Root: filepath.Join(home, "jobs")}
 }
 
+// ErrJobCanceled is returned when a write would overwrite a job the user
+// already canceled: a canceled job stays canceled, whatever a late helper,
+// progress callback or resume tries to record.
+var ErrJobCanceled = errors.New("job was canceled")
+
+var jobIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // NewID returns a new sortable job id.
 func NewID() string {
 	buf := make([]byte, 3)
@@ -106,19 +122,62 @@ func NewID() string {
 	return fmt.Sprintf("job_%011x%s", time.Now().UnixMilli(), hex.EncodeToString(buf))
 }
 
-func (s *Store) path(id string) string { return filepath.Join(s.Root, id+".json") }
-
-// Save writes the job record atomically.
-func (s *Store) Save(job Job) error {
-	if strings.TrimSpace(job.ID) == "" {
-		return fmt.Errorf("job id is required")
+func (s *Store) path(id string) (string, error) {
+	id = strings.TrimSpace(id)
+	if id == "" || !jobIDRe.MatchString(id) {
+		return "", fmt.Errorf("invalid job id %q", id)
 	}
+	return filepath.Join(s.Root, id+".json"), nil
+}
+
+// acquire takes the per-job cross-process lock so the parent, a helper, a
+// progress callback and `vivat task cancel` never clobber each other's
+// read-modify-write of one record.
+func (s *Store) acquire(id string) (*flock.Flock, error) {
+	if err := os.MkdirAll(s.Root, 0o700); err != nil {
+		return nil, err
+	}
+	fl := flock.New(filepath.Join(s.Root, "."+id+".lock"))
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ok, err := fl.TryLockContext(ctx, 25*time.Millisecond)
+	if err != nil {
+		_ = fl.Close()
+		return nil, err
+	}
+	if !ok {
+		_ = fl.Close()
+		return nil, fmt.Errorf("job %s: timed out waiting for the job lock", id)
+	}
+	return fl, nil
+}
+
+func releaseLock(fl *flock.Flock) {
+	if fl == nil {
+		return
+	}
+	_ = fl.Unlock()
+	_ = fl.Close()
+}
+
+func (s *Store) loadFile(path string) (Job, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return Job{}, err
+	}
+	var job Job
+	if err := json.Unmarshal(data, &job); err != nil {
+		return Job{}, err
+	}
+	return job, nil
+}
+
+// writeLocked marshals job and swaps it in atomically (temp file + rename).
+// The caller holds the per-job lock.
+func (s *Store) writeLocked(path string, job Job) error {
 	job.UpdatedAt = time.Now().UTC()
 	if job.CreatedAt.IsZero() {
 		job.CreatedAt = job.UpdatedAt
-	}
-	if err := os.MkdirAll(s.Root, 0o700); err != nil {
-		return err
 	}
 	data, err := json.MarshalIndent(job, "", "  ")
 	if err != nil {
@@ -137,34 +196,90 @@ func (s *Store) Save(job Job) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, s.path(job.ID))
+	return os.Rename(tmpName, path)
+}
+
+// Save writes the job record atomically. A record already canceled on disk is
+// not overwritten by a non-canceled state; ErrJobCanceled is returned instead.
+func (s *Store) Save(job Job) error {
+	path, err := s.path(job.ID)
+	if err != nil {
+		return err
+	}
+	fl, err := s.acquire(strings.TrimSpace(job.ID))
+	if err != nil {
+		return err
+	}
+	defer releaseLock(fl)
+	if cur, lerr := s.loadFile(path); lerr == nil && cur.Status == StatusCanceled && job.Status != StatusCanceled {
+		return ErrJobCanceled
+	}
+	return s.writeLocked(path, job)
+}
+
+// Update applies mutate to the stored record under the job lock and writes it
+// back. A mutate error aborts without writing (e.g. "already succeeded"); a
+// canceled record cannot leave the canceled state through Update.
+func (s *Store) Update(id string, mutate func(*Job) error) (Job, error) {
+	path, err := s.path(id)
+	if err != nil {
+		return Job{}, err
+	}
+	fl, err := s.acquire(strings.TrimSpace(id))
+	if err != nil {
+		return Job{}, err
+	}
+	defer releaseLock(fl)
+	job, err := s.loadFile(path)
+	if err != nil {
+		return Job{}, fmt.Errorf("job %s: %w", strings.TrimSpace(id), err)
+	}
+	wasCanceled := job.Status == StatusCanceled
+	if err := mutate(&job); err != nil {
+		return job, err
+	}
+	if wasCanceled && job.Status != StatusCanceled {
+		return job, ErrJobCanceled
+	}
+	if err := s.writeLocked(path, job); err != nil {
+		return job, err
+	}
+	return job, nil
 }
 
 // Delete removes a job record file (used to roll back a reserved job that
 // never started).
 func (s *Store) Delete(id string) error {
-	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("empty job id")
+	path, err := s.path(id)
+	if err != nil {
+		return err
 	}
-	err := os.Remove(s.path(id))
-	if os.IsNotExist(err) {
+	if err := os.Remove(path); os.IsNotExist(err) {
 		return nil
+	} else if err != nil {
+		return err
 	}
-	return err
+	return nil
 }
 
-// Load reads one job record.
+// Load reads one job record, marking a running job whose owning process has
+// vanished as interrupted (and persisting that transition under the lock).
 func (s *Store) Load(id string) (Job, error) {
-	data, err := os.ReadFile(s.path(id))
+	path, err := s.path(id)
 	if err != nil {
-		return Job{}, fmt.Errorf("job %s: %w", id, err)
+		return Job{}, fmt.Errorf("job %s: %w", strings.TrimSpace(id), err)
 	}
-	var job Job
-	if err := json.Unmarshal(data, &job); err != nil {
-		return Job{}, fmt.Errorf("parse job %s: %w", id, err)
+	fl, err := s.acquire(strings.TrimSpace(id))
+	if err != nil {
+		return Job{}, err
+	}
+	defer releaseLock(fl)
+	job, err := s.loadFile(path)
+	if err != nil {
+		return Job{}, fmt.Errorf("job %s: %w", strings.TrimSpace(id), err)
 	}
 	if refreshJob(&job) {
-		_ = s.Save(job)
+		_ = s.writeLocked(path, job)
 	}
 	return job, nil
 }
@@ -191,21 +306,72 @@ func (s *Store) List() ([]Job, error) {
 	}
 	out := make([]Job, 0, len(entries))
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(s.Root, e.Name()))
-		if err != nil {
+		id := strings.TrimSuffix(e.Name(), ".json")
+		if !jobIDRe.MatchString(id) {
 			continue
 		}
-		var job Job
-		if json.Unmarshal(data, &job) == nil {
-			if refreshJob(&job) {
-				_ = s.Save(job)
-			}
+		job, lerr := s.Load(id)
+		if lerr == nil {
 			out = append(out, job)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].ID > out[j].ID
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
 	return out, nil
+}
+
+// PruneBefore deletes finished job records last updated before cutoff and
+// returns how many were removed. Running jobs are kept.
+func (s *Store) PruneBefore(cutoff time.Time) (int, error) {
+	entries, err := os.ReadDir(s.Root)
+	if os.IsNotExist(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		id := strings.TrimSuffix(e.Name(), ".json")
+		if !jobIDRe.MatchString(id) {
+			continue
+		}
+		path, perr := s.path(id)
+		if perr != nil {
+			continue
+		}
+		fl, lerr := s.acquire(id)
+		if lerr != nil {
+			continue
+		}
+		job, jerr := s.loadFile(path)
+		pruned := false
+		if jerr == nil && job.Status != StatusRunning {
+			ref := job.UpdatedAt
+			if job.FinishedAt != nil {
+				ref = *job.FinishedAt
+			}
+			if !ref.IsZero() && ref.Before(cutoff) {
+				if os.Remove(path) == nil {
+					removed++
+					pruned = true
+				}
+			}
+		}
+		releaseLock(fl)
+		if pruned {
+			_ = os.Remove(filepath.Join(s.Root, "."+id+".lock"))
+		}
+	}
+	return removed, nil
 }

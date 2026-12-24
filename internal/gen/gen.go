@@ -439,6 +439,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			PromptChars:    len([]rune(req.Prompt)),
 			CreatedAt:      time.Now().UTC(),
 			PID:            os.Getpid(),
+			Helper:         os.Getenv("VIVAT_GEN_HELPER") == "1",
 			IdempotencyKey: key,
 		}
 		_ = jobStore.Save(job)
@@ -1069,9 +1070,15 @@ func Resume(ctx context.Context, cfg *config.Config, jobID string, opts ResumeOp
 	}
 	job.Status = jobs.StatusRunning
 	job.PID = os.Getpid()
+	job.Helper = false // resume runs in the calling process, not the original helper
 	job.Error = ""
 	job.FinishedAt = nil
-	_ = jobStore.Save(job)
+	if serr := jobStore.Save(job); serr != nil {
+		if errors.Is(serr, jobs.ErrJobCanceled) {
+			return nil, fmt.Errorf("job %s was canceled", jobID)
+		}
+		return nil, serr
+	}
 	progress := stageProgress(jobStore, &job, opts.Progress)
 	onTaskID := func(taskID, resultID string) {
 		if taskID != "" {
@@ -1105,23 +1112,40 @@ func Resume(ctx context.Context, cfg *config.Config, jobID string, opts ResumeOp
 func Cancel(ctx context.Context, cfg *config.Config, jobID string) (*jobs.Job, error) {
 	home := config.Home()
 	jobStore := jobs.NewStore(home)
-	job, err := jobStore.Load(jobID)
+	jobID = strings.TrimSpace(jobID)
+	already := false
+	var target jobs.Job
+	job, err := jobStore.Update(jobID, func(j *jobs.Job) error {
+		switch j.Status {
+		case jobs.StatusSucceeded:
+			return fmt.Errorf("job %s already succeeded", jobID)
+		case jobs.StatusCanceled:
+			already = true
+			target = *j
+			return nil
+		}
+		now := time.Now().UTC()
+		j.Status = jobs.StatusCanceled
+		j.FinishedAt = &now
+		target = *j
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	switch job.Status {
-	case jobs.StatusSucceeded:
-		return nil, fmt.Errorf("job %s already succeeded", jobID)
-	case jobs.StatusCanceled:
+	if already {
 		return &job, nil
 	}
-	if job.RemoteTaskID != "" && len(job.Resume) > 0 {
+	// The record is canceled under the job lock first, so a helper that
+	// finishes later can no longer turn it back into succeeded/failed. Ask the
+	// provider to stop the remote task when the protocol supports it.
+	if target.RemoteTaskID != "" && len(target.Resume) > 0 {
 		var env resumeData
-		if json.Unmarshal(job.Resume, &env) == nil {
+		if json.Unmarshal(target.Resume, &env) == nil {
 			if p, perr := providerFromConfig(cfg, env.ProviderID); perr == nil {
 				capability := protocol.Capability(env.Capability)
 				if capability == "" {
-					capability = protocol.Capability(job.Capability)
+					capability = protocol.Capability(target.Capability)
 				}
 				protocolID := strings.TrimSpace(env.Protocol)
 				if protocolID == "" {
@@ -1141,15 +1165,19 @@ func Cancel(ctx context.Context, cfg *config.Config, jobID string) (*jobs.Job, e
 							APIKey: p.APIKey, SecretKey: p.SecretKey, Headers: p.Headers,
 						}
 						h := host.New()
-						_, _ = h.Cancel(ctx, provider, adapter, env.Request, job.RemoteTaskID, job.ResultID)
+						_, _ = h.Cancel(ctx, provider, adapter, env.Request, target.RemoteTaskID, target.ResultID)
 					}
 				}
 			}
 		}
 	}
-	job.Status = jobs.StatusCanceled
-	now := time.Now().UTC()
-	job.FinishedAt = &now
-	_ = jobStore.Save(job)
+	// Stop the detached helper still running the request (only helper jobs
+	// carry helper=true; an in-process MCP/serve job must not be killed).
+	// The canceled record stays canceled regardless of what the helper writes.
+	if target.Helper && target.PID > 0 && target.PID != os.Getpid() {
+		if p, perr := os.FindProcess(target.PID); perr == nil {
+			_ = p.Kill()
+		}
+	}
 	return &job, nil
 }

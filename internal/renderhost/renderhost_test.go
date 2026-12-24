@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -34,7 +36,15 @@ type fakeOps struct {
 	storyboardOut  *timeline.StoryboardResult
 	storyboardErr  error
 
+	cutoutOpts cutoutLocalReq
+	cutoutOut  *matting.Result
+	cutoutErr  error
+
 	calls int
+
+	// exportHook, when set, runs at the start of an export call (used by
+	// concurrency tests to block and observe overlapping exports).
+	exportHook func()
 }
 
 func (f *fakeOps) snapshot(_ context.Context, opts timeline.SnapshotOptions) (*timeline.SnapshotResult, error) {
@@ -46,6 +56,12 @@ func (f *fakeOps) snapshot(_ context.Context, opts timeline.SnapshotOptions) (*t
 }
 
 func (f *fakeOps) export(_ context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error) {
+	f.mu.Lock()
+	hook := f.exportHook
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -144,6 +160,14 @@ func (f *fakeOps) recordingRemux(_ context.Context, ref string, opts recording.R
 	return f.extra.mute, nil
 }
 
+func (f *fakeOps) cutoutLocal(_ context.Context, req cutoutLocalReq) (*matting.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.cutoutOpts = req
+	return f.cutoutOut, f.cutoutErr
+}
+
 func (f *fakeOps) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -155,7 +179,12 @@ func (f *fakeOps) callCount() int {
 // without spawning anything.
 func startFakeDaemon(t *testing.T, ops renderOps, token string) *daemon {
 	t.Helper()
-	d := &daemon{token: token, ops: ops, stopCh: make(chan struct{})}
+	return startFakeDaemonSlots(t, ops, token, nil)
+}
+
+func startFakeDaemonSlots(t *testing.T, ops renderOps, token string, exportSlots chan struct{}) *daemon {
+	t.Helper()
+	d := &daemon{token: token, ops: ops, stopCh: make(chan struct{}), exportSlots: exportSlots}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", d.auth(d.handleHealth))
 	mux.HandleFunc("/shutdown", d.auth(d.handleShutdown))
@@ -239,6 +268,38 @@ func TestTryExportAndStoryboardRoundTripPayloads(t *testing.T) {
 	}
 	if !bytes.Equal(sb.Image, []byte("PNGSHEET")) || sb.Columns != 4 || len(sb.Times) != 3 || sb.Width != 1280 {
 		t.Fatalf("storyboard result = %+v", sb)
+	}
+}
+
+func TestTryCutoutLocalUsesDaemon(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	out := &matting.Result{
+		Engine: "local", Model: "birefnet-lite", Path: `C:/tmp/cutout.png`,
+		Width: 640, Height: 480, Bytes: 1234, QueuedMs: 1500, TotalMs: 6000,
+	}
+	ops := &fakeOps{cutoutOut: out}
+	startFakeDaemon(t, ops, "tok-cutout")
+
+	res, handled, err := TryCutoutLocal(context.Background(), "relative/in.jpg", matting.Options{
+		Engine: "local", LocalModel: "birefnet-lite", Timeout: 90 * time.Second,
+	})
+	if err != nil || !handled || res == nil {
+		t.Fatalf("TryCutoutLocal handled=%v err=%v res=%v", handled, err, res)
+	}
+	if res.Model != "birefnet-lite" || res.QueuedMs != 1500 || res.Path != out.Path {
+		t.Fatalf("cutout result = %+v", res)
+	}
+	if !filepath.IsAbs(ops.cutoutOpts.Ref) || !strings.HasSuffix(filepath.ToSlash(ops.cutoutOpts.Ref), "relative/in.jpg") {
+		t.Fatalf("daemon got ref %q, want absolute relative/in.jpg", ops.cutoutOpts.Ref)
+	}
+	if ops.cutoutOpts.LocalModel != "birefnet-lite" || ops.cutoutOpts.Timeout != 90*time.Second {
+		t.Fatalf("daemon got req %+v", ops.cutoutOpts)
+	}
+
+	ops.cutoutOut = nil
+	ops.cutoutErr = errors.New("local cutout model \"birefnet-lite\" is not installed")
+	if _, handled, err := TryCutoutLocal(context.Background(), "in.jpg", matting.Options{Engine: "local"}); !handled || err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("daemon error: handled=%v err=%v", handled, err)
 	}
 }
 

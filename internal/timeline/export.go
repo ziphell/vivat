@@ -634,20 +634,53 @@ func SaveExport(res *ExportResult, outPath string, src assets.Source) (assets.As
 		if berr != nil {
 			return assets.Asset{}, berr
 		}
-		// Copy through a sibling .part and rename it onto outPath only when complete:
-		// an interrupted or failed copy leaves no half-written film under the final
-		// name and never truncates a film that was already there.
-		part := outPath + ".part"
-		if cerr := assets.CopyFile(blob, part); cerr != nil {
-			_ = os.Remove(part)
-			return assets.Asset{}, cerr
-		}
-		if rerr := os.Rename(part, outPath); rerr != nil {
-			_ = os.Remove(part)
-			return assets.Asset{}, rerr
+		if perr := copyExportAtomic(blob, outPath); perr != nil {
+			return assets.Asset{}, perr
 		}
 	}
 	return asset, nil
+}
+
+// copyExportAtomic copies src to outPath through a sibling .part and renames
+// it onto outPath only when complete: an interrupted or failed copy leaves no
+// half-written file under the final name and never truncates an existing one.
+func copyExportAtomic(src, outPath string) error {
+	part := outPath + ".part"
+	if cerr := assets.CopyFile(src, part); cerr != nil {
+		_ = os.Remove(part)
+		return cerr
+	}
+	if rerr := os.Rename(part, outPath); rerr != nil {
+		_ = os.Remove(part)
+		return rerr
+	}
+	return nil
+}
+
+// PlaceExport writes a finished export to outPath without adding it to the
+// asset library (timeline export --no-save). It is still atomic: the file is
+// copied through outPath+".part" and renamed only when complete.
+func PlaceExport(res *ExportResult, outPath string) error {
+	outPath = strings.TrimSpace(outPath)
+	if outPath == "" {
+		return errors.New("--out is required with --no-save")
+	}
+	if res == nil {
+		return errors.New("no export result")
+	}
+	if res.Path != "" {
+		return copyExportAtomic(res.Path, outPath)
+	}
+	part := outPath + ".part"
+	if err := os.WriteFile(part, res.Data, 0o644); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	if err := os.Rename(part, outPath); err != nil {
+		_ = os.Remove(part)
+		return err
+	}
+	return nil
 }
 
 func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset, fontFiles map[string]string) http.Handler {

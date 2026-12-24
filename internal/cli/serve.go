@@ -32,7 +32,7 @@ func serveCmd(e *env, args []string, open bool) int {
 	port := fs.Int("port", 0, "port (overrides the port in --addr)")
 	tokenFlag := fs.String("token", "", "bearer token for /api/* (default: $VIVAT_SERVE_TOKEN, else $VIVAT_HOME/serve-token, generated on first run)")
 	noAuth := fs.Bool("no-auth", false, "disable token auth (loopback only — not recommended)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

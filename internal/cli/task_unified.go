@@ -70,7 +70,7 @@ func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	fs := newFlagSet("task list")
 	kind := fs.String("kind", "all", "task kind: all | generate | export")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
@@ -259,7 +259,7 @@ func taskPruneCmd(e *env, args []string) int {
 	older := fs.String("older-than", "7d", "remove finished tasks older than this age (e.g. 7d, 24h)")
 	dryRun := fs.Bool("dry-run", false, "count what would be removed without deleting")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

@@ -17,7 +17,7 @@ import (
 const cutoutUsage = `usage:
   vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--timeout 5m] [--json]
   vivat cutout <ref> ...                (alias of vivat image cutout)
-  vivat cutout install [birefnet-lite] [--json]   Download the local cutout model (+ browser WASM runtime) into $VIVAT_HOME/models/matting
+  vivat cutout install [birefnet-lite] [--json]   Download the local cutout model (+ browser WASM runtime) into $VIVAT_HOME/models/matting (HuggingFace model: auto-fallback huggingface.co → hf-mirror.com → aifasthub.com; HF_ENDPOINT overrides)
   vivat cutout models [--json]           List local cutout models and install state
   vivat cutout remove <model> [--json]   Remove an installed local cutout model
   vivat cutout config [key=value ...]    Show/set cutout config: engine=auto|local|online localModel=birefnet-lite provider=<p> model=<m>`

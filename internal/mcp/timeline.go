@@ -217,7 +217,16 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 				report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "no-renderer", Message: herr.Error()})
 				report.OK = false
 			} else {
-				issues, info, rerr := timeline.RunRenderCheck(ctx, host, path)
+				opts := timeline.RenderCheckOptions{
+					Start: argFloat(args, "from", 0), End: argFloat(args, "to", 0), Every: argFloat(args, "every", 0),
+				}
+				opts.Samples = argInt(args, "samples")
+				if ats := argFloatSlice(args, "at"); len(ats) > 0 {
+					opts.At = ats
+				} else if v, ok := args["at"].(float64); ok {
+					opts.At = []float64{v}
+				}
+				issues, info, rerr := timeline.RunRenderCheckWithOptions(ctx, host, path, opts)
 				host.Close()
 				if rerr != nil {
 					report.Issues = append(report.Issues, timeline.CheckIssue{Severity: "error", Code: "render-failed", Message: rerr.Error()})

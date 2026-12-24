@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -100,6 +101,38 @@ func newFlagSet(name string) *flag.FlagSet {
 	return fs
 }
 
+// helpRequest is raised when a subcommand is asked for help with
+// -h/--help; run() catches it, prints the flag list to stdout and exits 0.
+type helpRequest struct{ text string }
+
+func flagSetHelp(fs *flag.FlagSet) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Usage: vivat %s [flags]\n\nFlags:\n", fs.Name())
+	fs.SetOutput(&b)
+	fs.PrintDefaults()
+	fs.SetOutput(io.Discard)
+	b.WriteString("\nRun `vivat skill print` for workflows and examples.\n")
+	return b.String()
+}
+
+// parseFlagSet parses args for one subcommand and turns -h/--help into a
+// helpRequest (caught by run). Use it instead of fs.Parse directly.
+func parseFlagSet(fs *flag.FlagSet, args []string) error {
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "--help" || a == "-help" {
+			panic(helpRequest{text: flagSetHelp(fs)})
+		}
+	}
+	err := fs.Parse(args)
+	if errors.Is(err, flag.ErrHelp) {
+		panic(helpRequest{text: flagSetHelp(fs)})
+	}
+	return err
+}
+
 // parseWithLeadingPositional parses flags interleaved with positional
 // arguments (Go's flag package stops at the first non-flag token). Flags and
 // their values are collected in order and parsed together, so
@@ -134,7 +167,7 @@ func parseWithLeadingPositional(fs *flag.FlagSet, args []string) ([]string, erro
 			flags = append(flags, args[i])
 		}
 	}
-	if err := fs.Parse(flags); err != nil {
+	if err := parseFlagSet(fs, flags); err != nil {
 		return nil, err
 	}
 	positional = append(positional, fs.Args()...)
@@ -473,7 +506,7 @@ func cmdModels(e *env, args []string) int {
 		modelName := fs.String("model", "", "filter by model name")
 		action := fs.String("action", "", "filter by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth)")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}

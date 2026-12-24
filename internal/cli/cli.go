@@ -36,7 +36,17 @@ type env struct {
 // Run executes the CLI with the given arguments and returns the process exit code.
 func Run(args []string) int { return run(args, os.Stdout, os.Stderr) }
 
-func run(args []string, stdout, stderr io.Writer) int {
+func run(args []string, stdout, stderr io.Writer) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			if h, ok := r.(helpRequest); ok {
+				fmt.Fprint(stdout, h.text)
+				code = ExitOK
+				return
+			}
+			panic(r)
+		}
+	}()
 	args = normalizeCLIArgs(args)
 	e := &env{out: stdout, err: stderr}
 	if len(args) == 0 {

@@ -26,13 +26,13 @@ const timelineUsage = `target: <dir|index.tlml.html> OR --project <name> --timel
 usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
-       vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]
-       vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]
-       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--timeout 30m] [--json]
+       vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--no-save] [--json]
+       vivat timeline storyboard <dir|index.tlml.html> [--at t1,t2,...] [--every 1] [--from 0] [--to D] [--offset 0] [--columns 4] [--tile-width 320] [--format png|jpeg] [--out sheet.png|sheet.jpg] [--no-save] [--json]
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--no-save] [--timeout 30m] [--json]
        vivat timeline bake <dir|index.tlml.html> [--out baked.mp4] [--name <new timeline dir>] [--from S --to S] [--timeout 30m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
-       vivat timeline check <dir|index.tlml.html> [--render] [--json]
+       vivat timeline check <dir|index.tlml.html> [--render [--from S] [--to S] [--every S] [--at t1,t2,...] [--samples N]] [--json]
        vivat timeline vocabulary [--json]
        vivat timeline preview <dir|index.tlml.html> [--port N] [--background] [--ttl 1h] [--json]
        vivat timeline probe <file> [--json]
@@ -43,7 +43,41 @@ usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--
        vivat timeline jianying <dir> [--flavor jianying|capcut] [--name <draft>] [--out <draft dir> | --install] [--json]
        vivat timeline jianying-otio <dir> [--out cut.otioz] [--name <name>] [--cover <image>] [--json]
        vivat timeline components [dir] [--json]
-       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]`
+       vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]
+
+Run "vivat timeline <command> --help" for the flags of a single command.
+Sampling: storyboard supports up to 100 frames; --at 0.5,3,5.5 sets exact times, --every/--from/--to/--offset controls the grid; check --render samples 6 frames across the whole timeline by default (plus motion probes). --out extension (.png/.jpg/.jpeg) selects storyboard encoding (--format overrides).`
+
+var timelineSimpleHelp = map[string]string{
+	"state": `usage: vivat timeline state <dir|index.tlml.html> [--json]
+
+Print settings, duration, revision and every track/clip/overlay/mask id.
+`,
+	"vocabulary": `usage: vivat timeline vocabulary [--json]
+
+List TLML vocabulary (track kinds, transitions, ops, command catalog).
+`,
+	"probe": `usage: vivat timeline probe <file> [--json]
+
+Read media container metadata (duration, size, fps, codec, sound).
+`,
+	"templates": `usage: vivat timeline templates [--category <c>] [--json]
+
+List text overlay templates.
+`,
+	"fonts": `usage: vivat timeline fonts [dir] [--json]
+
+Show the safe font catalog and project font files.
+`,
+	"components": `usage: vivat timeline components [dir] [--json]
+
+List motion components (built-in + project + installed plugins) with manifests and default boxes.
+`,
+	"subtitles": `usage: vivat timeline subtitles <dir|index.tlml.html> [--track <caption track id>] [--out subs.srt] [--json]
+
+Export caption cues as SRT.
+`,
+}
 
 func cmdTimeline(e *env, args []string) int {
 	if len(args) == 0 {
@@ -64,9 +98,19 @@ func cmdTimeline(e *env, args []string) int {
 		return ExitUsage
 	}
 	switch args[0] {
-	case "-h", "--help", "help":
+	case "-h", "--help":
 		fmt.Fprintln(e.out, timelineUsage)
 		return ExitOK
+	case "help":
+		if len(args) == 1 {
+			fmt.Fprintln(e.out, timelineUsage)
+			return ExitOK
+		}
+		if text, ok := timelineSimpleHelp[args[1]]; ok {
+			fmt.Fprint(e.out, text)
+			return ExitOK
+		}
+		return cmdTimeline(e, append([]string{args[1]}, append(args[2:], "--help")...))
 	}
 	if resolvedPath != "" {
 		switch args[0] {
@@ -77,6 +121,15 @@ func cmdTimeline(e *env, args []string) int {
 	}
 	sub := args[0]
 	subArgs := args[1:]
+	if len(subArgs) > 0 && subArgs[0] == "help" {
+		subArgs[0] = "--help"
+	}
+	if len(subArgs) == 1 && subArgs[0] == "--help" {
+		if text, ok := timelineSimpleHelp[sub]; ok {
+			fmt.Fprint(e.out, text)
+			return ExitOK
+		}
+	}
 	if resolvedPath != "" {
 		subArgs = injectTimelinePath(sub, subArgs, resolvedPath)
 	}
@@ -170,9 +223,14 @@ func timelineCreate(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	runtimeFile, rerr := timeline.WriteRuntimeFile(dir)
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return ExitError
+	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-create@1", map[string]any{
-			"ok": true, "path": file, "revision": doc.Revision,
+			"ok": true, "path": file, "runtime": runtimeFile, "revision": doc.Revision,
 			"width": doc.Width, "height": doc.Height, "fps": doc.FPS,
 		})
 		return ExitOK
@@ -454,13 +512,20 @@ func timelineApply(e *env, args []string) int {
 
 func timelineStoryboard(e *env, args []string) int {
 	fs := newFlagSet("timeline storyboard")
-	every := fs.Float64("every", 1, "seconds between frames")
-	start := fs.Float64("start", 0, "first frame time in seconds")
-	end := fs.Float64("end", 0, "last frame time in seconds (0 = document duration)")
+	var start, end float64
+	every := fs.Float64("every", 1, "seconds between frames on the grid")
+	fs.Float64Var(&start, "start", 0, "first grid time in seconds")
+	fs.Float64Var(&start, "from", 0, "alias of --start")
+	fs.Float64Var(&end, "end", 0, "exclusive grid end in seconds (0 = document duration)")
+	fs.Float64Var(&end, "to", 0, "alias of --end")
+	offset := fs.Float64("offset", 0, "seconds added to --start (phase shift for the --every grid)")
+	atCSV := fs.String("at", "", "comma-separated exact frame times in seconds (overrides --every/--start/--end/--offset)")
 	columns := fs.Int("columns", 4, "grid columns")
 	tileWidth := fs.Int("tile-width", 320, "longest edge of each tile in pixels")
+	formatFlag := fs.String("format", "", "output image format: png | jpeg (default: from --out extension, else png)")
 	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
-	out := fs.String("out", "", "write the PNG sheet to this path")
+	out := fs.String("out", "", "write the sheet to this path (.png, .jpg or .jpeg)")
+	noSave := fs.Bool("no-save", false, "do not add the rendered sheet to the asset library")
 	timeout := fs.Duration("timeout", 60*time.Second, "per-frame render timeout")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
@@ -469,12 +534,59 @@ func timelineStoryboard(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline storyboard <dir|index.tlml.html> [--every 1] [--start 0] [--end D] [--columns 4] [--tile-width 320] [--out sheet.png] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline storyboard <dir|index.tlml.html> [--at t1,t2,...] [--every 1] [--from 0] [--to D] [--offset 0] [--columns 4] [--tile-width 320] [--format png|jpeg] [--out sheet.png|sheet.jpg] [--no-save] [--json]")
 		return ExitUsage
 	}
+	usageFail := func(msg string) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-storyboard@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, msg)
+		}
+		return ExitUsage
+	}
+	flagSet := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { flagSet[f.Name] = true })
+	atTimes, atErr := parseTimeList(*atCSV)
+	if atErr != nil {
+		return usageFail(atErr.Error())
+	}
+	if len(atTimes) > 0 {
+		for _, k := range []string{"every", "start", "from", "end", "to", "offset"} {
+			if flagSet[k] {
+				return usageFail("--at cannot be combined with --" + k)
+			}
+		}
+	}
+	if len(atTimes) == 0 && *every <= 0 {
+		return usageFail("--every must be > 0 seconds (or use --at)")
+	}
+	if *offset < 0 {
+		return usageFail("--offset must be >= 0 seconds")
+	}
+	format := strings.ToLower(strings.TrimSpace(*formatFlag))
+	if format == "jpg" {
+		format = "jpeg"
+	}
+	if format == "" && strings.TrimSpace(*out) != "" {
+		switch strings.ToLower(filepath.Ext(*out)) {
+		case ".png":
+			format = "png"
+		case ".jpg", ".jpeg":
+			format = "jpeg"
+		default:
+			return usageFail("--out must end in .png, .jpg or .jpeg (or pass --format png|jpeg)")
+		}
+	}
+	if format == "" {
+		format = "png"
+	}
+	if format != "png" && format != "jpeg" {
+		return usageFail("--format must be png or jpeg")
+	}
 	sbOpts := timeline.StoryboardOptions{
-		DocumentPath: rest[0], Every: *every, Start: *start, End: *end,
-		Columns: *columns, TileWidth: *tileWidth, Timeout: *timeout,
+		DocumentPath: rest[0], Every: *every, Start: start, End: end, Offset: *offset, At: atTimes,
+		Columns: *columns, TileWidth: *tileWidth, Timeout: *timeout, Format: format,
 		AllowFontFallback: *allowFontFallback,
 	}
 	// Prefer the warm render daemon; any daemon problem falls back to an
@@ -497,10 +609,14 @@ func timelineStoryboard(e *env, args []string) int {
 		}
 		return ExitError
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render", JobID: ""})
-	if aerr != nil {
-		fmt.Fprintln(e.err, aerr)
-		return ExitError
+	var asset *assets.Asset
+	if !*noSave {
+		a, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render", JobID: ""})
+		if aerr != nil {
+			fmt.Fprintln(e.err, aerr)
+			return ExitError
+		}
+		asset = &a
 	}
 	if *out != "" {
 		if werr := os.WriteFile(*out, res.Image, 0o644); werr != nil {
@@ -518,6 +634,7 @@ func timelineStoryboard(e *env, args []string) int {
 			"height":  res.Height,
 			"mime":    res.Mime,
 			"bytes":   len(res.Image),
+			"saved":   asset != nil,
 			"asset":   asset,
 			"out":     *out,
 		}
@@ -527,7 +644,14 @@ func timelineStoryboard(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-timeline-storyboard@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "storyboard: %d frames %dx%d %s (%d bytes) → asset %s\n", len(res.Times), res.Width, res.Height, res.Mime, len(res.Image), asset.ID)
+	saved := "not saved (--no-save)"
+	if asset != nil {
+		saved = "asset " + asset.ID
+	}
+	fmt.Fprintf(e.out, "storyboard: %d frames %dx%d %s (%d bytes) → %s\n", len(res.Times), res.Width, res.Height, res.Mime, len(res.Image), saved)
+	if *out != "" {
+		fmt.Fprintf(e.out, "  out: %s\n", *out)
+	}
 	for i, t := range res.Times {
 		if i%res.Columns == 0 {
 			fmt.Fprintf(e.out, "  t=%.2fs", t)
@@ -558,6 +682,7 @@ func timelineExport(e *env, args []string) int {
 	to := fs.Float64("to", 0, "range export: end time in seconds (default: timeline end)")
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
 	out := fs.String("out", "", "write the exported file to this path")
+	noSave := fs.Bool("no-save", false, "do not add the exported file to the asset library (requires --out)")
 	timeout := fs.Duration("timeout", 30*time.Minute, "whole export timeout")
 	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	background := fs.Bool("background", false, "start the export in the background; use --status / --cancel")
@@ -585,7 +710,7 @@ func timelineExport(e *env, args []string) int {
 		return timelineExportStatus(e, *statusFlag, *asJSON)
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--background] [--json]\n       vivat timeline export --status [<job id>] [--json] | --cancel <job id>")
+		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--no-save] [--background] [--json]\n       vivat timeline export --status [<job id>] [--json] | --cancel <job id>")
 		return ExitUsage
 	}
 	usageErr := func(msg string) int {
@@ -612,6 +737,9 @@ func timelineExport(e *env, args []string) int {
 	}
 	flagSet := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { flagSet[f.Name] = true })
+	if *noSave && strings.TrimSpace(*out) == "" {
+		return usageErr("--no-save needs --out (there would be nowhere to put the export)")
+	}
 	container := strings.ToLower(strings.TrimSpace(*containerFlag))
 	if container == "" {
 		ext := strings.ToLower(filepath.Ext(strings.TrimSpace(*out)))
@@ -723,6 +851,9 @@ func timelineExport(e *env, args []string) int {
 		if strings.TrimSpace(*out) != "" {
 			forwarded = append(forwarded, "--out", *out)
 		}
+		if *noSave {
+			forwarded = append(forwarded, "--no-save")
+		}
 		jobs := make([]map[string]any, 0, len(presets))
 		for _, preset := range presets {
 			job, jerr := launchBackgroundExport(rest[0], preset.ID, container, forwarded, strings.TrimSpace(*out))
@@ -762,7 +893,7 @@ func timelineExport(e *env, args []string) int {
 	type exportOutput struct {
 		Preset string                 `json:"preset"`
 		Result *timeline.ExportResult `json:"result,omitempty"`
-		Asset  assets.Asset           `json:"asset"`
+		Asset  *assets.Asset          `json:"asset,omitempty"`
 		Out    string                 `json:"out,omitempty"`
 	}
 	// Background export jobs get progress in their record: the export writes
@@ -820,12 +951,22 @@ func timelineExport(e *env, args []string) int {
 			res.Path = tmpPath
 		}
 		outPath := strings.TrimSpace(*out)
-		// Stream the finished file straight into the asset store (no whole-file
-		// read into memory) and copy it to --out when requested.
-		asset, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render", JobID: ""})
-		_ = os.Remove(tmpPath)
-		if aerr != nil {
-			return fail(aerr.Error())
+		var asset *assets.Asset
+		if *noSave {
+			if perr := timeline.PlaceExport(res, outPath); perr != nil {
+				_ = os.Remove(tmpPath)
+				return fail(perr.Error())
+			}
+			_ = os.Remove(tmpPath)
+		} else {
+			// Stream the finished file straight into the asset store (no whole-file
+			// read into memory) and copy it to --out when requested.
+			a, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render", JobID: ""})
+			_ = os.Remove(tmpPath)
+			if aerr != nil {
+				return fail(aerr.Error())
+			}
+			asset = &a
 		}
 		actualOut := ""
 		if outPath != "" {
@@ -847,6 +988,7 @@ func timelineExport(e *env, args []string) int {
 				"width":     o.Result.Width,
 				"height":    o.Result.Height,
 				"fps":       o.Result.FPS,
+				"saved":     o.Asset != nil,
 				"asset":     o.Asset,
 				"out":       o.Out,
 			}
@@ -860,10 +1002,14 @@ func timelineExport(e *env, args []string) int {
 				payload["range"] = exportRange
 			}
 			if *jobFile != "" {
+				assetID := ""
+				if o.Asset != nil {
+					assetID = o.Asset.ID
+				}
 				_ = updateExportJobFile(*jobFile, map[string]any{
 					"status": "succeeded", "progress": 1.0,
 					"result": map[string]any{
-						"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes,
+						"preset": o.Preset, "assetId": assetID, "out": o.Out, "bytes": o.Result.Bytes,
 						"duration": o.Result.Duration, "width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
 					},
 				})
@@ -877,7 +1023,7 @@ func timelineExport(e *env, args []string) int {
 				"preset": o.Preset, "container": o.Result.Container, "mime": o.Result.Mime,
 				"bytes": o.Result.Bytes, "chunks": o.Result.Chunks, "duration": o.Result.Duration,
 				"width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
-				"asset": o.Asset, "out": o.Out,
+				"saved": o.Asset != nil, "asset": o.Asset, "out": o.Out,
 			}
 			if o.Result.Bitrate > 0 {
 				entry["bitrate"] = o.Result.Bitrate
@@ -893,18 +1039,48 @@ func timelineExport(e *env, args []string) int {
 	if *jobFile != "" {
 		results := make([]any, 0, len(outputs))
 		for _, o := range outputs {
-			results = append(results, map[string]any{"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes})
+			assetID := ""
+			if o.Asset != nil {
+				assetID = o.Asset.ID
+			}
+			results = append(results, map[string]any{"preset": o.Preset, "assetId": assetID, "out": o.Out, "bytes": o.Result.Bytes})
 		}
 		_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "progress": 1.0, "result": map[string]any{"outputs": results}})
 	}
 	for _, o := range outputs {
-		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → asset %s\n",
-			o.Preset, o.Result.Container, o.Result.Mime, o.Result.Bytes, o.Result.Chunks, o.Result.Width, o.Result.Height, trimFloatCLI(o.Result.FPS), o.Asset.ID)
+		saved := "not saved (--no-save)"
+		if o.Asset != nil {
+			saved = "asset " + o.Asset.ID
+		}
+		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → %s\n",
+			o.Preset, o.Result.Container, o.Result.Mime, o.Result.Bytes, o.Result.Chunks, o.Result.Width, o.Result.Height, trimFloatCLI(o.Result.FPS), saved)
 		if o.Out != "" {
 			fmt.Fprintf(e.out, "  out: %s\n", o.Out)
 		}
 	}
 	return ExitOK
+}
+
+func parseTimeList(raw string) ([]float64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]float64, 0, len(parts))
+	for _, part := range parts {
+		token := strings.TrimSpace(part)
+		if token == "" {
+			return nil, fmt.Errorf("empty value in time list %q", raw)
+		}
+		token = strings.TrimSuffix(token, "s")
+		v, err := strconv.ParseFloat(token, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil, fmt.Errorf("invalid time %q (use seconds like 0.5 or a comma-separated list)", strings.TrimSpace(part))
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 func trimFloatCLI(v float64) string {
@@ -923,6 +1099,7 @@ func timelineSnapshot(e *env, args []string) int {
 	maxEdge := fs.Int("max-edge", 0, "cap the longest edge of the picture")
 	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	timeout := fs.Duration("timeout", 60*time.Second, "render timeout")
+	noSave := fs.Bool("no-save", false, "do not add the rendered frame to the asset library")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -930,7 +1107,7 @@ func timelineSnapshot(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--no-save] [--json]")
 		return ExitUsage
 	}
 	failUsage := func(msg string) int {
@@ -1022,10 +1199,14 @@ func timelineSnapshot(e *env, args []string) int {
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, mime, assets.Source{Kind: "render", JobID: ""})
-	if aerr != nil {
-		fmt.Fprintln(e.err, aerr)
-		return ExitError
+	var asset *assets.Asset
+	if !*noSave {
+		a, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, mime, assets.Source{Kind: "render", JobID: ""})
+		if aerr != nil {
+			fmt.Fprintln(e.err, aerr)
+			return ExitError
+		}
+		asset = &a
 	}
 	if *out != "" {
 		if werr := os.WriteFile(*out, res.Image, 0o644); werr != nil {
@@ -1041,6 +1222,7 @@ func timelineSnapshot(e *env, args []string) int {
 			"height": res.Height,
 			"mime":   mime,
 			"bytes":  len(res.Image),
+			"saved":  asset != nil,
 			"asset":  asset,
 			"out":    *out,
 		}
@@ -1050,7 +1232,11 @@ func timelineSnapshot(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-timeline-snapshot@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "snapshot at %.2fs: %dx%d %s (%d bytes) → asset %s\n", res.At, res.Width, res.Height, mime, len(res.Image), asset.ID)
+	saved := "not saved (--no-save)"
+	if asset != nil {
+		saved = "asset " + asset.ID
+	}
+	fmt.Fprintf(e.out, "snapshot at %.2fs: %dx%d %s (%d bytes) → %s\n", res.At, res.Width, res.Height, mime, len(res.Image), saved)
 	for _, w := range res.Warnings {
 		fmt.Fprintln(e.err, "warning:", w)
 	}

@@ -27,7 +27,7 @@ func cmdVoices(e *env, args []string) int {
 	family := fs.String("family", "", "voice family: tts-2.0 | tts-3.0 (aliases: 2.0, 3.0, seed-audio-1.5)")
 	search := fs.String("search", "", "case-insensitive substring over id, name, hint, scene, language and tags")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		printVoicesHelp(e.err)
 		return ExitUsage

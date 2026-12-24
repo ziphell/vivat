@@ -134,7 +134,7 @@ func storageGC(e *env, args []string) int {
 	tmpMaxAge := fs.Duration("tmp-max-age", 24*time.Hour, "remove scratch runs under $VIVAT_HOME/tmp older than this")
 	jobsMaxAge := fs.Duration("export-jobs-max-age", 7*24*time.Hour, "remove finished export-job records/logs older than this")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

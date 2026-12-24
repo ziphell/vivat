@@ -35,8 +35,11 @@ func TestRunRenderCheck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("good render check: %v", err)
 	}
-	if info == nil || !info.Deterministic || len(info.Frames) != 2 || len(info.Times) != 2 {
+	if info == nil || !info.Deterministic || len(info.Frames) < 6 || len(info.Times) != len(info.Frames) {
 		t.Fatalf("good info = %+v", info)
+	}
+	if info.Times[len(info.Times)-1] < 2.0 {
+		t.Fatalf("default sampling should cover the end of the clip, got %v", info.Times)
 	}
 	for _, frame := range info.Frames {
 		if !frame.Identical || frame.Bytes < 500 {
@@ -79,5 +82,38 @@ func TestRunRenderCheck(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("bad render issues = %+v (info %+v)", issues, info)
+	}
+}
+
+func TestRenderCheckTimesCoversWholeTimeline(t *testing.T) {
+	doc := &Document{Width: 320, Height: 180, FPS: 30, Tracks: []Track{{Kind: "video", Clips: []Clip{{Src: "a.png", At: 0, For: 28}}}}}
+	times, err := RenderCheckTimes(doc, RenderCheckOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(times) != DefaultRenderCheckSamples {
+		t.Fatalf("default times = %v", times)
+	}
+	if times[0] <= 0 || times[0] > 5 || times[len(times)-1] < 23 || times[len(times)-1] >= 28 {
+		t.Fatalf("default times do not span the 28s timeline: %v", times)
+	}
+
+	times, err = RenderCheckTimes(doc, RenderCheckOptions{Start: 10, End: 20, Every: 5})
+	if err != nil || len(times) != 2 || times[0] != 10 || times[1] != 15 {
+		t.Fatalf("every times = %v err=%v", times, err)
+	}
+	times, err = RenderCheckTimes(doc, RenderCheckOptions{Start: 10, End: 20, Samples: 2})
+	if err != nil || len(times) != 2 || times[0] <= 10 || times[1] >= 20 {
+		t.Fatalf("range samples = %v err=%v", times, err)
+	}
+	times, err = RenderCheckTimes(doc, RenderCheckOptions{At: []float64{1.2, 0.2, 1.2, 27.999}})
+	if err != nil || len(times) != 3 || times[0] != 0.2 || times[1] != 1.2 {
+		t.Fatalf("at times = %v err=%v", times, err)
+	}
+	if _, err := RenderCheckTimes(doc, RenderCheckOptions{At: []float64{30}}); err == nil {
+		t.Fatal("expected out-of-range --at error")
+	}
+	if _, err := RenderCheckTimes(doc, RenderCheckOptions{Every: 0.1}); err == nil {
+		t.Fatal("expected too-many-frames error")
 	}
 }

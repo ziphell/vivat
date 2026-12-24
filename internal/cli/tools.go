@@ -55,7 +55,7 @@ func cmdTools(e *env, args []string) int {
 		fs := newFlagSet("tools ls")
 		platform := fs.String("platform", "mcp", "platform (cli|mcp|webui)")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}
@@ -143,7 +143,7 @@ func cmdTools(e *env, args []string) int {
 	case "size":
 		fs := newFlagSet("tools size")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}

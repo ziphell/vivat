@@ -29,7 +29,7 @@ func cmdMCP(e *env, args []string) int {
 	listTools := fs.Bool("list-tools", false, "print the exposed tool names and exit")
 	listSchemas := fs.Bool("dump-tools", false, "print the full tools/list JSON and exit")
 	asJSON := fs.Bool("json", false, "JSON output (install/list-tools)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

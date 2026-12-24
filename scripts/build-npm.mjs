@@ -124,6 +124,7 @@ for (const t of targets) {
       .replaceAll('__OS__', t.os)
       .replaceAll('__CPU__', t.cpu)
   );
+  fs.copyFileSync(path.join(root, 'npm', 'vivat', 'bin', 'postinstall.js'), path.join(outDir, 'postinstall.js'));
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(meta, null, 2) + '\n');
 }
 
@@ -131,8 +132,17 @@ for (const t of targets) {
 const mainSrc = path.join(root, 'npm', 'vivat');
 const mainOut = path.join(dist, 'vivat');
 fs.mkdirSync(path.join(mainOut, 'bin'), { recursive: true });
-fs.copyFileSync(path.join(mainSrc, 'bin', 'vivat.js'), path.join(mainOut, 'bin', 'vivat.js'));
-fs.chmodSync(path.join(mainOut, 'bin', 'vivat.js'), 0o755);
+for (const name of fs.readdirSync(path.join(mainSrc, 'bin'))) {
+  const from = path.join(mainSrc, 'bin', name);
+  if (!fs.statSync(from).isFile()) continue;
+  const to = path.join(mainOut, 'bin', name);
+  fs.copyFileSync(from, to);
+  try {
+    fs.chmodSync(to, 0o755);
+  } catch {
+    // Windows hosts cannot set POSIX exec bits.
+  }
+}
 const mainPkg = JSON.parse(fs.readFileSync(path.join(mainSrc, 'package.json'), 'utf8'));
 mainPkg.version = version;
 const builtNames = new Set(targets.map((t) => `vivat-${t.platform}`));

@@ -27,6 +27,11 @@ func TestTimelineToolsCLI(t *testing.T) {
 	if !strings.Contains(string(src), `src="timeline-runtime.js"`) {
 		t.Fatalf("created timeline lacks runtime script tag:\n%s", src)
 	}
+	// create copies the runtime beside the source so index.tlml.html opens directly from disk
+	runtimeFile := filepath.Join(dir, "timeline-runtime.js")
+	if st, serr := os.Stat(runtimeFile); serr != nil || st.Size() < 1000 {
+		t.Fatalf("created timeline lacks timeline-runtime.js: %v", serr)
+	}
 
 	// check
 	out.Reset()
@@ -123,8 +128,8 @@ func TestTimelineToolsCLI(t *testing.T) {
 	if runtimeResp.StatusCode != 200 || len(runtimeBody) < 1000 {
 		t.Fatalf("runtime endpoint = %d (%d bytes)", runtimeResp.StatusCode, len(runtimeBody))
 	}
-	if _, err := os.Stat(filepath.Join(dir, "timeline-runtime.js")); !os.IsNotExist(err) {
-		t.Fatalf("preview must not write runtime files beside the timeline: %v", err)
+	if st, err := os.Stat(filepath.Join(dir, "timeline-runtime.js")); err != nil || st.Size() < 1000 {
+		t.Fatalf("created timeline runtime missing after preview: %v", err)
 	}
 }
 

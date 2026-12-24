@@ -2,6 +2,8 @@ package timeline
 
 import (
 	_ "embed"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -20,6 +22,17 @@ var timelineThreeJS []byte
 
 // RuntimeJS returns the embedded browser runtime script.
 func RuntimeJS() []byte { return timelineRuntimeJS }
+
+// WriteRuntimeFile copies the embedded browser runtime beside a timeline
+// (timeline create does this so the generated index.tlml.html can be opened
+// directly from disk, not only through the preview server).
+func WriteRuntimeFile(dir string) (string, error) {
+	path := filepath.Join(dir, RuntimeFile)
+	if err := os.WriteFile(path, timelineRuntimeJS, 0o644); err != nil {
+		return "", err
+	}
+	return path, nil
+}
 
 // ThreeRuntimeJS returns the optional Three.js runtime script.
 func ThreeRuntimeJS() []byte { return timelineThreeJS }

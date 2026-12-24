@@ -20,7 +20,7 @@ func cmdInit(e *env, args []string) int {
 	asJSON := fs.Bool("json", false, "JSON output")
 	var models stringList
 	fs.Var(&models, "model", "model id (repeatable)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

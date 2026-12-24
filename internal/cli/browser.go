@@ -127,7 +127,7 @@ func cmdBrowser(e *env, args []string) int {
 		channel := fs.String("channel", "Stable", "release channel: Stable|Beta|Dev|Canary")
 		force := fs.Bool("force", false, "re-download even if already installed")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}

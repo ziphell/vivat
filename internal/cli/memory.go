@@ -24,7 +24,7 @@ func cmdMemory(e *env, args []string) int {
 		user := fs.Bool("user", false, "show USER.md (user profile) instead of MEMORY.md")
 		all := fs.Bool("all", false, "show both files")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}
@@ -105,7 +105,7 @@ func cmdMemory(e *env, args []string) int {
 		fs := newFlagSet("memory edit")
 		user := fs.Bool("user", false, "edit USER.md")
 		text := fs.String("text", "", "replace the whole file with this text instead of opening an editor")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}
@@ -154,7 +154,7 @@ func cmdMemory(e *env, args []string) int {
 		fs := newFlagSet("memory clear")
 		user := fs.Bool("user", false, "clear USER.md")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}

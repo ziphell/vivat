@@ -1591,7 +1591,10 @@ func trimFloat(v float64) string {
 }
 
 func escapeAttr(value string) string {
-	r := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;")
+	// Newlines inside attribute values are written as numeric character
+	// references so the serializer's line indentation never gets inserted
+	// into the value (the XML parser decodes them back to the exact bytes).
+	r := strings.NewReplacer("&", "&amp;", `"`, "&quot;", "<", "&lt;", ">", "&gt;", "\r", "&#13;", "\n", "&#10;")
 	return r.Replace(value)
 }
 

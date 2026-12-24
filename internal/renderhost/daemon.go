@@ -29,7 +29,7 @@ type renderOps interface {
 	snapshot(ctx context.Context, opts timeline.SnapshotOptions) (*timeline.SnapshotResult, error)
 	export(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error)
 	storyboard(ctx context.Context, opts timeline.StoryboardOptions) (*timeline.StoryboardResult, error)
-	renderCheck(ctx context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error)
+	renderCheck(ctx context.Context, path string, opts timeline.RenderCheckOptions) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error)
 	audioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error)
 	recordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, error)
 	recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error)
@@ -53,8 +53,8 @@ func (o timelineOps) storyboard(ctx context.Context, opts timeline.StoryboardOpt
 	return timeline.Storyboard(ctx, o.host, opts)
 }
 
-func (o timelineOps) renderCheck(ctx context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
-	return timeline.RunRenderCheck(ctx, o.host, path)
+func (o timelineOps) renderCheck(ctx context.Context, path string, opts timeline.RenderCheckOptions) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
+	return timeline.RunRenderCheckWithOptions(ctx, o.host, path, opts)
 }
 
 func (o timelineOps) audioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error) {
@@ -266,7 +266,7 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			d.writeError(w, "decode options: "+err.Error())
 			return
 		}
-		issues, info, rerr := d.ops.renderCheck(ctx, req.Path)
+		issues, info, rerr := d.ops.renderCheck(ctx, req.Path, req.Options)
 		setResult(&meta, RenderCheckResult{Issues: issues, Info: info}, rerr)
 	case "audio_levels":
 		var req audioLevelsReq

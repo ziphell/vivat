@@ -28,7 +28,7 @@ func cmdUpdate(e *env, args []string) int {
 	channel := fs.String("channel", "", "release channel: stable | next (default: next for prerelease builds, stable otherwise)")
 	baseURL := fs.String("base-url", "", "distribution base URL (default https://dl.vivat-ai.com or $VIVAT_UPDATE_BASE_URL)")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		printUpdateHelp(e.err)
 		return ExitUsage

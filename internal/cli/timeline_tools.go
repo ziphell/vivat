@@ -22,20 +22,56 @@ func timelineCheck(e *env, args []string) int {
 	fs := newFlagSet("timeline check")
 	asJSON := fs.Bool("json", false, "JSON output")
 	renderFlag := fs.Bool("render", false, "draw sample frames twice and check determinism")
+	from := fs.Float64("from", 0, "render check range start in seconds")
+	to := fs.Float64("to", 0, "render check range end in seconds (0 = timeline end)")
+	every := fs.Float64("every", 0, "render check sampling interval in seconds (0 = uniform --samples in range)")
+	atCSV := fs.String("at", "", "comma-separated render check sample times in seconds (e.g. 0.5,3,5.5)")
+	samples := fs.Int("samples", timeline.DefaultRenderCheckSamples, "uniform frames to sample when --every/--at are not given")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline check <dir|index.tlml.html> [--render] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline check <dir|index.tlml.html> [--render [--from S] [--to S] [--every S] [--at t1,t2,...] [--samples N]] [--json]")
 		return ExitUsage
 	}
+	checkUsage := func(msg string) int {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-check@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, msg)
+		}
+		return ExitUsage
+	}
+	if *from < 0 || *to < 0 {
+		return checkUsage("--from/--to must be >= 0 seconds")
+	}
+	if *every < 0 {
+		return checkUsage("--every must be >= 0 seconds")
+	}
+	if *samples < 1 || *samples > timeline.MaxRenderCheckFrames {
+		return checkUsage(fmt.Sprintf("--samples must be between 1 and %d", timeline.MaxRenderCheckFrames))
+	}
+	atTimes, atErr := parseTimeList(*atCSV)
+	if atErr != nil {
+		return checkUsage(atErr.Error())
+	}
+	if len(atTimes) > 0 && *every > 0 {
+		return checkUsage("--at and --every are mutually exclusive")
+	}
+	if len(atTimes) > 0 && (*from > 0 || *to > 0) {
+		return checkUsage("--at and --from/--to are mutually exclusive")
+	}
+	if *to > 0 && *to <= *from {
+		return checkUsage("check range needs 0 <= --from < --to (seconds)")
+	}
+	renderOpts := timeline.RenderCheckOptions{Start: *from, End: *to, Every: *every, At: atTimes, Samples: *samples}
 	report := timeline.CheckFile(rest[0])
 	if *renderFlag {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		// Prefer the warm render daemon; fall back to an in-process browser.
-		checked, handled, herr := renderhost.TryRenderCheck(ctx, rest[0])
+		checked, handled, herr := renderhost.TryRenderCheckWithOptions(ctx, rest[0], renderOpts)
 		var issues []timeline.CheckIssue
 		var info *timeline.CheckRenderInfo
 		var rerr error
@@ -52,7 +88,7 @@ func timelineCheck(e *env, args []string) int {
 				herr = openErr
 			} else {
 				defer host.Close()
-				issues, info, rerr = timeline.RunRenderCheck(ctx, host, rest[0])
+				issues, info, rerr = timeline.RunRenderCheckWithOptions(ctx, host, rest[0], renderOpts)
 			}
 		}
 		cancel()
@@ -94,7 +130,11 @@ func timelineCheck(e *env, args []string) int {
 		state, report.Path, report.Width, report.Height, report.FPS, report.Revision, report.Duration,
 		report.Tracks, report.Clips, report.Items, report.Markers, report.Masks)
 	if report.Render != nil {
-		fmt.Fprintf(e.out, "render: %d frame(s) sampled, deterministic=%v\n", len(report.Render.Frames), report.Render.Deterministic)
+		fmt.Fprintf(e.out, "render: %d frame(s) sampled, deterministic=%v (times:", len(report.Render.Frames), report.Render.Deterministic)
+		for _, t := range report.Render.Times {
+			fmt.Fprintf(e.out, " %ss", trimFloatCLI(t))
+		}
+		fmt.Fprintln(e.out, ")")
 	}
 	for _, issue := range report.Issues {
 		fmt.Fprintf(e.out, "  %-7s %-18s %s\n", issue.Severity, issue.Code, issue.Message)
@@ -273,7 +313,7 @@ func timelineTemplates(e *env, args []string) int {
 	fs := newFlagSet("timeline templates")
 	category := fs.String("category", "", "filter by category (subtitle|title|label|promo|utility)")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
@@ -493,7 +533,7 @@ func parseLeadingOptionalPositionals(fs *flag.FlagSet, args []string, max int) (
 			return nil, fmt.Errorf("unexpected positional argument %q", arg)
 		}
 	}
-	if err := fs.Parse(flagArgs); err != nil {
+	if err := parseFlagSet(fs, flagArgs); err != nil {
 		return nil, err
 	}
 	return pos, nil

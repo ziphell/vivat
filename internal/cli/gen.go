@@ -95,7 +95,7 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
 	fs.Var(&extras, "extra", "request extra k=v (repeatable; a dotted key like dubbing.targetLanguage=en builds nested objects)")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlagSet(fs, args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(e.out)
 			fmt.Fprintf(e.out, "usage: vivat gen %s [flags]\n", args[0])

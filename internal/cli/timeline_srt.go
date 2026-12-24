@@ -45,7 +45,7 @@ func timelineSRTImport(e *env, args []string) int {
 	dryRun := fs.Bool("dry-run", false, "compute the diff without writing the file")
 	asJSON := fs.Bool("json", false, "JSON output")
 	pos, rest := splitLeadingPositionals(args, 2)
-	if err := fs.Parse(rest); err != nil {
+	if err := parseFlagSet(fs, rest); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

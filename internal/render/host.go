@@ -96,6 +96,17 @@ func (h *Host) ensure(ctx context.Context) (*browser.Session, error) {
 		h.session = nil
 	}
 	sess, err := browser.Open(ctx, h.browserPath)
+	if err != nil && ctx.Err() == nil {
+		// Headless Edge/Chromium occasionally misses its DevTools endpoint on a
+		// cold start. Give it one more launch before surfacing the failure so a
+		// first render/check does not fail randomly.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(300 * time.Millisecond):
+		}
+		sess, err = browser.Open(ctx, h.browserPath)
+	}
 	if err != nil {
 		return nil, err
 	}

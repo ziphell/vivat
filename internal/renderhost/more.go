@@ -23,7 +23,8 @@ type RenderCheckResult struct {
 }
 
 type checkRenderReq struct {
-	Path string `json:"path"`
+	Path    string                      `json:"path"`
+	Options timeline.RenderCheckOptions `json:"options,omitempty"`
 }
 
 type audioLevelsReq struct {
@@ -108,9 +109,14 @@ func tryJSON[T any](ctx context.Context, op string, req any, timeout time.Durati
 	return &out, true, nil
 }
 
-// TryRenderCheck runs `timeline check --render` on the warm host.
+// TryRenderCheck runs `timeline check --render` on the warm host with default sampling.
 func TryRenderCheck(ctx context.Context, path string) (*RenderCheckResult, bool, error) {
-	return tryJSON[RenderCheckResult](ctx, "check_render", checkRenderReq{Path: absPath(path)}, 6*time.Minute)
+	return TryRenderCheckWithOptions(ctx, path, timeline.RenderCheckOptions{})
+}
+
+// TryRenderCheckWithOptions runs `timeline check --render` with explicit sampling options.
+func TryRenderCheckWithOptions(ctx context.Context, path string, opts timeline.RenderCheckOptions) (*RenderCheckResult, bool, error) {
+	return tryJSON[RenderCheckResult](ctx, "check_render", checkRenderReq{Path: absPath(path), Options: opts}, 6*time.Minute)
 }
 
 // TryAudioLevels decodes a source's audio levels on the warm host (timeline beats).

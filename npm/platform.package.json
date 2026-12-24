@@ -10,8 +10,13 @@
     "__CPU__"
   ],
   "files": [
-    "bin/"
+    "bin/",
+    "postinstall.js"
   ],
+  "scripts": {
+    "preinstall": "node postinstall.js",
+    "postinstall": "node postinstall.js"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ziphell/vivat.git"

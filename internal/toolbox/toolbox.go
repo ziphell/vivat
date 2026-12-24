@@ -332,7 +332,7 @@ func builtinCatalog() []Tool {
 				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|succeeded|failed|canceled with asset/out/bytes/progress) and cancel=<id> stops one; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
-				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice and checks determinism); " +
+				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice across the whole timeline by default (from/to/every/samples narrow it) and checks determinism); " +
 				"action=vocabulary lists the TLML names and ops; " +
 				"action=preview starts a loopback HTTP preview server (served by the MCP process for its lifetime) and returns the http://127.0.0.1:<port>/index.tlml.html URL (runtime, fonts, templates, media, assets all same-origin); " +
 				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
@@ -367,6 +367,7 @@ func builtinCatalog() []Tool {
 				"every":               map[string]any{"type": "number", "description": "for storyboard: seconds between frames (default 1)"},
 				"start":               map[string]any{"type": "number", "description": "for storyboard: first frame time (default 0)"},
 				"end":                 map[string]any{"type": "number", "description": "for storyboard: last frame time (default document duration)"},
+				"samples":             intProp("for check with render: uniform frames to sample (default 6; check also accepts from/to/every)"),
 				"columns":             intProp("for storyboard: grid columns (default 4)"),
 				"tile_width":          intProp("for storyboard: longest edge of each tile in pixels (default 320)"),
 				"max_edge":            intProp("for snapshot: cap the longest edge of the returned picture"),

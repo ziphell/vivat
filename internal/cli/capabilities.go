@@ -39,7 +39,7 @@ func capabilitiesList(e *env, args []string) int {
 	available := fs.Bool("available", false, "only available capabilities")
 	forModel := fs.String("for", "", "skills applicable to <provider/model>")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

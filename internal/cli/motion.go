@@ -533,10 +533,11 @@ func motionPack(e *env, args []string) int {
 
 func motionTest(e *env, args []string) int {
 	fs := newFlagSet("motion test")
-	out := fs.String("out", "", "write the storyboard PNG to this path")
+	out := fs.String("out", "", "write the storyboard to this path (format follows .png/.jpg/.jpeg)")
 	width := fs.Int("width", 1280, "test composition width")
 	height := fs.Int("height", 720, "test composition height")
 	duration := fs.Float64("duration", 0, "test overlay duration in seconds (0 = manifest defaultDuration)")
+	noSave := fs.Bool("no-save", false, "do not add the storyboard to the asset library")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -544,7 +545,7 @@ func motionTest(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat motion test <dir|id> [--out preview.png] [--width 1280] [--height 720] [--duration S] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat motion test <dir|id> [--out preview.png|preview.jpg] [--width 1280] [--height 720] [--duration S] [--no-save] [--json]")
 		return ExitUsage
 	}
 	dir, cleanup, rerr := resolveMotionArg(rest[0])
@@ -609,9 +610,16 @@ func motionTest(e *env, args []string) int {
 	if every > dur*0.35 {
 		every = dur * 0.3
 	}
+	format := ""
+	switch strings.ToLower(filepath.Ext(*out)) {
+	case ".jpg", ".jpeg":
+		format = "jpeg"
+	case ".png":
+		format = "png"
+	}
 	opts := timeline.StoryboardOptions{
 		DocumentPath: tmp, Every: every, Start: start, End: end,
-		Columns: 2, TileWidth: 480, Timeout: 60 * time.Second, AllowFontFallback: true,
+		Columns: 2, TileWidth: 480, Timeout: 60 * time.Second, Format: format, AllowFontFallback: true,
 	}
 	res, handled, berr := renderhost.TryStoryboard(context.Background(), opts)
 	if !handled {
@@ -641,16 +649,20 @@ func motionTest(e *env, args []string) int {
 			return ExitError
 		}
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render"})
-	if aerr != nil {
-		fmt.Fprintln(e.err, aerr)
-		return ExitError
+	var asset *assets.Asset
+	if !*noSave {
+		a, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render"})
+		if aerr != nil {
+			fmt.Fprintln(e.err, aerr)
+			return ExitError
+		}
+		asset = &a
 	}
 	if *asJSON {
 		payload := map[string]any{
 			"ok": true, "id": check.ID, "width": *width, "height": *height, "duration": dur,
 			"frames": len(res.Times), "times": res.Times, "columns": res.Columns,
-			"mime": res.Mime, "bytes": len(res.Image), "asset": asset, "out": *out,
+			"mime": res.Mime, "bytes": len(res.Image), "saved": asset != nil, "asset": asset, "out": *out,
 		}
 		if len(res.Warnings) > 0 {
 			payload["warnings"] = res.Warnings
@@ -665,7 +677,11 @@ func motionTest(e *env, args []string) int {
 	if *out != "" {
 		fmt.Fprintf(e.out, "preview: %s\n", *out)
 	}
-	fmt.Fprintf(e.out, "asset: %s\n", asset.ID)
+	if asset != nil {
+		fmt.Fprintf(e.out, "asset: %s\n", asset.ID)
+	} else {
+		fmt.Fprintln(e.out, "not saved (--no-save)")
+	}
 	for _, w := range res.Warnings {
 		fmt.Fprintln(e.err, "warning:", w)
 	}

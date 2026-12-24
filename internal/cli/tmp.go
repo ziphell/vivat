@@ -43,7 +43,7 @@ func cmdTmp(e *env, args []string) int {
 	fs := newFlagSet("tmp")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rootOnly := fs.Bool("root", false, "print the scratch root without creating a run directory")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

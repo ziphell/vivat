@@ -70,7 +70,7 @@ func unknownSurface(e *env, name string) int {
 func surfaceList(e *env, args []string) int {
 	fs := newFlagSet("surface list")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args); err != nil {
+	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
@@ -277,7 +277,7 @@ func surfaceSet(e *env, args []string) int {
 	allowConfig := fs.String("allow-config", "", "true|false (unset inherits the global tools.allowConfig)")
 	maxSchema := fs.Int("max-schema-bytes", 0, "tool schema byte budget (0 = no budget)")
 	asJSON := fs.Bool("json", false, "JSON output")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := parseFlagSet(fs, args[1:]); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}

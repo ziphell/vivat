@@ -125,7 +125,7 @@ func cmdSkill(e *env, args []string) int {
 		fs := newFlagSet("skill install")
 		agent := fs.String("agent", "all", "target agent: claude|codex|cursor|craft|all")
 		asJSON := fs.Bool("json", false, "JSON output")
-		if err := fs.Parse(args[1:]); err != nil {
+		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}

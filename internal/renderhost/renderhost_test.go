@@ -95,7 +95,7 @@ type fakeExtra struct {
 	lastBucket float64
 }
 
-func (f *fakeOps) renderCheck(_ context.Context, path string) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
+func (f *fakeOps) renderCheck(_ context.Context, path string, _ timeline.RenderCheckOptions) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++

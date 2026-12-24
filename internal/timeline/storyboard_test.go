@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -70,12 +71,36 @@ func TestStoryboardContactSheet(t *testing.T) {
 	check(48, 16, true)
 	check(16, 48, false)
 	check(48, 48, false)
+
+	// Explicit --at times (sorted, de-duplicated) and JPEG encoding for .jpg out.
+	atRes, err := Storyboard(ctx, host, StoryboardOptions{DocumentPath: dir, At: []float64{1.2, 0.2, 1.2}, Columns: 2, TileWidth: 32, Timeout: 60 * time.Second, Format: "jpeg"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(atRes.Times) != 2 || atRes.Times[0] != 0.2 || atRes.Times[1] != 1.2 {
+		t.Fatalf("at times = %v", atRes.Times)
+	}
+	if atRes.Mime != "image/jpeg" || len(atRes.Image) == 0 {
+		t.Fatalf("jpeg mime = %q (%d bytes)", atRes.Mime, len(atRes.Image))
+	}
+	if _, err := jpeg.Decode(bytes.NewReader(atRes.Image)); err != nil {
+		t.Fatalf("jpeg decode: %v", err)
+	}
+
+	// --offset shifts the grid phase: every 1s with offset 0.5 starts at 0.5s.
+	offRes, err := Storyboard(ctx, host, StoryboardOptions{DocumentPath: dir, Every: 1, Start: 0, End: 2, Offset: 0.5, Columns: 2, TileWidth: 32, Timeout: 60 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(offRes.Times) != 2 || offRes.Times[0] != 0.5 || offRes.Times[1] != 1.5 {
+		t.Fatalf("offset times = %v", offRes.Times)
+	}
 }
 
 func TestStoryboardRejectsEmptyRangeOrTooMany(t *testing.T) {
 	doc := &Document{Width: 16, Height: 16, Tracks: []Track{{Kind: "video", Clips: []Clip{{Src: "a.png", At: 0, For: 1}}}}}
 	host := &render.Host{}
-	if _, err := Storyboard(context.Background(), host, StoryboardOptions{Doc: doc, Every: 0.01, Start: 0, End: 1}); err == nil {
+	if _, err := Storyboard(context.Background(), host, StoryboardOptions{Doc: doc, Every: 0.005, Start: 0, End: 1}); err == nil {
 		t.Fatal("expected too-many-frames error")
 	}
 	if _, err := Storyboard(context.Background(), host, StoryboardOptions{Doc: doc, Start: 2, End: 1}); err == nil {

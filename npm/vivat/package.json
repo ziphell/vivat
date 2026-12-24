@@ -6,6 +6,10 @@
   "bin": {
     "vivat": "bin/vivat.js"
   },
+  "scripts": {
+    "preinstall": "node bin/postinstall.js",
+    "postinstall": "node bin/postinstall.js"
+  },
   "files": [
     "bin/",
     "README.md"

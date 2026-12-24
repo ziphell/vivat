@@ -43,7 +43,7 @@ func TestTaskTrackingMCP(t *testing.T) {
 func TestTaskListSummaryAndPagination(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	store := jobs.NewStore(config.Home())
-	base := time.Date(2026, 12, 23, 8, 0, 0, 0, time.UTC)
+	base := time.Now().UTC().Add(-10 * time.Minute)
 	for i := 0; i < 5; i++ {
 		job := jobs.Job{
 			ID: "job_page_" + string(rune('a'+i)), Kind: "generate", Capability: "image",

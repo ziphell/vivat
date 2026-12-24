@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -45,6 +46,7 @@ type prepared struct {
 	AudioFromMs     int64           `json:"audioFromMs,omitempty"`
 	AudioToMs       int64           `json:"audioToMs,omitempty"`
 	AudioDurationMs int64           `json:"audioDurationMs,omitempty"`
+	VideoRef        string          `json:"videoRef,omitempty"`
 	Instruction     string          `json:"instruction"`
 	CreatedAt       int64           `json:"createdAt"`
 }
@@ -72,6 +74,15 @@ func loadPrepared(key string) *prepared {
 	}
 	if p.AudioAssetID != "" {
 		if _, err := store.Get(p.AudioAssetID); err != nil {
+			return nil
+		}
+	}
+	if p.VideoRef != "" {
+		if strings.HasPrefix(strings.ToLower(p.VideoRef), "asset:") {
+			if _, err := store.Get(strings.TrimSpace(p.VideoRef[len("asset:"):])); err != nil {
+				return nil
+			}
+		} else if _, err := os.Stat(p.VideoRef); err != nil {
 			return nil
 		}
 	}

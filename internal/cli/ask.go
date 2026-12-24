@@ -15,7 +15,7 @@ func cmdAsk(e *env, args []string) int {
 	system := fs.String("system", "", "system instructions (fixed per thread)")
 	thread := fs.String("thread", "", "earlier answer handle to continue / branch from")
 	provider := fs.String("provider", "", "text provider (default: models.defaults.text)")
-	model := fs.String("model", "", "text model id or <provider>/<model>")
+	model := fs.String("model", "", "text model id, <provider>://<model> (or <provider>/<model>)")
 	timeout := fs.Duration("timeout", 0, "overall timeout (default 30m), e.g. 10m")
 	asJSON := fs.Bool("json", false, "JSON output")
 	quiet := fs.Bool("quiet", false, "print only the answer text (for scripts)")

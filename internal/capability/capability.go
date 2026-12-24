@@ -32,6 +32,7 @@ const (
 // Descriptor describes one discoverable capability.
 type Descriptor struct {
 	Name         string      `json:"name"`
+	Ref          string      `json:"ref,omitempty"` // models: canonical <provider>://<model> reference
 	Kind         Kind        `json:"kind"`
 	Source       string      `json:"source"` // builtin | bundled | user | plugin:<id> | config
 	Title        string      `json:"title,omitempty"`

@@ -52,7 +52,7 @@ func cmdGen(e *env, args []string) int {
 	}
 	fs := newFlagSet("gen " + args[0])
 	provider := fs.String("provider", "", "provider instance id (from `vivat provider list`)")
-	model := fs.String("model", "", "model id, or <provider>/<model>")
+	model := fs.String("model", "", "model id, <provider>://<model> (or legacy <provider>/<model>)")
 	action := fs.String("action", "", "resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with --provider/--model")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
@@ -66,7 +66,7 @@ func cmdGen(e *env, args []string) int {
 	var generateAudio *bool
 	fs.Var(optBoolFlag{value: &generateAudio}, "generate-audio", "generate audio track (video): omit to use the protocol/upstream default, --generate-audio or =true enables, =false disables")
 	fs.Var(negBoolFlag{value: &generateAudio}, "no-generate-audio", "disable audio generation explicitly (same as --generate-audio=false)")
-	watermark := fs.Bool("watermark", false, "request watermark (where supported)")
+	watermark := fs.Bool("watermark", false, "request provider watermark (default: off; only sent when enabled where supported)")
 	muteVideoRef := fs.Bool("mute-video-ref", false, "strip audio from reference videos before sending (lossless MediaBunny remux; needed for SeedAudio TV2A/TAV2A so the original speech is not reproduced)")
 	dryRun := fs.Bool("dry-run", false, "print the outgoing request plan and exit")
 	srtOut := fs.String("srt", "", "write a transcription result as an SRT file to this path")

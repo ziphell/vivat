@@ -49,7 +49,7 @@ Flags (may appear anywhere; --flag value or --flag=value; use -- to end flags):
   --resume                resume the most recent session
   --new                   start a new session
   --provider <id>         text provider (default: models.defaults.text)
-  --model <id>            text model id or <provider>/<model>
+  --model <id>            text model id, <provider>://<model> (or <provider>/<model>)
   --max-steps <n>         hard cap on model steps per prompt (default 30)
   --max-cost <yuan>       run budget for paid tool calls (0 = no cap; generation needs a matching price pack)
   --timeout <dur>         overall timeout for the whole invocation, e.g. 10m

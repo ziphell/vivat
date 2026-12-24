@@ -5,7 +5,7 @@
 //   - facts (picture/sound/duration) come from local probe;
 //   - capabilities (image/audio input, audio budgets, ASR) come from the
 //     configured cloud model + config.models.capabilities overrides;
-//   - a route is chosen deterministically (frames-audio > audio >
+//   - a route is chosen deterministically (video > frames-audio > audio >
 //     transcript-frames > frames > transcript); an explicit mode that does not
 //     fit is refused with the missing reasons, never silently downgraded;
 //   - frames are sampled locally (timeline / movement-based changes, first+last
@@ -45,6 +45,7 @@ import (
 // Understand routes (modes).
 const (
 	ModeAuto             = "auto"
+	ModeVideo            = "video"
 	ModeFramesAudio      = "frames-audio"
 	ModeAudio            = "audio"
 	ModeFrames           = "frames"
@@ -52,9 +53,9 @@ const (
 	ModeTranscriptFrames = "transcript-frames"
 )
 
-var routeOrder = []string{ModeFramesAudio, ModeAudio, ModeTranscriptFrames, ModeFrames, ModeTranscript}
+var routeOrder = []string{ModeVideo, ModeFramesAudio, ModeAudio, ModeTranscriptFrames, ModeFrames, ModeTranscript}
 
-var menuOrder = []string{ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript, ModeTranscriptFrames}
+var menuOrder = []string{ModeVideo, ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript, ModeTranscriptFrames}
 
 const (
 	DefaultFrames = 4
@@ -69,7 +70,7 @@ type Options struct {
 	Prompt       string   // question/task (required on a thread follow-up)
 	Instructions string
 	Thread       string // earlier answer handle to continue / branch from
-	Mode         string // auto | frames-audio | audio | frames | transcript | transcript-frames
+	Mode         string // auto | video | frames-audio | audio | frames | transcript | transcript-frames
 	Sampling     string // auto | timeline | changes
 	FPS          float64
 	From         float64
@@ -141,10 +142,13 @@ Concrete steps to remake it: per-shot generation prompts for image/video models 
 Answer in the language of the user's request; if none, use the language of the speech or English.`
 
 type mediaFacts struct {
-	HasPicture bool
-	HasAudio   bool
-	DurationMs int64
-	WindowMs   int64
+	HasPicture   bool
+	HasAudio     bool
+	IsVideo      bool
+	Windowed     bool
+	AudioIgnored bool
+	DurationMs   int64
+	WindowMs     int64
 }
 
 // ProbeRoutes reports which understand routes are available for a probed
@@ -173,6 +177,7 @@ func ProbeRoutes(cfg *config.Config, probe *recording.Probe) []RouteOption {
 	facts := mediaFacts{
 		HasPicture: probe.MediaType == "image" || probe.Width > 0 || probe.Height > 0,
 		HasAudio:   probe.MediaType == "audio" || probe.HasAudio,
+		IsVideo:    probe.MediaType == "video",
 		DurationMs: durMs,
 		WindowMs:   durMs,
 	}
@@ -199,6 +204,15 @@ func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []s
 		}
 	}
 	switch mode {
+	case ModeVideo:
+		need(caps.Video, "model does not accept video input (declare video in models.capabilities or set referenceInputs in the protocol manifest)")
+		need(f.IsVideo, "file is not a video")
+		if f.Windowed {
+			missing = append(missing, "native video mode cannot crop a --from/--to window; use a clipped video or frames-audio")
+		}
+		if f.AudioIgnored && f.HasAudio {
+			missing = append(missing, "native video mode includes the soundtrack; omit --no-audio or use another route")
+		}
 	case ModeFramesAudio:
 		need(caps.Image, "model does not accept image input")
 		need(caps.Audio, "model does not accept audio input (declare audio in models.capabilities)")
@@ -272,6 +286,8 @@ func routeNeedsFrames(mode string) bool {
 func routeNeedsSound(mode string) bool {
 	return mode == ModeAudio || mode == ModeFramesAudio || mode == ModeTranscript || mode == ModeTranscriptFrames
 }
+
+func routeSendsVideo(mode string) bool { return mode == ModeVideo }
 
 func routeSendsAudio(mode string) bool {
 	return mode == ModeAudio || mode == ModeFramesAudio
@@ -411,7 +427,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if caps.MaxImages > 0 && len(refs) > caps.MaxImages {
 			return nil, fmt.Errorf("too many images: %d (model accepts at most %d)", len(refs), caps.MaxImages)
 		}
-		facts = mediaFacts{HasPicture: !pictureOff, HasAudio: false}
+		facts = mediaFacts{HasPicture: !pictureOff, HasAudio: false, AudioIgnored: opts.NoAudio}
 		if mode != ModeAuto && mode != ModeFrames {
 			return nil, fmt.Errorf("mode %q is not available: images only support frames", mode)
 		}
@@ -442,10 +458,13 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			return nil, fmt.Errorf("window %.1fs exceeds the %d minute understand limit; shorten it with from/to or split the recording", float64(toMs-fromMs)/1000, MaxDurationMs/60000)
 		}
 		facts = mediaFacts{
-			HasPicture: !pictureOff && (mediaType == "video" && (probe.Width > 0 || probe.Height > 0)),
-			HasAudio:   !opts.NoAudio && (mediaType == "audio" || probe.HasAudio),
-			DurationMs: durMs,
-			WindowMs:   toMs - fromMs,
+			HasPicture:   !pictureOff && (mediaType == "video" && (probe.Width > 0 || probe.Height > 0)),
+			HasAudio:     !opts.NoAudio && (mediaType == "audio" || probe.HasAudio),
+			IsVideo:      mediaType == "video",
+			Windowed:     fromMs > 0 || toMs < durMs,
+			AudioIgnored: opts.NoAudio,
+			DurationMs:   durMs,
+			WindowMs:     toMs - fromMs,
 		}
 	}
 	route, rerr := chooseRoute(mode, facts, caps, hasASR)
@@ -625,6 +644,17 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		return p, nil
 	}
 
+	// Native video input: hand the video file itself to the model (no frames or
+	// audio extraction on this host). Windowed video is refused up front.
+	if routeSendsVideo(route) {
+		p.VideoRef = local.Path
+		if local.AssetID != "" {
+			p.VideoRef = "asset:" + local.AssetID
+		}
+		p.Instruction = buildInstruction(p)
+		return p, nil
+	}
+
 	var host *render.Host
 	getHost := func() (*render.Host, error) {
 		if host != nil {
@@ -792,6 +822,10 @@ func buildInstruction(p *prepared) string {
 		b.WriteString("The attached image is the source media.")
 		return b.String()
 	}
+	if routeSendsVideo(p.Route) {
+		fmt.Fprintf(&b, "The attached video file is the source media (%.1fs long).", float64(p.DurationMs)/1000)
+		return b.String()
+	}
 	fmt.Fprintf(&b, "The recording is %.1fs long.", float64(p.DurationMs)/1000)
 	windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
 	if windowed {
@@ -891,6 +925,10 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 	}
 	imageRefs := []string{}
 	audioRefs := []string{}
+	videoRefs := []string{}
+	if routeSendsVideo(p.Route) && p.VideoRef != "" {
+		videoRefs = append(videoRefs, p.VideoRef)
+	}
 	if routeNeedsFrames(p.Route) {
 		for _, f := range p.Frames {
 			imageRefs = append(imageRefs, "asset:"+f.AssetID)
@@ -904,6 +942,10 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		return res, err
 	}
 	audios, err := gen.ResolveMediaRefs(audioRefs, "audio")
+	if err != nil {
+		return res, err
+	}
+	videos, err := gen.ResolveMediaRefs(videoRefs, "video")
 	if err != nil {
 		return res, err
 	}
@@ -935,6 +977,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		Prompt:       question,
 		Instructions: instructions,
 		Images:       images,
+		Videos:       videos,
 		Audios:       audios,
 		Timeout:      opts.Timeout,
 	})
@@ -969,6 +1012,9 @@ func factsLine(p *prepared, model string) string {
 	}
 	if p.FramesDropped > 0 {
 		parts = append(parts, fmt.Sprintf("%d frames not shown", p.FramesDropped))
+	}
+	if routeSendsVideo(p.Route) {
+		parts = append(parts, "used the attached video natively")
 	}
 	if p.HasAudio && p.Route == ModeFrames {
 		parts = append(parts, "sound not used")

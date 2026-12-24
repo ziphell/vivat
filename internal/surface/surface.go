@@ -601,9 +601,15 @@ func ResolveTargetFor(cfg *config.Config, name string, capability protocol.Capab
 	if pf != "" && !providerAllowed(s, pf) {
 		return "", "", fmt.Errorf("provider %q is not allowed by surface %q (allowed: %s)", pf, name, allowedProvidersText(s))
 	}
-	if pf == "" && strings.Contains(mf, "/") {
-		if first, _, found := strings.Cut(mf, "/"); found && !providerAllowed(s, first) {
-			return "", "", fmt.Errorf("provider %q is not allowed by surface %q (allowed: %s)", first, name, allowedProvidersText(s))
+	if pf == "" {
+		refProvider := ""
+		if first, _, ok := gen.SplitModelScheme(mf); ok {
+			refProvider = first
+		} else if first, _, found := strings.Cut(mf, "/"); found {
+			refProvider = first
+		}
+		if refProvider != "" && !providerAllowed(s, refProvider) {
+			return "", "", fmt.Errorf("provider %q is not allowed by surface %q (allowed: %s)", refProvider, name, allowedProvidersText(s))
 		}
 	}
 	narrowed, err := NarrowConfig(cfg, name)

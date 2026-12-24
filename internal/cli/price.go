@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/pricing"
 )
@@ -107,12 +108,15 @@ func priceList(e *env, args []string) int {
 func priceShow(e *env, args []string) int {
 	rest, asJSON := splitJSON(args)
 	if len(rest) > 1 {
-		fmt.Fprintln(e.err, "usage: vivat price show [<provider/model>] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat price show [<provider>://<model>|<provider>/<model>] [--json]")
 		return ExitUsage
 	}
 	query := ""
 	if len(rest) == 1 {
 		query = rest[0]
+		if p, m, ok := gen.SplitModelScheme(query); ok {
+			query = p + "/" + m
+		}
 	}
 	ix := pricing.Load(config.Home())
 	views := ix.FindEntries(query)

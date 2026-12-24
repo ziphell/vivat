@@ -33,7 +33,7 @@ func cmdUnderstand(e *env, args []string) int {
 	prompt := fs.String("prompt", "", "question/task (default on a fresh call: structured replication analysis)")
 	system := fs.String("system", "", "extra system instructions")
 	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
-	mode := fs.String("mode", "auto", "route: auto | frames-audio | audio | frames | transcript | transcript-frames")
+	mode := fs.String("mode", "auto", "route: auto | video | frames-audio | audio | frames | transcript | transcript-frames")
 	sampling := fs.String("sampling", "auto", "frame sampling: auto | timeline | changes")
 	fps := fs.Float64("fps", 0, "with sampling=timeline: one frame every 1/fps seconds (0.1-10)")
 	from := fs.Float64("from", 0, "window start in seconds")
@@ -44,9 +44,9 @@ func cmdUnderstand(e *env, args []string) int {
 	var images stringList
 	fs.Var(&images, "image", "image reference for multi-image understanding (repeatable; max = model maxImages)")
 	provider := fs.String("provider", "", "vision/text provider (default: models.defaults.text / provider defaults)")
-	model := fs.String("model", "", "vision/text model id or <provider>/<model>")
+	model := fs.String("model", "", "vision/text model id, <provider>://<model> (or <provider>/<model>)")
 	asrProvider := fs.String("asr-provider", "", "transcription provider (default: models.defaults.transcription)")
-	asrModel := fs.String("asr-model", "", "transcription model id or <provider>/<model>")
+	asrModel := fs.String("asr-model", "", "transcription model id, <provider>://<model> (or <provider>/<model>)")
 	timeout := fs.Duration("timeout", 0, "overall timeout per model call (default 30m), e.g. 45m")
 	asJSON := fs.Bool("json", false, "JSON output")
 	quiet := fs.Bool("quiet", false, "print only the answer text (for scripts)")
@@ -93,7 +93,7 @@ func cmdUnderstand(e *env, args []string) int {
 		}
 	} else {
 		if len(rest) < 1 {
-			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
+			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto|video|frames-audio|audio|frames|transcript|transcript-frames] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
 			fmt.Fprintln(e.err, "       vivat understand --image a.png --image b.png [--prompt \"...\"] [--json]")
 			return ExitUsage
 		}

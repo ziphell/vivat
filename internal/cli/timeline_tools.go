@@ -450,6 +450,7 @@ type motionComponentEntry struct {
 	ID       string         `json:"id"`
 	Builtin  bool           `json:"builtin"`
 	Manifest map[string]any `json:"manifest"`
+	Code     string         `json:"code,omitempty"`
 }
 
 // timelineComponents lists motion components available to a timeline bundle
@@ -457,6 +458,7 @@ type motionComponentEntry struct {
 func timelineComponents(e *env, args []string) int {
 	fs := newFlagSet("timeline components")
 	asJSON := fs.Bool("json", false, "JSON output")
+	withSource := fs.Bool("source", false, "include component.js source in each JSON entry (code field)")
 	rest, err := parseLeadingOptionalPositionals(fs, args, 1)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -485,7 +487,11 @@ func timelineComponents(e *env, args []string) int {
 	for _, id := range ids {
 		src, _ := sources[id].(map[string]any)
 		manifest, _ := src["manifest"].(map[string]any)
-		entries = append(entries, motionComponentEntry{ID: id, Builtin: builtinIDs[id], Manifest: manifest})
+		entry := motionComponentEntry{ID: id, Builtin: builtinIDs[id], Manifest: manifest}
+		if *withSource {
+			entry.Code, _ = src["code"].(string)
+		}
+		entries = append(entries, entry)
 	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-timeline-components@1", map[string]any{"count": len(entries), "components": entries})

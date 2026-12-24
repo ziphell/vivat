@@ -7,6 +7,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/agentspec"
 	"github.com/vivat-ai/vivat/internal/capability"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/gen"
 )
 
 // handleCapabilities answers GET /api/capabilities?kind=&available=&for=:
@@ -31,13 +32,18 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	var list []capability.Descriptor
 	switch {
 	case forModel != "":
-		provider, model, _ := strings.Cut(forModel, "/")
+		provider, model := "", ""
+		if p, m, ok := gen.SplitModelScheme(forModel); ok {
+			provider, model = p, m
+		} else {
+			provider, model, _ = strings.Cut(forModel, "/")
+		}
 		if provider == "" {
-			writeError(w, http.StatusBadRequest, "for must be <provider>/<model>")
+			writeError(w, http.StatusBadRequest, "for must be <provider>://<model> (or <provider>/<model>)")
 			return
 		}
 		protocol := ""
-		if d, ok := reg.Get(capability.KindModel, forModel); ok {
+		if d, ok := reg.Get(capability.KindModel, provider+"/"+model); ok {
 			protocol = d.Protocol
 		}
 		list = reg.SkillsForModel(provider, model, protocol)

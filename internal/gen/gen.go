@@ -185,9 +185,11 @@ func joinCaps(caps []protocol.Capability) string {
 
 // ResolveTarget resolves provider + model from flags and config.
 //
-// Model identity is "<provider>/<model>". A bare model name only works when it
-// resolves unambiguously: an alias, a capability default, or exactly one
-// configured provider that offers it. Ambiguity is an error listing candidates.
+// Model identity is "<provider>/<model>" (canonical reference:
+// "<provider>://<model>", which stays unambiguous when the model id itself
+// contains slashes). A bare model name only works when it resolves
+// unambiguously: an alias, a capability default, or exactly one configured
+// provider that offers it. Ambiguity is an error listing candidates.
 func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerFlag, modelFlag string) (providerID, modelID string, err error) {
 	providerFlag = strings.TrimSpace(providerFlag)
 	modelFlag = strings.TrimSpace(modelFlag)
@@ -199,6 +201,13 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		if alias, ok := cfg.Models.Aliases[modelFlag]; ok {
 			modelFlag = strings.TrimSpace(alias)
 		}
+	}
+	// scheme reference "<provider>://<model>" (canonical, works with slashes in model ids)
+	if schemeProvider, schemeModel, ok := SplitModelScheme(modelFlag); ok {
+		if providerFlag != "" && providerFlag != schemeProvider {
+			return "", "", fmt.Errorf("model reference provider %q does not match --provider %q", schemeProvider, providerFlag)
+		}
+		providerFlag, modelFlag = schemeProvider, schemeModel
 	}
 	// When --provider is explicit, --model is the provider's model id verbatim;
 	// gateway model ids commonly contain "/" (e.g. "volcengine/doubao-seed-1-6").
@@ -236,7 +245,7 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 			modelFlag = p.Models[0]
 		}
 		if modelFlag == "" {
-			return "", "", fmt.Errorf("model is required: pass --model <id> (or <provider>/<model>, or set models.defaults.%s)", capability)
+			return "", "", fmt.Errorf("model is required: pass --model <id> (or <provider>://<model>, or set models.defaults.%s)", capability)
 		}
 		// A non-empty provider model allowlist also constrains explicit targets
 		// (previously only bare-model discovery honoured it). An empty list means
@@ -311,19 +320,39 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	sort.Strings(candidates)
 	switch len(candidates) {
 	case 0:
-		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>/<model> or add it to a provider's model list", modelFlag, capability)
+		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>://<model> (or <provider>/<model>) or add it to a provider's model list", modelFlag, capability)
 	case 1:
 		return candidates[0], modelFlag, nil
 	default:
-		return "", "", fmt.Errorf("ambiguous model %q: offered by %s — use <provider>/<model>", modelFlag, strings.Join(candidates, ", "))
+		return "", "", fmt.Errorf("ambiguous model %q: offered by %s — use <provider>://<model> (or <provider>/<model>)", modelFlag, strings.Join(candidates, ", "))
 	}
 }
 
+// SplitModelScheme parses a "<provider>://<model>" reference. The model id
+// may contain slashes; the provider is everything before "://".
+func SplitModelScheme(value string) (providerID, modelID string, ok bool) {
+	s := strings.TrimSpace(value)
+	i := strings.Index(s, "://")
+	if i <= 0 || i+3 >= len(s) {
+		return "", s, false
+	}
+	providerID = strings.TrimSpace(s[:i])
+	modelID = strings.TrimSpace(s[i+3:])
+	if providerID == "" || modelID == "" || strings.ContainsAny(providerID, `/\`) {
+		return "", s, false
+	}
+	return providerID, modelID, true
+}
+
 func splitTarget(value string) (providerID, modelID string) {
-	if parts := strings.SplitN(strings.TrimSpace(value), "/", 2); len(parts) == 2 {
+	value = strings.TrimSpace(value)
+	if p, m, ok := SplitModelScheme(value); ok {
+		return p, m
+	}
+	if parts := strings.SplitN(value, "/", 2); len(parts) == 2 {
 		return parts[0], parts[1]
 	}
-	return "", strings.TrimSpace(value)
+	return "", value
 }
 
 func providerFromConfig(cfg *config.Config, providerID string) (config.Provider, error) {

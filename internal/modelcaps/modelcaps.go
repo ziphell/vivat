@@ -71,6 +71,7 @@ func ResolveWithInputs(cfg *config.Config, providerID, modelID, protocolID strin
 	}
 	if cfg != nil && len(cfg.Models.Capabilities) > 0 {
 		keys := []string{
+			strings.TrimSpace(providerID) + "://" + strings.TrimSpace(modelID),
 			strings.TrimSpace(providerID) + "/" + strings.TrimSpace(modelID),
 			strings.TrimSpace(modelID),
 			strings.TrimSpace(protocolID),

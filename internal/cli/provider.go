@@ -525,7 +525,11 @@ func cmdModels(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, en := range entries {
-			line := fmt.Sprintf("%-40s %-26s %s", en.ID, strings.Join(en.Capabilities, ","), en.Protocol)
+			ref := en.Ref
+			if ref == "" {
+				ref = en.ID
+			}
+			line := fmt.Sprintf("%-48s %-26s %s", ref, strings.Join(en.Capabilities, ","), en.Protocol)
 			if en.Kind != "" {
 				line += "  kind=" + en.Kind
 			}

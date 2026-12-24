@@ -1,3 +1,9 @@
+## Unreleased
+
+- **模型引用支持无歧义写法 `<provider>://<model>`**：`maas-chat://dashscope/qwen3.8-flash` 这类模型 id 含斜杠时可直接传给 `vivat gen/understand/ask --model`，也支持 `models.defaults`、模型别名展开与 `models.capabilities` 覆盖键；旧 `<provider>/<model>` 继续兼容（`--provider` 与引用内 provider 不一致会明确报错）。`vivat models list --json` / MCP `vivat_models` / capabilities 模型描述符新增 `ref` 字段，文本列表以 `provider://model` 为主列并保留 provider/model 字段；`capabilities --for`、`price show` 同样接受新格式。
+- **`vivat understand` 新增原生 `video` 路由**：当模型声明支持 video 输入（协议 manifest `referenceInputs` 或 `models.capabilities.<p>/<m>.inputs` 含 `video`）时，auto 路由优先直接发送视频文件（video > frames-audio > audio > transcript-frames > frames > transcript），不再抽帧/提取音频/ASR；`--from/--to` 窗口或 `--no-audio` 会跳过/拒绝原生视频路由并给出缺失原因；prepared 缓存与 thread 会保存并校验 video 引用；CLI/MCP/skill 的 mode 枚举与路由说明同步。
+- **`timeline components --json --source`**：可选在组件列表中附带每个组件 `component.js` 源码（`code` 字段）；默认仍只返回 manifest 以控制 JSON 体积。另修正 MCP 任务分页测试的时间基准。
+
 ## 0.1.10 (2026-12-24)
 
 - **timeline 使用体验修复（0.1.9 反馈）**：

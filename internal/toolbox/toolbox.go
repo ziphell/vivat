@@ -84,7 +84,7 @@ func builtinCatalog() []Tool {
 				"duration":          intProp("duration in seconds (video/audio)"),
 				"count":             intProp("number of images"),
 				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default, false disables explicitly"),
-				"watermark":         boolProp("request watermark where supported"),
+				"watermark":         boolProp("request provider watermark where supported (default false/off)"),
 				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless remux; use when the reference video's original speech must not be reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like a.b=c); which keys a model reads is in vivat_models or its usage skill"},
@@ -103,7 +103,7 @@ func builtinCatalog() []Tool {
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
 				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
 				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Routes (least lossy first for auto): frames-audio > audio > transcript-frames > frames > transcript; an explicit mode " +
+				"model. Routes (least lossy first for auto): video > frames-audio > audio > transcript-frames > frames > transcript (video sends the whole video file when the model declares video input, the video is not windowed and audio is not ignored); an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
@@ -115,7 +115,7 @@ func builtinCatalog() []Tool {
 				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
 				"instructions":    str("extra system instructions"),
 				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
-				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route (default auto: least lossy that fits)"},
+				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "video", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route (default auto: least lossy that fits)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "frame sampling: auto (uniform under 60s, movement above), timeline (uniform), changes (movement only)"},
 				"fps":             map[string]any{"type": "number", "description": "with sampling=timeline: one frame every 1/fps seconds (0.1-10), capped by frames"},
 				"from":            map[string]any{"type": "number", "description": "window start seconds"},

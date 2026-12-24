@@ -7,11 +7,12 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/capability"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/modelview"
 	"github.com/vivat-ai/vivat/internal/skill"
 )
 
-const capabilitiesUsage = `usage: vivat capabilities ls [--kind tool|skill|model] [--available] [--for <provider/model>] [--json]
+const capabilitiesUsage = `usage: vivat capabilities ls [--kind tool|skill|model] [--available] [--for <provider>://<model>] [--json]
        vivat capabilities show <name> [--json]
 
 Discover what vivat can do right now: tools, skills and configured models with
@@ -55,15 +56,17 @@ func capabilitiesList(e *env, args []string) int {
 	case strings.TrimSpace(*forModel) != "":
 		ref := strings.TrimSpace(*forModel)
 		provider, model := "", ref
-		if before, after, found := strings.Cut(ref, "/"); found {
+		if p, m, ok := gen.SplitModelScheme(ref); ok {
+			provider, model = p, m
+		} else if before, after, found := strings.Cut(ref, "/"); found {
 			provider, model = before, after
 		}
 		if provider == "" {
-			fmt.Fprintln(e.err, "--for needs <provider>/<model>")
+			fmt.Fprintln(e.err, "--for needs <provider>://<model> (or <provider>/<model>)")
 			return ExitUsage
 		}
 		protocol := ""
-		if d, ok := reg.Get(capability.KindModel, ref); ok {
+		if d, ok := reg.Get(capability.KindModel, provider+"/"+model); ok {
 			protocol = d.Protocol
 		}
 		list = reg.SkillsForModel(provider, model, protocol)

@@ -485,7 +485,7 @@ const en: Record<string, string> = {
   ' · 有错误': ' · error',
   'Ctrl+Enter 发送': 'Ctrl+Enter to send',
   'asset:<id>、本地路径或 URL': 'asset:<id>, local path or URL',
-  'models.capabilities · 键为 <provider>/<model>，值形如 {inputs:[text,image,audio,video], maxImages}': 'models.capabilities · keyed by <provider>/<model>, value like {inputs:[text,image,audio,video], maxImages}',
+  'models.capabilities · 键为 <provider>://<model>，值形如 {inputs:[text,image,audio,video], maxImages}': 'models.capabilities · keyed by <provider>://<model>, value like {inputs:[text,image,audio,video], maxImages}',
   '{in} 输入 · {out} 输出': '{in} in · {out} out',
   '{n} 个工具': '{n} tool|{n} tools',
   '{n} 步': '{n} step|{n} steps',

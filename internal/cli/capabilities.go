@@ -38,7 +38,7 @@ func capabilitiesList(e *env, args []string) int {
 	fs := newFlagSet("capabilities ls")
 	kind := fs.String("kind", "", "filter by kind: tool | skill | model")
 	available := fs.Bool("available", false, "only available capabilities")
-	forModel := fs.String("for", "", "skills applicable to <provider/model>")
+	forModel := fs.String("for", "", "skills applicable to <provider>://<model>")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)

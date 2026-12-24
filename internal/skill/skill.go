@@ -47,7 +47,7 @@ vivat provider test ark-main                   # protocol / credential / baseUrl
 vivat plugin init my-provider --capability text  # scaffold a declarative protocol plugin source
 vivat plugin validate my-provider && vivat plugin pack my-provider --out my-provider.yingce-plugin
 vivat plugin add my-provider.yingce-plugin     # installs to $VIVAT_HOME/plugins (auto-loaded; no upgrade)
-vivat models list --json                       # configured models: ref=<provider>://<model> (provider/model/id fields too)
+vivat models list --json                       # configured models: uri=<provider>://<model> (provider/model/id fields too)
 vivat voices list --family tts-3.0 --search 中文   # preset Doubao voice ids (aliases: 2.0, 3.0, seed-audio-1.5; --json)
 
 vivat recording probe ./ref.mp4 --json                # metadata only (recording = programmatic inspection/analysis, independent of understand)
@@ -68,7 +68,7 @@ vivat provider add mk-cutout --protocol image-tools-remove-background --key-env 
 vivat gen image --action cutout --ref ./photo.png --json   # resolves the configured tool with action=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
 vivat gen image --action layer-decomposition --ref ./poster.png --json   # image actions: cutout, layer-decomposition
 vivat gen video --action video-matte-portrait --video-ref ./clip.mp4 --json   # video actions: video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth
-vivat models list --action cutout --json   # configured candidates (provider/model, actions, protocolParams); pass --provider/--model (or --model <provider>://<model>) + --opt <provider-id>.* for non-default options
+vivat models list --action cutout --json   # configured candidates (uri, provider/model, actions, protocolParams); pass --provider/--model (or --model <provider>://<model>) + --opt <provider-id>.* for non-default options
 vivat understand asset:<id> --json                   # cloud-only understand: auto route, prepared evidence cached, returns text+facts+thread
 vivat understand asset:<id> --mode frames --sampling changes --from 0 --to 30 --frames 8 --json
 vivat understand --thread uth-<handle> "What does the sign say?" --json   # thread follow-up (no media resent)
@@ -95,10 +95,10 @@ vivat asset add ./ref.png --json               # import a local file into the li
 vivat asset url asset_<id> --json              # materialize any asset (SRT / text / image / …) to object storage on demand → fetchable URL
 
 # cost audit: per-job cost comes from local price packs ($VIVAT_HOME/prices/*.json) — plain data, no account
-vivat price list|show [<provider/model>] --json       # installed price packs / entries
+vivat price list|show [<provider>://<model>] --json       # installed price packs / entries
 vivat price validate <pack.json> --json              # schema check before installing
 vivat price add <pack.json>                          # install a price pack (validate + copy to $VIVAT_HOME/prices)
-vivat price test <provider/model> --usage '{"duration_ms":90000}' --mode video_ref --json   # preview a computed cost
+vivat price test <provider>://<model> --usage '{"duration_ms":90000}' --mode video_ref --json   # preview a computed cost
 vivat gen … --dry-run --json                          # plan.quote: pre-run cost quote (exact|estimated|partial|unknown + basis)
 vivat gen … --max-cost 1.5                            # refuse to run if the quote (high bound) exceeds the cap; needs a complete quote
 vivat task show job_<id> --json                       # job.quote + job.billing (status computed|partial|unpriced, cost, mode, tier, normalized usage)
@@ -308,7 +308,7 @@ Local deterministic ops are free and need no provider: «vivat image» (info/res
 
 Cloud media tools are configured providers with «kind=processing» and manifest media «actions». Do not assume a provider by name — discover what this user actually has configured:
 
-- «vivat models list --action <action>» / MCP «vivat_models action=<action>» lists configured candidates (provider/model, actions, protocolParams, description).
+- «vivat models list --action <action>» / MCP «vivat_models action=<action>» lists configured candidates (uri/provider/model fields, actions, protocolParams, description).
 - «vivat gen image|video --action <action> [--ref|--video-ref …]» / MCP «vivat_generate action=<action>» resolves the configured candidate: one candidate runs; multiple return an ambiguity error listing every candidate (then pass «--provider/--model»); none returns the bundled providers declaring that action and how to configure one.
 - Action calls use default parameters. For non-default options inspect the candidate with «vivat models list --action <action> --json» (option namespace is «--opt <provider-protocol-id>.<key>=…» as shown in protocolParams), then call it with «--provider <p> --model <m>».
 

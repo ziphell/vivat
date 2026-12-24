@@ -740,7 +740,7 @@ function ConfigSection() {
       <details className="settings-block" style={{ paddingTop: 0 }}>
         <summary>{t('模型能力（理解路由）')}</summary>
         <label className="field" style={{ marginTop: 10 }}>
-          <span className="lab">{t('models.capabilities · 键为 <provider>/<model>，值形如 {inputs:[text,image,audio,video], maxImages}')}</span>
+          <span className="lab">{t('models.capabilities · 键为 <provider>://<model>，值形如 {inputs:[text,image,audio,video], maxImages}')}</span>
           <textarea rows={6} value={f.modelsCapabilities || ''} onChange={(e) => set({ modelsCapabilities: e.target.value })} />
         </label>
       </details>

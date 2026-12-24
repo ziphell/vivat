@@ -44,9 +44,9 @@ func cmdUnderstand(e *env, args []string) int {
 	var images stringList
 	fs.Var(&images, "image", "image reference for multi-image understanding (repeatable; max = model maxImages)")
 	provider := fs.String("provider", "", "vision/text provider (default: models.defaults.text / provider defaults)")
-	model := fs.String("model", "", "vision/text model id, <provider>://<model> (or <provider>/<model>)")
+	model := fs.String("model", "", "vision/text model id, <provider>://<model>")
 	asrProvider := fs.String("asr-provider", "", "transcription provider (default: models.defaults.transcription)")
-	asrModel := fs.String("asr-model", "", "transcription model id, <provider>://<model> (or <provider>/<model>)")
+	asrModel := fs.String("asr-model", "", "transcription model id, <provider>://<model>")
 	timeout := fs.Duration("timeout", 0, "overall timeout per model call (default 30m), e.g. 45m")
 	asJSON := fs.Bool("json", false, "JSON output")
 	quiet := fs.Bool("quiet", false, "print only the answer text (for scripts)")

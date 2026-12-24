@@ -323,11 +323,11 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	sort.Strings(candidates)
 	switch len(candidates) {
 	case 0:
-		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>://<model> (or <provider>/<model>) or add it to a provider's model list", modelFlag, capability)
+		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>://<model> or add it to a provider's model list", modelFlag, capability)
 	case 1:
 		return candidates[0], modelFlag, nil
 	default:
-		return "", "", fmt.Errorf("ambiguous model %q: offered by %s — use <provider>://<model> (or <provider>/<model>)", modelFlag, strings.Join(candidates, ", "))
+		return "", "", fmt.Errorf("ambiguous model %q: offered by %s — use <provider>://<model>", modelFlag, strings.Join(candidates, ", "))
 	}
 }
 

@@ -108,7 +108,7 @@ func priceList(e *env, args []string) int {
 func priceShow(e *env, args []string) int {
 	rest, asJSON := splitJSON(args)
 	if len(rest) > 1 {
-		fmt.Fprintln(e.err, "usage: vivat price show [<provider>://<model>|<provider>/<model>] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat price show [<provider>://<model>] [--json]")
 		return ExitUsage
 	}
 	query := ""

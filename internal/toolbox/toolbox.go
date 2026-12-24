@@ -67,8 +67,8 @@ func builtinCatalog() []Tool {
 				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records redacted upstream JSONL to $VIVAT_HOME/traces/<job>.jsonl.",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
-				"provider":          str("provider instance id (optional if model is <provider>://<model> (legacy <provider>/<model>) or unambiguous)"),
-				"model":             str("model id, or <provider>://<model> (legacy <provider>/<model> accepted)"),
+				"provider":          str("provider instance id (optional if model is <provider>://<model> or unambiguous)"),
+				"model":             str("model id, or <provider>://<model>"),
 				"action":            str("resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with provider/model; ambiguous or unconfigured actions return candidate ids or providers to configure"),
 				"prompt":            str("prompt text (or transcript for transcription)"),
 				"instructions":      str("system instructions (text capability, where the protocol supports it)"),
@@ -105,7 +105,7 @@ func builtinCatalog() []Tool {
 				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
 				"model. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
-				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
+				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
 				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
 				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
@@ -124,9 +124,9 @@ func builtinCatalog() []Tool {
 				"audio":           boolProp("use the soundtrack (default true; false ignores audio; native-video: soundtrack is stripped via lossless remux)"),
 				"max_edge":        intProp("cap sampled frame size (default 768)"),
 				"provider":        str("vision/text provider (default: models.defaults.text or provider defaults.text)"),
-				"model":           str("vision/text model id, <provider>://<model> (or legacy <provider>/<model>)"),
+				"model":           str("vision/text model id, <provider>://<model>"),
 				"asr_provider":    str("transcription provider (default: models.defaults.transcription)"),
-				"asr_model":       str("transcription model id, <provider>://<model> (or legacy <provider>/<model>)"),
+				"asr_model":       str("transcription model id, <provider>://<model>"),
 				"timeout_seconds": map[string]any{"type": "number", "description": "timeout per model call in seconds (default 1800 = 30m)"},
 			}, "prompt"),
 		},
@@ -145,7 +145,7 @@ func builtinCatalog() []Tool {
 				"images":          arrOf("string", "image attachments: asset:<id> or local path (repeatable)"),
 				"files":           map[string]any{"type": "array", "items": map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "object", "properties": map[string]any{"path": map[string]any{"type": "string"}, "start_line": map[string]any{"type": "integer"}, "end_line": map[string]any{"type": "integer"}}, "required": []string{"path"}}}}, "description": "text file attachments: path strings or {path, start_line, end_line} (1-based inclusive)"},
 				"provider":        str("text provider (default: models.defaults.text)"),
-				"model":           str("text model id, <provider>://<model> (or legacy <provider>/<model>)"),
+				"model":           str("text model id, <provider>://<model>"),
 				"timeout_seconds": map[string]any{"type": "number", "description": "timeout in seconds (default 1800 = 30m)"},
 			}, "prompt"),
 		},
@@ -277,7 +277,7 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (ids are <provider>/<model>, canonical refs are <provider>://<model>; pass ref or provider+model to generation/understand/ask). Entries carry id, ref, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
+			Description: "List models on configured providers (each entry has ref <provider>://<model>; pass ref or provider+model to generation/understand/ask). Entries carry ref, id, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
 			InputSchema: schema(object{
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name"),

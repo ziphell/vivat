@@ -8,7 +8,7 @@ description: Core workflow for making or editing media with vivat tools — asse
 ## Rules
 
 - **Assets are the currency.** Every result is an asset id (`asset_<hex>`). Pass media to later calls as `asset:<id>` (never paste file bytes or URLs). Import local files with `vivat_asset` action `add`.
-- **Know the model first.** Call `vivat_models` to see configured `<provider>/<model>` ids and their capabilities; never guess ids.
+- **Know the model first.** Call `vivat_models` to see configured `<provider>://<model>` refs and their capabilities; never guess ids.
 - **Quote before spending.** For paid generations pass a sensible `max_cost`, or call `vivat_generate` with `dry_run: true` to see the outgoing request and `plan.quote` first.
 - **Background jobs are normal.** `vivat_generate` waits for the job by default; long video jobs can return early (`background: true`) — follow them with `vivat_task` action `show` / `wait` (do not re-submit the same request; use `idempotency_key`).
 - **Report facts.** Never invent asset ids, job ids, costs or durations — read them from tool results.

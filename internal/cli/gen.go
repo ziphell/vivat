@@ -52,7 +52,7 @@ func cmdGen(e *env, args []string) int {
 	}
 	fs := newFlagSet("gen " + args[0])
 	provider := fs.String("provider", "", "provider instance id (from `vivat provider list`)")
-	model := fs.String("model", "", "model id, <provider>://<model> (or legacy <provider>/<model>)")
+	model := fs.String("model", "", "model id, or <provider>://<model>")
 	action := fs.String("action", "", "resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with --provider/--model")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")

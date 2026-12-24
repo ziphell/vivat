@@ -62,7 +62,7 @@ func capabilitiesList(e *env, args []string) int {
 			provider, model = before, after
 		}
 		if provider == "" {
-			fmt.Fprintln(e.err, "--for needs <provider>://<model> (or <provider>/<model>)")
+			fmt.Fprintln(e.err, "--for needs <provider>://<model>")
 			return ExitUsage
 		}
 		protocol := ""

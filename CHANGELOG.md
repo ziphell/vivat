@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.10 (2026-12-24)
 
 - **timeline 使用体验修复（0.1.9 反馈）**：
   - **子命令帮助可用**：所有带 flag 的子命令（timeline snapshot/export/create/storyboard/check、motion list 等）支持 `-h/--help`，打印完整 flag 列表并以 0 退出（不再只输出 `flag: help requested`）；新增 `vivat timeline help [command]` 与 `<command> help`，简单命令也有 usage 说明。
@@ -12,11 +12,12 @@
 
 - **抠图模型 / WASM 运行库下载支持镜像回退**：Hugging Face 链接自动展开直连 + `hf-mirror.com` + `aifasthub.com`（设置 `HF_ENDPOINT` 时优先尝试并能去重），按候选顺序在超时/HTTP 错误/校验失败时切换下一个；下载统一 `.part` 临时文件，全部失败时报 `all mirrors failed` 且不留下坏文件。
 
-## 0.1.9 (2026-12-24)
-
 - **motion 新增 4 个 3D 粒子模板（内置 39→43）**：`builtin/particle-galaxy`（螺旋星系差速自转 + 亮核 + 推镜，title/accent/accent2；count 4000-60000, arms 2-8, tilt 0-90, duration）、`builtin/particle-morph`（knot/sphere/heart/helix 3D 形态，散布汇聚 + 持续旋转，spin/duration）、`builtin/particle-burst`（指数飞散 + 双扩散光环 + 中心 flare，rings/flare/duration）、`builtin/particle-text`（OffscreenCanvas 采样汇聚成字 + 呼吸摆动 + 末尾散开，支持 subline / count / fontFamily 项目字体 id / duration）。种子来自 `host.seed`（同 seed 逐帧一致、不同 seed 构图不同），粒子数 clamp 4000-60000，横竖屏按画幅自适应。
   - 同步：`web/src/nle/timeline/builtin-motion.ts`、`internal/timeline/data/motion-builtin.json`（43 项）、重建 `internal/timeline/pages/timeline-runtime.js` 与 WebUI dist；`skill` 示例与组件计数、`commands.json` add_overlay 字段说明同步。
 - **motion 运行时与编辑体验跟进**：内置组件 `asset` 参数支持 timeline bundle 相对路径（`assets/photo.jpg`，headless snapshot/export 走 `/motion-files/<builtin>/...` 映射到 bundle 根目录）并在 `check` 校验存在性；`document.ts` 支持 `add_track.index`、无 video 轨时 `add_clip` 自动建轨；`motion-host.ts` 同步 videoFrame/loadImage/`asset:` 及 `params.fontFamily` 字体覆盖；Go `add_track` 支持 `index`（保留 `at` 别名）、允许删除只有空 clips 的最后 video 轨；`check --render` 默认抽样覆盖每个 motion overlay（不再只看前两个）；`projectFonts` 校验 motion `params.fontFamily` 并排除其参与字形覆盖采样。
+
+## 0.1.9 (2026-12-24)
+
 - **修复 motion 运行时与模板**：`builtin/screen-mockup` 的视频素材重新接通 `host.videoFrame`（视频优先于图片）；恢复 39 个内置 motion 模板的 `timeline-runtime.js`（避免被旧版 25 模板覆盖导致内置组件丢失）。
 - **导出 `--out` 原子交付与临时文件清理**：`timeline.SaveExport` 的 `--out` 改为先写 `<outPath>.part`，完整拷贝后再 `rename` 到最终路径（失败/中断只删 `.part`，不再截断或破坏已有成品）；`timeline.Export` 的工作临时文件从系统 temp 挪到 `$VIVAT_HOME/tmp/vivat-export-*.bin`（由 `vivat storage gc` 清理），`storage gc` 同时清扫系统 temp 中旧的 `vivat-export-*.bin` 遗留（`osTempExportsRemoved` / `osTempExportsFreedBytes`）。测试：`SaveExport` `.part` 清理与失败保留旧成品、`gcLocal` 清扫 OS temp 导出文件。
 - **`vivat serve` 默认端口改为 `11616`**（原 `11435`）：默认监听地址 `127.0.0.1:11616`，`--port` / `--addr` 仍可覆盖；Vite 开发代理（`web/vite.config.ts`）、README / web/README 的开发命令与 server 测试里的 Host 引用同步更新。

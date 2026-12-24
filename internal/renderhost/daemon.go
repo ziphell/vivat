@@ -35,6 +35,7 @@ type renderOps interface {
 	recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error)
 	recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error)
 	recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error)
+	recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error)
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 }
@@ -75,6 +76,10 @@ func (o timelineOps) recordingAudio(ctx context.Context, ref string, opts record
 
 func (o timelineOps) recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error) {
 	return recording.Beats(ctx, o.host, ref, bucketSeconds, sensitivity)
+}
+
+func (o timelineOps) recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error) {
+	return recording.Analyze(ctx, o.host, ref, opts)
 }
 
 func (o timelineOps) recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
@@ -315,6 +320,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.recordingBeats(ctx, req.Ref, req.BucketSeconds, req.Sensitivity)
+		setResult(&meta, res, rerr)
+	case "recording_analyze":
+		var req recordingAnalyzeReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingAnalyze(ctx, req.Ref, req.Options)
 		setResult(&meta, res, rerr)
 	case "recording_remux":
 		var req recordingRemuxReq

@@ -86,23 +86,26 @@ type Message struct {
 // GenerationRequest is the platform contract shared by canvas, creation and agent.
 // Provider-specific fields belong in Extra and are never interpreted by the host.
 type GenerationRequest struct {
-	Capability      Capability                `json:"capability,omitempty"`
-	Model           string                    `json:"model"`
-	Prompt          string                    `json:"prompt,omitempty"`
-	Instructions    string                    `json:"instructions,omitempty"`
-	Messages        []Message                 `json:"messages,omitempty"`
-	Inputs          []MediaReference          `json:"inputs,omitempty"`
-	Images          []MediaReference          `json:"images,omitempty"`
-	Videos          []MediaReference          `json:"videos,omitempty"`
-	Audios          []MediaReference          `json:"audios,omitempty"`
-	Subtitles       []MediaReference          `json:"subtitles,omitempty"`
-	Duration        int                       `json:"duration,omitempty"`
-	AspectRatio     string                    `json:"aspectRatio,omitempty"`
-	Resolution      string                    `json:"resolution,omitempty"`
-	Quality         string                    `json:"quality,omitempty"`
-	GenerateAudio   *bool                     `json:"generateAudio,omitempty"`
-	Watermark       bool                      `json:"watermark,omitempty"`
-	ImageCount      int                       `json:"imageCount,omitempty"`
+	Capability    Capability       `json:"capability,omitempty"`
+	Model         string           `json:"model"`
+	Prompt        string           `json:"prompt,omitempty"`
+	Instructions  string           `json:"instructions,omitempty"`
+	Messages      []Message        `json:"messages,omitempty"`
+	Inputs        []MediaReference `json:"inputs,omitempty"`
+	Images        []MediaReference `json:"images,omitempty"`
+	Videos        []MediaReference `json:"videos,omitempty"`
+	Audios        []MediaReference `json:"audios,omitempty"`
+	Subtitles     []MediaReference `json:"subtitles,omitempty"`
+	Duration      int              `json:"duration,omitempty"`
+	AspectRatio   string           `json:"aspectRatio,omitempty"`
+	Resolution    string           `json:"resolution,omitempty"`
+	Quality       string           `json:"quality,omitempty"`
+	GenerateAudio *bool            `json:"generateAudio,omitempty"`
+	Watermark     bool             `json:"watermark,omitempty"`
+	ImageCount    int              `json:"imageCount,omitempty"`
+	// VideoFPS is the provider-side sampling rate for native video inputs
+	// (analysis/understanding). It is distinct from Output.FPS (generated video).
+	VideoFPS        float64                   `json:"videoFps,omitempty"`
 	Operation       string                    `json:"operation,omitempty"`
 	Output          OutputOptions             `json:"output,omitempty"`
 	ProviderOptions map[string]map[string]any `json:"providerOptions,omitempty"`

@@ -208,9 +208,6 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 		if len(res.Frames) > 0 {
 			payload["frames"] = res.Frames
 		}
-		if res.Motion != nil {
-			payload["motion"] = res.Motion
-		}
 		if res.Transcript != "" {
 			payload["transcript"] = res.Transcript
 		}

@@ -80,6 +80,9 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 		var text strings.Builder
 		for _, rawPart := range manifestArray(content) {
 			part := manifestTextPart(rawPart)
+			if part["type"] == "video" && request.VideoFPS > 0 {
+				part["fps"] = request.VideoFPS
+			}
 			part["raw"] = rawPart
 			if part["isInline"] == false && part["mimeType"] == "" {
 				if mediaType := mediaTypes[manifestString(part["value"])]; mediaType != "" {
@@ -116,7 +119,7 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 		}
 		result = append(result, map[string]any{"role": message["role"], "parts": parts, "text": text.String()})
 	}
-	return result, map[string]any{"parts": allParts, "types": types, "invalidCount": invalid, "remoteImageCount": remoteImages, "remoteVideoCount": remoteVideos, "remoteAudioCount": remoteAudios}
+	return result, map[string]any{"parts": allParts, "types": types, "invalidCount": invalid, "remoteImageCount": remoteImages, "remoteVideoCount": remoteVideos, "remoteAudioCount": remoteAudios, "videoFps": optionalFloatValue(request.VideoFPS)}
 }
 
 func manifestTextPart(value any) map[string]any {

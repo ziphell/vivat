@@ -343,6 +343,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		"audios":          manifestMediaValues(request.Audios, alias),
 		"subtitles":       manifestMediaValues(request.Subtitles, alias),
 		"imageCount":      request.ImageCount,
+		"videoFps":        optionalFloatValue(request.VideoFPS),
 		"duration":        request.Duration,
 		"aspectRatio":     request.AspectRatio,
 		"resolution":      request.Resolution,
@@ -362,6 +363,13 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 // request.audios (e.g. maas-seed-audio-1-5). Reference audio comes first,
 // then an optional voice (extra.audioVoice, speaker://<id>). An explicit
 // extra.audioSlots always wins.
+func optionalFloatValue(v float64) any {
+	if v > 0 {
+		return v
+	}
+	return nil
+}
+
 // optionalBoolValue converts a tri-state *bool to an untyped nil/bool for
 // manifest template evaluation: nil means "unset" (so $ref yields nil and the
 // body key is omitted), false/true are explicit values.

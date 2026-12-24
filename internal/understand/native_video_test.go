@@ -144,7 +144,7 @@ func TestUnderstandNativeVideoRoute(t *testing.T) {
 		t.Fatalf("video route not offered for a video-capable model: %+v", menu)
 	}
 
-	res, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, Prompt: "what happens in the video?"})
+	res, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, FPS: 2, Prompt: "what happens in the video?"})
 	if err != nil {
 		t.Fatalf("native video understand: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestUnderstandNativeVideoRoute(t *testing.T) {
 	if len(res.Frames) != 0 || res.Transcript != "" || res.ExtractedAudio != nil {
 		t.Fatalf("native route should not extract frames/audio/transcript: %+v", res)
 	}
-	if !strings.Contains(res.Facts, "via video") || !strings.Contains(res.Facts, "native") {
+	if !strings.Contains(res.Facts, "via native-video") || !strings.Contains(res.Facts, "native") || !strings.Contains(res.Facts, "provider fps 2.0") {
 		t.Fatalf("facts = %q", res.Facts)
 	}
 
@@ -180,7 +180,7 @@ func TestUnderstandNativeVideoRoute(t *testing.T) {
 	}
 
 	// Cached prepared evidence for the native route stays valid and reuses the video reference.
-	res2, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, Prompt: "again"})
+	res2, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, FPS: 2, Prompt: "again"})
 	if err != nil || !res2.Cached || res2.Route != ModeVideo {
 		t.Fatalf("cached native call = %+v (%v)", res2, err)
 	}

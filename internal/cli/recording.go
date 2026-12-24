@@ -164,14 +164,18 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "analyze":
-		h, herr := openHost()
-		if herr != nil {
-			return fail(herr)
-		}
-		defer h.Close()
-		analysis, aerr := recording.Analyze(ctx, h, ref, recording.MotionOptions{
+		opts := recording.MotionOptions{
 			FPS: *fps, Start: *start, End: *end, MaxEdge: *maxEdge, Threshold: *threshold,
-		})
+		}
+		analysis, handled, aerr := renderhost.TryRecordingAnalyze(ctx, ref, opts)
+		if !handled {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			defer h.Close()
+			analysis, aerr = recording.Analyze(ctx, h, ref, opts)
+		}
 		if aerr != nil {
 			return fail(aerr)
 		}

@@ -53,6 +53,11 @@ type recordingBeatsReq struct {
 	Sensitivity   float64 `json:"sensitivity"`
 }
 
+type recordingAnalyzeReq struct {
+	Ref     string                  `json:"ref"`
+	Options recording.MotionOptions `json:"options"`
+}
+
 type recordingMuteReq struct {
 	Ref     string                `json:"ref"`
 	Options recording.MuteOptions `json:"options"`
@@ -174,6 +179,15 @@ func TryRecordingAudio(ctx context.Context, ref string, opts recording.AudioOpti
 // TryRecordingBeats analyses beats on the warm host (recording beats).
 func TryRecordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, bool, error) {
 	return tryJSON[recording.BeatsResult](ctx, "recording_beats", recordingBeatsReq{Ref: absRef(ref), BucketSeconds: bucketSeconds, Sensitivity: sensitivity}, 15*time.Minute)
+}
+
+// TryRecordingAnalyze measures picture change on the warm host (recording analyze).
+func TryRecordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	return tryJSON[recording.MotionAnalysis](ctx, "recording_analyze", recordingAnalyzeReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
 }
 
 // TryRecordingRemux losslessly remuxes (optionally trims/mutes) a video on the

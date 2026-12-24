@@ -88,6 +88,7 @@ type fakeExtra struct {
 	sheetErr   error
 	audio      *recording.AudioResult
 	beats      *recording.BeatsResult
+	analysis   *recording.MotionAnalysis
 	mute       *recording.MuteResult
 	lastRemux  recording.RemuxOptions
 	lastOpRef  string
@@ -149,6 +150,14 @@ func (f *fakeOps) recordingBeats(_ context.Context, ref string, bucketSeconds, _
 	f.extra.lastOpRef = ref
 	f.extra.lastBucket = bucketSeconds
 	return f.extra.beats, nil
+}
+
+func (f *fakeOps) recordingAnalyze(_ context.Context, ref string, _ recording.MotionOptions) (*recording.MotionAnalysis, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.analysis, nil
 }
 
 func (f *fakeOps) recordingRemux(_ context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
@@ -454,7 +463,11 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 		sheet:  &recording.SheetResult{Asset: assets.Asset{ID: "asset_sheet1"}, Path: "C:/x/sheet.png", Mime: "image/png", Width: 640, Height: 320, Columns: 4, Times: []float64{0, 1}, Image: []byte("PNGDATA")},
 		audio:  &recording.AudioResult{Asset: assets.Asset{ID: "asset_audio1"}, Path: "C:/x/a.mp3", Mime: "audio/mpeg", Bytes: 1234, Format: "mp3", Duration: 2},
 		beats:  &recording.BeatsResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Analysis: timeline.BeatAnalysis{BPM: 120}},
-		mute:   &recording.MuteResult{Asset: assets.Asset{ID: "asset_mute1"}, Path: "C:/x/m.mp4", Mime: "video/mp4", Container: "mp4", Bytes: 2048, Width: 640, Height: 360, Duration: 2},
+		analysis: &recording.MotionAnalysis{
+			DurationMs: 2000, SampleFPS: 6, Samples: 12, Threshold: 0.3,
+			Cuts: []recording.MotionEvent{{TMs: 1000, Type: recording.MotionHardCut, IsCut: true}},
+		},
+		mute: &recording.MuteResult{Asset: assets.Asset{ID: "asset_mute1"}, Path: "C:/x/m.mp4", Mime: "video/mp4", Container: "mp4", Bytes: 2048, Width: 640, Height: 360, Duration: 2},
 	}
 	startFakeDaemon(t, ops, "tok-extra")
 
@@ -494,6 +507,13 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 	beats, handled, err := TryRecordingBeats(context.Background(), "a.wav", 0.02, 0.5)
 	if err != nil || !handled || beats == nil || beats.Analysis.BPM != 120 {
 		t.Fatalf("TryRecordingBeats handled=%v err=%v beats=%+v", handled, err, beats)
+	}
+	analysis, handled, err := TryRecordingAnalyze(context.Background(), "video.mp4", recording.MotionOptions{FPS: 6})
+	if err != nil || !handled || analysis == nil || len(analysis.Cuts) != 1 || analysis.Cuts[0].Type != recording.MotionHardCut {
+		t.Fatalf("TryRecordingAnalyze handled=%v err=%v analysis=%+v", handled, err, analysis)
+	}
+	if ops.extra.lastOpRef != mustAbs(t, "video.mp4") {
+		t.Fatalf("analyze ref = %q", ops.extra.lastOpRef)
 	}
 	mute, handled, err := TryRecordingMute(context.Background(), "video.mp4", recording.MuteOptions{Container: "mp4"})
 	if err != nil || !handled || mute == nil || mute.Bytes != 2048 || mute.Container != "mp4" {

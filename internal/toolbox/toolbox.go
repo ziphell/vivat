@@ -101,9 +101,9 @@ func builtinCatalog() []Tool {
 			Pack:  "understand",
 			Title: "Understand media (high-level workflow)",
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
-				"vivat probes the media locally, picks a route from facts + configured model capabilities, measures picture change locally first (cuts vs fast camera moves; the measured facts go into the prompt and footer), prepares the evidence locally " +
-				"(frames chosen evidence-first around measured cuts/motion peaks, then timeline/changes fillers, windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=video sends the video file when the model declares video input, supports from/to via lossless trim and audio=false via lossless mute, and rejects sampling/fps/frames options; an explicit mode " +
+				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
+				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
+				"model. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
@@ -115,9 +115,9 @@ func builtinCatalog() []Tool {
 				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
 				"instructions":    str("extra system instructions"),
 				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
-				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "video", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route (default auto: least lossy that fits)"},
+				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "native-video", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route (default auto: least lossy that fits)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "frame sampling: auto (uniform under 60s, movement above), timeline (uniform), changes (movement only)"},
-				"fps":             map[string]any{"type": "number", "description": "with sampling=timeline: one frame every 1/fps seconds (0.1-10), capped by frames"},
+				"fps":             map[string]any{"type": "number", "description": "frames route: with sampling=timeline one frame every 1/fps seconds (0.1-10), capped by frames; mode=native-video: provider-side sampling fps mapped to request.videoFps"},
 				"from":            map[string]any{"type": "number", "description": "window start seconds"},
 				"to":              map[string]any{"type": "number", "description": "window end seconds (omit = to the end)"},
 				"frames":          map[string]any{"oneOf": []any{map[string]any{"type": "integer", "minimum": 0, "maximum": 12}, map[string]any{"type": "string", "enum": []string{"off", "auto"}}}, "description": "frames to read: omit/auto = 4 growing to 12 with length; 0/off = ignore picture; 1-12 cap"},

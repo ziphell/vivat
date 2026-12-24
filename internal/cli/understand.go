@@ -33,9 +33,9 @@ func cmdUnderstand(e *env, args []string) int {
 	prompt := fs.String("prompt", "", "question/task (default on a fresh call: structured replication analysis)")
 	system := fs.String("system", "", "extra system instructions")
 	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
-	mode := fs.String("mode", "auto", "route: auto | video | frames-audio | audio | frames | transcript | transcript-frames")
+	mode := fs.String("mode", "auto", "route: auto | native-video | frames-audio | audio | frames | transcript | transcript-frames")
 	sampling := fs.String("sampling", "auto", "frame sampling: auto | timeline | changes")
-	fps := fs.Float64("fps", 0, "with sampling=timeline: one frame every 1/fps seconds (0.1-10)")
+	fps := fs.Float64("fps", 0, "frames route: with sampling=timeline one frame every 1/fps seconds; --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps (0.1-10)")
 	from := fs.Float64("from", 0, "window start in seconds")
 	to := fs.Float64("to", 0, "window end in seconds (0 = to the end)")
 	framesFlag := fs.String("frames", "auto", "frames to read: auto | 0-12 | off")
@@ -93,7 +93,7 @@ func cmdUnderstand(e *env, args []string) int {
 		}
 	} else {
 		if len(rest) < 1 {
-			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto|video|frames-audio|audio|frames|transcript|transcript-frames] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
+			fmt.Fprintln(e.err, "usage: vivat understand <media> [prompt...] [--mode auto|native-video|frames-audio|audio|frames|transcript|transcript-frames] [--sampling auto|timeline|changes] [--frames N|off] [--from S --to S] [--json]")
 			fmt.Fprintln(e.err, "       vivat understand --image a.png --image b.png [--prompt \"...\"] [--json]")
 			return ExitUsage
 		}
@@ -178,9 +178,6 @@ func cmdUnderstand(e *env, args []string) int {
 		}
 		if res.ExtractedAudio != nil {
 			payload["extractedAudio"] = res.ExtractedAudio
-		}
-		if res.Motion != nil {
-			payload["motion"] = res.Motion
 		}
 		if res.TranscriptJob != nil {
 			payload["transcriptJob"] = res.TranscriptJob

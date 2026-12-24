@@ -47,12 +47,15 @@ type Request struct {
 	// Subtitles carries text-style references (SRT subtitle files). They follow
 	// the same transport decisions as media: protocols that require public URLs
 	// get them materialized to object storage on demand.
-	Subtitles       []protocol.MediaReference
-	AspectRatio     string
-	Resolution      string
-	Quality         string
-	Duration        int
-	ImageCount      int
+	Subtitles   []protocol.MediaReference
+	AspectRatio string
+	Resolution  string
+	Quality     string
+	Duration    int
+	ImageCount  int
+	// VideoFPS is the provider-side sampling fps for native video inputs
+	// (understand --mode native-video --fps N); zero leaves it unset.
+	VideoFPS        float64
 	GenerateAudio   *bool
 	Watermark       bool
 	ProviderOptions map[string]map[string]any
@@ -379,6 +382,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		Quality:         req.Quality,
 		Duration:        req.Duration,
 		ImageCount:      req.ImageCount,
+		VideoFPS:        req.VideoFPS,
 		GenerateAudio:   req.GenerateAudio,
 		Watermark:       req.Watermark,
 		ProviderOptions: req.ProviderOptions,
@@ -768,6 +772,7 @@ func requestContentKey(req Request) string {
 		Quality         string
 		Duration        int
 		ImageCount      int
+		VideoFPS        float64
 		GenerateAudio   *bool
 		Watermark       bool
 		ProviderOptions map[string]map[string]any
@@ -778,7 +783,7 @@ func requestContentKey(req Request) string {
 		Images: refDigests(req.Images), Videos: refDigests(req.Videos),
 		Audios: refDigests(req.Audios), Subtitles: refDigests(req.Subtitles),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
-		Duration: req.Duration, ImageCount: req.ImageCount,
+		Duration: req.Duration, ImageCount: req.ImageCount, VideoFPS: req.VideoFPS,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
 		ProviderOptions: req.ProviderOptions, Extra: extra,
 	}

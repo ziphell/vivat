@@ -75,7 +75,7 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 | --- | --- |
 | Providers & protocols | `provider add/list/show/test/remove`, `protocol list/show`, `plugin init/validate/pack/add/list/remove/dir`, `models list`, `voices` |
 | Generate | `gen image\|video\|audio\|transcription\|text` (+ video dubbing via `--video-ref` / `--srt-ref`; `--background` returns a job id), `task list/show/wait/resume/cancel` |
-| Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/sheet/audio/beats` |
+| Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/analyze/sheet/audio/beats` |
 | Local media | `image info/resize/thumbnail/crop/rotate/convert` |
 | Assets | `asset list/show/get/add/url`, `storage status/gc`, `draft`, `tmp` |
 | Cost audit | `price list/show/validate/add/remove/dir/test` (price packs in `$VIVAT_HOME/prices`) → `job.quote` / `job.billing` on tasks; `usage [--month]` cost report; `gen --max-cost` budget gate |

@@ -1,0 +1,521 @@
+package recording
+
+import (
+	"fmt"
+	"math"
+	"sort"
+	"strings"
+)
+
+// Motion analysis defaults, matching the Craft Agents implementation so the
+// two products measure the same things the same way.
+const (
+	MotionDefaultFPS        = 6.0
+	MotionDefaultMaxEdge    = 256
+	MotionDefaultMaxSamples = 600
+	MotionDefaultThreshold  = 0.3
+)
+
+// MotionSample is one sampled frame in the recording's own clock.
+type MotionSample struct {
+	TMs        int64   `json:"tMs"`
+	Brightness float64 `json:"brightness"`
+}
+
+// MotionStep measures how much the picture changed between two consecutive samples.
+type MotionStep struct {
+	FromMs  int64   `json:"fromMs"`
+	ToMs    int64   `json:"toMs"`
+	DTms    int64   `json:"dtMs"`
+	Mad     float64 `json:"mad"`
+	Hist    float64 `json:"hist"`
+	SSim    float64 `json:"ssim"`
+	Aligned float64 `json:"aligned"`
+}
+
+// RawMotionAnalysis is what the decoding page answers before classification.
+type RawMotionAnalysis struct {
+	DurationMs   int64          `json:"durationMs"`
+	RequestedFPS float64        `json:"requestedFps"`
+	SampleFPS    float64        `json:"sampleFps"`
+	Threshold    float64        `json:"threshold"`
+	Truncated    bool           `json:"truncated"`
+	Samples      []MotionSample `json:"samples"`
+	Steps        []MotionStep   `json:"steps"`
+}
+
+// Motion event kinds.
+const (
+	MotionHardCut        = "hard_cut"
+	MotionTransition     = "transition"
+	MotionFastCameraMove = "fast_camera_move"
+	MotionFlash          = "flash"
+)
+
+// MotionSubScores are the metrics of the strongest step in an event.
+type MotionSubScores struct {
+	Mad     float64 `json:"mad"`
+	Hist    float64 `json:"hist"`
+	SSim    float64 `json:"ssim"`
+	Aligned float64 `json:"aligned"`
+}
+
+// MotionEvent is one detected moment of picture change.
+type MotionEvent struct {
+	TMs        int64           `json:"tMs"`
+	Type       string          `json:"type"`
+	Score      float64         `json:"score"`
+	Confidence float64         `json:"confidence"`
+	SubScores  MotionSubScores `json:"subScores"`
+	WindowMs   [2]int64        `json:"windowMs"`
+	IsCut      bool            `json:"isCut"`
+}
+
+// MotionAnalysis is the classified picture-change result.
+type MotionAnalysis struct {
+	DurationMs int64         `json:"durationMs"`
+	SampleFPS  float64       `json:"sampleFps"`
+	Samples    int           `json:"samples"`
+	Threshold  float64       `json:"threshold"`
+	Peaks      []MotionEvent `json:"peaks"`
+	Cuts       []MotionEvent `json:"cuts"`
+	Note       string        `json:"note,omitempty"`
+}
+
+func clamp01(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 1 {
+		return 1
+	}
+	return v
+}
+
+func roundTo(v float64, digits int) float64 {
+	factor := math.Pow(10, float64(digits))
+	return math.Round(v*factor) / factor
+}
+
+func avg(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	var sum float64
+	for _, v := range values {
+		sum += v
+	}
+	return sum / float64(len(values))
+}
+
+func medianInt(values []int64) int64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]int64(nil), values...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+	return sorted[len(sorted)/2]
+}
+
+func stepScore(step MotionStep) float64 {
+	return clamp01(
+		0.5*clamp01(step.Mad/0.25) +
+			0.3*clamp01(step.Hist/0.45) +
+			0.2*clamp01((1-step.SSim)/0.6),
+	)
+}
+
+func stepActive(step MotionStep) bool {
+	return step.Mad >= 0.035 ||
+		(step.Hist >= 0.12 && step.Mad >= 0.02) ||
+		(step.SSim <= 0.7 && step.Mad >= 0.025)
+}
+
+type motionRunFacts struct {
+	from, to       int
+	steps          []MotionStep
+	startMs, endMs int64
+	durationMs     int64
+	peakStep       MotionStep
+	peakScore      float64
+	peakMad        float64
+	peakHist       float64
+	minSSim        float64
+	meanMad        float64
+	meanHist       float64
+	meanAligned    float64
+	sumHist        float64
+	maxStepShare   float64
+}
+
+func factsOfRun(steps []MotionStep, from, to int) motionRunFacts {
+	runSteps := steps[from : to+1]
+	scores := make([]float64, len(runSteps))
+	peakIndex := 0
+	var totalScore float64
+	for i, step := range runSteps {
+		score := stepScore(step)
+		scores[i] = score
+		totalScore += score
+		if score > scores[peakIndex] {
+			peakIndex = i
+		}
+	}
+	mads := make([]float64, len(runSteps))
+	hists := make([]float64, len(runSteps))
+	aligneds := make([]float64, len(runSteps))
+	peakMad, peakHist := 0.0, 0.0
+	minSSim := 1.0
+	var sumHist float64
+	for i, step := range runSteps {
+		mads[i] = step.Mad
+		hists[i] = step.Hist
+		aligneds[i] = step.Aligned
+		if step.Mad > peakMad {
+			peakMad = step.Mad
+		}
+		if step.Hist > peakHist {
+			peakHist = step.Hist
+		}
+		if step.SSim < minSSim {
+			minSSim = step.SSim
+		}
+		sumHist += step.Hist
+	}
+	peakStep := runSteps[peakIndex]
+	peakScore := scores[peakIndex]
+	startMs := runSteps[0].FromMs
+	endMs := runSteps[len(runSteps)-1].ToMs
+	return motionRunFacts{
+		from: from, to: to, steps: runSteps,
+		startMs: startMs, endMs: endMs, durationMs: endMs - startMs,
+		peakStep: peakStep, peakScore: peakScore, peakMad: peakMad, peakHist: peakHist,
+		minSSim: minSSim, meanMad: avg(mads), meanHist: avg(hists), meanAligned: avg(aligneds),
+		sumHist: sumHist, maxStepShare: peakScore / math.Max(totalScore, 1e-6),
+	}
+}
+
+func isFlashRun(raw RawMotionAnalysis, run motionRunFacts) bool {
+	if len(raw.Samples) <= run.to+1 {
+		return false
+	}
+	startSample := raw.Samples[run.from]
+	endSample := raw.Samples[run.to+1]
+	dts := make([]int64, len(run.steps))
+	for i, step := range run.steps {
+		dts[i] = step.DTms
+	}
+	dt := medianInt(dts)
+	limit := int64(600)
+	if dt*3 > limit {
+		limit = dt * 3
+	}
+	if run.durationMs > limit {
+		return false
+	}
+	peakBrightness := 0.0
+	for _, sample := range raw.Samples[run.from : run.to+2] {
+		if sample.Brightness > peakBrightness {
+			peakBrightness = sample.Brightness
+		}
+	}
+	base := math.Max(startSample.Brightness, endSample.Brightness)
+	return peakBrightness-base >= 0.18 && math.Abs(endSample.Brightness-startSample.Brightness) <= 0.12
+}
+
+func looksLikeMotion(run motionRunFacts) bool {
+	if run.peakMad < 0.11 || run.peakHist >= 0.34 {
+		return false
+	}
+	colorsSteady := run.meanHist <= 0.2
+	structureKept := run.minSSim >= 0.45 || (run.meanAligned <= 0.55 && run.minSSim >= 0.3)
+	return (colorsSteady || run.meanAligned <= 0.55) && structureKept
+}
+
+func eventConfidence(kind string, run motionRunFacts, raw RawMotionAnalysis) float64 {
+	switch kind {
+	case MotionFlash:
+		if len(raw.Samples) <= run.to+1 {
+			return 0.5
+		}
+		base := math.Max(raw.Samples[run.from].Brightness, raw.Samples[run.to+1].Brightness)
+		peak := 0.0
+		for _, sample := range raw.Samples[run.from : run.to+2] {
+			if sample.Brightness > peak {
+				peak = sample.Brightness
+			}
+		}
+		return roundTo(clamp01(0.5+0.5*clamp01((peak-base)/0.35)), 2)
+	case MotionFastCameraMove:
+		colorMargin := 1 - clamp01(run.meanHist/0.32)
+		structure := clamp01(run.minSSim / 0.7)
+		return roundTo(clamp01(0.4+0.3*colorMargin+0.3*structure), 2)
+	}
+	sceneStrength := clamp01(0.6*clamp01(run.peakHist/0.5) + 0.4*clamp01((1-run.minSSim)/0.7))
+	if kind == MotionHardCut {
+		var neighbor float64
+		if run.from > 0 {
+			neighbor = math.Max(neighbor, stepScore(raw.Steps[run.from-1]))
+		}
+		if run.to+1 < len(raw.Steps) {
+			neighbor = math.Max(neighbor, stepScore(raw.Steps[run.to+1]))
+		}
+		isolation := 1 - clamp01(neighbor/math.Max(run.peakScore, 1e-6))
+		return roundTo(clamp01(0.45+0.3*isolation+0.25*sceneStrength), 2)
+	}
+	durationFit := 1 - clamp01(math.Abs(float64(run.durationMs)-500)/1000)
+	cumulative := clamp01(run.sumHist / 0.5)
+	return roundTo(clamp01(0.4+0.3*durationFit+0.3*cumulative), 2)
+}
+
+func classifyRun(raw RawMotionAnalysis, run motionRunFacts) (MotionEvent, bool) {
+	dts := make([]int64, len(run.steps))
+	for i, step := range run.steps {
+		dts[i] = step.DTms
+	}
+	dt := medianInt(dts)
+	var kind string
+	switch {
+	case isFlashRun(raw, run):
+		kind = MotionFlash
+	case looksLikeMotion(run):
+		kind = MotionFastCameraMove
+	default:
+		sceneChange := run.peakHist >= 0.22 || run.sumHist >= 0.34 || (run.peakMad >= 0.13 && run.minSSim <= 0.55)
+		shortLimit := int64(400)
+		if scaled := int64(math.Round(float64(dt) * 2.5)); scaled > shortLimit {
+			shortLimit = scaled
+		}
+		shortEnough := run.durationMs <= shortLimit
+		isolated := len(run.steps) == 1 || (shortEnough && run.maxStepShare >= 0.65)
+		if sceneChange {
+			if isolated {
+				kind = MotionHardCut
+			} else {
+				kind = MotionTransition
+			}
+		} else if isolated && run.peakMad >= 0.12 && run.minSSim <= 0.55 {
+			kind = MotionHardCut
+		} else if run.peakMad >= 0.08 {
+			kind = MotionFastCameraMove
+		} else {
+			return MotionEvent{}, false
+		}
+	}
+	isCut := kind == MotionHardCut || kind == MotionTransition
+	tMs := (run.peakStep.FromMs + run.peakStep.ToMs) / 2
+	if kind == MotionTransition || kind == MotionFastCameraMove {
+		tMs = (run.startMs + run.endMs) / 2
+	}
+	return MotionEvent{
+		TMs:        tMs,
+		Type:       kind,
+		Score:      roundTo(run.peakScore, 3),
+		Confidence: eventConfidence(kind, run, raw),
+		SubScores: MotionSubScores{
+			Mad: roundTo(run.peakStep.Mad, 3), Hist: roundTo(run.peakStep.Hist, 3),
+			SSim: roundTo(run.peakStep.SSim, 3), Aligned: roundTo(run.peakStep.Aligned, 3),
+		},
+		WindowMs: [2]int64{run.startMs, run.endMs},
+		IsCut:    isCut,
+	}, true
+}
+
+// ClassifyMotion turns per-pair measurements into classified events.
+func ClassifyMotion(raw RawMotionAnalysis) MotionAnalysis {
+	threshold := raw.Threshold
+	if threshold <= 0 {
+		threshold = MotionDefaultThreshold
+	}
+	threshold = math.Min(1, math.Max(0.01, threshold))
+
+	steps := raw.Steps
+	peaks := make([]MotionEvent, 0)
+	for i := 0; i < len(steps); {
+		if !stepActive(steps[i]) {
+			i++
+			continue
+		}
+		end := i
+		for end+1 < len(steps) && stepActive(steps[end+1]) {
+			end++
+		}
+		facts := factsOfRun(steps, i, end)
+		if event, ok := classifyRun(raw, facts); ok && event.Score >= threshold {
+			peaks = append(peaks, event)
+		}
+		i = end + 1
+	}
+	sort.SliceStable(peaks, func(i, j int) bool { return peaks[i].TMs < peaks[j].TMs })
+	cuts := make([]MotionEvent, 0)
+	for _, event := range peaks {
+		if event.IsCut {
+			cuts = append(cuts, event)
+		}
+	}
+	analysis := MotionAnalysis{
+		DurationMs: raw.DurationMs,
+		SampleFPS:  raw.SampleFPS,
+		Samples:    len(raw.Samples),
+		Threshold:  threshold,
+		Peaks:      peaks,
+		Cuts:       cuts,
+	}
+	if raw.Truncated {
+		analysis.Note = fmt.Sprintf("sampled at %.1f fps instead of the requested %.1f fps because the sample ceiling was reached",
+			roundTo(raw.SampleFPS, 1), roundTo(raw.RequestedFPS, 1))
+	} else if len(steps) == 0 {
+		analysis.Note = "too short to compare frames"
+	}
+	return analysis
+}
+
+// PlanFrameTimes picks frame times evidence-first: the window's ends, frames
+// around every measured cut and motion peak, then uniform (or fps) filler.
+func PlanFrameTimes(analysis MotionAnalysis, fromMs, toMs int64, frameCount int, fps float64) []int64 {
+	if frameCount <= 0 {
+		return nil
+	}
+	span := toMs - fromMs
+	if span < 0 {
+		span = 0
+	}
+	minGap := math.Min(250, math.Max(15, float64(span)/math.Max(1, float64(frameCount*2))))
+	times := make([]int64, 0, frameCount)
+	add := func(rawMs int64) bool {
+		if len(times) >= frameCount {
+			return false
+		}
+		at := rawMs
+		if at < fromMs {
+			at = fromMs
+		}
+		if at > toMs {
+			at = toMs
+		}
+		for _, kept := range times {
+			if math.Abs(float64(kept-at)) < minGap {
+				return false
+			}
+		}
+		times = append(times, at)
+		return true
+	}
+	if frameCount == 1 {
+		add(fromMs + span/2)
+	} else {
+		add(fromMs)
+		add(toMs)
+	}
+	ordered := make([]MotionEvent, 0, len(analysis.Peaks))
+	ordered = append(ordered, analysis.Cuts...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Score > ordered[j].Score })
+	others := make([]MotionEvent, 0)
+	for _, peak := range analysis.Peaks {
+		if !peak.IsCut {
+			others = append(others, peak)
+		}
+	}
+	sort.SliceStable(others, func(i, j int) bool { return others[i].Score > others[j].Score })
+	ordered = append(ordered, others...)
+	for _, event := range ordered {
+		if len(times) >= frameCount {
+			break
+		}
+		for _, offset := range []int64{-300, 300, 0} {
+			if len(times) >= frameCount {
+				break
+			}
+			add(event.TMs + offset)
+		}
+	}
+	if fps > 0 {
+		rate := math.Min(10, math.Max(0.1, fps))
+		stepMs := 1000 / rate
+		for at := float64(fromMs); at <= float64(toMs) && len(times) < frameCount; at += stepMs {
+			add(int64(math.Round(at)))
+		}
+	}
+	// Fill the remaining slots uniformly.
+	remaining := frameCount - len(times)
+	for i := 0; i < remaining && len(times) < frameCount; i++ {
+		at := fromMs + int64(float64(span)*((float64(i)+0.5)/float64(remaining)))
+		add(at)
+	}
+	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
+	return times
+}
+
+func motionSeconds(ms int64) string {
+	return fmt.Sprintf("%.2fs", float64(ms)/1000)
+}
+
+// DescribeMotionForPrompt renders the measured facts for the model prompt.
+func DescribeMotionForPrompt(analysis MotionAnalysis) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Picture-change measurements (local analysis at %.1f fps, no model involved):", roundTo(analysis.SampleFPS, 1))
+	if len(analysis.Peaks) == 0 {
+		b.WriteString("\n- No cuts or strong motion peaks detected.")
+	} else {
+		limit := len(analysis.Peaks)
+		if limit > 20 {
+			limit = 20
+		}
+		for _, event := range analysis.Peaks[:limit] {
+			kind := event.Type + ", not a cut"
+			if event.IsCut {
+				kind = event.Type + ", a cut"
+			}
+			fmt.Fprintf(&b, "\n- %s: %s, score %.2f, confidence %.2f, window %s–%s; mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
+				motionSeconds(event.TMs), kind, event.Score, event.Confidence,
+				motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]),
+				event.SubScores.Mad, event.SubScores.Hist, event.SubScores.SSim, event.SubScores.Aligned)
+		}
+		if len(analysis.Peaks) > 20 {
+			fmt.Fprintf(&b, "\n- %d weaker peaks omitted.", len(analysis.Peaks)-20)
+		}
+	}
+	cutTimes := make([]string, 0, len(analysis.Cuts))
+	for _, cut := range analysis.Cuts {
+		cutTimes = append(cutTimes, motionSeconds(cut.TMs))
+	}
+	if len(cutTimes) == 0 {
+		cutTimes = append(cutTimes, "none")
+	}
+	fmt.Fprintf(&b, "\nMeasured cuts: %s. Use these measurements as facts for whether and when a cut happens — a fast camera move is not a cut, and a moment not listed as a cut is not one.",
+		strings.Join(cutTimes, ", "))
+	if analysis.Note != "" {
+		fmt.Fprintf(&b, "\nNote: %s.", analysis.Note)
+	}
+	return b.String()
+}
+
+// SummarizeMotionFacts is the one-line factual summary for the footer.
+func SummarizeMotionFacts(analysis MotionAnalysis) string {
+	parts := make([]string, 0, len(analysis.Cuts)+len(analysis.Peaks))
+	for _, cut := range analysis.Cuts {
+		parts = append(parts, fmt.Sprintf("%s cut at %s", cut.Type, motionSeconds(cut.TMs)))
+	}
+	motionCount := 0
+	for _, peak := range analysis.Peaks {
+		if peak.IsCut {
+			continue
+		}
+		if motionCount < 4 {
+			parts = append(parts, fmt.Sprintf("%s at %s (not a cut)", peak.Type, motionSeconds(peak.TMs)))
+		}
+		motionCount++
+	}
+	if motionCount > 4 {
+		parts = append(parts, fmt.Sprintf("+%d more motion peaks", motionCount-4))
+	}
+	detail := "no cuts or strong motion peaks"
+	if len(parts) > 0 {
+		detail = strings.Join(parts, "; ")
+	}
+	out := fmt.Sprintf("picture change measured locally at %.1f fps: %s", roundTo(analysis.SampleFPS, 1), detail)
+	if analysis.Note != "" {
+		out += "; " + analysis.Note
+	}
+	return out
+}

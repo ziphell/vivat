@@ -17,7 +17,7 @@ import (
 
 func cmdRecording(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	action := strings.ToLower(strings.TrimSpace(args[0]))
@@ -26,9 +26,9 @@ func cmdRecording(e *env, args []string) int {
 	fs.Var(&times, "time", "frame timestamp in seconds (repeatable; frames)")
 	count := fs.Int("count", 0, "frames to sample when --every/--fps are not set (default 6)")
 	every := fs.Float64("every", 0, "one frame every N seconds (frames/sheet)")
-	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames, 0.1-10)")
+	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames 0.1-10; analyze 0.1-10, default 6)")
 	sampling := fs.String("sampling", "timeline", "frames sampling: timeline | changes | auto")
-	threshold := fs.Float64("threshold", recording.DefaultChangeThreshold, "with sampling=changes: pixel change ratio in (0,1]")
+	threshold := fs.Float64("threshold", 0, "with sampling=changes: pixel change ratio in (0,1] (default 0.01); with analyze: minimum event score (default 0.3)")
 	first := fs.Bool("first", false, "frames: the first frame only (with --last: both ends only)")
 	last := fs.Bool("last", false, "frames: the last frame only (with --first: both ends only)")
 	start := fs.Float64("from", 0, "window start in seconds (frames/sheet/audio)")
@@ -47,7 +47,7 @@ func cmdRecording(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	ref := rest[0]
@@ -160,6 +160,45 @@ func cmdRecording(e *env, args []string) int {
 		} else {
 			for _, fr := range frames {
 				fmt.Fprintf(e.out, "%.2fs  %s  %dx%d  %s\n", fr.At, fr.Asset.ID, fr.Width, fr.Height, fr.Path)
+			}
+		}
+		return ExitOK
+	case "analyze":
+		h, herr := openHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer h.Close()
+		analysis, aerr := recording.Analyze(ctx, h, ref, recording.MotionOptions{
+			FPS: *fps, Start: *start, End: *end, MaxEdge: *maxEdge, Threshold: *threshold,
+		})
+		if aerr != nil {
+			return fail(aerr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-analyze@1", map[string]any{
+				"ok": true, "action": "analyze", "media": ref, "analysis": analysis,
+			})
+		} else {
+			fmt.Fprintf(e.out, "%.1fs · %d samples · %.1f fps\n", float64(analysis.DurationMs)/1000, analysis.Samples, analysis.SampleFPS)
+			for _, cut := range analysis.Cuts {
+				fmt.Fprintf(e.out, "cut   %.2fs  %-9s score=%.2f confidence=%.2f window=%.2f–%.2fs\n",
+					float64(cut.TMs)/1000, cut.Type, cut.Score, cut.Confidence,
+					float64(cut.WindowMs[0])/1000, float64(cut.WindowMs[1])/1000)
+			}
+			for _, peak := range analysis.Peaks {
+				if peak.IsCut {
+					continue
+				}
+				fmt.Fprintf(e.out, "peak  %.2fs  %-15s score=%.2f confidence=%.2f window=%.2f–%.2fs (not a cut)\n",
+					float64(peak.TMs)/1000, peak.Type, peak.Score, peak.Confidence,
+					float64(peak.WindowMs[0])/1000, float64(peak.WindowMs[1])/1000)
+			}
+			if len(analysis.Cuts) == 0 && len(analysis.Peaks) == 0 {
+				fmt.Fprintln(e.out, "no cuts or strong motion peaks")
+			}
+			if analysis.Note != "" {
+				fmt.Fprintln(e.out, "note:", analysis.Note)
 			}
 		}
 		return ExitOK
@@ -290,7 +329,7 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|sheet|beats; legacy aliases: audio, mute)\n", action)
+		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|analyze|sheet|beats; legacy aliases: audio, mute)\n", action)
 		return ExitUsage
 	}
 }

@@ -5,9 +5,11 @@
 //   - facts (picture/sound/duration) come from local probe;
 //   - capabilities (image/audio input, audio budgets, ASR) come from the
 //     configured cloud model + config.models.capabilities overrides;
-//   - a route is chosen deterministically (video > frames-audio > audio >
-//     transcript-frames > frames > transcript); an explicit mode that does not
-//     fit is refused with the missing reasons, never silently downgraded;
+//   - a route is chosen deterministically (frames-audio > audio >
+//     transcript-frames > frames > transcript); native video is opt-in via
+//     --mode video and internally trims/mutes with the existing remux ability.
+//     An explicit mode that does not fit is refused with the missing reasons,
+//     never silently downgraded;
 //   - frames are sampled locally (timeline / movement-based changes, first+last
 //     always included, windowed), audio is extracted/windowed locally, ASR is
 //     called only for transcript routes;
@@ -39,6 +41,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
 )
 
@@ -53,9 +56,12 @@ const (
 	ModeTranscriptFrames = "transcript-frames"
 )
 
-var routeOrder = []string{ModeVideo, ModeFramesAudio, ModeAudio, ModeTranscriptFrames, ModeFrames, ModeTranscript}
+// Native video is intentionally not in the auto order: third-party video
+// endpoints often sample frames at a fixed low fps internally, which is less
+// controllable than our local frame/audio preparation. Use --mode video to opt in.
+var routeOrder = []string{ModeFramesAudio, ModeAudio, ModeTranscriptFrames, ModeFrames, ModeTranscript}
 
-var menuOrder = []string{ModeVideo, ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript, ModeTranscriptFrames}
+var menuOrder = []string{ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript, ModeTranscriptFrames, ModeVideo}
 
 const (
 	DefaultFrames = 4
@@ -97,28 +103,29 @@ type RouteOption struct {
 
 // Result is the outcome of one understanding call.
 type Result struct {
-	Ref              string                 `json:"ref"`
-	Refs             []string               `json:"refs,omitempty"`
-	AssetID          string                 `json:"assetId,omitempty"`
-	MediaType        string                 `json:"mediaType"`
-	Route            string                 `json:"route"`
-	Provider         string                 `json:"provider,omitempty"`
-	Model            string                 `json:"model,omitempty"`
-	Text             string                 `json:"text"`
-	Facts            string                 `json:"facts,omitempty"`
-	Thread           string                 `json:"thread,omitempty"`
-	ParentThread     string                 `json:"parentThread,omitempty"`
-	Assets           []assets.Asset         `json:"assets,omitempty"`
-	Frames           []recording.Frame      `json:"frames,omitempty"`
-	FramesDropped    int                    `json:"framesDropped,omitempty"`
-	Transcript       string                 `json:"transcript,omitempty"`
-	TranscriptAssets []assets.Asset         `json:"transcriptAssets,omitempty"`
-	ExtractedAudio   *recording.AudioResult `json:"extractedAudio,omitempty"`
-	Warnings         []string               `json:"warnings,omitempty"`
-	Job              *jobs.Job              `json:"job,omitempty"`
-	TranscriptJob    *jobs.Job              `json:"transcriptJob,omitempty"`
-	Usage            map[string]any         `json:"usage,omitempty"`
-	Cached           bool                   `json:"cached,omitempty"`
+	Ref              string                    `json:"ref"`
+	Refs             []string                  `json:"refs,omitempty"`
+	AssetID          string                    `json:"assetId,omitempty"`
+	MediaType        string                    `json:"mediaType"`
+	Route            string                    `json:"route"`
+	Provider         string                    `json:"provider,omitempty"`
+	Model            string                    `json:"model,omitempty"`
+	Text             string                    `json:"text"`
+	Facts            string                    `json:"facts,omitempty"`
+	Thread           string                    `json:"thread,omitempty"`
+	ParentThread     string                    `json:"parentThread,omitempty"`
+	Assets           []assets.Asset            `json:"assets,omitempty"`
+	Frames           []recording.Frame         `json:"frames,omitempty"`
+	FramesDropped    int                       `json:"framesDropped,omitempty"`
+	Transcript       string                    `json:"transcript,omitempty"`
+	TranscriptAssets []assets.Asset            `json:"transcriptAssets,omitempty"`
+	ExtractedAudio   *recording.AudioResult    `json:"extractedAudio,omitempty"`
+	Motion           *recording.MotionAnalysis `json:"motion,omitempty"`
+	Warnings         []string                  `json:"warnings,omitempty"`
+	Job              *jobs.Job                 `json:"job,omitempty"`
+	TranscriptJob    *jobs.Job                 `json:"transcriptJob,omitempty"`
+	Usage            map[string]any            `json:"usage,omitempty"`
+	Cached           bool                      `json:"cached,omitempty"`
 }
 
 // DefaultInstructions is the system prompt for the understanding model.
@@ -208,14 +215,8 @@ func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []s
 	case ModeVideo:
 		need(caps.Video, "model does not accept video input (declare video in models.capabilities or set referenceInputs in the protocol manifest)")
 		need(f.IsVideo, "file is not a video")
-		if f.Windowed {
-			missing = append(missing, "native video mode cannot crop a --from/--to window; use a clipped video or frames-audio")
-		}
-		if f.AudioIgnored && f.HasAudio {
-			missing = append(missing, "native video mode includes the soundtrack; omit --no-audio or use another route")
-		}
 		if f.FrameSampling {
-			missing = append(missing, "native video mode sends the whole video without local frame sampling; omit --sampling/--fps/--frames or use a frames route")
+			missing = append(missing, "native video mode does not support local frame sampling; omit --sampling/--fps/--frames or use a frames route")
 		}
 	case ModeFramesAudio:
 		need(caps.Image, "model does not accept image input")
@@ -283,6 +284,13 @@ func chooseRoute(requested string, f mediaFacts, caps modelcaps.Caps, hasASR boo
 	return requested, nil
 }
 
+func motionFPS(opts *Options) float64 {
+	if opts.FPS > 0 {
+		return opts.FPS
+	}
+	return recording.MotionDefaultFPS
+}
+
 func routeNeedsFrames(mode string) bool {
 	return mode == ModeFrames || mode == ModeFramesAudio || mode == ModeTranscriptFrames
 }
@@ -292,6 +300,31 @@ func routeNeedsSound(mode string) bool {
 }
 
 func routeSendsVideo(mode string) bool { return mode == ModeVideo }
+
+// nativeVideoRemuxOptions decides whether a native-video request needs a
+// lossless remux: trim for a --from/--to window and/or discard audio for
+// --no-audio. Returns ok=false when the original file can be sent unchanged.
+func nativeVideoRemuxOptions(fromMs, toMs, durationMs int64, noAudio, hasAudio bool) (recording.RemuxOptions, bool) {
+	var opts recording.RemuxOptions
+	if fromMs < 0 {
+		fromMs = 0
+	}
+	start := float64(fromMs) / 1000
+	trim := fromMs > 0
+	var end float64
+	if toMs > 0 && (durationMs <= 0 || toMs < durationMs) {
+		end = float64(toMs) / 1000
+		trim = true
+	}
+	mute := noAudio && hasAudio
+	if !trim && !mute {
+		return opts, false
+	}
+	opts.TrimStart = start
+	opts.TrimEnd = end
+	opts.DiscardAudio = mute
+	return opts, true
+}
 
 func routeSendsAudio(mode string) bool {
 	return mode == ModeAudio || mode == ModeFramesAudio
@@ -495,13 +528,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		Frames     int
 		FramesSet  bool
 		MaxEdge    int
+		NoAudio    bool
 		Caps       modelcaps.Caps
 		HasASR     bool
 	}{
 		Ref: local.Ref, Refs: refs, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
 		MediaType: mediaType, HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, FromMs: fromMs, ToMs: toMs, Route: route, Sampling: sampling,
-		FPS: opts.FPS, Frames: opts.Frames, FramesSet: opts.FramesSet, MaxEdge: opts.MaxEdge,
+		FPS: opts.FPS, Frames: opts.Frames, FramesSet: opts.FramesSet, MaxEdge: opts.MaxEdge, NoAudio: opts.NoAudio,
 		Caps: caps, HasASR: hasASR,
 	}
 	key := preparedKey(seed)
@@ -649,12 +683,43 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		return p, nil
 	}
 
-	// Native video input: hand the video file itself to the model (no frames or
-	// audio extraction on this host). Windowed video is refused up front.
+	// Native video input: hand the video file itself to the model. A --from/--to
+	// window and --no-audio are honored with the existing lossless remux ability;
+	// the model also gets local motion facts for the same window.
 	if routeSendsVideo(route) {
-		p.VideoRef = local.Path
+		ref := local.Path
 		if local.AssetID != "" {
-			p.VideoRef = "asset:" + local.AssetID
+			ref = "asset:" + local.AssetID
+		}
+		if ropts, need := nativeVideoRemuxOptions(fromMs, toMs, facts.DurationMs, opts.NoAudio, facts.HasAudio); need {
+			progress("prepare video")
+			ropts.Timeout = opts.Timeout
+			res, handled, rerr := renderhost.TryRecordingRemux(ctx, local.Path, ropts)
+			if !handled {
+				h, herr := render.New()
+				if herr != nil {
+					return nil, fmt.Errorf("native video --from/--to or --no-audio needs the system Chromium for lossless remux: %w", herr)
+				}
+				res, rerr = recording.Remux(ctx, h, local.Path, ropts)
+				h.Close()
+			}
+			if rerr != nil {
+				return nil, fmt.Errorf("prepare native video: %w", rerr)
+			}
+			ref = "asset:" + res.Asset.ID
+			p.VideoMuted = ropts.DiscardAudio
+		}
+		p.VideoRef = ref
+		// Measure picture change locally so the model does not mistake a fast
+		// camera move for a cut. Best-effort: a host without Chromium still
+		// answers natively, just without measured facts.
+		if h, herr := render.New(); herr == nil {
+			if measured, aerr := recording.Analyze(ctx, h, local.Ref, recording.MotionOptions{
+				FPS: motionFPS(opts), Start: float64(fromMs) / 1000, End: float64(toMs) / 1000,
+			}); aerr == nil {
+				p.Motion = measured
+			}
+			h.Close()
 		}
 		p.Instruction = buildInstruction(p)
 		return p, nil
@@ -721,7 +786,15 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if maxEdge <= 0 {
 			maxEdge = 768
 		}
-		frames, ferr := recording.Frames(ctx, h, local.Ref, recording.FramesOptions{
+		// Measure picture change first: its cuts and motion peaks become facts in
+		// the prompt and decide where the evidence frames go. An explicit fps also
+		// sets the measurement cadence; from/to bound the measured window.
+		if measured, aerr := recording.Analyze(ctx, h, local.Ref, recording.MotionOptions{
+			FPS: motionFPS(opts), Start: float64(fromMs) / 1000, End: float64(toMs) / 1000,
+		}); aerr == nil {
+			p.Motion = measured
+		}
+		framesOpts := recording.FramesOptions{
 			Count:       frameCount,
 			FPS:         opts.FPS,
 			Sampling:    sampling,
@@ -730,7 +803,19 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			IncludeEnds: true,
 			MaxEdge:     maxEdge,
 			Timeout:     60 * time.Second,
-		})
+		}
+		if p.Motion != nil && len(p.Motion.Peaks) > 0 {
+			timed := recording.PlanFrameTimes(*p.Motion, fromMs, toMs, frameCount, opts.FPS)
+			if len(timed) > 0 {
+				times := make([]float64, 0, len(timed))
+				for _, ms := range timed {
+					times = append(times, float64(ms)/1000)
+				}
+				framesOpts.Times = times
+				framesOpts.IncludeEnds = false
+			}
+		}
+		frames, ferr := recording.Frames(ctx, h, local.Ref, framesOpts)
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -828,7 +913,19 @@ func buildInstruction(p *prepared) string {
 		return b.String()
 	}
 	if routeSendsVideo(p.Route) {
-		fmt.Fprintf(&b, "The attached video file is the source media (%.1fs long).", float64(p.DurationMs)/1000)
+		windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
+		if windowed {
+			fmt.Fprintf(&b, "The attached video file is the source media, clipped to %.1fs–%.1fs of the %.1fs recording.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, float64(p.DurationMs)/1000)
+		} else {
+			fmt.Fprintf(&b, "The attached video file is the source media (%.1fs long).", float64(p.DurationMs)/1000)
+		}
+		if p.VideoMuted {
+			b.WriteString(string([]byte{10}) + "Its soundtrack was removed.")
+		}
+		if p.Motion != nil {
+			b.WriteString("\n\n")
+			b.WriteString(recording.DescribeMotionForPrompt(*p.Motion))
+		}
 		return b.String()
 	}
 	fmt.Fprintf(&b, "The recording is %.1fs long.", float64(p.DurationMs)/1000)
@@ -842,6 +939,10 @@ func buildInstruction(p *prepared) string {
 			times = append(times, fmt.Sprintf("%.1fs", float64(f.AtMs)/1000))
 		}
 		fmt.Fprintf(&b, "\nFrames, in time order: %s.", strings.Join(times, ", "))
+	}
+	if len(p.Frames) > 0 && p.Motion != nil {
+		b.WriteString("\n\n")
+		b.WriteString(recording.DescribeMotionForPrompt(*p.Motion))
 	}
 	if routeSendsAudio(p.Route) && p.AudioAssetID != "" {
 		if windowed {
@@ -917,7 +1018,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		Ref: p.Ref, AssetID: p.AssetID, MediaType: p.MediaType, Route: p.Route,
 		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
 		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
-		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
+		ExtractedAudio: audioFromPrepared(p), Motion: p.Motion, FramesDropped: p.FramesDropped,
 	}
 	if len(p.Refs) > 1 {
 		res.Refs = append([]string{}, p.Refs...)
@@ -1020,6 +1121,15 @@ func factsLine(p *prepared, model string) string {
 	}
 	if routeSendsVideo(p.Route) {
 		parts = append(parts, "used the attached video natively")
+		if p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs) {
+			parts = append(parts, fmt.Sprintf("clipped to %.1fs–%.1fs", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000))
+		}
+		if p.VideoMuted {
+			parts = append(parts, "soundtrack removed")
+		}
+	}
+	if p.Motion != nil {
+		parts = append(parts, recording.SummarizeMotionFacts(*p.Motion))
 	}
 	if p.HasAudio && p.Route == ModeFrames {
 		parts = append(parts, "sound not used")

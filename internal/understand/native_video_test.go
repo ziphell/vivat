@@ -144,7 +144,7 @@ func TestUnderstandNativeVideoRoute(t *testing.T) {
 		t.Fatalf("video route not offered for a video-capable model: %+v", menu)
 	}
 
-	res, err := Run(context.Background(), cfg, Options{Ref: mp4, Prompt: "what happens in the video?"})
+	res, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, Prompt: "what happens in the video?"})
 	if err != nil {
 		t.Fatalf("native video understand: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestUnderstandNativeVideoRoute(t *testing.T) {
 	}
 
 	// Cached prepared evidence for the native route stays valid and reuses the video reference.
-	res2, err := Run(context.Background(), cfg, Options{Ref: mp4, Prompt: "again"})
+	res2, err := Run(context.Background(), cfg, Options{Ref: mp4, Mode: ModeVideo, Prompt: "again"})
 	if err != nil || !res2.Cached || res2.Route != ModeVideo {
 		t.Fatalf("cached native call = %+v (%v)", res2, err)
 	}
@@ -196,25 +196,28 @@ func TestNativeVideoRouteMissingReasons(t *testing.T) {
 	if missing := missingFor(ModeVideo, base, caps, false); len(missing) != 0 {
 		t.Fatalf("full video missing = %v", missing)
 	}
+	// Auto never picks native video: third-party endpoints often use a fixed
+	// low internal fps; local frame/audio preparation stays the default.
+	route, err := chooseRoute(ModeAuto, base, caps, false)
+	if err != nil || route == ModeVideo {
+		t.Fatalf("auto route = %q (%v), must not pick native video by default", route, err)
+	}
+	// --from/--to and --no-audio are supported on the explicit video route via remux.
 	windowed := base
 	windowed.Windowed = true
-	if missing := missingFor(ModeVideo, windowed, caps, false); len(missing) == 0 || !strings.Contains(strings.Join(missing, ";"), "window") {
-		t.Fatalf("windowed video missing = %v", missing)
+	if missing := missingFor(ModeVideo, windowed, caps, false); len(missing) != 0 {
+		t.Fatalf("windowed video should be supported: %v", missing)
 	}
 	noAudio := base
 	noAudio.AudioIgnored = true
-	if missing := missingFor(ModeVideo, noAudio, caps, false); len(missing) == 0 || !strings.Contains(strings.Join(missing, ";"), "--no-audio") {
-		t.Fatalf("no-audio video missing = %v", missing)
+	if missing := missingFor(ModeVideo, noAudio, caps, false); len(missing) != 0 {
+		t.Fatalf("no-audio video should be supported: %v", missing)
 	}
 	noCap := caps
 	noCap.Video = false
 	noCap.Inputs = []string{"text", "image"}
 	if missing := missingFor(ModeVideo, base, noCap, false); len(missing) == 0 || !strings.Contains(strings.Join(missing, ";"), "video input") {
 		t.Fatalf("no-capacity video missing = %v", missing)
-	}
-	route, err := chooseRoute(ModeAuto, windowed, caps, false)
-	if err != nil || route == ModeVideo {
-		t.Fatalf("windowed auto route = %q (%v), must not pick native video", route, err)
 	}
 	sampling := base
 	sampling.FrameSampling = true
@@ -223,9 +226,34 @@ func TestNativeVideoRouteMissingReasons(t *testing.T) {
 	}
 	route, err = chooseRoute(ModeAuto, sampling, caps, false)
 	if err != nil || route == ModeVideo {
-		t.Fatalf("sampling auto route = %q (%v), must fall back to a frames route", route, err)
+		t.Fatalf("sampling auto route = %q (%v), must use a frames route", route, err)
 	}
 	if _, err := chooseRoute(ModeVideo, sampling, caps, false); err == nil || !strings.Contains(err.Error(), "frame sampling") {
 		t.Fatalf("explicit video with sampling err = %v", err)
+	}
+}
+
+func TestNativeVideoRemuxOptions(t *testing.T) {
+	if _, need := nativeVideoRemuxOptions(0, 5000, 5000, false, true); need {
+		t.Fatal("full clip with audio must not need remux")
+	}
+	opts, need := nativeVideoRemuxOptions(1000, 3000, 5000, false, true)
+	if !need || opts.TrimStart != 1 || opts.TrimEnd != 3 || opts.DiscardAudio {
+		t.Fatalf("from/to options = %+v need=%v", opts, need)
+	}
+	opts, need = nativeVideoRemuxOptions(0, 3000, 5000, false, true)
+	if !need || opts.TrimStart != 0 || opts.TrimEnd != 3 {
+		t.Fatalf("to-only options = %+v need=%v", opts, need)
+	}
+	opts, need = nativeVideoRemuxOptions(1000, 5000, 5000, false, true)
+	if !need || opts.TrimStart != 1 || opts.TrimEnd != 0 {
+		t.Fatalf("from-only options = %+v need=%v", opts, need)
+	}
+	opts, need = nativeVideoRemuxOptions(0, 5000, 5000, true, true)
+	if !need || !opts.DiscardAudio || opts.TrimStart != 0 || opts.TrimEnd != 0 {
+		t.Fatalf("mute options = %+v need=%v", opts, need)
+	}
+	if _, need := nativeVideoRemuxOptions(0, 5000, 5000, true, false); need {
+		t.Fatal("mute on a silent video must not need remux")
 	}
 }

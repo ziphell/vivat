@@ -101,9 +101,9 @@ func builtinCatalog() []Tool {
 			Pack:  "understand",
 			Title: "Understand media (high-level workflow)",
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
-				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
-				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Routes (least lossy first for auto): video > frames-audio > audio > transcript-frames > frames > transcript (video sends the whole video file without local frame sampling when the model declares video input, the video is not windowed, audio is not ignored and no sampling/fps/frames option is given; explicit mode=video rejects those sampling options); an explicit mode " +
+				"vivat probes the media locally, picks a route from facts + configured model capabilities, measures picture change locally first (cuts vs fast camera moves; the measured facts go into the prompt and footer), prepares the evidence locally " +
+				"(frames chosen evidence-first around measured cuts/motion peaks, then timeline/changes fillers, windowed audio, optional ASR transcript), then asks the configured vision/text " +
+				"model. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=video sends the video file when the model declares video input, supports from/to via lossless trim and audio=false via lossless mute, and rejects sampling/fps/frames options; an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
@@ -156,17 +156,18 @@ func builtinCatalog() []Tool {
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) plus the understand route menu (which routes fit the current configuration and what is missing); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/sheet/beats need the system Chromium render host (except image inputs/probe). " +
+				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence and windows; options fps (0.1-10, default 6), from/to window, max_edge (default 256), threshold (default 0.3); " +
+				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{
-				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "sheet", "beats", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "analyze", "sheet", "beats", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
 				"media":           str("media reference: asset:<id>, bare asset id, or local path"),
 				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
 				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
 				"every":           map[string]any{"type": "number", "description": "for frames/sheet: seconds between frames"},
-				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count"},
+				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count; for analyze: samples per second (0.1-10, default 6)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "for frames: sampling strategy (default timeline)"},
-				"threshold":       map[string]any{"type": "number", "description": "for frames with sampling=changes: pixel change ratio (0,1] (default 0.01; smaller keeps more)"},
+				"threshold":       map[string]any{"type": "number", "description": "for frames with sampling=changes: pixel change ratio (0,1] (default 0.01; smaller keeps more); for analyze: minimum event score (default 0.3; smaller reports more)"},
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
 				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
 				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
@@ -185,7 +186,7 @@ func builtinCatalog() []Tool {
 			Name:  "vivat_video",
 			Pack:  "video",
 			Title: "Transform a single video",
-			Description: "Deterministic single-file media transforms (no timeline needed), stored as assets (no bytes returned): video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/sheet/beats). " +
+			Description: "Deterministic single-file media transforms (no timeline needed), stored as assets (no bytes returned): video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/analyze/sheet/beats). " +
 				"action=probe is a convenience alias of vivat_recording probe (reads container metadata); " +
 				"action=trim cuts [from, to] seconds: lossless packet-copy remux by default (fast, no quality loss; cuts snap to packet boundaries), or re-encoded via WebCodecs when render options are given or reencode=true; " +
 				"action=split cuts at ascending `at` times (seconds) into consecutive video assets (lossless remux by default, same reencode rule); " +

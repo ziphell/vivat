@@ -179,6 +179,9 @@ func cmdUnderstand(e *env, args []string) int {
 		if res.ExtractedAudio != nil {
 			payload["extractedAudio"] = res.ExtractedAudio
 		}
+		if res.Motion != nil {
+			payload["motion"] = res.Motion
+		}
 		if res.TranscriptJob != nil {
 			payload["transcriptJob"] = res.TranscriptJob
 		}

@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/llmthread"
+	"github.com/vivat-ai/vivat/internal/recording"
 )
 
 func preparedDir() string { return llmthread.PreparedDir() }
@@ -25,30 +26,32 @@ type preparedFrame struct {
 // decision: frame asset ids, optional transcript, optional audio asset id.
 // Only references are stored, never media bytes.
 type prepared struct {
-	Version         int             `json:"version"`
-	Key             string          `json:"key"`
-	Ref             string          `json:"ref"`
-	Refs            []string        `json:"refs,omitempty"`
-	AssetID         string          `json:"assetId,omitempty"`
-	MediaType       string          `json:"mediaType"`
-	HasPicture      bool            `json:"hasPicture"`
-	HasAudio        bool            `json:"hasAudio"`
-	DurationMs      int64           `json:"durationMs"`
-	WindowFromMs    int64           `json:"windowFromMs"`
-	WindowToMs      int64           `json:"windowToMs"`
-	Route           string          `json:"route"`
-	Frames          []preparedFrame `json:"frames,omitempty"`
-	FramesDropped   int             `json:"framesDropped,omitempty"`
-	Transcript      string          `json:"transcript,omitempty"`
-	TranscriptAsset []string        `json:"transcriptAssets,omitempty"`
-	TranscriptJobID string          `json:"transcriptJobId,omitempty"`
-	AudioAssetID    string          `json:"audioAssetId,omitempty"`
-	AudioFromMs     int64           `json:"audioFromMs,omitempty"`
-	AudioToMs       int64           `json:"audioToMs,omitempty"`
-	AudioDurationMs int64           `json:"audioDurationMs,omitempty"`
-	VideoRef        string          `json:"videoRef,omitempty"`
-	Instruction     string          `json:"instruction"`
-	CreatedAt       int64           `json:"createdAt"`
+	Version         int                       `json:"version"`
+	Key             string                    `json:"key"`
+	Ref             string                    `json:"ref"`
+	Refs            []string                  `json:"refs,omitempty"`
+	AssetID         string                    `json:"assetId,omitempty"`
+	MediaType       string                    `json:"mediaType"`
+	HasPicture      bool                      `json:"hasPicture"`
+	HasAudio        bool                      `json:"hasAudio"`
+	DurationMs      int64                     `json:"durationMs"`
+	WindowFromMs    int64                     `json:"windowFromMs"`
+	WindowToMs      int64                     `json:"windowToMs"`
+	Route           string                    `json:"route"`
+	Frames          []preparedFrame           `json:"frames,omitempty"`
+	FramesDropped   int                       `json:"framesDropped,omitempty"`
+	Transcript      string                    `json:"transcript,omitempty"`
+	TranscriptAsset []string                  `json:"transcriptAssets,omitempty"`
+	TranscriptJobID string                    `json:"transcriptJobId,omitempty"`
+	AudioAssetID    string                    `json:"audioAssetId,omitempty"`
+	AudioFromMs     int64                     `json:"audioFromMs,omitempty"`
+	AudioToMs       int64                     `json:"audioToMs,omitempty"`
+	AudioDurationMs int64                     `json:"audioDurationMs,omitempty"`
+	VideoRef        string                    `json:"videoRef,omitempty"`
+	VideoMuted      bool                      `json:"videoMuted,omitempty"`
+	Motion          *recording.MotionAnalysis `json:"motion,omitempty"`
+	Instruction     string                    `json:"instruction"`
+	CreatedAt       int64                     `json:"createdAt"`
 }
 
 func preparedKey(signature any) string {
@@ -63,7 +66,7 @@ func loadPrepared(key string) *prepared {
 		return nil
 	}
 	var p prepared
-	if json.Unmarshal(data, &p) != nil || p.Version != 1 || p.Key != key {
+	if json.Unmarshal(data, &p) != nil || p.Version != 2 || p.Key != key {
 		return nil
 	}
 	store := assets.NewStore(config.Home())
@@ -90,7 +93,7 @@ func loadPrepared(key string) *prepared {
 }
 
 func savePrepared(p *prepared) error {
-	p.Version = 1
+	p.Version = 2
 	if p.CreatedAt == 0 {
 		p.CreatedAt = time.Now().Unix()
 	}

@@ -35880,7 +35880,7 @@ self.onmessage = async function (event) {
         params: resolveMotionParams(source.manifest, overlay.params),
         seed: overlay.seed ?? 0,
         assetBase: source.assetBase ?? null,
-        fontFamily: source.manifest.fontFamily || null,
+        fontFamily: (resolveMotionParams(source.manifest, overlay.params).fontFamily || source.manifest.fontFamily) || null,
         fontFamilyStack: source.manifest.fontFamilyStack || null
       });
       return entry;

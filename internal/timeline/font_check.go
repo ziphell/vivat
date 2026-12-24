@@ -75,6 +75,11 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 			ov := &track.Overlays[oi]
 			ovWhere := fmt.Sprintf("overlay %s", ov.ID)
 			checkFamily(ovWhere, ov.Style)
+			if ov.Kind == "motion" {
+				if raw, ok := ov.Params["fontFamily"].(string); ok && strings.TrimSpace(raw) != "" {
+					checkFamily(ovWhere+".params", map[string]any{"fontFamily": raw})
+				}
+			}
 			if !enabled {
 				continue
 			}
@@ -101,7 +106,12 @@ func ProjectFontIssues(doc *Document, baseDir string) []CheckIssue {
 			if ov.Kind == "motion" && strings.TrimSpace(ov.ComponentID) != "" {
 				if manifest, ok := MotionManifestFor(baseDir, ov.ComponentID); ok {
 					fontID := DefaultFontID()
-					if raw, _ := manifest["fontFamily"].(string); strings.TrimSpace(raw) != "" {
+					raw, _ := manifest["fontFamily"].(string)
+					// A component may expose a project-font parameter (e.g. particle-text's fontFamily).
+					if paramFamily, ok := ov.Params["fontFamily"].(string); ok && strings.TrimSpace(paramFamily) != "" {
+						raw = paramFamily
+					}
+					if strings.TrimSpace(raw) != "" {
 						if IsRestrictedFontFamily(raw) {
 							add("error", "restricted-font", fmt.Sprintf("%s: motion component %q: %s", ovWhere, ov.ComponentID, RestrictedFontError(raw)))
 							continue
@@ -270,7 +280,7 @@ func motionCoverageTexts(manifest map[string]any, params map[string]any) []strin
 		}
 	}
 	for key, value := range params {
-		if !declared[key] {
+		if !declared[key] && key != "fontFamily" {
 			appendValue(value)
 		}
 	}

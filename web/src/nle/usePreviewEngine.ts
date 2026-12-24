@@ -275,7 +275,14 @@ export function usePreviewEngine(
       const builtin = builtinMotionSource(id);
       if (builtin) {
         const threeCode = builtin.manifest.three ? await fetchThreeCode() : undefined;
-        motionComponentsRef.current[id] = { ...builtin, ...(threeCode ? { threeCode } : {}) };
+        // Built-ins have no templates/<id>/ folder: their relative asset params name
+        // files in the timeline bundle itself (e.g. assets/photo.jpg).
+        const assetBase = resources?.bundleBase || undefined;
+        motionComponentsRef.current[id] = {
+          ...builtin,
+          ...(assetBase ? { assetBase } : {}),
+          ...(threeCode ? { threeCode } : {}),
+        };
         motionVersionRef.current += 1;
         return;
       }
@@ -297,6 +304,7 @@ export function usePreviewEngine(
           assetBase: base,
           ...(threeCode ? { threeCode } : {}),
         };
+        // Project components keep resolving assets beside templates/<id>/.
         motionVersionRef.current += 1;
       } catch {
         /* missing/invalid custom component: overlay renders empty until fixed */

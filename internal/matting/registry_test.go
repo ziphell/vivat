@@ -100,6 +100,70 @@ func TestDefaultModelIsMixOnly(t *testing.T) {
 	}
 }
 
+func TestCandidateURLsHuggingFaceMirrors(t *testing.T) {
+	t.Setenv("HF_ENDPOINT", "")
+	raw := "https://huggingface.co/ziphell/birefnet-lite-512-mix/resolve/main/onnx/model_mix_matmul4_convint8.onnx"
+	got := candidateURLs(raw)
+	if len(got) != 3 {
+		t.Fatalf("candidateURLs = %v, want 3", got)
+	}
+	wantHosts := []string{"huggingface.co", "hf-mirror.com", "aifasthub.com"}
+	for i, w := range wantHosts {
+		if !strings.Contains(got[i], "https://"+w+"/ziphell/birefnet-lite-512-mix/resolve/main/onnx/model_mix_matmul4_convint8.onnx") {
+			t.Fatalf("candidate[%d] = %q, want host %s", i, got[i], w)
+		}
+	}
+	// HF_ENDPOINT (with or without scheme) is tried first and de-duplicated.
+	t.Setenv("HF_ENDPOINT", "hf-mirror.com")
+	got = candidateURLs(raw)
+	if len(got) != 3 || !strings.HasPrefix(got[0], "https://hf-mirror.com/") {
+		t.Fatalf("HF_ENDPOINT candidates = %v", got)
+	}
+	if strings.Contains(strings.Join(got[1:], " "), "hf-mirror.com") {
+		t.Fatalf("HF_ENDPOINT duplicated in fallbacks: %v", got)
+	}
+	// Non-HuggingFace URLs are unchanged.
+	plain := "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"
+	if got := candidateURLs(plain); len(got) != 1 || got[0] != plain {
+		t.Fatalf("plain candidateURLs = %v", got)
+	}
+}
+
+func TestDownloadFileURLsFallsBackToNextMirror(t *testing.T) {
+	payload := []byte("model-bytes-0123456789")
+	sum := sha256.Sum256(payload)
+	goodSHA := hex.EncodeToString(sum[:])
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "blocked", http.StatusBadGateway)
+	}))
+	defer bad.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write(payload)
+	}))
+	defer good.Close()
+	dest := filepath.Join(t.TempDir(), "model.onnx")
+	if err := downloadFileURLs(context.Background(), []string{bad.URL + "/model", good.URL + "/model"}, dest, goodSHA, int64(len(payload)), nil); err != nil {
+		t.Fatalf("mirror fallback: %v", err)
+	}
+	data, err := os.ReadFile(dest)
+	if err != nil || string(data) != string(payload) {
+		t.Fatalf("downloaded bytes mismatch: %v", err)
+	}
+	if _, err := os.Stat(dest + ".part"); !os.IsNotExist(err) {
+		t.Fatal(".part left after mirror fallback")
+	}
+
+	// Every mirror failing reports each host and leaves no destination file.
+	badDest := filepath.Join(t.TempDir(), "none.onnx")
+	err = downloadFileURLs(context.Background(), []string{bad.URL + "/model", bad.URL + "/other"}, badDest, goodSHA, int64(len(payload)), nil)
+	if err == nil || !strings.Contains(err.Error(), "all mirrors failed") {
+		t.Fatalf("all mirrors error = %v", err)
+	}
+	if _, serr := os.Stat(badDest); !os.IsNotExist(serr) {
+		t.Fatal("destination written when all mirrors failed")
+	}
+}
+
 func TestDownloadFileVerifiesSizeAndSHA(t *testing.T) {
 	payload := []byte("model-bytes-0123456789")
 	sum := sha256.Sum256(payload)

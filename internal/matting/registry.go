@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -167,7 +169,7 @@ func InstallRuntime(ctx context.Context, home string, progress ProgressFunc) err
 		if st, err := os.Stat(dest); err == nil && !st.IsDir() && st.Size() == rf.Bytes {
 			continue
 		}
-		if err := downloadFile(ctx, rf.URL, dest, rf.SHA256, rf.Bytes, func(done, total int64) {
+		if err := downloadFileURLs(ctx, candidateURLs(rf.URL), dest, rf.SHA256, rf.Bytes, func(done, total int64) {
 			if progress != nil {
 				progress("runtime/"+rf.Name, done, total)
 			}
@@ -195,7 +197,7 @@ func InstallModel(ctx context.Context, home, id string, progress ProgressFunc) (
 	if st, err := os.Stat(dest); err == nil && !st.IsDir() && st.Size() == spec.Bytes {
 		return spec, nil
 	}
-	if err := downloadFile(ctx, spec.URL, dest, spec.SHA256, spec.Bytes, func(done, total int64) {
+	if err := downloadFileURLs(ctx, candidateURLs(spec.URL), dest, spec.SHA256, spec.Bytes, func(done, total int64) {
 		if progress != nil {
 			progress(spec.ID, done, total)
 		}
@@ -217,42 +219,170 @@ func RemoveModel(home, id string) error {
 	return os.Remove(path)
 }
 
+// HF mirror bases tried when a model URL points at huggingface.co. HF_ENDPOINT
+// (the standard Hugging Face environment variable, e.g. https://hf-mirror.com)
+// is inserted first when set.
+var defaultHFMirrors = []string{"https://huggingface.co", "https://hf-mirror.com", "https://aifasthub.com"}
+
+// candidateURLs expands a Hugging Face download URL into the direct host plus
+// built-in mirrors. Non-Hugging-Face URLs are returned unchanged.
+func candidateURLs(raw string) []string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || !strings.EqualFold(u.Host, "huggingface.co") {
+		return []string{raw}
+	}
+	bases := make([]string, 0, len(defaultHFMirrors)+1)
+	if ep := strings.TrimSpace(os.Getenv("HF_ENDPOINT")); ep != "" {
+		bases = append(bases, ep)
+	}
+	bases = append(bases, defaultHFMirrors...)
+	seen := map[string]bool{}
+	out := make([]string, 0, len(bases))
+	for _, base := range bases {
+		base = strings.TrimSpace(base)
+		if base == "" {
+			continue
+		}
+		if !strings.Contains(base, "://") {
+			base = "https://" + base
+		}
+		bu, berr := url.Parse(strings.TrimRight(base, "/"))
+		if berr != nil || bu.Host == "" {
+			continue
+		}
+		key := strings.ToLower(bu.Host + strings.TrimRight(bu.Path, "/"))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		cp := *u
+		if bu.Scheme != "" {
+			cp.Scheme = bu.Scheme
+		}
+		cp.Host = bu.Host
+		if bu.Path != "" && bu.Path != "/" {
+			cp.Path = strings.TrimRight(bu.Path, "/") + u.Path
+		}
+		out = append(out, cp.String())
+	}
+	if len(out) == 0 {
+		return []string{raw}
+	}
+	return out
+}
+
+var downloadHTTPClient = &http.Client{
+	Transport: &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+	},
+}
+
+type httpStatusError struct {
+	code int
+	url  string
+}
+
+func (e *httpStatusError) Error() string { return fmt.Sprintf("HTTP %d from %s", e.code, e.url) }
+
 // downloadFile streams url into dest, verifying size and sha256, writing via a
 // temp file so a failed/interrupted download never leaves a usable partial.
 func downloadFile(ctx context.Context, url, dest, wantSHA string, wantSize int64, progress func(done, total int64)) error {
-	client := &http.Client{Timeout: 0}
-	var resp *http.Response
-	var err error
+	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		req, rerr := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		if rerr != nil {
-			return rerr
+		err := downloadOne(ctx, url, dest, wantSHA, wantSize, progress)
+		if err == nil {
+			return nil
 		}
-		req.Header.Set("User-Agent", "vivat/matting")
-		resp, err = client.Do(req)
-		if err == nil && resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
-			break
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
-		if resp != nil {
-			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-			_ = resp.Body.Close()
-			resp = nil
+		lastErr = err
+		retryable := true
+		if se, ok := err.(*httpStatusError); ok && se.code != http.StatusTooManyRequests && se.code < 500 {
+			retryable = false
 		}
-		if attempt == 3 {
+		if !retryable || strings.Contains(err.Error(), "mismatch") {
 			return err
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Duration(attempt) * time.Second):
+		if attempt < 3 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(time.Duration(attempt) * time.Second):
+			}
 		}
 	}
-	if resp == nil {
-		return fmt.Errorf("download %s failed", url)
+	return lastErr
+}
+
+// downloadFileURLs tries each candidate URL (e.g. Hugging Face and its
+// mirrors) until one downloads and verifies, retrying the list once.
+func downloadFileURLs(ctx context.Context, urls []string, dest, wantSHA string, wantSize int64, progress func(done, total int64)) error {
+	if len(urls) == 1 {
+		return downloadFile(ctx, urls[0], dest, wantSHA, wantSize, progress)
+	}
+	type failure struct{ host, msg string }
+	var failures []failure
+	record := func(u string, err error) {
+		host := u
+		if pu, perr := url.Parse(u); perr == nil && pu.Host != "" {
+			host = pu.Host
+		}
+		for i := range failures {
+			if failures[i].host == host {
+				failures[i].msg = err.Error()
+				return
+			}
+		}
+		failures = append(failures, failure{host: host, msg: err.Error()})
+	}
+	for round := 1; round <= 2; round++ {
+		for _, u := range urls {
+			err := downloadOne(ctx, u, dest, wantSHA, wantSize, progress)
+			if err == nil {
+				return nil
+			}
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			record(u, err)
+		}
+		if round == 1 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+	}
+	parts := make([]string, 0, len(failures))
+	for _, f := range failures {
+		parts = append(parts, fmt.Sprintf("%s: %s", f.host, f.msg))
+	}
+	return fmt.Errorf("all mirrors failed: %s", strings.Join(parts, "; "))
+}
+
+// downloadOne performs one GET and verified write to dest.
+func downloadOne(ctx context.Context, rawURL, dest, wantSHA string, wantSize int64, progress func(done, total int64)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "vivat/matting")
+	resp, err := downloadHTTPClient.Do(req)
+	if err != nil {
+		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("HTTP %d from %s", resp.StatusCode, url)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		return &httpStatusError{code: resp.StatusCode, url: rawURL}
 	}
 	total := resp.ContentLength
 	if total <= 0 {

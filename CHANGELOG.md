@@ -2,13 +2,15 @@
 
 - **timeline 使用体验修复（0.1.9 反馈）**：
   - **子命令帮助可用**：所有带 flag 的子命令（timeline snapshot/export/create/storyboard/check、motion list 等）支持 `-h/--help`，打印完整 flag 列表并以 0 退出（不再只输出 `flag: help requested`）；新增 `vivat timeline help [command]` 与 `<command> help`，简单命令也有 usage 说明。
-  - **`check --render` 全片采样**：默认按片长均匀抽 6 帧（切片中心）并叠加前两个 motion overlay 的代表时间点，不再只覆盖开头几秒；新增 `--from/--to/--every/--at t1,t2,.../--samples N`（最多 48 帧），MCP `vivat_timeline action=check render=true` 支持 from/to/every/samples 与 at；首次冷启动 DevTools 端点超时自动重试一次。
+  - **`check --render` 全片采样**：默认按片长均匀抽 6 帧（切片中心）并为每个 motion overlay 的窗口补一个中点探针，不再只覆盖开头几秒；新增 `--from/--to/--every/--at t1,t2,.../--samples N`（最多 64 帧），MCP `vivat_timeline action=check render=true` 支持 from/to/every/samples 与 at；首次冷启动 DevTools 端点超时自动重试一次。
   - **`storyboard` 采样与输出**：上限 36→100 帧；新增 `--at t1,t2,...`、`--offset`、`--from/--to` 别名（保留 `--start/--end`）；`--out` 为 `.jpg/.jpeg` 时编码真正的 JPEG（`--format png|jpeg` 可覆盖），JSON `mime` 与文件一致；`motion test` 同样按扩展名输出。
   - **`--no-save`**：`timeline snapshot` / `storyboard` / `export` 与 `motion test` 可跳过资产库入库（export 需要 `--out`，仍通过 `.part` + rename 原子交付）；JSON 返回 `saved:false`、`asset:null`。
   - **`timeline create` 自带运行时**：生成 `index.tlml.html` 时同时写入 `timeline-runtime.js`，目录可直接从磁盘打开预览；预览服务仍不向目录写文件。
   - **TLML 多行属性无损**：属性值中的换行写为 `&#10;`/`&#13;`，避免序列化缩进被插入多行参数内容；解析后与原值逐字节一致。
   - **npm 升级占用**：主包与平台包新增 `preinstall/postinstall` 脚本，安装时通过 `$VIVAT_HOME/render-host.json` 请求旧 render daemon 优雅退出，释放 Windows 上被占用的 `vivat.exe`。
   - **`vivat skill print` timeline 段落拆分**为多个小节，并补充 storyboard 上限/采样、check --render 采样与 --no-save 等说明。
+
+- **抠图模型 / WASM 运行库下载支持镜像回退**：Hugging Face 链接自动展开直连 + `hf-mirror.com` + `aifasthub.com`（设置 `HF_ENDPOINT` 时优先尝试并能去重），按候选顺序在超时/HTTP 错误/校验失败时切换下一个；下载统一 `.part` 临时文件，全部失败时报 `all mirrors failed` 且不留下坏文件。
 
 ## 0.1.9 (2026-12-24)
 

@@ -318,7 +318,7 @@
     "fields": {
       "overlay": {
         "type": "object",
-        "description": "overlay fields: kind, text/src/component/shape, start, duration, box, style, trackId, preset, template"
+        "description": "overlay fields: kind, text/src/component(componentId)/shape, start/duration (or at/for), box, style, trackId, preset, template; motion: params, seed, version, animation, keyframes"
       }
     },
     "example": {

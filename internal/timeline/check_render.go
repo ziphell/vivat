@@ -18,7 +18,7 @@ const (
 	// draws when no explicit sampling flags are given.
 	DefaultRenderCheckSamples = 6
 	// MaxRenderCheckFrames bounds one check --render pass.
-	MaxRenderCheckFrames = 48
+	MaxRenderCheckFrames = 64
 )
 
 // CheckRenderFrame is one sampled frame's double-render result.

@@ -360,7 +360,15 @@ func opAddTrack(doc *Document, op Op, notes *[]string) error {
 		}
 	}
 	index := defaultTrackIndex(doc.Tracks, kind)
-	if at, ok := opInt(op, "at"); ok {
+	if at, ok := opInt(op, "index"); ok {
+		if at < 0 {
+			return fmt.Errorf("index %d must be >= 0", at)
+		}
+		if at > len(doc.Tracks) {
+			at = len(doc.Tracks)
+		}
+		index = at
+	} else if at, ok := opInt(op, "at"); ok {
 		if at < 0 || at > len(doc.Tracks) {
 			return fmt.Errorf("at %d is out of range (0..%d)", at, len(doc.Tracks))
 		}
@@ -386,8 +394,8 @@ func opRemoveTrack(doc *Document, op Op) error {
 					videos++
 				}
 			}
-			if videos == 1 {
-				return fmt.Errorf("track %s is this timeline's only video track — add another video track before removing it", trackID)
+			if videos == 1 && len(doc.Tracks[ti].Clips) > 0 {
+				return fmt.Errorf("track %s is this timeline's only video track and still holds clips — move or remove them first", trackID)
 			}
 		}
 		doc.Tracks = append(doc.Tracks[:ti], doc.Tracks[ti+1:]...)

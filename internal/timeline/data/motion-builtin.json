@@ -3254,6 +3254,544 @@
     }
   },
   {
+    "id": "builtin/particle-burst",
+    "manifest": {
+      "version": 1,
+      "three": true,
+      "defaultDuration": 2,
+      "defaultBox": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1
+      },
+      "contentParams": [
+        {
+          "key": "accent",
+          "label": "主色",
+          "type": "color",
+          "default": "#22d3ee"
+        },
+        {
+          "key": "accent2",
+          "label": "辅色",
+          "type": "color",
+          "default": "#a855f7"
+        }
+      ],
+      "params": [
+        {
+          "key": "count",
+          "label": "粒子数量",
+          "type": "number",
+          "min": 4000,
+          "max": 60000,
+          "step": 1000,
+          "default": 20000
+        },
+        {
+          "key": "rings",
+          "label": "扩散光环",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "flare",
+          "label": "中心闪光",
+          "type": "boolean",
+          "default": true
+        },
+        {
+          "key": "duration",
+          "label": "爆炸时长（秒）",
+          "type": "number",
+          "min": 0.5,
+          "max": 4,
+          "step": 0.1,
+          "default": 1.6
+        }
+      ]
+    },
+    "source": {
+      "manifest": {
+        "version": 1,
+        "three": true,
+        "defaultDuration": 2,
+        "defaultBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "contentParams": [
+          {
+            "key": "accent",
+            "label": "主色",
+            "type": "color",
+            "default": "#22d3ee"
+          },
+          {
+            "key": "accent2",
+            "label": "辅色",
+            "type": "color",
+            "default": "#a855f7"
+          }
+        ],
+        "params": [
+          {
+            "key": "count",
+            "label": "粒子数量",
+            "type": "number",
+            "min": 4000,
+            "max": 60000,
+            "step": 1000,
+            "default": 20000
+          },
+          {
+            "key": "rings",
+            "label": "扩散光环",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "flare",
+            "label": "中心闪光",
+            "type": "boolean",
+            "default": true
+          },
+          {
+            "key": "duration",
+            "label": "爆炸时长（秒）",
+            "type": "number",
+            "min": 0.5,
+            "max": 4,
+            "step": 0.1,
+            "default": 1.6
+          }
+        ]
+      },
+      "code": "\n(function () {\n  function rngOf(seed) {\n    var s = (seed >>> 0) || 0x9e3779b9\n    return function () {\n      s = (s + 0x6d2b79f5) >>> 0\n      var t = s\n      t = Math.imul(t ^ (t >>> 15), t | 1)\n      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)\n      return ((t ^ (t >>> 14)) >>> 0) / 4294967296\n    }\n  }\n  function clampNum(v, lo, hi, fallback) {\n    var n = Number(v)\n    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback\n  }\n  function hexRgb(hex) {\n    var s = String(hex || '#22d3ee').replace('#', '')\n    var full = s.length === 3 ? s[0] + s[0] + s[1] + s[1] + s[2] + s[2] : s\n    var n = parseInt(full, 16)\n    if (!isFinite(n) || full.length !== 6) return [0.13, 0.83, 0.93]\n    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]\n  }\n  function mixRgb(a, b, t) {\n    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]\n  }\n  var P_VERT = 'attribute vec3 aColor; attribute float aSize; varying vec3 vColor; uniform float uScale; void main(){ vColor = aColor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.0, aSize * uScale / max(0.8, -mv.z)); gl_Position = projectionMatrix * mv; }'\n  var P_FRAG = 'varying vec3 vColor; uniform float uAlpha; void main(){ vec2 d = gl_PointCoord - vec2(0.5); float r = length(d); if (r > 0.5) discard; float a = smoothstep(0.5, 0.0, r) * uAlpha; gl_FragColor = vec4(vColor, a); }'\n  function makeKit(T, host, count) {\n    var geo = new T.BufferGeometry()\n    var pos = new Float32Array(count * 3)\n    var col = new Float32Array(count * 3)\n    var siz = new Float32Array(count)\n    geo.setAttribute('position', new T.BufferAttribute(pos, 3))\n    geo.setAttribute('aColor', new T.BufferAttribute(col, 3))\n    geo.setAttribute('aSize', new T.BufferAttribute(siz, 1))\n    var mat = new T.ShaderMaterial({\n      uniforms: { uScale: { value: Math.max(8, host.height * 0.012) }, uAlpha: { value: 1 } },\n      vertexShader: P_VERT,\n      fragmentShader: P_FRAG,\n      transparent: true,\n      depthWrite: false,\n      depthTest: false,\n      blending: T.AdditiveBlending,\n    })\n    var points = new T.Points(geo, mat)\n    points.frustumCulled = false\n    return { geo: geo, mat: mat, points: points, pos: pos, col: col, siz: siz }\n  }\n  function makeStage(T, host) {\n    var renderer = new T.WebGLRenderer({ canvas: host.canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\n    renderer.setPixelRatio(1)\n    renderer.setSize(host.width, host.height, false)\n    renderer.setClearColor(0x000000, 0)\n    var scene = new T.Scene()\n    var aspect = host.width / Math.max(1, host.height)\n    var camera = new T.PerspectiveCamera(40, aspect, 0.1, 120)\n    scene.add(camera)\n    return { renderer: renderer, scene: scene, camera: camera, aspect: aspect }\n  }\n  function labelPlane(T, text, family, color, widthWorld, heightWorld) {\n    var cw = 1024, ch = 256\n    var cv = new OffscreenCanvas(cw, ch)\n    var ctx = cv.getContext('2d')\n    ctx.clearRect(0, 0, cw, ch)\n    ctx.textAlign = 'center'\n    ctx.textBaseline = 'middle'\n    ctx.fillStyle = color\n    ctx.font = '800 150px ' + family\n    ctx.fillText(String(text || ''), cw / 2, ch / 2, cw * 0.9)\n    var tex = new T.CanvasTexture(cv)\n    tex.minFilter = T.LinearFilter\n    tex.magFilter = T.LinearFilter\n    if ('SRGBColorSpace' in T) tex.colorSpace = T.SRGBColorSpace\n    tex.needsUpdate = true\n    var geo = new T.PlaneGeometry(widthWorld, heightWorld)\n    var mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })\n    var mesh = new T.Mesh(geo, mat)\n    mesh.frustumCulled = false\n    return { mesh: mesh, geo: geo, mat: mat, tex: tex }\n  }\n\n  window.CraftMotion.define({\n    async mount(host, params) {\n      const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)\n      if (!T) throw new Error('timeline-three.js is missing')\n      this.params = params\n      this.count = Math.round(clampNum(params.count, 4000, 60000, 20000))\n      this.dur = clampNum(params.duration, 0.5, 4, 1.6)\n      const rng = rngOf((Number(host.seed) || 0) * 3266489917 + 0x7f4a)\n      const ca = hexRgb(params.accent), cb = hexRgb(params.accent2)\n      const stage = makeStage(T, host)\n      const kit = makeKit(T, host, this.count)\n      const seeds = []\n      for (let i = 0; i < this.count; i++) {\n        const u = rng() * 2 - 1, th = rng() * Math.PI * 2\n        const rad = Math.sqrt(Math.max(0, 1 - u * u))\n        const dx = Math.cos(th) * rad, dy = u, dz = Math.sin(th) * rad\n        const dist = 0.55 + Math.pow(rng(), 0.7) * 1.85\n        const phase = rng() * Math.PI * 2\n        const tw = rng()\n        const c = mixRgb(ca, cb, clampNum(rng() * 0.7 + 0.15, 0, 1, 0.4))\n        kit.col[i * 3] = c[0]; kit.col[i * 3 + 1] = c[1]; kit.col[i * 3 + 2] = c[2]\n        kit.siz[i] = 0.7 + tw * 1.35\n        seeds.push({ dx: dx, dy: dy, dz: dz, dist: dist, phase: phase })\n      }\n      kit.geo.attributes.aColor.needsUpdate = true\n      kit.geo.attributes.aSize.needsUpdate = true\n      stage.scene.add(kit.points)\n      this.kit = kit; this.stage = stage; this.seeds = seeds\n      this.rings = []\n      if (params.rings !== false) {\n        for (let j = 0; j < 2; j++) {\n          const geo = new T.RingGeometry(0.93, 1.0, 96)\n          const mat = new T.MeshBasicMaterial({\n            color: new T.Color(j === 0 ? String(params.accent || '#22d3ee') : String(params.accent2 || '#a855f7')),\n            transparent: true, opacity: 0, side: T.DoubleSide, depthWrite: false, depthTest: false,\n            blending: T.AdditiveBlending, toneMapped: false,\n          })\n          const mesh = new T.Mesh(geo, mat)\n          mesh.frustumCulled = false\n          stage.scene.add(mesh)\n          this.rings.push({ mesh: mesh, geo: geo, mat: mat, delay: j * 0.14 })\n        }\n      }\n      if (params.flare !== false) {\n        const cv = new OffscreenCanvas(256, 256)\n        const ctx = cv.getContext('2d')\n        const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128)\n        const c0 = hexRgb(params.accent), c1 = hexRgb(params.accent2)\n        const rgba = function (c, a) { return 'rgba(' + Math.round(c[0] * 255) + ',' + Math.round(c[1] * 255) + ',' + Math.round(c[2] * 255) + ',' + a + ')' }\n        grad.addColorStop(0, rgba([1, 1, 1], 1))\n        grad.addColorStop(0.22, rgba(c0, 0.85))\n        grad.addColorStop(0.55, rgba(c1, 0.25))\n        grad.addColorStop(1, rgba(c1, 0))\n        ctx.fillStyle = grad\n        ctx.fillRect(0, 0, 256, 256)\n        const tex = new T.CanvasTexture(cv)\n        if ('SRGBColorSpace' in T) tex.colorSpace = T.SRGBColorSpace\n        tex.needsUpdate = true\n        const geo = new T.PlaneGeometry(2.4, 2.4)\n        const mat = new T.MeshBasicMaterial({\n          map: tex, transparent: true, opacity: 0, depthWrite: false, depthTest: false,\n          blending: T.AdditiveBlending, toneMapped: false,\n        })\n        const mesh = new T.Mesh(geo, mat)\n        mesh.frustumCulled = false\n        stage.scene.add(mesh)\n        this.flare = { mesh: mesh, geo: geo, mat: mat, tex: tex }\n      }\n    },\n    renderFrame(time) {\n      const t = Math.max(0, time)\n      const p = this.kit.pos, seeds = this.seeds\n      const prog = clampNum(t / this.dur, 0, 1, 0)\n      const growth = 1 - Math.exp(-4.6 * prog)\n      for (let i = 0; i < seeds.length; i++) {\n        const s = seeds[i]\n        const r = growth * s.dist * 2.25\n        const spark = 1 + Math.sin(t * 8 + s.phase) * 0.03\n        p[i * 3] = s.dx * r * spark\n        p[i * 3 + 1] = s.dy * r * spark\n        p[i * 3 + 2] = s.dz * r * spark\n      }\n      this.kit.geo.attributes.position.needsUpdate = true\n      this.kit.mat.uniforms.uAlpha.value = clampNum(1 - Math.max(0, prog - 0.72) / 0.28, 0, 1, 1)\n      for (let j = 0; j < this.rings.length; j++) {\n        const ring = this.rings[j]\n        const rp = clampNum((t - ring.delay) / (this.dur * 0.85), 0, 1, 0)\n        const ease = 1 - Math.pow(1 - rp, 2.4)\n        ring.mesh.scale.setScalar(0.18 + 3.5 * ease)\n        ring.mesh.rotation.z = j * 0.65 + t * 0.18\n        ring.mat.opacity = (1 - rp) * (1 - rp) * 0.85\n      }\n      if (this.flare) {\n        const flash = Math.exp(-t * 5.2 / Math.max(0.4, this.dur * 0.45))\n        this.flare.mesh.scale.setScalar(0.75 + (1 - flash) * 0.95)\n        this.flare.mat.opacity = flash * 0.95\n      }\n      const fit = Math.max(0.45, Math.min(1, this.stage.aspect / 1.1))\n      this.stage.camera.position.set(0, 0, 5.8 * (1 + 0.08 * growth) / fit)\n      this.stage.camera.lookAt(0, 0, 0)\n      this.stage.renderer.render(this.stage.scene, this.stage.camera)\n    },\n    dispose() {\n      if (this.kit) { this.kit.geo.dispose(); this.kit.mat.dispose() }\n      for (const ring of this.rings ?? []) { ring.geo.dispose(); ring.mat.dispose() }\n      if (this.flare) { this.flare.geo.dispose(); this.flare.mat.dispose(); this.flare.tex.dispose() }\n      this.stage?.renderer?.dispose?.()\n      this.kit = null; this.stage = null; this.rings = []; this.flare = null\n    },\n  })\n})()\n"
+    }
+  },
+  {
+    "id": "builtin/particle-galaxy",
+    "manifest": {
+      "version": 1,
+      "three": true,
+      "fontFamily": "noto-sans-sc",
+      "defaultDuration": 6,
+      "defaultBox": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1
+      },
+      "contentParams": [
+        {
+          "key": "title",
+          "label": "标题",
+          "type": "string",
+          "default": "GALAXY"
+        },
+        {
+          "key": "accent",
+          "label": "主色",
+          "type": "color",
+          "default": "#22d3ee"
+        },
+        {
+          "key": "accent2",
+          "label": "辅色",
+          "type": "color",
+          "default": "#a855f7"
+        }
+      ],
+      "params": [
+        {
+          "key": "count",
+          "label": "粒子数量",
+          "type": "number",
+          "min": 4000,
+          "max": 60000,
+          "step": 1000,
+          "default": 24000
+        },
+        {
+          "key": "arms",
+          "label": "旋臂数量",
+          "type": "number",
+          "min": 2,
+          "max": 8,
+          "step": 1,
+          "default": 4
+        },
+        {
+          "key": "tilt",
+          "label": "倾角（度）",
+          "type": "number",
+          "min": 0,
+          "max": 90,
+          "step": 1,
+          "default": 58
+        },
+        {
+          "key": "duration",
+          "label": "自转时长（秒）",
+          "type": "number",
+          "min": 0.3,
+          "max": 20,
+          "step": 0.1,
+          "default": 6
+        }
+      ]
+    },
+    "source": {
+      "manifest": {
+        "version": 1,
+        "three": true,
+        "fontFamily": "noto-sans-sc",
+        "defaultDuration": 6,
+        "defaultBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "contentParams": [
+          {
+            "key": "title",
+            "label": "标题",
+            "type": "string",
+            "default": "GALAXY"
+          },
+          {
+            "key": "accent",
+            "label": "主色",
+            "type": "color",
+            "default": "#22d3ee"
+          },
+          {
+            "key": "accent2",
+            "label": "辅色",
+            "type": "color",
+            "default": "#a855f7"
+          }
+        ],
+        "params": [
+          {
+            "key": "count",
+            "label": "粒子数量",
+            "type": "number",
+            "min": 4000,
+            "max": 60000,
+            "step": 1000,
+            "default": 24000
+          },
+          {
+            "key": "arms",
+            "label": "旋臂数量",
+            "type": "number",
+            "min": 2,
+            "max": 8,
+            "step": 1,
+            "default": 4
+          },
+          {
+            "key": "tilt",
+            "label": "倾角（度）",
+            "type": "number",
+            "min": 0,
+            "max": 90,
+            "step": 1,
+            "default": 58
+          },
+          {
+            "key": "duration",
+            "label": "自转时长（秒）",
+            "type": "number",
+            "min": 0.3,
+            "max": 20,
+            "step": 0.1,
+            "default": 6
+          }
+        ]
+      },
+      "code": "\n(function () {\n  function rngOf(seed) {\n    var s = (seed >>> 0) || 0x9e3779b9\n    return function () {\n      s = (s + 0x6d2b79f5) >>> 0\n      var t = s\n      t = Math.imul(t ^ (t >>> 15), t | 1)\n      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)\n      return ((t ^ (t >>> 14)) >>> 0) / 4294967296\n    }\n  }\n  function clampNum(v, lo, hi, fallback) {\n    var n = Number(v)\n    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback\n  }\n  function hexRgb(hex) {\n    var s = String(hex || '#22d3ee').replace('#', '')\n    var full = s.length === 3 ? s[0] + s[0] + s[1] + s[1] + s[2] + s[2] : s\n    var n = parseInt(full, 16)\n    if (!isFinite(n) || full.length !== 6) return [0.13, 0.83, 0.93]\n    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]\n  }\n  function mixRgb(a, b, t) {\n    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]\n  }\n  var P_VERT = 'attribute vec3 aColor; attribute float aSize; varying vec3 vColor; uniform float uScale; void main(){ vColor = aColor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.0, aSize * uScale / max(0.8, -mv.z)); gl_Position = projectionMatrix * mv; }'\n  var P_FRAG = 'varying vec3 vColor; uniform float uAlpha; void main(){ vec2 d = gl_PointCoord - vec2(0.5); float r = length(d); if (r > 0.5) discard; float a = smoothstep(0.5, 0.0, r) * uAlpha; gl_FragColor = vec4(vColor, a); }'\n  function makeKit(T, host, count) {\n    var geo = new T.BufferGeometry()\n    var pos = new Float32Array(count * 3)\n    var col = new Float32Array(count * 3)\n    var siz = new Float32Array(count)\n    geo.setAttribute('position', new T.BufferAttribute(pos, 3))\n    geo.setAttribute('aColor', new T.BufferAttribute(col, 3))\n    geo.setAttribute('aSize', new T.BufferAttribute(siz, 1))\n    var mat = new T.ShaderMaterial({\n      uniforms: { uScale: { value: Math.max(8, host.height * 0.012) }, uAlpha: { value: 1 } },\n      vertexShader: P_VERT,\n      fragmentShader: P_FRAG,\n      transparent: true,\n      depthWrite: false,\n      depthTest: false,\n      blending: T.AdditiveBlending,\n    })\n    var points = new T.Points(geo, mat)\n    points.frustumCulled = false\n    return { geo: geo, mat: mat, points: points, pos: pos, col: col, siz: siz }\n  }\n  function makeStage(T, host) {\n    var renderer = new T.WebGLRenderer({ canvas: host.canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\n    renderer.setPixelRatio(1)\n    renderer.setSize(host.width, host.height, false)\n    renderer.setClearColor(0x000000, 0)\n    var scene = new T.Scene()\n    var aspect = host.width / Math.max(1, host.height)\n    var camera = new T.PerspectiveCamera(40, aspect, 0.1, 120)\n    scene.add(camera)\n    return { renderer: renderer, scene: scene, camera: camera, aspect: aspect }\n  }\n  function labelPlane(T, text, family, color, widthWorld, heightWorld) {\n    var cw = 1024, ch = 256\n    var cv = new OffscreenCanvas(cw, ch)\n    var ctx = cv.getContext('2d')\n    ctx.clearRect(0, 0, cw, ch)\n    ctx.textAlign = 'center'\n    ctx.textBaseline = 'middle'\n    ctx.fillStyle = color\n    ctx.font = '800 150px ' + family\n    ctx.fillText(String(text || ''), cw / 2, ch / 2, cw * 0.9)\n    var tex = new T.CanvasTexture(cv)\n    tex.minFilter = T.LinearFilter\n    tex.magFilter = T.LinearFilter\n    if ('SRGBColorSpace' in T) tex.colorSpace = T.SRGBColorSpace\n    tex.needsUpdate = true\n    var geo = new T.PlaneGeometry(widthWorld, heightWorld)\n    var mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })\n    var mesh = new T.Mesh(geo, mat)\n    mesh.frustumCulled = false\n    return { mesh: mesh, geo: geo, mat: mat, tex: tex }\n  }\n\n  window.CraftMotion.define({\n    async mount(host, params) {\n      const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)\n      if (!T) throw new Error('timeline-three.js is missing')\n      this.params = params\n      this.count = Math.round(clampNum(params.count, 4000, 60000, 24000))\n      this.arms = Math.round(clampNum(params.arms, 2, 8, 4))\n      this.tilt = clampNum(params.tilt, 0, 90, 58) * Math.PI / 180\n      this.dur = clampNum(params.duration, 0.3, 20, 6)\n      const rng = rngOf((Number(host.seed) || 0) * 2654435761 + 0x51ed)\n      const ca = hexRgb(params.accent), cb = hexRgb(params.accent2)\n      const stage = makeStage(T, host)\n      const kit = makeKit(T, host, this.count)\n      const seeds = []\n      for (let i = 0; i < this.count; i++) {\n        const core = rng() < 0.12\n        const r = core ? 0.03 + Math.pow(rng(), 1.6) * 0.22 : 0.18 + Math.pow(rng(), 0.62) * 0.82\n        const arm = Math.floor(rng() * this.arms)\n        const jitter = (rng() + rng() + rng() - 1.5) * (0.38 - 0.18 * r)\n        const ang0 = arm / this.arms * Math.PI * 2 + r * 2.9 + jitter\n        const y0 = (rng() + rng() + rng() - 1.5) * 0.16 * (1.1 - r) * (core ? 0.5 : 1)\n        const speed = (0.4 + 1.55 / (0.35 + r * 1.2)) * 2.2 / this.dur\n        const phase = rng() * Math.PI * 2\n        const tw = rng()\n        let c = mixRgb(ca, cb, clampNum(rng() * 0.6 + r * 0.4 + (core ? 0.15 : 0), 0, 1, 0.4))\n        if (core) c = mixRgb(c, [1, 1, 1], 0.35)\n        kit.col[i * 3] = c[0]; kit.col[i * 3 + 1] = c[1]; kit.col[i * 3 + 2] = c[2]\n        kit.siz[i] = core ? 1.1 + tw * 1.4 : 0.55 + tw * 1.0\n        seeds.push({ r: r, ang0: ang0, y0: y0, speed: speed, phase: phase })\n      }\n      kit.geo.attributes.aColor.needsUpdate = true\n      kit.geo.attributes.aSize.needsUpdate = true\n      stage.scene.add(kit.points)\n      this.kit = kit; this.stage = stage; this.seeds = seeds\n      const title = String(params.title ?? '').trim()\n      if (title) {\n        const family = host.fontFamily || 'sans-serif'\n        const label = labelPlane(T, title, family, '#ffffff', 2.6, 0.65)\n        label.mesh.position.set(0, -1.05, 0.35)\n        stage.scene.add(label.mesh)\n        this.label = label\n      }\n    },\n    renderFrame(time) {\n      const t = Math.max(0, time)\n      const p = this.kit.pos, seeds = this.seeds\n      const ct = Math.cos(this.tilt), st = Math.sin(this.tilt)\n      for (let i = 0; i < seeds.length; i++) {\n        const s = seeds[i]\n        const a = s.ang0 + t * s.speed\n        const x = Math.cos(a) * s.r\n        const z0 = Math.sin(a) * s.r\n        const y0 = s.y0 + Math.sin(t * 1.1 + s.phase) * 0.012\n        p[i * 3] = x\n        p[i * 3 + 1] = y0 * ct - z0 * st\n        p[i * 3 + 2] = y0 * st + z0 * ct\n      }\n      this.kit.geo.attributes.position.needsUpdate = true\n      const push = 1 - 0.16 * clampNum(t / Math.max(0.1, this.dur), 0, 1, 0)\n      const fit = Math.max(0.45, Math.min(1, this.stage.aspect / 1.1))\n      this.stage.camera.position.set(0, 0.05, 5.6 * push / fit)\n      this.stage.camera.lookAt(0, 0, 0)\n      this.kit.mat.uniforms.uAlpha.value = clampNum(t / 0.35, 0, 1, 1)\n      if (this.label) this.label.mat.opacity = clampNum((t - 0.35) / 0.9, 0, 1, 0)\n      this.stage.renderer.render(this.stage.scene, this.stage.camera)\n    },\n    dispose() {\n      if (this.kit) { this.kit.geo.dispose(); this.kit.mat.dispose() }\n      if (this.label) { this.label.geo.dispose(); this.label.mat.dispose(); this.label.tex.dispose() }\n      this.stage?.renderer?.dispose?.()\n      this.kit = null; this.stage = null; this.label = null\n    },\n  })\n})()\n"
+    }
+  },
+  {
+    "id": "builtin/particle-morph",
+    "manifest": {
+      "version": 1,
+      "three": true,
+      "defaultDuration": 5,
+      "defaultBox": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1
+      },
+      "contentParams": [
+        {
+          "key": "accent",
+          "label": "主色",
+          "type": "color",
+          "default": "#22d3ee"
+        },
+        {
+          "key": "accent2",
+          "label": "辅色",
+          "type": "color",
+          "default": "#a855f7"
+        }
+      ],
+      "params": [
+        {
+          "key": "shape",
+          "label": "几何体",
+          "type": "enum",
+          "options": [
+            "knot",
+            "sphere",
+            "heart",
+            "helix"
+          ],
+          "default": "knot"
+        },
+        {
+          "key": "count",
+          "label": "粒子数量",
+          "type": "number",
+          "min": 4000,
+          "max": 60000,
+          "step": 1000,
+          "default": 20000
+        },
+        {
+          "key": "spin",
+          "label": "旋转速度",
+          "type": "number",
+          "min": 0,
+          "max": 2,
+          "step": 0.1,
+          "default": 0.6
+        },
+        {
+          "key": "duration",
+          "label": "入场时长（秒）",
+          "type": "number",
+          "min": 0.3,
+          "max": 20,
+          "step": 0.1,
+          "default": 5
+        }
+      ]
+    },
+    "source": {
+      "manifest": {
+        "version": 1,
+        "three": true,
+        "defaultDuration": 5,
+        "defaultBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "contentParams": [
+          {
+            "key": "accent",
+            "label": "主色",
+            "type": "color",
+            "default": "#22d3ee"
+          },
+          {
+            "key": "accent2",
+            "label": "辅色",
+            "type": "color",
+            "default": "#a855f7"
+          }
+        ],
+        "params": [
+          {
+            "key": "shape",
+            "label": "几何体",
+            "type": "enum",
+            "options": [
+              "knot",
+              "sphere",
+              "heart",
+              "helix"
+            ],
+            "default": "knot"
+          },
+          {
+            "key": "count",
+            "label": "粒子数量",
+            "type": "number",
+            "min": 4000,
+            "max": 60000,
+            "step": 1000,
+            "default": 20000
+          },
+          {
+            "key": "spin",
+            "label": "旋转速度",
+            "type": "number",
+            "min": 0,
+            "max": 2,
+            "step": 0.1,
+            "default": 0.6
+          },
+          {
+            "key": "duration",
+            "label": "入场时长（秒）",
+            "type": "number",
+            "min": 0.3,
+            "max": 20,
+            "step": 0.1,
+            "default": 5
+          }
+        ]
+      },
+      "code": "\n(function () {\n  function rngOf(seed) {\n    var s = (seed >>> 0) || 0x9e3779b9\n    return function () {\n      s = (s + 0x6d2b79f5) >>> 0\n      var t = s\n      t = Math.imul(t ^ (t >>> 15), t | 1)\n      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)\n      return ((t ^ (t >>> 14)) >>> 0) / 4294967296\n    }\n  }\n  function clampNum(v, lo, hi, fallback) {\n    var n = Number(v)\n    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback\n  }\n  function hexRgb(hex) {\n    var s = String(hex || '#22d3ee').replace('#', '')\n    var full = s.length === 3 ? s[0] + s[0] + s[1] + s[1] + s[2] + s[2] : s\n    var n = parseInt(full, 16)\n    if (!isFinite(n) || full.length !== 6) return [0.13, 0.83, 0.93]\n    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]\n  }\n  function mixRgb(a, b, t) {\n    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]\n  }\n  var P_VERT = 'attribute vec3 aColor; attribute float aSize; varying vec3 vColor; uniform float uScale; void main(){ vColor = aColor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.0, aSize * uScale / max(0.8, -mv.z)); gl_Position = projectionMatrix * mv; }'\n  var P_FRAG = 'varying vec3 vColor; uniform float uAlpha; void main(){ vec2 d = gl_PointCoord - vec2(0.5); float r = length(d); if (r > 0.5) discard; float a = smoothstep(0.5, 0.0, r) * uAlpha; gl_FragColor = vec4(vColor, a); }'\n  function makeKit(T, host, count) {\n    var geo = new T.BufferGeometry()\n    var pos = new Float32Array(count * 3)\n    var col = new Float32Array(count * 3)\n    var siz = new Float32Array(count)\n    geo.setAttribute('position', new T.BufferAttribute(pos, 3))\n    geo.setAttribute('aColor', new T.BufferAttribute(col, 3))\n    geo.setAttribute('aSize', new T.BufferAttribute(siz, 1))\n    var mat = new T.ShaderMaterial({\n      uniforms: { uScale: { value: Math.max(8, host.height * 0.012) }, uAlpha: { value: 1 } },\n      vertexShader: P_VERT,\n      fragmentShader: P_FRAG,\n      transparent: true,\n      depthWrite: false,\n      depthTest: false,\n      blending: T.AdditiveBlending,\n    })\n    var points = new T.Points(geo, mat)\n    points.frustumCulled = false\n    return { geo: geo, mat: mat, points: points, pos: pos, col: col, siz: siz }\n  }\n  function makeStage(T, host) {\n    var renderer = new T.WebGLRenderer({ canvas: host.canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\n    renderer.setPixelRatio(1)\n    renderer.setSize(host.width, host.height, false)\n    renderer.setClearColor(0x000000, 0)\n    var scene = new T.Scene()\n    var aspect = host.width / Math.max(1, host.height)\n    var camera = new T.PerspectiveCamera(40, aspect, 0.1, 120)\n    scene.add(camera)\n    return { renderer: renderer, scene: scene, camera: camera, aspect: aspect }\n  }\n  function labelPlane(T, text, family, color, widthWorld, heightWorld) {\n    var cw = 1024, ch = 256\n    var cv = new OffscreenCanvas(cw, ch)\n    var ctx = cv.getContext('2d')\n    ctx.clearRect(0, 0, cw, ch)\n    ctx.textAlign = 'center'\n    ctx.textBaseline = 'middle'\n    ctx.fillStyle = color\n    ctx.font = '800 150px ' + family\n    ctx.fillText(String(text || ''), cw / 2, ch / 2, cw * 0.9)\n    var tex = new T.CanvasTexture(cv)\n    tex.minFilter = T.LinearFilter\n    tex.magFilter = T.LinearFilter\n    if ('SRGBColorSpace' in T) tex.colorSpace = T.SRGBColorSpace\n    tex.needsUpdate = true\n    var geo = new T.PlaneGeometry(widthWorld, heightWorld)\n    var mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })\n    var mesh = new T.Mesh(geo, mat)\n    mesh.frustumCulled = false\n    return { mesh: mesh, geo: geo, mat: mat, tex: tex }\n  }\n\n  window.CraftMotion.define({\n    async mount(host, params) {\n      const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)\n      if (!T) throw new Error('timeline-three.js is missing')\n      this.params = params\n      const rawShape = String(params.shape ?? 'knot')\n      this.shape = ['knot', 'sphere', 'heart', 'helix'].indexOf(rawShape) >= 0 ? rawShape : 'knot'\n      this.count = Math.round(clampNum(params.count, 4000, 60000, 20000))\n      this.spin = clampNum(params.spin, 0, 2, 0.6)\n      this.dur = clampNum(params.duration, 0.3, 20, 5)\n      const rng = rngOf((Number(host.seed) || 0) * 2246822519 + 0x3c6e)\n      const ca = hexRgb(params.accent), cb = hexRgb(params.accent2)\n      const stage = makeStage(T, host)\n      const kit = makeKit(T, host, this.count)\n      const seeds = []\n      for (let i = 0; i < this.count; i++) {\n        let tx = 0, ty = 0, tz = 0\n        if (this.shape === 'sphere') {\n          const th = rng() * Math.PI * 2, u = rng() * 2 - 1\n          const rad = Math.sqrt(Math.max(0, 1 - u * u))\n          const rr = 0.82 + rng() * 0.12\n          tx = Math.cos(th) * rad * rr; ty = u * rr; tz = Math.sin(th) * rad * rr\n        } else if (this.shape === 'heart') {\n          const th = rng() * Math.PI * 2\n          const s = Math.sin(th)\n          const hx = 16 * s * s * s / 17\n          const hy = (13 * Math.cos(th) - 5 * Math.cos(2 * th) - 2 * Math.cos(3 * th) - Math.cos(4 * th)) / 17\n          tx = hx * 0.95\n          ty = hy * 0.95 + 0.05\n          tz = (rng() * 2 - 1) * 0.34 * Math.max(0.18, 1 - Math.abs(hx) * 0.55)\n        } else if (this.shape === 'helix') {\n          const u = rng() * Math.PI * 4\n          const y = (u / (Math.PI * 4) - 0.5) * 2.05\n          if (rng() < 0.16) {\n            const rr = rng() * 2 - 1\n            tx = Math.cos(u) * 0.55 * rr; ty = y; tz = Math.sin(u) * 0.55 * rr\n          } else {\n            const ph = u + (rng() < 0.5 ? 0 : Math.PI)\n            tx = Math.cos(ph) * 0.55; ty = y; tz = Math.sin(ph) * 0.55\n          }\n        } else {\n          const u = rng() * Math.PI * 2\n          const p = 2, q = 3\n          const rr = 2 + Math.cos(q * u)\n          tx = rr * Math.cos(p * u) * 0.34\n          ty = rr * Math.sin(p * u) * 0.34\n          tz = -Math.sin(q * u) * 0.34\n          const jx = rng() + rng() + rng() - 1.5\n          const jy = rng() + rng() + rng() - 1.5\n          const jz = rng() + rng() + rng() - 1.5\n          tx += jx * 0.09; ty += jy * 0.09; tz += jz * 0.09\n        }\n        const su = rng() * 2 - 1, sth = rng() * Math.PI * 2\n        const srad = Math.sqrt(Math.max(0, 1 - su * su))\n        const sdist = 2.3 + rng() * 2.4\n        const sx = Math.cos(sth) * srad * sdist\n        const sy = su * sdist\n        const sz = Math.sin(sth) * srad * sdist\n        const phase = rng() * Math.PI * 2\n        const delay = rng() * 0.5\n        const tw = rng()\n        const c = mixRgb(ca, cb, clampNum(rng() * 0.7 + 0.15, 0, 1, 0.4))\n        kit.col[i * 3] = c[0]; kit.col[i * 3 + 1] = c[1]; kit.col[i * 3 + 2] = c[2]\n        kit.siz[i] = 0.65 + tw * 1.05\n        seeds.push({ tx: tx, ty: ty, tz: tz, sx: sx, sy: sy, sz: sz, phase: phase, delay: delay })\n      }\n      kit.geo.attributes.aColor.needsUpdate = true\n      kit.geo.attributes.aSize.needsUpdate = true\n      stage.scene.add(kit.points)\n      this.kit = kit; this.stage = stage; this.seeds = seeds\n    },\n    renderFrame(time) {\n      const t = Math.max(0, time)\n      const p = this.kit.pos, seeds = this.seeds\n      const twist = t * this.spin * 0.75 + 0.35\n      const cy = Math.cos(twist), sy = Math.sin(twist)\n      const enterDur = Math.min(1.6, Math.max(0.6, this.dur * 0.35))\n      for (let i = 0; i < seeds.length; i++) {\n        const s = seeds[i]\n        const k = clampNum((t - s.delay * enterDur * 0.6) / (enterDur * 0.75), 0, 1, 0)\n        const e = 1 - Math.pow(1 - k, 3)\n        const wobble = Math.sin(t * 1.2 + s.phase) * 0.016\n        const tx = s.tx * cy + s.tz * sy\n        const ty = s.ty + wobble\n        const tz = -s.tx * sy + s.tz * cy\n        const drift = 0.04 * (1 - e)\n        p[i * 3] = s.sx + (tx - s.sx) * e + Math.sin(t * 1.7 + s.phase) * drift\n        p[i * 3 + 1] = s.sy + (ty - s.sy) * e + Math.cos(t * 1.4 + s.phase) * drift\n        p[i * 3 + 2] = s.sz + (tz - s.sz) * e\n      }\n      this.kit.geo.attributes.position.needsUpdate = true\n      this.kit.mat.uniforms.uAlpha.value = clampNum(t / 0.2, 0, 1, 1)\n      const fit = Math.max(0.45, Math.min(1, this.stage.aspect / 1.1))\n      this.stage.camera.position.set(0, 0.55, 5.7 / fit)\n      this.stage.camera.lookAt(0, 0, 0)\n      this.stage.renderer.render(this.stage.scene, this.stage.camera)\n    },\n    dispose() {\n      if (this.kit) { this.kit.geo.dispose(); this.kit.mat.dispose() }\n      this.stage?.renderer?.dispose?.()\n      this.kit = null; this.stage = null\n    },\n  })\n})()\n"
+    }
+  },
+  {
+    "id": "builtin/particle-text",
+    "manifest": {
+      "version": 1,
+      "three": true,
+      "fontFamily": "noto-sans-sc",
+      "defaultDuration": 4,
+      "defaultBox": {
+        "x": 0,
+        "y": 0,
+        "w": 1,
+        "h": 1
+      },
+      "contentParams": [
+        {
+          "key": "text",
+          "label": "主文字",
+          "type": "string",
+          "default": "CRAFT"
+        },
+        {
+          "key": "subline",
+          "label": "副文字",
+          "type": "string",
+          "default": ""
+        },
+        {
+          "key": "accent",
+          "label": "主色",
+          "type": "color",
+          "default": "#22d3ee"
+        },
+        {
+          "key": "accent2",
+          "label": "辅色",
+          "type": "color",
+          "default": "#a855f7"
+        }
+      ],
+      "params": [
+        {
+          "key": "count",
+          "label": "粒子数量",
+          "type": "number",
+          "min": 4000,
+          "max": 60000,
+          "step": 1000,
+          "default": 24000
+        },
+        {
+          "key": "fontFamily",
+          "label": "字体",
+          "type": "string",
+          "default": "noto-sans-sc"
+        },
+        {
+          "key": "duration",
+          "label": "汇聚时长（秒）",
+          "type": "number",
+          "min": 0.5,
+          "max": 10,
+          "step": 0.1,
+          "default": 4
+        }
+      ]
+    },
+    "source": {
+      "manifest": {
+        "version": 1,
+        "three": true,
+        "fontFamily": "noto-sans-sc",
+        "defaultDuration": 4,
+        "defaultBox": {
+          "x": 0,
+          "y": 0,
+          "w": 1,
+          "h": 1
+        },
+        "contentParams": [
+          {
+            "key": "text",
+            "label": "主文字",
+            "type": "string",
+            "default": "CRAFT"
+          },
+          {
+            "key": "subline",
+            "label": "副文字",
+            "type": "string",
+            "default": ""
+          },
+          {
+            "key": "accent",
+            "label": "主色",
+            "type": "color",
+            "default": "#22d3ee"
+          },
+          {
+            "key": "accent2",
+            "label": "辅色",
+            "type": "color",
+            "default": "#a855f7"
+          }
+        ],
+        "params": [
+          {
+            "key": "count",
+            "label": "粒子数量",
+            "type": "number",
+            "min": 4000,
+            "max": 60000,
+            "step": 1000,
+            "default": 24000
+          },
+          {
+            "key": "fontFamily",
+            "label": "字体",
+            "type": "string",
+            "default": "noto-sans-sc"
+          },
+          {
+            "key": "duration",
+            "label": "汇聚时长（秒）",
+            "type": "number",
+            "min": 0.5,
+            "max": 10,
+            "step": 0.1,
+            "default": 4
+          }
+        ]
+      },
+      "code": "\n(function () {\n  function rngOf(seed) {\n    var s = (seed >>> 0) || 0x9e3779b9\n    return function () {\n      s = (s + 0x6d2b79f5) >>> 0\n      var t = s\n      t = Math.imul(t ^ (t >>> 15), t | 1)\n      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)\n      return ((t ^ (t >>> 14)) >>> 0) / 4294967296\n    }\n  }\n  function clampNum(v, lo, hi, fallback) {\n    var n = Number(v)\n    return isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback\n  }\n  function hexRgb(hex) {\n    var s = String(hex || '#22d3ee').replace('#', '')\n    var full = s.length === 3 ? s[0] + s[0] + s[1] + s[1] + s[2] + s[2] : s\n    var n = parseInt(full, 16)\n    if (!isFinite(n) || full.length !== 6) return [0.13, 0.83, 0.93]\n    return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]\n  }\n  function mixRgb(a, b, t) {\n    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]\n  }\n  var P_VERT = 'attribute vec3 aColor; attribute float aSize; varying vec3 vColor; uniform float uScale; void main(){ vColor = aColor; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = max(1.0, aSize * uScale / max(0.8, -mv.z)); gl_Position = projectionMatrix * mv; }'\n  var P_FRAG = 'varying vec3 vColor; uniform float uAlpha; void main(){ vec2 d = gl_PointCoord - vec2(0.5); float r = length(d); if (r > 0.5) discard; float a = smoothstep(0.5, 0.0, r) * uAlpha; gl_FragColor = vec4(vColor, a); }'\n  function makeKit(T, host, count) {\n    var geo = new T.BufferGeometry()\n    var pos = new Float32Array(count * 3)\n    var col = new Float32Array(count * 3)\n    var siz = new Float32Array(count)\n    geo.setAttribute('position', new T.BufferAttribute(pos, 3))\n    geo.setAttribute('aColor', new T.BufferAttribute(col, 3))\n    geo.setAttribute('aSize', new T.BufferAttribute(siz, 1))\n    var mat = new T.ShaderMaterial({\n      uniforms: { uScale: { value: Math.max(8, host.height * 0.012) }, uAlpha: { value: 1 } },\n      vertexShader: P_VERT,\n      fragmentShader: P_FRAG,\n      transparent: true,\n      depthWrite: false,\n      depthTest: false,\n      blending: T.AdditiveBlending,\n    })\n    var points = new T.Points(geo, mat)\n    points.frustumCulled = false\n    return { geo: geo, mat: mat, points: points, pos: pos, col: col, siz: siz }\n  }\n  function makeStage(T, host) {\n    var renderer = new T.WebGLRenderer({ canvas: host.canvas, alpha: true, antialias: true, preserveDrawingBuffer: true })\n    renderer.setPixelRatio(1)\n    renderer.setSize(host.width, host.height, false)\n    renderer.setClearColor(0x000000, 0)\n    var scene = new T.Scene()\n    var aspect = host.width / Math.max(1, host.height)\n    var camera = new T.PerspectiveCamera(40, aspect, 0.1, 120)\n    scene.add(camera)\n    return { renderer: renderer, scene: scene, camera: camera, aspect: aspect }\n  }\n  function labelPlane(T, text, family, color, widthWorld, heightWorld) {\n    var cw = 1024, ch = 256\n    var cv = new OffscreenCanvas(cw, ch)\n    var ctx = cv.getContext('2d')\n    ctx.clearRect(0, 0, cw, ch)\n    ctx.textAlign = 'center'\n    ctx.textBaseline = 'middle'\n    ctx.fillStyle = color\n    ctx.font = '800 150px ' + family\n    ctx.fillText(String(text || ''), cw / 2, ch / 2, cw * 0.9)\n    var tex = new T.CanvasTexture(cv)\n    tex.minFilter = T.LinearFilter\n    tex.magFilter = T.LinearFilter\n    if ('SRGBColorSpace' in T) tex.colorSpace = T.SRGBColorSpace\n    tex.needsUpdate = true\n    var geo = new T.PlaneGeometry(widthWorld, heightWorld)\n    var mat = new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })\n    var mesh = new T.Mesh(geo, mat)\n    mesh.frustumCulled = false\n    return { mesh: mesh, geo: geo, mat: mat, tex: tex }\n  }\n\n  window.CraftMotion.define({\n    async mount(host, params) {\n      const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)\n      if (!T) throw new Error('timeline-three.js is missing')\n      const family = host.fontFamily\n      if (!family) throw new Error('project font is not loaded for this motion component')\n      this.params = params\n      const text = String(params.text ?? 'CRAFT').trim() || 'CRAFT'\n      const subline = String(params.subline ?? '').trim()\n      this.count = Math.round(clampNum(params.count, 4000, 60000, 24000))\n      this.dur = clampNum(params.duration, 0.5, 10, 4)\n      const cw = 1200, ch = 600, maxW = cw * 0.86\n      const cv = new OffscreenCanvas(cw, ch)\n      const ctx = cv.getContext('2d')\n      ctx.clearRect(0, 0, cw, ch)\n      ctx.fillStyle = '#fff'\n      ctx.textAlign = 'center'\n      ctx.textBaseline = 'middle'\n      let fs = 260\n      ctx.font = '800 ' + fs + 'px ' + family\n      const mm = ctx.measureText(text)\n      if (mm.width > maxW) { fs = Math.max(80, Math.floor(fs * maxW / mm.width)); ctx.font = '800 ' + fs + 'px ' + family }\n      ctx.fillText(text, cw / 2, subline ? ch * 0.43 : ch * 0.5, maxW)\n      if (subline) {\n        let sfs = 92\n        ctx.font = '600 ' + sfs + 'px ' + family\n        const sm = ctx.measureText(subline)\n        if (sm.width > maxW * 0.9) { sfs = Math.max(36, Math.floor(sfs * maxW * 0.9 / sm.width)); ctx.font = '600 ' + sfs + 'px ' + family }\n        ctx.globalAlpha = 0.85\n        ctx.fillText(subline, cw / 2, ch * 0.72, maxW * 0.9)\n      }\n      const data = ctx.getImageData(0, 0, cw, ch).data\n      const pts = []\n      const step = 2\n      for (let y = 0; y < ch; y += step) {\n        for (let x = 0; x < cw; x += step) {\n          if (data[(y * cw + x) * 4 + 3] > 70) pts.push([(x / cw) * 2 - 1, -((y / ch) * 2 - 1)])\n        }\n      }\n      if (pts.length === 0) {\n        for (let i = 0; i < 400; i++) {\n          const a = i / 400 * Math.PI * 2\n          pts.push([Math.cos(a) * 0.8, Math.sin(a) * 0.4])\n        }\n      }\n      const rng = rngOf((Number(host.seed) || 0) * 668265263 + 0x1d3a)\n      const ca = hexRgb(params.accent), cb = hexRgb(params.accent2)\n      const stage = makeStage(T, host)\n      const kit = makeKit(T, host, this.count)\n      const seeds = []\n      for (let i = 0; i < this.count; i++) {\n        const pick = pts[Math.floor(rng() * pts.length)]\n        const tx = pick[0] * 1.78 + (rng() - 0.5) * 0.028\n        const ty = pick[1] * 0.92 + (rng() - 0.5) * 0.028\n        const tz = (rng() - 0.5) * 0.2\n        const su = rng() * 2 - 1, sth = rng() * Math.PI * 2\n        const srad = Math.sqrt(Math.max(0, 1 - su * su))\n        const sdist = 2.3 + rng() * 2.5\n        const sx = Math.cos(sth) * srad * sdist\n        const sy = su * sdist\n        const sz = Math.sin(sth) * srad * sdist\n        const phase = rng() * Math.PI * 2\n        const delay = rng() * 0.55\n        const tw = rng()\n        const c = mixRgb(ca, cb, clampNum((tx + 1.8) / 3.6 * 0.7 + rng() * 0.3, 0, 1, 0.4))\n        kit.col[i * 3] = c[0]; kit.col[i * 3 + 1] = c[1]; kit.col[i * 3 + 2] = c[2]\n        kit.siz[i] = 0.65 + tw * 1.05\n        seeds.push({ tx: tx, ty: ty, tz: tz, sx: sx, sy: sy, sz: sz, phase: phase, delay: delay })\n      }\n      kit.geo.attributes.aColor.needsUpdate = true\n      kit.geo.attributes.aSize.needsUpdate = true\n      stage.scene.add(kit.points)\n      this.kit = kit; this.stage = stage; this.seeds = seeds\n      const tan = Math.tan(20 * Math.PI / 180)\n      this.baseZ = Math.max(3.8, 3.6 / (0.78 * 2 * tan * Math.max(0.2, stage.aspect)))\n    },\n    renderFrame(time) {\n      const t = Math.max(0, time)\n      const p = this.kit.pos, seeds = this.seeds\n      const enterDur = Math.min(1.4, Math.max(0.5, this.dur * 0.4))\n      const exit = clampNum((t - this.dur * 0.84) / Math.max(0.05, this.dur * 0.16), 0, 1, 0)\n      const rotY = Math.sin(t * 0.45) * 0.14 + t * 0.06\n      const cy = Math.cos(rotY), sy = Math.sin(rotY)\n      for (let i = 0; i < seeds.length; i++) {\n        const s = seeds[i]\n        const k = clampNum((t - s.delay) / (enterDur * 0.82), 0, 1, 0)\n        const e = 1 - Math.pow(1 - k, 3)\n        const wob = Math.sin(t * 1.25 + s.phase) * 0.03\n        const br = 1 + Math.sin(t * 1.8 + s.phase * 0.5) * 0.015\n        const tx = (s.tx * cy + s.tz * sy) * br\n        const ty = s.ty * br + wob\n        const tz = (-s.tx * sy + s.tz * cy) * br\n        let x = s.sx + (tx - s.sx) * e + Math.sin(t * 1.1 + s.phase) * 0.025 * (1 - e)\n        let y = s.sy + (ty - s.sy) * e + Math.cos(t * 1.3 + s.phase) * 0.025 * (1 - e)\n        let z = s.sz + (tz - s.sz) * e\n        if (exit > 0) {\n          const push = 1 + exit * 1.3\n          x *= push; y *= push; z *= push\n        }\n        p[i * 3] = x; p[i * 3 + 1] = y; p[i * 3 + 2] = z\n      }\n      this.kit.geo.attributes.position.needsUpdate = true\n      this.kit.mat.uniforms.uAlpha.value = clampNum((t - 0.05) / 0.25, 0, 1, 1) * (1 - exit)\n      const fit = Math.min(1, 0.95 + 0.05 * clampNum(t / Math.max(0.1, this.dur), 0, 1, 0))\n      this.stage.camera.position.set(0, 0, this.baseZ * fit)\n      this.stage.camera.lookAt(0, 0, 0)\n      this.stage.renderer.render(this.stage.scene, this.stage.camera)\n    },\n    dispose() {\n      if (this.kit) { this.kit.geo.dispose(); this.kit.mat.dispose() }\n      this.stage?.renderer?.dispose?.()\n      this.kit = null; this.stage = null\n    },\n  })\n})()\n"
+    }
+  },
+  {
     "id": "builtin/photo-card-3d",
     "manifest": {
       "version": 1,

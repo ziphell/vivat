@@ -13,15 +13,15 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
-// AttachMotionAssetBases gives every non-builtin motion component source an
-// assetBase URL served by the render page server (built-ins get one too so
-// asset:<id> parameters resolve against the page origin):
+// AttachMotionAssetBases gives every motion component source an assetBase URL
+// served by the render page server:
 //
 //	<page-base>/motion-files/<base64url(component-id)>/
 //
 // The worker's resolveAsset maps relative paths against it, and asset:<id>
 // references resolve to <page-root>/vivat-asset/<id>. Built-ins have no
-// template folder and get no assetBase.
+// template folder; their relative asset params resolve against the timeline
+// bundle (see serveMotionFile).
 func AttachMotionAssetBases(sources map[string]any, baseURL string) {
 	base := strings.TrimSuffix(strings.TrimSpace(baseURL), "/")
 	if base == "" {
@@ -110,6 +110,27 @@ func serveMotionFile(w http.ResponseWriter, r *http.Request, baseDir, rest strin
 	relClean := filepath.Clean(filepath.FromSlash(rel))
 	if relClean == "." || filepath.IsAbs(relClean) || strings.HasPrefix(relClean, "..") {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	// Built-in components have no templates/<id>/ folder: their asset params
+	// resolve against the timeline bundle itself (e.g. assets/photo.jpg).
+	if strings.HasPrefix(id, "builtin/") {
+		bundle := strings.TrimSpace(baseDir)
+		if bundle == "" {
+			http.NotFound(w, r)
+			return
+		}
+		candidate := filepath.Join(bundle, relClean)
+		rc, rerr := filepath.Rel(bundle, candidate)
+		if rerr != nil || strings.HasPrefix(rc, "..") || filepath.IsAbs(rc) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if st, serr := os.Stat(candidate); serr == nil && st.Mode().IsRegular() {
+			http.ServeFile(w, r, candidate)
+			return
+		}
+		http.NotFound(w, r)
 		return
 	}
 	for _, root := range motionTemplateRoots(baseDir) {

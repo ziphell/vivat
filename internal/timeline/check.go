@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -164,6 +165,53 @@ func CheckFile(arg string) *CheckReport {
 					}
 					if perr := validateMotionParam(def, value); perr != "" {
 						addIssue("error", "bad-motion-param", fmt.Sprintf("overlay %s: %s: %s", ov.ID, name, perr))
+					}
+					if typ, _ := def["type"].(string); typ == "asset" {
+						ref, _ := value.(string)
+						if ref = strings.TrimSpace(ref); ref != "" {
+							low := strings.ToLower(ref)
+							if strings.HasPrefix(low, "asset:") || strings.HasPrefix(low, "data:") || strings.Contains(ref, "://") {
+								continue
+							}
+							base := dir
+							if !strings.HasPrefix(ov.ComponentID, "builtin/") {
+								base = ""
+								for _, root := range motionTemplateRoots(dir) {
+									candidate := filepath.Join(root, filepath.FromSlash(ov.ComponentID))
+									if st, serr := os.Stat(candidate); serr == nil && st.IsDir() {
+										base = candidate
+										break
+									}
+								}
+								if base == "" {
+									continue
+								}
+							}
+							if filepath.IsAbs(ref) {
+								if _, serr := os.Stat(ref); serr != nil {
+									addIssue("error", "motion-asset-missing", fmt.Sprintf("overlay %s: motion asset not found: %s", ov.ID, ref))
+								}
+								continue
+							}
+							relClean := filepath.Clean(filepath.FromSlash(ref))
+							if relClean == "." || strings.HasPrefix(relClean, "..") || filepath.IsAbs(relClean) {
+								addIssue("error", "motion-asset-outside", fmt.Sprintf("overlay %s: asset %q leaves the %s", ov.ID, ref, map[bool]string{true: "timeline bundle", false: "component folder"}[strings.HasPrefix(ov.ComponentID, "builtin/")]))
+								continue
+							}
+							target := filepath.Join(base, relClean)
+							rc, rerr := filepath.Rel(base, target)
+							if rerr != nil || strings.HasPrefix(rc, "..") || filepath.IsAbs(rc) {
+								addIssue("error", "motion-asset-outside", fmt.Sprintf("overlay %s: asset %q leaves its base folder", ov.ID, ref))
+								continue
+							}
+							if _, serr := os.Stat(target); serr != nil {
+								if strings.HasPrefix(ov.ComponentID, "builtin/") {
+									addIssue("error", "motion-asset-missing", fmt.Sprintf("overlay %s: motion asset not found in the timeline bundle: %s", ov.ID, ref))
+								} else {
+									addIssue("error", "motion-asset-missing", fmt.Sprintf("overlay %s: motion asset not found: %s/%s", ov.ID, ov.ComponentID, ref))
+								}
+							}
+						}
 					}
 				}
 			case "shape":

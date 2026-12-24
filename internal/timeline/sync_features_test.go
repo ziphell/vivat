@@ -3,9 +3,12 @@ package timeline
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -276,5 +279,146 @@ func TestBakeToClipAndTargets(t *testing.T) {
 		if _, err := BakeToClip(doc, bad); err == nil {
 			t.Fatalf("bad bake options must fail: %+v", bad)
 		}
+	}
+}
+
+func TestAddTrackIndexAndEmptyLastVideoTrackRemoval(t *testing.T) {
+	doc, _, err := ParseTLML(`<timeline width="320" height="180"><track id="video-1" kind="video"/><track id="graphics-1" kind="graphics"/></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _, err := Apply(doc, []Op{{"op": "add_track", "kind": "graphics", "index": 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{}
+	for _, tr := range next.Tracks {
+		ids = append(ids, tr.ID)
+	}
+	if strings.Join(ids, ",") != "video-1,graphics-2,graphics-1" {
+		t.Fatalf("tracks = %v", ids)
+	}
+	removed, _, err := Apply(next, []Op{{"op": "remove_track", "trackId": "video-1"}})
+	if err != nil {
+		t.Fatalf("empty last video track should be removable: %v", err)
+	}
+	for _, tr := range removed.Tracks {
+		if tr.Kind == "video" {
+			t.Fatalf("video track still present: %+v", removed.Tracks)
+		}
+	}
+	// add_clip without a video track creates one instead of failing.
+	added, _, err := Apply(removed, []Op{{"op": "add_clip", "src": "a.mp4", "for": 1}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tr := range added.Tracks {
+		if tr.Kind == "video" && len(tr.Clips) == 1 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("add_clip did not create a video lane: %+v", added.Tracks)
+	}
+	// The last video track that still holds clips is still protected.
+	withClip, _, err := ParseTLML(`<timeline width="320" height="180"><track id="video-1" kind="video"><clip id="c1" src="a.mp4" at="0s" for="2s"/></track></timeline>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Apply(withClip, []Op{{"op": "remove_track", "trackId": "video-1"}}); err == nil {
+		t.Fatal("non-empty last video track must not be removable")
+	}
+}
+
+func TestRenderCheckTimesCoversEveryMotionOverlay(t *testing.T) {
+	src := `<timeline width="1920" height="1080" fps="30">` +
+		`<track kind="video"><clip id="c1" src="a.mp4" at="0s" for="12s"/></track>` +
+		`<track kind="graphics">` +
+		`<motion id="m1" component="builtin/kinetic-title" at="1s" for="2s"/>` +
+		`<motion id="m2" component="builtin/kinetic-title" at="7.2s" for="2.4s"/>` +
+		`<motion id="m3" component="builtin/kinetic-title" at="9.6s" for="2.4s"/>` +
+		`</track></timeline>`
+	doc, _, err := ParseTLML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	times, err := RenderCheckTimes(doc, RenderCheckOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, window := range [][2]float64{{1, 3}, {7.2, 9.6}, {9.6, 12}} {
+		hit := false
+		for _, at := range times {
+			if at >= window[0] && at <= window[1] {
+				hit = true
+			}
+		}
+		if !hit {
+			t.Fatalf("no render sample in motion window %v: %v", window, times)
+		}
+	}
+}
+
+func TestBuiltinMotionAssetsResolveFromTimelineBundle(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "assets", "photo.png"), []byte("PNGDATA"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	handler := withRenderAssets(http.NotFoundHandler(), dir)
+	token := base64.RawURLEncoding.EncodeToString([]byte("builtin/photo-card-3d"))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/motion-files/"+token+"/assets/photo.png", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "PNGDATA" {
+		t.Fatalf("builtin asset = %d %q", rec.Code, rec.Body.String())
+	}
+	missing := httptest.NewRecorder()
+	handler.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/motion-files/"+token+"/assets/nope.png", nil))
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("missing builtin asset = %d", missing.Code)
+	}
+
+	// check validates builtin asset params against the timeline bundle.
+	src := `<timeline width="1920" height="1080" fps="30"><track kind="graphics">` +
+		`<motion id="m1" component="builtin/photo-card-3d" at="0s" for="2s">` +
+		`<param name="image" value="assets/photo.png"/></motion></track></timeline>`
+	doc, _, err := ParseTLML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, DefaultSourceFile)
+	if err := os.WriteFile(path, []byte(PrintTLML(doc)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if report := CheckFile(path); hasIssueCode(report, "motion-asset-missing", "") {
+		t.Fatalf("existing builtin asset flagged missing: %+v", report.Issues)
+	}
+	if err := os.Remove(filepath.Join(dir, "assets", "photo.png")); err != nil {
+		t.Fatal(err)
+	}
+	if report := CheckFile(path); !hasIssueCode(report, "motion-asset-missing", "") {
+		t.Fatalf("missing builtin asset not flagged: %+v", report.Issues)
+	}
+}
+
+func TestParticleTextFontFamilyParamValidated(t *testing.T) {
+	dir := t.TempDir()
+	src := `<timeline width="1920" height="1080" fps="30"><track kind="graphics">` +
+		`<motion id="m1" component="builtin/particle-text" at="0s" for="4s">` +
+		`<param name="text" value="HELLO"/><param name="fontFamily" value="Comic Sans MS"/></motion></track></timeline>`
+	doc, _, err := ParseTLML(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, DefaultSourceFile)
+	if err := os.WriteFile(path, []byte(PrintTLML(doc)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	report := CheckFile(path)
+	if !hasIssueCode(report, "restricted-font", "") && !hasIssueCode(report, "bad-font-family", "") {
+		t.Fatalf("invalid motion fontFamily not flagged: %+v", report.Issues)
 	}
 }

@@ -103,7 +103,7 @@ func builtinCatalog() []Tool {
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
 				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
 				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Routes (least lossy first for auto): video > frames-audio > audio > transcript-frames > frames > transcript (video sends the whole video file when the model declares video input, the video is not windowed and audio is not ignored); an explicit mode " +
+				"model. Routes (least lossy first for auto): video > frames-audio > audio > transcript-frames > frames > transcript (video sends the whole video file without local frame sampling when the model declares video input, the video is not windowed, audio is not ignored and no sampling/fps/frames option is given; explicit mode=video rejects those sampling options); an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>/<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +

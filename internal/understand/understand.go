@@ -142,13 +142,14 @@ Concrete steps to remake it: per-shot generation prompts for image/video models 
 Answer in the language of the user's request; if none, use the language of the speech or English.`
 
 type mediaFacts struct {
-	HasPicture   bool
-	HasAudio     bool
-	IsVideo      bool
-	Windowed     bool
-	AudioIgnored bool
-	DurationMs   int64
-	WindowMs     int64
+	HasPicture    bool
+	HasAudio      bool
+	IsVideo       bool
+	Windowed      bool
+	AudioIgnored  bool
+	FrameSampling bool // caller supplied --sampling / --fps / --frames; native video cannot honor it
+	DurationMs    int64
+	WindowMs      int64
 }
 
 // ProbeRoutes reports which understand routes are available for a probed
@@ -212,6 +213,9 @@ func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []s
 		}
 		if f.AudioIgnored && f.HasAudio {
 			missing = append(missing, "native video mode includes the soundtrack; omit --no-audio or use another route")
+		}
+		if f.FrameSampling {
+			missing = append(missing, "native video mode sends the whole video without local frame sampling; omit --sampling/--fps/--frames or use a frames route")
 		}
 	case ModeFramesAudio:
 		need(caps.Image, "model does not accept image input")
@@ -458,13 +462,14 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			return nil, fmt.Errorf("window %.1fs exceeds the %d minute understand limit; shorten it with from/to or split the recording", float64(toMs-fromMs)/1000, MaxDurationMs/60000)
 		}
 		facts = mediaFacts{
-			HasPicture:   !pictureOff && (mediaType == "video" && (probe.Width > 0 || probe.Height > 0)),
-			HasAudio:     !opts.NoAudio && (mediaType == "audio" || probe.HasAudio),
-			IsVideo:      mediaType == "video",
-			Windowed:     fromMs > 0 || toMs < durMs,
-			AudioIgnored: opts.NoAudio,
-			DurationMs:   durMs,
-			WindowMs:     toMs - fromMs,
+			HasPicture:    !pictureOff && (mediaType == "video" && (probe.Width > 0 || probe.Height > 0)),
+			HasAudio:      !opts.NoAudio && (mediaType == "audio" || probe.HasAudio),
+			IsVideo:       mediaType == "video",
+			Windowed:      fromMs > 0 || toMs < durMs,
+			AudioIgnored:  opts.NoAudio,
+			FrameSampling: opts.FramesSet || opts.FPS > 0 || (sampling != "" && !strings.EqualFold(sampling, recording.SamplingAuto)),
+			DurationMs:    durMs,
+			WindowMs:      toMs - fromMs,
 		}
 	}
 	route, rerr := chooseRoute(mode, facts, caps, hasASR)

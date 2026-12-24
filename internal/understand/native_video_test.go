@@ -216,4 +216,16 @@ func TestNativeVideoRouteMissingReasons(t *testing.T) {
 	if err != nil || route == ModeVideo {
 		t.Fatalf("windowed auto route = %q (%v), must not pick native video", route, err)
 	}
+	sampling := base
+	sampling.FrameSampling = true
+	if missing := missingFor(ModeVideo, sampling, caps, false); len(missing) == 0 || !strings.Contains(strings.Join(missing, ";"), "frame sampling") {
+		t.Fatalf("frame-sampling video missing = %v", missing)
+	}
+	route, err = chooseRoute(ModeAuto, sampling, caps, false)
+	if err != nil || route == ModeVideo {
+		t.Fatalf("sampling auto route = %q (%v), must fall back to a frames route", route, err)
+	}
+	if _, err := chooseRoute(ModeVideo, sampling, caps, false); err == nil || !strings.Contains(err.Error(), "frame sampling") {
+		t.Fatalf("explicit video with sampling err = %v", err)
+	}
 }

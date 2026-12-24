@@ -100,7 +100,7 @@ func ExplainSpec(cfg *config.Config, home, ref string, opts ResolveOptions) (*Ex
 		}
 		for _, s := range skill.MatchingScoped(skills, factsM) {
 			if active[s.Name] {
-				matches[s.Name] = append(matches[s.Name], m.Ref)
+				matches[s.Name] = append(matches[s.Name], m.URI)
 			}
 		}
 	}

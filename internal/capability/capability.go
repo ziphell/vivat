@@ -32,7 +32,7 @@ const (
 // Descriptor describes one discoverable capability.
 type Descriptor struct {
 	Name         string      `json:"name"`
-	Ref          string      `json:"ref,omitempty"` // models: canonical <provider>://<model> reference
+	URI          string      `json:"uri,omitempty"` // models: canonical <provider>://<model> URI
 	Kind         Kind        `json:"kind"`
 	Source       string      `json:"source"` // builtin | bundled | user | plugin:<id> | config
 	Title        string      `json:"title,omitempty"`
@@ -171,8 +171,8 @@ func LoadWith(cfg *config.Config, home string, caps toolbox.Capabilities) *Regis
 			desc = m.ProtocolName
 		}
 		r.models = append(r.models, Descriptor{
-			Name:         m.Ref,
-			Ref:          m.Ref,
+			Name:         m.URI,
+			URI:          m.URI,
 			Kind:         KindModel,
 			Source:       "config",
 			Title:        m.ProtocolName,
@@ -306,7 +306,7 @@ func (r *Registry) Get(kind Kind, name string) (Descriptor, bool) {
 	}
 	for _, d := range src {
 		if strings.EqualFold(d.Name, name) || (alt != "" && strings.EqualFold(d.Name, alt)) ||
-			(d.Ref != "" && (strings.EqualFold(d.Ref, name) || (alt != "" && strings.EqualFold(d.Ref, alt)))) {
+			(d.URI != "" && (strings.EqualFold(d.URI, name) || (alt != "" && strings.EqualFold(d.URI, alt)))) {
 			return d, true
 		}
 	}
@@ -336,7 +336,7 @@ func (r *Registry) SkillsForModel(provider, model, protocol string) []Descriptor
 	ref := p + "://" + m
 	legacy := p + "/" + m
 	for _, d := range r.models {
-		if strings.EqualFold(d.Ref, ref) || strings.EqualFold(d.Name, ref) || strings.EqualFold(d.Name, legacy) {
+		if strings.EqualFold(d.URI, ref) || strings.EqualFold(d.Name, ref) || strings.EqualFold(d.Name, legacy) {
 			capsList = d.Capabilities
 			modes = d.Modes
 			break

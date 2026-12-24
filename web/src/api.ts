@@ -71,7 +71,7 @@ export interface ParamDef {
 
 export interface ModelEntry {
   id: string;
-  ref: string;
+  uri: string;
   provider: string;
   model: string;
   protocol: string;

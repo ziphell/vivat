@@ -20,7 +20,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var tool *Model
 	for i := range all {
-		if all[i].ID == "bria/remove-background" && all[i].Ref == "tools://bria/remove-background" {
+		if all[i].ID == "bria/remove-background" && all[i].URI == "tools://bria/remove-background" {
 			tool = &all[i]
 		}
 	}
@@ -36,7 +36,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var ds *Model
 	for i := range all {
-		if all[i].ID == "deepseek-chat" && all[i].Ref == "ds://deepseek-chat" {
+		if all[i].ID == "deepseek-chat" && all[i].URI == "ds://deepseek-chat" {
 			ds = &all[i]
 		}
 	}

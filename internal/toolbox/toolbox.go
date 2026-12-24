@@ -277,7 +277,7 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (each entry has ref <provider>://<model>; pass ref or provider+model to generation/understand/ask). Entries carry ref, id (bare model id, no provider), provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
+			Description: "List models on configured providers (each entry has uri <provider>://<model>; pass ref or provider+model to generation/understand/ask). Entries carry uri, id (bare model id, no provider), provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
 			InputSchema: schema(object{
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name"),

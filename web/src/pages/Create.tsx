@@ -288,7 +288,7 @@ export function CreatePage({
         if (cancel) return;
         const list: ModelEntry[] = r.models || [];
         setModels(list);
-        setModelId((cur) => (list.some((m) => m.ref === cur) ? cur : list[0]?.ref || ''));
+        setModelId((cur) => (list.some((m) => m.uri === cur) ? cur : list[0]?.uri || ''));
       })
       .catch((e) => push(errorText(e), 'err'));
     return () => {
@@ -313,7 +313,7 @@ export function CreatePage({
     consumePendingRefs();
   }, [pendingRefs, consumePendingRefs, push]);
 
-  const model = useMemo(() => models.find((m) => m.ref === modelId), [models, modelId]);
+  const model = useMemo(() => models.find((m) => m.uri === modelId), [models, modelId]);
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
   // Poll running background jobs.
@@ -437,7 +437,7 @@ export function CreatePage({
     const item: ResultItem = {
       id: localId,
       prompt: prompt.trim(),
-      model: model.ref,
+      model: model.uri,
       cap,
       status: 'running',
       createdAt: Date.now(),
@@ -596,8 +596,8 @@ export function CreatePage({
                     style={{ height: 28, fontSize: 12, background: 'var(--sunken)', borderColor: 'transparent', borderRadius: 8, color: 'var(--ink-2)' }}
                   >
                     {models.map((m) => (
-                      <option key={m.ref} value={m.ref}>
-                        {m.ref}
+                      <option key={m.uri} value={m.uri}>
+                        {m.uri}
                       </option>
                     ))}
                   </select>

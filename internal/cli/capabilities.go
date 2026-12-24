@@ -255,7 +255,7 @@ func matchedModelsForScope(cfg *config.Config, home string, scope skill.Scope) [
 			Capabilities: m.Capabilities, Modes: modes,
 		}
 		if scope.Matches(facts) {
-			out = append(out, m.Ref)
+			out = append(out, m.URI)
 		}
 	}
 	return out

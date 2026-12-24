@@ -29,7 +29,7 @@ var motionPageBundle []byte
 // MotionOptions selects the window and resolution of a local picture-change
 // measurement (no model, no network).
 type MotionOptions struct {
-	FPS        float64 // samples per second (1..10; default 6)
+	FPS        float64 // samples per second (0.1..10; default 5 = 0.2s per sample)
 	Start      float64 // window start in seconds
 	End        float64 // window end in seconds (0 = to the end)
 	MaxEdge    int     // longest edge of each analysed frame (default 256)

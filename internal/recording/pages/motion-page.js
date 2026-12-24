@@ -74,7 +74,7 @@
     canvas.height = canvasHeight
     const context = canvas.getContext('2d')
 
-    const fps = cfg.fps > 0 ? Math.min(10, Math.max(0.1, cfg.fps)) : 6
+    const fps = cfg.fps > 0 ? Math.min(10, Math.max(0.1, cfg.fps)) : 5
     const step = Math.max(50, Math.round(1000 / fps))
     const ceiling = Math.max(10, Math.min(1000, Math.round(cfg.maxSamples || 600)))
     const threshold = cfg.threshold > 0 ? Math.min(1, cfg.threshold) : 0.3

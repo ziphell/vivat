@@ -10,7 +10,7 @@ import (
 // Motion analysis defaults, matching the Craft Agents implementation so the
 // two products measure the same things the same way.
 const (
-	MotionDefaultFPS        = 6.0
+	MotionDefaultFPS        = 5.0
 	MotionDefaultMaxEdge    = 256
 	MotionDefaultMaxSamples = 600
 	MotionDefaultThreshold  = 0.3

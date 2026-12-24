@@ -307,6 +307,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			End:       argFloat(args, "to", 0),
 			MaxEdge:   argInt(args, "max_edge"),
 			Threshold: argFloat(args, "threshold", 0),
+			Timeout:   timeoutSecondsFrom(args, 0),
 		})
 		if err != nil {
 			return fail(err)

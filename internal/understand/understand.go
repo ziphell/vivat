@@ -269,6 +269,10 @@ func chooseRoute(requested string, f mediaFacts, caps modelcaps.Caps, hasASR boo
 	if requested == "" {
 		requested = ModeAuto
 	}
+	// Accept the pre-rename spelling of the native-video route.
+	if requested == "video" {
+		requested = ModeVideo
+	}
 	if requested == ModeAuto {
 		for _, mode := range routeOrder {
 			if len(missingFor(mode, f, caps, hasASR)) == 0 {
@@ -425,6 +429,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	mode := strings.ToLower(strings.TrimSpace(opts.Mode))
 	if mode == "" {
 		mode = ModeAuto
+	}
+	// Accept the pre-rename spelling of the native-video route.
+	if mode == "video" {
+		mode = ModeVideo
 	}
 	sampling := strings.ToLower(strings.TrimSpace(opts.Sampling))
 	if sampling == "" {

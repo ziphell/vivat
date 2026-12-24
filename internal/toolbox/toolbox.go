@@ -156,7 +156,7 @@ func builtinCatalog() []Tool {
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence and windows; options fps (0.1-10, default 6), from/to window, max_edge (default 256), threshold (default 0.3); " +
+				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence and windows; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); " +
 				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{
@@ -165,7 +165,7 @@ func builtinCatalog() []Tool {
 				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
 				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
 				"every":           map[string]any{"type": "number", "description": "for frames/sheet: seconds between frames"},
-				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count; for analyze: samples per second (0.1-10, default 6)"},
+				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count; for analyze: samples per second (0.1-10, default 5)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "for frames: sampling strategy (default timeline)"},
 				"threshold":       map[string]any{"type": "number", "description": "for frames with sampling=changes: pixel change ratio (0,1] (default 0.01; smaller keeps more); for analyze: minimum event score (default 0.3; smaller reports more)"},
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),

@@ -1,5 +1,6 @@
-## Unreleased
+## 0.1.9 (2026-12-24)
 
+- **修复 motion 运行时与模板**：`builtin/screen-mockup` 的视频素材重新接通 `host.videoFrame`（视频优先于图片）；恢复 39 个内置 motion 模板的 `timeline-runtime.js`（避免被旧版 25 模板覆盖导致内置组件丢失）。
 - **导出 `--out` 原子交付与临时文件清理**：`timeline.SaveExport` 的 `--out` 改为先写 `<outPath>.part`，完整拷贝后再 `rename` 到最终路径（失败/中断只删 `.part`，不再截断或破坏已有成品）；`timeline.Export` 的工作临时文件从系统 temp 挪到 `$VIVAT_HOME/tmp/vivat-export-*.bin`（由 `vivat storage gc` 清理），`storage gc` 同时清扫系统 temp 中旧的 `vivat-export-*.bin` 遗留（`osTempExportsRemoved` / `osTempExportsFreedBytes`）。测试：`SaveExport` `.part` 清理与失败保留旧成品、`gcLocal` 清扫 OS temp 导出文件。
 - **`vivat serve` 默认端口改为 `11616`**（原 `11435`）：默认监听地址 `127.0.0.1:11616`，`--port` / `--addr` 仍可覆盖；Vite 开发代理（`web/vite.config.ts`）、README / web/README 的开发命令与 server 测试里的 Host 引用同步更新。
 - **发布 BiRefNet-lite 512 mix 量化模型作为唯一本地抠图模型**：45.7 MB（47,956,127 B，sha256 `e16b1f06…547bf`，MatMul 4-bit + Conv int8，IoU 0.993 vs fp32，MIT）已发布到 HuggingFace `ziphell/birefnet-lite-512-mix`（`onnx/model_mix_matmul4_convint8.onnx`，附 LICENSE 与原版 model card 归属）；vivat 注册表只保留 `birefnet-lite` 指向该 mix 模型（本地文件 `birefnet-lite-512-mix.onnx`，`vivat cutout install` 默认安装），不再保留/注册原版 fp32（183 MB）逻辑；CLI help、`vivat skill`、`vivat_image` MCP 描述同步。

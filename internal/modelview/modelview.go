@@ -20,10 +20,8 @@ import (
 
 // Model is one configured provider/model entry.
 type Model struct {
-	// ID is the bare model id (never includes the provider/protocol prefix).
-	ID string `json:"id"`
-	// URI is the unambiguous "<provider>://<model>" model URI; use it (or Provider+Model) as the model target.
-	URI          string `json:"uri"`
+	// ID is the unambiguous "<provider>://<model>" model id; pass it (or Provider+Model) as the model target.
+	ID           string `json:"id"`
 	Provider     string `json:"provider"`
 	Model        string `json:"model"`
 	Protocol     string `json:"protocol"`
@@ -151,7 +149,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			caps = append(caps, string(c))
 		}
 		for _, m := range p.Models {
-			if wantModel != "" && m != wantModel {
+			if wantModel != "" && m != wantModel && id+"://"+m != wantModel {
 				continue
 			}
 			if len(opts.Allow) > 0 && !surface.AllowModel(opts.Allow, id, m) {
@@ -220,7 +218,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 				usageSkills = append(usageSkills, sk.Name)
 			}
 			entries = append(entries, Model{
-				ID: m, URI: id + "://" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
+				ID: id + "://" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
 				Kind: string(pi.kind), Description: pi.description, Actions: actions,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
 				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: modes,

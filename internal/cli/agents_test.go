@@ -177,7 +177,7 @@ func TestCapabilitiesCLI(t *testing.T) {
 	var audio map[string]any
 	for _, raw := range models {
 		m := raw.(map[string]any)
-		if m["id"] == "doubao-seed-audio-1-5-261128" && m["uri"] == "ark://doubao-seed-audio-1-5-261128" {
+		if m["id"] == "ark://doubao-seed-audio-1-5-261128" {
 			audio = m
 		}
 	}

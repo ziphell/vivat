@@ -52,10 +52,10 @@ func TestHandlersHonorContextSurfaceScope(t *testing.T) {
 
 	ctxA := surface.WithContext(context.Background(), "text-only")
 	ctxB := surface.WithContext(context.Background(), "audio-only")
-	if ids := modelIDs(ctxA); len(ids) != 1 || !ids["m"] {
+	if ids := modelIDs(ctxA); len(ids) != 1 || !ids["p://m"] {
 		t.Fatalf("ctxA models = %v", ids)
 	}
-	if ids := modelIDs(ctxB); len(ids) != 1 || !ids["doubao-seed-audio-1-5-261128"] {
+	if ids := modelIDs(ctxB); len(ids) != 1 || !ids["ark://doubao-seed-audio-1-5-261128"] {
 		t.Fatalf("ctxB models = %v", ids)
 	}
 	if ids := modelIDs(context.Background()); len(ids) != 2 {
@@ -69,7 +69,7 @@ func TestHandlersHonorContextSurfaceScope(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 10; j++ {
-				if ids := modelIDs(ctxA); len(ids) != 1 || !ids["m"] {
+				if ids := modelIDs(ctxA); len(ids) != 1 || !ids["p://m"] {
 					t.Errorf("ctxA leaked: %v", ids)
 					return
 				}
@@ -78,7 +78,7 @@ func TestHandlersHonorContextSurfaceScope(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 10; j++ {
-				if ids := modelIDs(ctxB); len(ids) != 1 || !ids["doubao-seed-audio-1-5-261128"] {
+				if ids := modelIDs(ctxB); len(ids) != 1 || !ids["ark://doubao-seed-audio-1-5-261128"] {
 					t.Errorf("ctxB leaked: %v", ids)
 					return
 				}

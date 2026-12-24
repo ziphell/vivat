@@ -39,7 +39,7 @@ func TestCatalogToolsSkillsModels(t *testing.T) {
 		t.Fatalf("vivat_generate should be available: %+v", gen)
 	}
 
-	model, ok := reg.Get(KindModel, "ark/doubao-seed-audio-1-5-261128")
+	model, ok := reg.Get(KindModel, "ark://doubao-seed-audio-1-5-261128")
 	if !ok || model.Kind != KindModel || model.Protocol != "volcengine-ark-audio" || !model.Available {
 		t.Fatalf("model descriptor = %+v (ok=%v)", model, ok)
 	}

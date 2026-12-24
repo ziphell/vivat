@@ -72,7 +72,7 @@ func TestPluginToolHandlers(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("decode: %v (%s)", err, out)
 	}
-	if payload.Count != 1 || len(payload.Models) != 1 || payload.Models[0].ID != "doubao-seed-audio-1-5-261128" {
+	if payload.Count != 1 || len(payload.Models) != 1 || payload.Models[0].ID != "ar://doubao-seed-audio-1-5-261128" {
 		t.Fatalf("mapped capability arg did not reach vivat_models: %s", out)
 	}
 	// Fixed capability=text wins when the caller omits the mapped arg.

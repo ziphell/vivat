@@ -8,7 +8,7 @@
 - **timeline check 重叠降级为 warning**：同一轨道上重叠的片段（`clip-overlap`）与重叠的 graphics/caption/text 元素（`item-overlap`）只作为 warning 提示，不再让 `check` 的 `ok` 变为 false；重叠内容按渲染/导出既有合成规则正常预览与导出。
 
 
-- **模型引用支持无歧义写法 `<provider>://<model>`**：`maas-chat://dashscope/qwen3.8-flash` 这类模型 id 含斜杠时可直接传给 `vivat gen/understand/ask --model`，也支持 `models.defaults`、模型别名展开与 `models.capabilities` 覆盖键；旧 `<provider>/<model>` 继续兼容（`--provider` 与引用内 provider 不一致会明确报错）。`vivat models list --json` / MCP `vivat_models` / capabilities 模型描述符新增 `uri` 字段（`provider://model`，模型目标和唯一查找键）；`id` 改为纯模型 id（不再带 provider 前缀），文本列表以 `uri` 为主列；`capabilities --for`、`price show` 同样接受新格式。
+- **模型引用支持无歧义写法 `<provider>://<model>`**：`maas-chat://dashscope/qwen3.8-flash` 这类模型 id 含斜杠时可直接传给 `vivat gen/understand/ask --model`，也支持 `models.defaults`、模型别名展开与 `models.capabilities` 覆盖键；旧 `<provider>/<model>` 继续兼容（`--provider` 与引用内 provider 不一致会明确报错）。`vivat models list --json` / MCP `vivat_models` / capabilities 模型描述符`id` 统一为无歧义的 `<provider>://<model>`（直接作为模型目标/唯一查找键，不再拆出 `uri` 字段），仍保留 `provider`/`model` 字段；文本列表以 `id` 为主列；`capabilities --for`、`price show` 同样接受新格式。
 
 
 - **`vivat understand` 显式原生 `video` 路由 + 精细抽帧默认**：auto 路由保持 frames-audio > audio > transcript-frames > frames > transcript（不自动选原生 video——第三方 provider 常按固定低 fps 内部抽帧，不如本地抽帧可控）；`--mode native-video` 为显式 opt-in：模型声明支持 video 输入（manifest `referenceInputs` 或 `models.capabilities.<p>/<m>.inputs` 含 `video`）时直接发送视频文件，`--from/--to` 复用无损 remux 裁剪窗口、`--no-audio` 复用无损 remux 去除音轨，`--sampling/--fps/--frames` 仍明确拒绝；prepared 缓存与 thread 保存并校验视频引用（含窗口/静音状态）；镜头/运动测量由独立的 `vivat recording analyze` 提供（`understand` 不与 recording 分析耦合）；CLI/MCP/skill 文档同步。

@@ -36,8 +36,8 @@ type CheckReport struct {
 	Render   *CheckRenderInfo `json:"render,omitempty"`
 }
 
-// CheckFile validates a timeline source file: TLML parse issues, overlapping
-// items or clips on one track, and masks that point at a missing clip.
+// CheckFile validates a timeline source file: TLML parse issues, warnings for
+// overlapping items or clips on one track, and masks that point at a missing clip.
 func CheckFile(arg string) *CheckReport {
 	file, dir, err := ResolveSource(arg)
 	if err != nil {
@@ -84,7 +84,7 @@ func CheckFile(arg string) *CheckReport {
 		sort.SliceStable(clips, func(i, j int) bool { return clips[i].At < clips[j].At })
 		for i := 1; i < len(clips); i++ {
 			if clips[i].At < clips[i-1].At+clips[i-1].For-1e-6 {
-				addIssue("error", "clip-overlap", fmt.Sprintf("track %d (%s): clip %s overlaps %s", ti, track.ID, clips[i].ID, clips[i-1].ID))
+				addIssue("warning", "clip-overlap", fmt.Sprintf("track %d (%s): clip %s overlaps %s", ti, track.ID, clips[i].ID, clips[i-1].ID))
 			}
 		}
 		for i, clip := range clips {
@@ -110,7 +110,7 @@ func CheckFile(arg string) *CheckReport {
 			sort.SliceStable(items, func(i, j int) bool { return items[i].At < items[j].At })
 			for i := 1; i < len(items); i++ {
 				if items[i].At < items[i-1].At+items[i-1].For-1e-6 {
-					addIssue("error", "item-overlap", fmt.Sprintf("%s already has %s at %.2f–%.2fs; items on one track cannot overlap (this one: %s at %.2f–%.2fs)",
+					addIssue("warning", "item-overlap", fmt.Sprintf("%s already has %s at %.2f–%.2fs; items on one track cannot overlap (this one: %s at %.2f–%.2fs)",
 						track.ID, items[i-1].ID, items[i-1].At, items[i-1].At+items[i-1].For, items[i].ID, items[i].At, items[i].At+items[i].For))
 				}
 			}

@@ -54,7 +54,7 @@ func TestTimelineToolsCLI(t *testing.T) {
 	if report.Format != "vivat.cli-timeline-check@1" || !report.OK || report.Tracks < 2 || report.Issues == nil {
 		t.Fatalf("report = %+v", report)
 	}
-	// add an overlapping caption overlay through apply and re-check: item-overlap error
+	// add an overlapping caption overlay through apply and re-check: item-overlap warning
 	out.Reset()
 	errb.Reset()
 	ops := `[{"op":"add_overlay","kind":"caption","text":"a","at":0,"for":3,"track":1},{"op":"add_overlay","kind":"caption","text":"b","at":1,"for":2,"track":1}]`
@@ -63,7 +63,7 @@ func TestTimelineToolsCLI(t *testing.T) {
 	}
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"timeline", "check", dir}, &out, &errb); code != ExitError || !strings.Contains(out.String(), "item-overlap") {
+	if code := run([]string{"timeline", "check", dir}, &out, &errb); code != ExitOK || !strings.Contains(out.String(), "warning") || !strings.Contains(out.String(), "item-overlap") {
 		t.Fatalf("check overlap: code=%d out=%s", code, out.String())
 	}
 

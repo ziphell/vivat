@@ -414,7 +414,7 @@ func TestCheckAndPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep2 := CheckFile(bad)
-	if rep2.OK || len(rep2.Issues) == 0 || rep2.Issues[0].Code != "item-overlap" {
+	if !rep2.OK || len(rep2.Issues) == 0 || rep2.Issues[0].Code != "item-overlap" || rep2.Issues[0].Severity != "warning" {
 		t.Fatalf("overlap report = %+v", rep2)
 	}
 	// mask pointing at a missing clip

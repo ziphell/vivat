@@ -511,28 +511,30 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	}
 
 	seed := struct {
-		Ref        string
-		Refs       []string
-		AssetID    string
-		Path       string
-		Size       int64
-		MediaType  string
-		HasPicture bool
-		HasAudio   bool
-		DurationMs int64
-		FromMs     int64
-		ToMs       int64
-		Route      string
-		Sampling   string
-		FPS        float64
-		Frames     int
-		FramesSet  bool
-		MaxEdge    int
-		NoAudio    bool
-		Caps       modelcaps.Caps
-		HasASR     bool
+		PreparedVersion int
+		Ref             string
+		Refs            []string
+		AssetID         string
+		Path            string
+		Size            int64
+		MediaType       string
+		HasPicture      bool
+		HasAudio        bool
+		DurationMs      int64
+		FromMs          int64
+		ToMs            int64
+		Route           string
+		Sampling        string
+		FPS             float64
+		Frames          int
+		FramesSet       bool
+		MaxEdge         int
+		NoAudio         bool
+		Caps            modelcaps.Caps
+		HasASR          bool
 	}{
-		Ref: local.Ref, Refs: refs, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
+		PreparedVersion: 2,
+		Ref:             local.Ref, Refs: refs, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
 		MediaType: mediaType, HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, FromMs: fromMs, ToMs: toMs, Route: route, Sampling: sampling,
 		FPS: opts.FPS, Frames: opts.Frames, FramesSet: opts.FramesSet, MaxEdge: opts.MaxEdge, NoAudio: opts.NoAudio,
@@ -761,6 +763,7 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 	}
 
 	// Frame sampling (timeline / changes / auto), first+last always included.
+	var motionContext string
 	if routeNeedsFrames(route) {
 		progress("sample frames")
 		h, herr := getHost()
@@ -778,7 +781,22 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if maxEdge <= 0 {
 			maxEdge = 768
 		}
-		frames, ferr := recording.Frames(ctx, h, local.Ref, recording.FramesOptions{
+		// Local picture-change measurement (best-effort): place extra frames on the change windows
+		// and pass the numbers — never the code's cut label — as measurements to the model.
+		var plannedTimes []float64
+		if facts.HasPicture {
+			if measured, aerr := recording.Analyze(ctx, h, local.Ref, recording.MotionOptions{
+				FPS: opts.FPS, Start: float64(fromMs) / 1000, End: float64(toMs) / 1000, Timeout: 60 * time.Second,
+			}); aerr == nil && measured != nil && len(measured.Peaks) > 0 {
+				motionContext = recording.DescribeMotionMeasurementsForPrompt(*measured)
+				p.MotionFact = recording.SummarizeMotionMeasurements(*measured)
+				plannedTimes = make([]float64, 0, frameCount)
+				for _, ms := range recording.PlanFrameTimes(*measured, fromMs, toMs, frameCount, opts.FPS) {
+					plannedTimes = append(plannedTimes, float64(ms)/1000)
+				}
+			}
+		}
+		sampleOpts := recording.FramesOptions{
 			Count:       frameCount,
 			FPS:         opts.FPS,
 			Sampling:    sampling,
@@ -787,7 +805,19 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			IncludeEnds: true,
 			MaxEdge:     maxEdge,
 			Timeout:     60 * time.Second,
-		})
+		}
+		var frames []recording.Frame
+		var ferr error
+		if len(plannedTimes) > 0 {
+			withTimes := sampleOpts
+			withTimes.Times = plannedTimes
+			frames, ferr = recording.Frames(ctx, h, local.Ref, withTimes)
+			if ferr != nil {
+				frames, ferr = recording.Frames(ctx, h, local.Ref, sampleOpts)
+			}
+		} else {
+			frames, ferr = recording.Frames(ctx, h, local.Ref, sampleOpts)
+		}
 		if ferr != nil {
 			return nil, ferr
 		}
@@ -840,6 +870,9 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 	}
 
 	p.Instruction = buildInstruction(p)
+	if motionContext != "" {
+		p.Instruction += "\n" + motionContext
+	}
 	return p, nil
 }
 
@@ -1083,6 +1116,9 @@ func factsLine(p *prepared, model string) string {
 	}
 	if p.FramesDropped > 0 {
 		parts = append(parts, fmt.Sprintf("%d frames not shown", p.FramesDropped))
+	}
+	if p.MotionFact != "" {
+		parts = append(parts, p.MotionFact)
 	}
 	if routeSendsVideo(p.Route) {
 		parts = append(parts, "used the attached video natively")

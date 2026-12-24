@@ -50,6 +50,7 @@ type prepared struct {
 	VideoMuted      bool            `json:"videoMuted,omitempty"`
 	VideoFPS        float64         `json:"videoFps,omitempty"`
 	Instruction     string          `json:"instruction"`
+	MotionFact      string          `json:"motionFact,omitempty"`
 	CreatedAt       int64           `json:"createdAt"`
 }
 

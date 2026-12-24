@@ -204,32 +204,60 @@
       return windows ? clamp01(total / windows) : 1
     }
     const alignedOf = (a, b) => {
+      // Compare contrast-normalised luma so an exposure/lighting change while crossing a doorway
+      // does not hide the fact that the same geometry moved coherently.
+      const normalize = (g) => {
+        let mean = 0
+        for (let i = 0; i < g.length; i += 1) mean += g[i]
+        mean /= Math.max(1, g.length)
+        let variance = 0
+        for (let i = 0; i < g.length; i += 1) {
+          const d = g[i] - mean
+          variance += d * d
+        }
+        const sd = Math.sqrt(variance / Math.max(1, g.length)) || 1
+        const out = new Float32Array(g.length)
+        for (let i = 0; i < g.length; i += 1) out[i] = (g[i] - mean) / sd
+        return out
+      }
+      const na = normalize(a)
+      const nb = normalize(b)
       let rawSum = 0
-      for (let i = 0; i < a.length; i += 1) rawSum += Math.abs(a[i] - b[i])
-      const rawMad = rawSum / Math.max(1, a.length)
-      if (rawMad < 1e-6) return 1
-      const maxShift = Math.max(1, Math.min(3, Math.floor(Math.min(gw, gh) / 6)))
+      for (let i = 0; i < na.length; i += 1) rawSum += Math.abs(na[i] - nb[i])
+      const rawMad = rawSum / Math.max(1, na.length)
+      if (rawMad < 0.02) return 1
+      // Global pan + zoom search: a fast dolly through a doorway changes scale and framing, which a
+      // small translation-only search cannot align. A cut or crossfade has no single pan/zoom that
+      // maps one frame onto the other, so its residual stays close to rawMad.
+      const cx = (gw - 1) / 2
+      const cy = (gh - 1) / 2
+      const maxShift = Math.max(2, Math.floor(Math.min(gw, gh) / 3))
+      const scales = [0.55, 0.65, 0.75, 0.85, 0.95, 1, 1.08, 1.18, 1.3, 1.45, 1.65, 1.9]
       let best = rawMad
-      for (let dy = -maxShift; dy <= maxShift; dy += 1) {
-        for (let dx = -maxShift; dx <= maxShift; dx += 1) {
-          if (dx === 0 && dy === 0) continue
-          let sum = 0
-          let n = 0
-          for (let y = 0; y < gh; y += 1) {
-            const yy = y + dy
-            if (yy < 0 || yy >= gh) continue
-            for (let x = 0; x < gw; x += 1) {
-              const xx = x + dx
-              if (xx < 0 || xx >= gw) continue
-              sum += Math.abs(a[y * gw + x] - b[yy * gw + xx])
-              n += 1
+      for (const scale of scales) {
+        const inv = 1 / scale
+        for (let dy = -maxShift; dy <= maxShift; dy += 1) {
+          for (let dx = -maxShift; dx <= maxShift; dx += 1) {
+            if (scale === 1 && dx === 0 && dy === 0) continue
+            let sum = 0
+            let n = 0
+            for (let y = 0; y < gh; y += 2) {
+              const yy = Math.round(cy + (y - cy) * inv + dy)
+              if (yy < 0 || yy >= gh) continue
+              for (let x = 0; x < gw; x += 2) {
+                const xx = Math.round(cx + (x - cx) * inv + dx)
+                if (xx < 0 || xx >= gw) continue
+                sum += Math.abs(na[yy * gw + xx] - nb[y * gw + x])
+                n += 1
+              }
+            }
+            if (n > 0) {
+              const mad = sum / n
+              if (mad < best) best = mad
             }
           }
-          if (n > 0) {
-            const mad = sum / n
-            if (mad < best) best = mad
-          }
         }
+        if (best <= rawMad * 0.25) return clamp01(best / rawMad)
       }
       return clamp01(best / rawMad)
     }

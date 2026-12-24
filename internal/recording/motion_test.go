@@ -114,6 +114,37 @@ func TestClassifyMotionOneTransitionAndFastMoveNotCut(t *testing.T) {
 	}
 }
 
+func TestClassifyMotionContinuousMotionDoesNotBecomeGiantTransition(t *testing.T) {
+	raw := motionTestSeries([]motionTestEvent{
+		{fromMs: 200, toMs: 15_000, values: map[string]float64{"mad": 0.05, "hist": 0.06, "ssim": 0.88, "aligned": 0.82}},
+		{fromMs: 5_000, toMs: 5_500, values: map[string]float64{"mad": 0.12, "hist": 0.35, "ssim": 0.55, "aligned": 0.85}},
+		// Fast dolly through a doorway: colour/lighting shift a lot and SSIM drops, but the frames
+		// still align under one pan/zoom (low aligned).
+		{fromMs: 11_700, toMs: 12_367, values: map[string]float64{"mad": 0.32, "hist": 0.4, "ssim": 0.2, "aligned": 0.28}},
+	}, nil)
+
+	analysis := ClassifyMotion(raw)
+	if len(analysis.Cuts) != 1 {
+		t.Fatalf("cuts = %+v", analysis.Cuts)
+	}
+	cut := analysis.Cuts[0]
+	if cut.Type != MotionTransition || cut.TMs < 4900 || cut.TMs > 5600 {
+		t.Fatalf("cut = %+v", cut)
+	}
+	if cut.WindowMs[1]-cut.WindowMs[0] > 1500 {
+		t.Fatalf("cut window too wide = %v", cut.WindowMs)
+	}
+	var motion *MotionEvent
+	for i := range analysis.Peaks {
+		if analysis.Peaks[i].Type == MotionFastCameraMove {
+			motion = &analysis.Peaks[i]
+		}
+	}
+	if motion == nil || motion.IsCut || motion.TMs < 11700 || motion.TMs > 12300 {
+		t.Fatalf("motion peaks = %+v", analysis.Peaks)
+	}
+}
+
 func TestClassifyMotionHardCutFlashAndStill(t *testing.T) {
 	hard := ClassifyMotion(motionTestSeries([]motionTestEvent{
 		{fromMs: 7000 - motionTestDT, toMs: 7000, values: map[string]float64{"mad": 0.22, "hist": 0.45, "ssim": 0.4, "aligned": 0.9}},
@@ -225,17 +256,51 @@ func TestPlanFrameTimesEvidenceFirst(t *testing.T) {
 		t.Fatalf("ends = %v", times)
 	}
 	cutMs := analysis.Cuts[0].TMs
-	foundBefore, foundAfter := false, false
-	for _, at := range times {
-		if math.Abs(float64(at-(cutMs-300))) < 120 {
-			foundBefore = true
-		}
-		if math.Abs(float64(at-(cutMs+300))) < 120 {
-			foundAfter = true
+	var motionMs int64
+	for _, peak := range analysis.Peaks {
+		if !peak.IsCut {
+			motionMs = peak.TMs
 		}
 	}
-	if !foundBefore || !foundAfter {
-		t.Fatalf("evidence frames missing around cut %d: %v", cutMs, times)
+	foundCut, foundMotion := false, false
+	for _, at := range times {
+		if math.Abs(float64(at-cutMs)) < 200 {
+			foundCut = true
+		}
+		if motionMs > 0 && math.Abs(float64(at-motionMs)) < 200 {
+			foundMotion = true
+		}
+	}
+	if !foundCut || !foundMotion {
+		t.Fatalf("evidence frames missing cut %d / motion %d: %v", cutMs, motionMs, times)
+	}
+
+	wide := PlanFrameTimes(analysis, 0, 30_667, 12, 0)
+	if len(wide) != 12 {
+		t.Fatalf("wide times = %v", wide)
+	}
+	for _, event := range analysis.Peaks {
+		for _, want := range []int64{event.TMs, event.WindowMs[0], event.WindowMs[1]} {
+			found := false
+			for _, at := range wide {
+				if math.Abs(float64(at-want)) < 160 {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("window %v missing %d: %v", event.WindowMs, want, wide)
+			}
+		}
+	}
+
+	text := DescribeMotionMeasurementsForPrompt(analysis)
+	if !strings.Contains(text, "window ") || !strings.Contains(text, "aligned 0.85") ||
+		!strings.Contains(text, "not a cut probability") || strings.Contains(text, "transition, a cut") {
+		t.Fatalf("measurement prompt = %s", text)
+	}
+	if !strings.Contains(SummarizeMotionMeasurements(analysis), "strongest windows") {
+		t.Fatalf("measurement summary = %s", SummarizeMotionMeasurements(analysis))
 	}
 
 	still := ClassifyMotion(motionTestSeries(nil, nil))

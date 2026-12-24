@@ -144,6 +144,7 @@ type motionRunFacts struct {
 	meanMad        float64
 	meanHist       float64
 	meanAligned    float64
+	minAligned     float64
 	sumHist        float64
 	maxStepShare   float64
 }
@@ -166,6 +167,7 @@ func factsOfRun(steps []MotionStep, from, to int) motionRunFacts {
 	aligneds := make([]float64, len(runSteps))
 	peakMad, peakHist := 0.0, 0.0
 	minSSim := 1.0
+	minAligned := 1.0
 	var sumHist float64
 	for i, step := range runSteps {
 		mads[i] = step.Mad
@@ -180,6 +182,9 @@ func factsOfRun(steps []MotionStep, from, to int) motionRunFacts {
 		if step.SSim < minSSim {
 			minSSim = step.SSim
 		}
+		if step.Aligned < minAligned {
+			minAligned = step.Aligned
+		}
 		sumHist += step.Hist
 	}
 	peakStep := runSteps[peakIndex]
@@ -191,7 +196,8 @@ func factsOfRun(steps []MotionStep, from, to int) motionRunFacts {
 		startMs: startMs, endMs: endMs, durationMs: endMs - startMs,
 		peakStep: peakStep, peakScore: peakScore, peakMad: peakMad, peakHist: peakHist,
 		minSSim: minSSim, meanMad: avg(mads), meanHist: avg(hists), meanAligned: avg(aligneds),
-		sumHist: sumHist, maxStepShare: peakScore / math.Max(totalScore, 1e-6),
+		minAligned: minAligned,
+		sumHist:    sumHist, maxStepShare: peakScore / math.Max(totalScore, 1e-6),
 	}
 }
 
@@ -224,12 +230,22 @@ func isFlashRun(raw RawMotionAnalysis, run motionRunFacts) bool {
 }
 
 func looksLikeMotion(run motionRunFacts) bool {
-	if run.peakMad < 0.11 || run.peakHist >= 0.34 {
+	// Fast camera movement keeps the scene geometrically: the frames align under a global
+	// pan/zoom (low alignment residual) even when the view crosses a doorway or lighting change and
+	// the histogram moves a lot. A crossfade/morph or a hard cut has no such global alignment.
+	if run.peakMad < 0.06 {
 		return false
 	}
-	colorsSteady := run.meanHist <= 0.2
-	structureKept := run.minSSim >= 0.45 || (run.meanAligned <= 0.55 && run.minSSim >= 0.3)
-	return (colorsSteady || run.meanAligned <= 0.55) && structureKept
+	alignedLow := run.meanAligned <= 0.55 && run.minAligned <= 0.45
+	if alignedLow && run.minSSim >= 0.15 {
+		return true
+	}
+	if run.peakMad < 0.11 {
+		return false
+	}
+	colorsSteady := run.meanHist <= 0.22
+	structureKept := run.minSSim >= 0.45 || (run.meanAligned <= 0.6 && run.minSSim >= 0.25)
+	return colorsSteady && structureKept
 }
 
 func eventConfidence(kind string, run motionRunFacts, raw RawMotionAnalysis) float64 {
@@ -330,21 +346,125 @@ func ClassifyMotion(raw RawMotionAnalysis) MotionAnalysis {
 	threshold = math.Min(1, math.Max(0.01, threshold))
 
 	steps := raw.Steps
-	peaks := make([]MotionEvent, 0)
-	for i := 0; i < len(steps); {
-		if !stepActive(steps[i]) {
-			i++
+	scores := make([]float64, len(steps))
+	for i, step := range steps {
+		scores[i] = stepScore(step)
+	}
+	dts := make([]int64, len(steps))
+	for i, step := range steps {
+		dts[i] = step.DTms
+	}
+	dtMs := medianInt(dts)
+	if dtMs <= 0 {
+		dtMs = 200
+	}
+	midOf := func(step MotionStep) float64 { return float64(step.FromMs+step.ToMs) / 2 }
+
+	// Continuous motion (a ride along a train, a moving camera) keeps stepActive true for seconds.
+	// Taking the whole connected active stretch as one run turned a 15s moving shot into one giant
+	// "transition" whose midpoint was the middle of the shot instead of the cut. Find local change
+	// peaks, then build each event only around its peak and stop at a fraction of the peak score.
+	prominenceWindow := int(math.Max(3, math.Ceil(1500/float64(dtMs))))
+	var candidates []int
+	for i := 0; i < len(steps); i++ {
+		score := scores[i]
+		if !stepActive(steps[i]) || score < 0.2 {
 			continue
 		}
-		end := i
-		for end+1 < len(steps) && stepActive(steps[end+1]) {
-			end++
+		if i > 0 && score < scores[i-1] {
+			continue
 		}
-		facts := factsOfRun(steps, i, end)
+		if i+1 < len(steps) && score < scores[i+1] {
+			continue
+		}
+		if i > 0 && score == scores[i-1] {
+			continue
+		}
+		plateauEnd := i
+		for plateauEnd+1 < len(steps) && scores[plateauEnd+1] == score {
+			plateauEnd++
+		}
+		center := (i + plateauEnd) / 2
+		valley := score
+		lo := i - prominenceWindow
+		if lo < 0 {
+			lo = 0
+		}
+		hi := plateauEnd + prominenceWindow
+		if hi >= len(steps) {
+			hi = len(steps) - 1
+		}
+		for between := lo; between <= hi; between++ {
+			if scores[between] < valley {
+				valley = scores[between]
+			}
+		}
+		if score-valley >= 0.08 {
+			candidates = append(candidates, center)
+		}
+		i = plateauEnd
+	}
+
+	// One event per change: peaks closer than 0.5s are the same moment (or one transition plateau).
+	minSeparation := math.Max(500, float64(dtMs)*2.5)
+	ordered := append([]int(nil), candidates...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if scores[ordered[i]] != scores[ordered[j]] {
+			return scores[ordered[i]] > scores[ordered[j]]
+		}
+		return ordered[i] < ordered[j]
+	})
+	var peakIndices []int
+	for _, index := range ordered {
+		tooClose := false
+		for _, kept := range peakIndices {
+			if math.Abs(midOf(steps[kept])-midOf(steps[index])) < minSeparation {
+				tooClose = true
+				break
+			}
+		}
+		if !tooClose {
+			peakIndices = append(peakIndices, index)
+		}
+	}
+
+	maxHalfSteps := int(math.Max(1, math.Ceil(700/float64(dtMs))))
+	type motionRun struct {
+		from, to  int
+		peakScore float64
+	}
+	var runs []motionRun
+	for _, peakIndex := range peakIndices {
+		peakScore := scores[peakIndex]
+		runFloor := math.Max(0.1, peakScore*0.35)
+		from, to := peakIndex, peakIndex
+		for from > 0 && peakIndex-from < maxHalfSteps && stepActive(steps[from-1]) && scores[from-1] >= runFloor {
+			from--
+		}
+		for to+1 < len(steps) && to-peakIndex < maxHalfSteps && stepActive(steps[to+1]) && scores[to+1] >= runFloor {
+			to++
+		}
+		runs = append(runs, motionRun{from: from, to: to, peakScore: peakScore})
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].from < runs[j].from })
+	var mergedRuns []motionRun
+	for _, run := range runs {
+		if n := len(mergedRuns); n > 0 && run.from <= mergedRuns[n-1].to {
+			// Overlapping expansions are the same moment; keep the stronger peak's run.
+			if run.peakScore > mergedRuns[n-1].peakScore {
+				mergedRuns[n-1] = run
+			}
+			continue
+		}
+		mergedRuns = append(mergedRuns, run)
+	}
+
+	peaks := make([]MotionEvent, 0)
+	for _, run := range mergedRuns {
+		facts := factsOfRun(steps, run.from, run.to)
 		if event, ok := classifyRun(raw, facts); ok && event.Score >= threshold {
 			peaks = append(peaks, event)
 		}
-		i = end + 1
 	}
 	sort.SliceStable(peaks, func(i, j int) bool { return peaks[i].TMs < peaks[j].TMs })
 	cuts := make([]MotionEvent, 0)
@@ -407,26 +527,38 @@ func PlanFrameTimes(analysis MotionAnalysis, fromMs, toMs int64, frameCount int,
 		add(fromMs)
 		add(toMs)
 	}
-	ordered := make([]MotionEvent, 0, len(analysis.Peaks))
-	ordered = append(ordered, analysis.Cuts...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].Score > ordered[j].Score })
-	others := make([]MotionEvent, 0)
-	for _, peak := range analysis.Peaks {
-		if !peak.IsCut {
-			others = append(others, peak)
-		}
+	reserve := 0
+	if frameCount >= 8 {
+		reserve = int(math.Max(1, math.Floor(float64(frameCount)/4)))
 	}
-	sort.SliceStable(others, func(i, j int) bool { return others[i].Score > others[j].Score })
-	ordered = append(ordered, others...)
-	for _, event := range ordered {
-		if len(times) >= frameCount {
-			break
+	evidenceCap := frameCount - len(times) - reserve
+	if evidenceCap < 0 {
+		evidenceCap = 0
+	}
+	evidenceStart := len(times)
+	ordered := append([]MotionEvent(nil), analysis.Peaks...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].Score != ordered[j].Score {
+			return ordered[i].Score > ordered[j].Score
 		}
-		for _, offset := range []int64{-300, 300, 0} {
-			if len(times) >= frameCount {
+		return ordered[i].TMs < ordered[j].TMs
+	})
+	if len(ordered) > 6 {
+		ordered = ordered[:6]
+	}
+	// Round-robin: every strong window first gets one frame (its peak), then its edges — so two
+	// close candidates do not let one spend the entire budget before the other is looked at.
+	picks := []func(MotionEvent) int64{
+		func(e MotionEvent) int64 { return e.TMs },
+		func(e MotionEvent) int64 { return e.WindowMs[0] },
+		func(e MotionEvent) int64 { return e.WindowMs[1] },
+	}
+	for _, pick := range picks {
+		for _, event := range ordered {
+			if len(times) >= frameCount || len(times)-evidenceStart >= evidenceCap {
 				break
 			}
-			add(event.TMs + offset)
+			add(pick(event))
 		}
 	}
 	if fps > 0 {
@@ -436,14 +568,96 @@ func PlanFrameTimes(analysis MotionAnalysis, fromMs, toMs int64, frameCount int,
 			add(int64(math.Round(at)))
 		}
 	}
-	// Fill the remaining slots uniformly.
-	remaining := frameCount - len(times)
-	for i := 0; i < remaining && len(times) < frameCount; i++ {
-		at := fromMs + int64(float64(span)*((float64(i)+0.5)/float64(remaining)))
-		add(at)
+	// Fill whatever is left by splitting the widest remaining gap.
+	for len(times) < frameCount {
+		sorted := append([]int64(nil), times...)
+		sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
+		bestGap := int64(-1)
+		bestStart, bestEnd := fromMs, toMs
+		for i := 0; i <= len(sorted); i++ {
+			start := fromMs
+			if i > 0 {
+				start = sorted[i-1]
+			}
+			end := toMs
+			if i < len(sorted) {
+				end = sorted[i]
+			}
+			if end-start > bestGap {
+				bestGap = end - start
+				bestStart, bestEnd = start, end
+			}
+		}
+		mid := (bestStart + bestEnd) / 2
+		if mid <= bestStart || mid >= bestEnd || !add(mid) {
+			break
+		}
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 	return times
+}
+
+// DescribeMotionMeasurementsForPrompt renders the local measurements as numbers only — never a
+// cut label — so the model/agent can judge what the changes mean.
+func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
+	fps := roundTo(analysis.SampleFPS, 1)
+	lines := []string{fmt.Sprintf("Local picture-change measurements (sampled at %g fps; values only, not a model judgement or a cut label):", fps)}
+	if len(analysis.Peaks) == 0 {
+		lines = append(lines, "- No strong change window detected.")
+	} else {
+		limit := len(analysis.Peaks)
+		if limit > 6 {
+			limit = 6
+		}
+		for _, event := range analysis.Peaks[:limit] {
+			s := event.SubScores
+			lines = append(lines, fmt.Sprintf(
+				"- window %s–%s (peak %s): score %.2f, mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
+				motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), motionSeconds(event.TMs),
+				event.Score, s.Mad, s.Hist, s.SSim, s.Aligned,
+			))
+		}
+		if len(analysis.Peaks) > limit {
+			lines = append(lines, fmt.Sprintf("- %d weaker change windows omitted.", len(analysis.Peaks)-limit))
+		}
+	}
+	lines = append(lines, "Metric guide: mad = luma change (higher = more pixels changed); hist = colour-distribution shift; "+
+		"ssim = structural similarity (lower = more structural change); aligned = residual after the best "+
+		"global pan/zoom alignment divided by the raw difference (low = coherent camera motion, high = "+
+		"content mismatch). score combines mad/hist/ssim and is not a cut probability. Use these values "+
+		"together with the frames to decide whether each window is a cut/transition or fast camera movement.")
+	if analysis.Note != "" {
+		lines = append(lines, "Note: "+analysis.Note+".")
+	}
+	return strings.Join(lines, "\n")
+}
+
+// SummarizeMotionMeasurements is the one-line footer form of the measurements.
+func SummarizeMotionMeasurements(analysis MotionAnalysis) string {
+	fps := roundTo(analysis.SampleFPS, 1)
+	peaks := append([]MotionEvent(nil), analysis.Peaks...)
+	sort.SliceStable(peaks, func(i, j int) bool {
+		if peaks[i].Score != peaks[j].Score {
+			return peaks[i].Score > peaks[j].Score
+		}
+		return peaks[i].TMs < peaks[j].TMs
+	})
+	if len(peaks) > 3 {
+		peaks = peaks[:3]
+	}
+	if len(peaks) == 0 {
+		return fmt.Sprintf("local picture-change measurement at %g fps: no strong change window", fps)
+	}
+	windows := make([]string, 0, len(peaks))
+	for _, event := range peaks {
+		windows = append(windows, fmt.Sprintf("%s–%s (score %.2f)",
+			motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), event.Score))
+	}
+	out := fmt.Sprintf("local picture-change measurement at %g fps: strongest windows %s", fps, strings.Join(windows, ", "))
+	if analysis.Note != "" {
+		out += "; " + analysis.Note
+	}
+	return out
 }
 
 func motionSeconds(ms int64) string {

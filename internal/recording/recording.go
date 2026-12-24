@@ -330,7 +330,9 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		}
 		out := make([]Frame, 0, count)
 		var lastSig []float64
-		for i := 0; i < candidates && len(out) < count; i++ {
+		// Walk the whole range before trimming: stopping once `count` changed moments were found
+		// let a busy opening fill the budget and left the rest of the recording unexamined.
+		for i := 0; i < candidates; i++ {
 			t := start
 			if candidates > 1 {
 				t = start + (endT-start)*float64(i)/float64(candidates-1)
@@ -353,7 +355,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 				lastSig = sig
 			}
 		}
-		return out, nil
+		return trimFramesEvenly(out, count), nil
 	}
 
 	var frames []Frame
@@ -424,16 +426,23 @@ func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Fram
 	}
 	// sort by time, keep ends when trimming
 	sortFrames(frames)
+	return trimFramesEvenly(frames, count), nil
+}
+
+// trimFramesEvenly keeps the first and last frame and thins the rest evenly to count.
+func trimFramesEvenly(frames []Frame, count int) []Frame {
 	out := frames
+	if count < 1 {
+		return nil
+	}
 	if len(out) > count {
+		if count == 1 {
+			return []Frame{out[0]}
+		}
 		first, last := out[0], out[len(out)-1]
 		middle := out[1 : len(out)-1]
 		keep := count - 2
-		if keep < 0 {
-			keep = 0
-		}
 		if len(middle) > keep {
-			// pick evenly from the middle
 			trimmed := make([]Frame, 0, keep)
 			for i := 0; i < keep; i++ {
 				idx := 0
@@ -447,7 +456,7 @@ func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Fram
 		out = append([]Frame{first}, middle...)
 		out = append(out, last)
 	}
-	return out, nil
+	return out
 }
 
 func sortFrames(frames []Frame) {

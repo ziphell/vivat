@@ -20,8 +20,9 @@ import (
 
 // Model is one configured provider/model entry.
 type Model struct {
+	// ID is the bare model id (never includes the provider/protocol prefix).
 	ID string `json:"id"`
-	// Ref is the unambiguous "<provider>://<model>" reference (safe when Model contains slashes).
+	// Ref is the unambiguous "<provider>://<model>" reference; use it (or Provider+Model) as the model target.
 	Ref          string `json:"ref"`
 	Provider     string `json:"provider"`
 	Model        string `json:"model"`
@@ -219,7 +220,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 				usageSkills = append(usageSkills, sk.Name)
 			}
 			entries = append(entries, Model{
-				ID: id + "/" + m, Ref: id + "://" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
+				ID: m, Ref: id + "://" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
 				Kind: string(pi.kind), Description: pi.description, Actions: actions,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
 				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: modes,

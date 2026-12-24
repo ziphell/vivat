@@ -156,7 +156,7 @@ func TestCapabilitiesCLI(t *testing.T) {
 		t.Fatalf("capability = %v", capd)
 	}
 	matched, _ := show["matchedModels"].([]any)
-	if len(matched) != 1 || matched[0] != "ark/doubao-seed-audio-1-5-261128" {
+	if len(matched) != 1 || matched[0] != "ark://doubao-seed-audio-1-5-261128" {
 		t.Fatalf("matchedModels = %v", show["matchedModels"])
 	}
 	code, out, errOut = runCLIBuf("capabilities", "show", "vivat_generate", "--json")
@@ -177,7 +177,7 @@ func TestCapabilitiesCLI(t *testing.T) {
 	var audio map[string]any
 	for _, raw := range models {
 		m := raw.(map[string]any)
-		if m["id"] == "ark/doubao-seed-audio-1-5-261128" {
+		if m["id"] == "doubao-seed-audio-1-5-261128" && m["ref"] == "ark://doubao-seed-audio-1-5-261128" {
 			audio = m
 		}
 	}

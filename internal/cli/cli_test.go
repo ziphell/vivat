@@ -156,7 +156,7 @@ func TestCLIGenerationFlow(t *testing.T) {
 	if code, out, errOut := runCli("provider", "list", "--json"); code != ExitOK || !strings.Contains(out, "fake") {
 		t.Fatalf("provider list: exit %d out=%s err=%s", code, out, errOut)
 	}
-	if code, out, _ := runCli("models", "list", "--json"); code != ExitOK || !strings.Contains(out, `"fake/agnes-image"`) {
+	if code, out, _ := runCli("models", "list", "--json"); code != ExitOK || !strings.Contains(out, `"fake://agnes-image"`) {
 		t.Fatalf("models list: exit %d out=%s", code, out)
 	}
 	code, out, errOut := runCli("gen", "image", "--provider", "fake", "--model", "agnes-image", "--prompt", "hi", "--json")
@@ -315,10 +315,10 @@ func TestConfigGetSetPathAndStatus(t *testing.T) {
 	if code, out, _ := runCli("config", "get", "tools.allowConfig", "--json"); code != ExitOK || !strings.Contains(out, `"value": true`) {
 		t.Fatalf("config get allowConfig: %d %q", code, out)
 	}
-	if code, _, errOut := runCli("config", "set", "models.defaults.image", "fake/agnes-image"); code != ExitOK {
+	if code, _, errOut := runCli("config", "set", "models.defaults.image", "fake://agnes-image"); code != ExitOK {
 		t.Fatalf("config set nested: %d %s", code, errOut)
 	}
-	if code, out, _ := runCli("config", "get", "models.defaults.image"); code != ExitOK || !strings.Contains(out, "fake/agnes-image") {
+	if code, out, _ := runCli("config", "get", "models.defaults.image"); code != ExitOK || !strings.Contains(out, "fake://agnes-image") {
 		t.Fatalf("config get nested: %d %q", code, out)
 	}
 	if code, _, _ := runCli("config", "set", "tools.noSuchField", "1"); code != ExitUsage {
@@ -364,7 +364,7 @@ func TestInitNonInteractive(t *testing.T) {
 		t.Fatalf("init: exit %d: %s %s", code, out, errOut)
 	}
 	code, out, _ = runCli("models", "list", "--json")
-	if code != ExitOK || !strings.Contains(out, "fake/agnes-image") {
+	if code != ExitOK || !strings.Contains(out, "fake://agnes-image") {
 		t.Fatalf("models after init: %d %s", code, out)
 	}
 	// bare init with no flags creates config and succeeds

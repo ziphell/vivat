@@ -105,7 +105,7 @@ func TestServerSurfaceNarrowing(t *testing.T) {
 	if len(models) != 1 {
 		t.Fatalf("models = %v", models)
 	}
-	if got := models[0].(map[string]any)["id"]; got != "ds/deepseek-chat" {
+	if got := models[0].(map[string]any)["id"]; got != "deepseek-chat" {
 		t.Fatalf("model id = %v", got)
 	}
 

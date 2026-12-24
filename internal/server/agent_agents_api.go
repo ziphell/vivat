@@ -43,7 +43,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		protocol := ""
-		if d, ok := reg.Get(capability.KindModel, provider+"/"+model); ok {
+		if d, ok := reg.Get(capability.KindModel, provider+"://"+model); ok {
 			protocol = d.Protocol
 		}
 		list = reg.SkillsForModel(provider, model, protocol)

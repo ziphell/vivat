@@ -106,7 +106,7 @@ func TestMCPSurfaceExposureAndEnforcement(t *testing.T) {
 	if isErr {
 		t.Fatalf("models call failed: %s", rpcErr)
 	}
-	if !strings.Contains(text, `"ds/deepseek-chat"`) || strings.Contains(text, `"other/deepseek-chat"`) {
+	if !strings.Contains(text, `"ds://deepseek-chat"`) || strings.Contains(text, `"other/deepseek-chat"`) {
 		t.Fatalf("models payload = %s", text)
 	}
 

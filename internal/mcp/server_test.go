@@ -218,7 +218,7 @@ func TestGenerateToolEndToEnd(t *testing.T) {
 	}
 	// models + assets + tasks read back the same state
 	text, isErr = callTool(t, []string{"core"}, "vivat_models", map[string]any{"capability": "image"})
-	if isErr || !strings.Contains(text, "fake/agnes-image") {
+	if isErr || !strings.Contains(text, "fake://agnes-image") {
 		t.Fatalf("models = %s", text)
 	}
 	text, isErr = callTool(t, []string{"core"}, "vivat_asset", map[string]any{"action": "list"})

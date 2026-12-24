@@ -171,7 +171,8 @@ func LoadWith(cfg *config.Config, home string, caps toolbox.Capabilities) *Regis
 			desc = m.ProtocolName
 		}
 		r.models = append(r.models, Descriptor{
-			Name:         m.ID,
+			Name:         m.Ref,
+			Ref:          m.Ref,
 			Kind:         KindModel,
 			Source:       "config",
 			Title:        m.ProtocolName,
@@ -297,8 +298,15 @@ func (r *Registry) Get(kind Kind, name string) (Descriptor, bool) {
 	default:
 		return Descriptor{}, false
 	}
+	alt := ""
+	if kind == KindModel && !strings.Contains(name, "://") {
+		if first, rest, ok := strings.Cut(name, "/"); ok && first != "" && rest != "" {
+			alt = first + "://" + rest
+		}
+	}
 	for _, d := range src {
-		if strings.EqualFold(d.Name, name) {
+		if strings.EqualFold(d.Name, name) || (alt != "" && strings.EqualFold(d.Name, alt)) ||
+			(d.Ref != "" && (strings.EqualFold(d.Ref, name) || (alt != "" && strings.EqualFold(d.Ref, alt)))) {
 			return d, true
 		}
 	}
@@ -324,8 +332,11 @@ func (r *Registry) SkillsForModel(provider, model, protocol string) []Descriptor
 		return nil
 	}
 	var capsList, modes []string
+	p, m := strings.TrimSpace(provider), strings.TrimSpace(model)
+	ref := p + "://" + m
+	legacy := p + "/" + m
 	for _, d := range r.models {
-		if strings.EqualFold(d.Name, strings.TrimSpace(provider)+"/"+strings.TrimSpace(model)) {
+		if strings.EqualFold(d.Ref, ref) || strings.EqualFold(d.Name, ref) || strings.EqualFold(d.Name, legacy) {
 			capsList = d.Capabilities
 			modes = d.Modes
 			break

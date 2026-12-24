@@ -126,7 +126,7 @@ func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	// models
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/models?capability=image", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "fake/agnes-image") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "fake://agnes-image") {
 		t.Fatalf("models: %d %s", rec.Code, rec.Body.String())
 	}
 	// providers must not leak the key

@@ -66,7 +66,7 @@ func capabilitiesList(e *env, args []string) int {
 			return ExitUsage
 		}
 		protocol := ""
-		if d, ok := reg.Get(capability.KindModel, provider+"/"+model); ok {
+		if d, ok := reg.Get(capability.KindModel, provider+"://"+model); ok {
 			protocol = d.Protocol
 		}
 		list = reg.SkillsForModel(provider, model, protocol)
@@ -255,7 +255,7 @@ func matchedModelsForScope(cfg *config.Config, home string, scope skill.Scope) [
 			Capabilities: m.Capabilities, Modes: modes,
 		}
 		if scope.Matches(facts) {
-			out = append(out, m.ID)
+			out = append(out, m.Ref)
 		}
 	}
 	return out

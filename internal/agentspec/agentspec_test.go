@@ -418,7 +418,7 @@ func TestExplainAndCompositionRecord(t *testing.T) {
 		t.Fatalf("explain = %+v", ex)
 	}
 	matched := ex.SkillMatches["seed-audio-1-5"]
-	if len(matched) != 1 || matched[0] != "ark/doubao-seed-audio-1-5-261128" {
+	if len(matched) != 1 || matched[0] != "ark://doubao-seed-audio-1-5-261128" {
 		t.Fatalf("skill matches = %+v", ex.SkillMatches)
 	}
 	if ex.Composition.Spec != "default" || ex.Composition.Digest == "" || ex.Composition.PromptDigest == "" {

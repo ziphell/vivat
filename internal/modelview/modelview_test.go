@@ -20,7 +20,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var tool *Model
 	for i := range all {
-		if all[i].ID == "tools/bria/remove-background" {
+		if all[i].ID == "bria/remove-background" && all[i].Ref == "tools://bria/remove-background" {
 			tool = &all[i]
 		}
 	}
@@ -28,7 +28,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		t.Fatalf("processing tool view = %+v", tool)
 	}
 	byAction := Describe(cfg, Options{Action: "cutout"})
-	if len(byAction) != 1 || byAction[0].ID != "tools/bria/remove-background" {
+	if len(byAction) != 1 || byAction[0].ID != "bria/remove-background" {
 		t.Fatalf("action filter = %+v", byAction)
 	}
 	if none := Describe(cfg, Options{Action: "smart-crop"}); len(none) != 0 {
@@ -36,7 +36,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var ds *Model
 	for i := range all {
-		if all[i].ID == "ds/deepseek-chat" {
+		if all[i].ID == "deepseek-chat" && all[i].Ref == "ds://deepseek-chat" {
 			ds = &all[i]
 		}
 	}
@@ -47,11 +47,11 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		t.Fatalf("inputCaps missing source: %+v", ds.InputCaps)
 	}
 	imageOnly := Describe(cfg, Options{Capability: "image"})
-	if len(imageOnly) != 2 || imageOnly[0].ID != "img/agnes-image" || imageOnly[1].ID != "tools/bria/remove-background" || imageOnly[1].Kind != "processing" {
+	if len(imageOnly) != 2 || imageOnly[0].ID != "agnes-image" || imageOnly[1].ID != "bria/remove-background" || imageOnly[1].Kind != "processing" {
 		t.Fatalf("capability filter = %+v", imageOnly)
 	}
 	allowed := Describe(cfg, Options{Allow: []string{"ds/*"}})
-	if len(allowed) != 1 || allowed[0].ID != "ds/deepseek-chat" {
+	if len(allowed) != 1 || allowed[0].ID != "deepseek-chat" {
 		t.Fatalf("allow filter = %+v", allowed)
 	}
 }

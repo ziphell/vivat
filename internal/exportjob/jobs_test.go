@@ -28,7 +28,7 @@ func newTestJob(t *testing.T, id, status string) string {
 }
 
 // Cancel marks the record under the job lock, and the killed helper's late
-// "completed"/"failed" write must not override it.
+// "succeeded"/"failed" write must not override it.
 func TestUpdateFileCannotOverrideTerminalStatus(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	id := NewID()
@@ -37,18 +37,18 @@ func TestUpdateFileCannotOverrideTerminalStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := job["status"].(string); st != "cancelled" {
-		t.Fatalf("status after cancel = %q, want cancelled", st)
+	if st, _ := job["status"].(string); st != "canceled" {
+		t.Fatalf("status after cancel = %q, want canceled", st)
 	}
-	if err := UpdateFile(path, map[string]any{"status": "completed", "result": map[string]any{"assetId": "asset_x"}}); err != nil {
+	if err := UpdateFile(path, map[string]any{"status": "succeeded", "result": map[string]any{"assetId": "asset_x"}}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := got["status"].(string); st != "cancelled" {
-		t.Fatalf("status = %q, want cancelled (late helper write was applied)", st)
+	if st, _ := got["status"].(string); st != "canceled" {
+		t.Fatalf("status = %q, want canceled (late helper write was applied)", st)
 	}
 	if _, has := got["result"]; has {
 		t.Fatal("late helper result was merged into a cancelled job")
@@ -101,7 +101,7 @@ func TestUpdateFileSerializesConcurrentMerges(t *testing.T) {
 func TestListDoesNotRewriteUnchangedRecords(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	id := NewID()
-	path := newTestJob(t, id, "completed")
+	path := newTestJob(t, id, "succeeded")
 	old := time.Now().Add(-2 * time.Hour)
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestListRefreshesDeadRunningJob(t *testing.T) {
 func TestPruneBeforeRemovesOldFinishedJobsAndLogs(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	old := NewID()
-	path := newTestJob(t, old, "completed")
+	path := newTestJob(t, old, "succeeded")
 	job, _ := Load(path)
 	job["updatedAt"] = time.Now().Add(-72 * time.Hour).UTC().Format(time.RFC3339)
 	if err := Save(path, job); err != nil {
@@ -167,7 +167,7 @@ func TestPruneBeforeRemovesOldFinishedJobsAndLogs(t *testing.T) {
 	running := NewID()
 	newTestJob(t, running, "running")
 	recent := NewID()
-	newTestJob(t, recent, "completed")
+	newTestJob(t, recent, "succeeded")
 
 	removed, err := PruneBefore(time.Now().Add(-24 * time.Hour))
 	if err != nil {

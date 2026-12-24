@@ -77,7 +77,7 @@ func TestExportJobStatusAndCancel(t *testing.T) {
 		t.Fatalf("bad id: %d %s", code, errb.String())
 	}
 
-	// cancel kills a live helper process and marks the job cancelled
+	// cancel kills a live helper process and marks the job canceled
 	var helper *exec.Cmd
 	if runtime.GOOS == "windows" {
 		helper = exec.Command("cmd", "/c", "ping", "-n", "30", "127.0.0.1")
@@ -106,7 +106,7 @@ func TestExportJobStatusAndCancel(t *testing.T) {
 			Status string `json:"status"`
 		} `json:"job"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &cancelled); err != nil || !cancelled.OK || cancelled.Job.Status != "cancelled" {
+	if err := json.Unmarshal(out.Bytes(), &cancelled); err != nil || !cancelled.OK || cancelled.Job.Status != "canceled" {
 		t.Fatalf("cancel payload = %+v (%v)", cancelled, err)
 	}
 	deadline := time.Now().Add(5 * time.Second)

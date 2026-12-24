@@ -65,7 +65,7 @@ func TestTimelineExportJobsMCP(t *testing.T) {
 	if text, isErr := call(map[string]any{"status": "missing"}); !isErr || !strings.Contains(text, "no export job") {
 		t.Fatalf("status missing = %s", text)
 	}
-	if text, isErr := call(map[string]any{"cancel": "exp-mcp-done"}); isErr || !strings.Contains(text, `"status":"completed"`) {
+	if text, isErr := call(map[string]any{"cancel": "exp-mcp-done"}); isErr || !strings.Contains(text, `"status":"succeeded"`) {
 		t.Fatalf("cancel completed = %s", text)
 	}
 	if text, isErr := call(map[string]any{"cancel": "nope"}); !isErr || !strings.Contains(text, "no export job") {

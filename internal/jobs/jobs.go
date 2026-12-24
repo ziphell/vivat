@@ -37,8 +37,11 @@ const (
 
 // Job is one generation job record.
 type Job struct {
-	ID          string         `json:"id"`
-	Kind        string         `json:"kind"` // generate
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // generate | export
+	// Preset / Out describe a background export task (kind "export").
+	Preset      string         `json:"preset,omitempty"`
+	Out         string         `json:"out,omitempty"`
 	Capability  string         `json:"capability,omitempty"`
 	Status      string         `json:"status"`
 	Provider    string         `json:"provider,omitempty"`

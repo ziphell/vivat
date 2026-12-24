@@ -20,6 +20,7 @@ import (
 	"github.com/gofrs/flock"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/proc"
 )
 
@@ -43,9 +44,21 @@ func NewID() string {
 	return fmt.Sprintf("exp-%d-%s", time.Now().UnixMilli(), hex.EncodeToString(b[:]))
 }
 
-func isTerminal(status string) bool {
+// canonicalStatus maps the legacy export status names onto the shared task
+// status vocabulary (jobs.Status*): completed -> succeeded, cancelled -> canceled.
+func canonicalStatus(status string) string {
 	switch status {
-	case "completed", "failed", "cancelled":
+	case "completed":
+		return jobs.StatusSucceeded
+	case "cancelled":
+		return jobs.StatusCanceled
+	}
+	return status
+}
+
+func isTerminal(status string) bool {
+	switch canonicalStatus(status) {
+	case jobs.StatusSucceeded, jobs.StatusFailed, jobs.StatusCanceled:
 		return true
 	}
 	return false
@@ -90,6 +103,9 @@ func Load(path string) (map[string]any, error) {
 	job := map[string]any{}
 	if err := json.Unmarshal(raw, &job); err != nil {
 		return nil, err
+	}
+	if st, ok := job["status"].(string); ok {
+		job["status"] = canonicalStatus(st)
 	}
 	return job, nil
 }
@@ -153,20 +169,20 @@ func UpdateFile(path string, updates map[string]any) error {
 	}
 	existingStatus, _ := job["status"].(string)
 	incomingStatus, hasStatus := updates["status"].(string)
+	incomingStatus = canonicalStatus(incomingStatus)
 	if isTerminal(existingStatus) {
-		if !hasStatus || incomingStatus == existingStatus {
+		if !hasStatus || incomingStatus != existingStatus {
 			// Metadata-only updates (e.g. the parent stamping a pid) and
-			// identical status rewrites are harmless; skip them on a finished
-			// record so it stays stable.
-			if !hasStatus {
-				return nil
-			}
-		} else {
+			// rewrites to a different final state are ignored: a finished
+			// record stays as it is (cancelled is not turned into succeeded).
 			return nil
 		}
 	}
 	for k, v := range updates {
 		job[k] = v
+	}
+	if hasStatus {
+		job["status"] = incomingStatus
 	}
 	job["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
 	return saveLocked(path, job)
@@ -331,8 +347,8 @@ func Get(id string) (map[string]any, error) {
 	return job, nil
 }
 
-// Cancel kills a running job's process and marks it cancelled. The record is
-// marked under the job lock so the killed helper cannot write "completed" or
+// Cancel kills a running job's process and marks it canceled. The record is
+// marked under the job lock so the killed helper cannot write "succeeded" or
 // "failed" over it afterwards.
 func Cancel(id string) (map[string]any, error) {
 	path, err := Path(id)
@@ -357,13 +373,84 @@ func Cancel(id string) (map[string]any, error) {
 				_ = p.Kill()
 			}
 		}
-		job["status"] = "cancelled"
+		job["status"] = jobs.StatusCanceled
 		job["updatedAt"] = time.Now().UTC().Format(time.RFC3339)
 		_ = saveLocked(path, job)
 	} else if after, _ := job["status"].(string); after != before {
 		_ = saveLocked(path, job)
 	}
 	return job, nil
+}
+
+// TaskFromRecord projects one export job record into the unified task shape
+// used by `vivat task` and the WebUI task list (kind "export").
+func TaskFromRecord(j map[string]any) jobs.Job {
+	now := time.Now().UTC()
+	task := jobs.Job{Kind: "export", Capability: "export", CreatedAt: now, UpdatedAt: now}
+	task.ID, _ = j["id"].(string)
+	task.Status, _ = j["status"].(string)
+	task.Status = canonicalStatus(task.Status)
+	task.Preset, _ = j["preset"].(string)
+	task.Out, _ = j["out"].(string)
+	if t, err := time.Parse(time.RFC3339, stringField(j, "createdAt")); err == nil {
+		task.CreatedAt = t
+	}
+	if t, err := time.Parse(time.RFC3339, stringField(j, "updatedAt")); err == nil {
+		task.UpdatedAt = t
+	}
+	if isTerminal(task.Status) && !task.UpdatedAt.IsZero() {
+		fin := task.UpdatedAt
+		task.FinishedAt = &fin
+	}
+	if msg, _ := j["error"].(string); msg != "" {
+		task.Error = msg
+	}
+	if pid, _ := j["pid"].(float64); pid > 0 {
+		task.PID = int(pid)
+	}
+	if result, ok := j["result"].(map[string]any); ok {
+		seen := map[string]bool{}
+		add := func(id string) {
+			if id != "" && !seen[id] {
+				seen[id] = true
+				task.Assets = append(task.Assets, id)
+			}
+		}
+		if aid, _ := result["assetId"].(string); aid != "" {
+			add(aid)
+		}
+		if outs, ok := result["outputs"].([]any); ok {
+			for _, o := range outs {
+				if m, ok := o.(map[string]any); ok {
+					if aid, _ := m["assetId"].(string); aid != "" {
+						add(aid)
+					} else if a, ok := m["asset"].(map[string]any); ok {
+						id, _ := a["id"].(string)
+						add(id)
+					}
+				}
+			}
+		}
+	}
+	return task
+}
+
+func stringField(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return s
+}
+
+// AsTasks lists export jobs in the unified task shape (newest first).
+func AsTasks() []jobs.Job {
+	list, err := List()
+	if err != nil {
+		return nil
+	}
+	out := make([]jobs.Job, 0, len(list))
+	for _, j := range list {
+		out = append(out, TaskFromRecord(j))
+	}
+	return out
 }
 
 // PruneBefore removes finished job records (and their logs) last updated before

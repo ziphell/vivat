@@ -202,6 +202,57 @@ window.editExport = (() => {
 </body></html>`
 }
 
+// exportSlotGate bounds concurrent exports inside one process: a running
+// export holds a browser page, encoder and GPU/CPU time, so an unbounded set
+// of exports (WebUI, MCP server, CLI warm daemon, batch fallback) can exhaust
+// memory. Waiters queue in FIFO order on the channel and drop out when their
+// context is canceled.
+type exportSlotGate struct {
+	mu    sync.Mutex
+	limit int
+	slots chan struct{}
+}
+
+var exportSlots exportSlotGate
+
+// ExportParallelLimit is how many exports one process runs at once, read from
+// VIVAT_EXPORT_PARALLEL (or the older VIVAT_RENDER_EXPORT_PARALLEL). Default 1;
+// zero or a negative value disables the limit.
+func ExportParallelLimit() int {
+	for _, key := range []string{"VIVAT_EXPORT_PARALLEL", "VIVAT_RENDER_EXPORT_PARALLEL"} {
+		raw := strings.TrimSpace(os.Getenv(key))
+		if raw == "" {
+			continue
+		}
+		n, err := strconv.Atoi(raw)
+		if err != nil {
+			return 1
+		}
+		return n
+	}
+	return 1
+}
+
+func acquireExportSlot(ctx context.Context) (func(), error) {
+	limit := ExportParallelLimit()
+	if limit <= 0 {
+		return func() {}, nil
+	}
+	exportSlots.mu.Lock()
+	if exportSlots.slots == nil || exportSlots.limit != limit {
+		exportSlots.limit = limit
+		exportSlots.slots = make(chan struct{}, limit)
+	}
+	slots := exportSlots.slots
+	exportSlots.mu.Unlock()
+	select {
+	case slots <- struct{}{}:
+		return func() { <-slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // Export renders the whole timeline to MP4 / WebM / MP3 through Craft's export
 // page bundle (WebCodecs + muxer) running in the system Chromium. The page
 // never touches files directly: it asks the loopback bridge for the job,
@@ -355,6 +406,11 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	if releaseSlot, gerr := acquireExportSlot(ctx); gerr != nil {
+		return nil, fmt.Errorf("export wait: %w", gerr)
+	} else {
+		defer releaseSlot()
+	}
 
 	sess, err := host.Session(ctx)
 	if err != nil {

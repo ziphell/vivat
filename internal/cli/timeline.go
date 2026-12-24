@@ -838,7 +838,7 @@ func timelineExport(e *env, args []string) int {
 			}
 			if *jobFile != "" {
 				_ = updateExportJobFile(*jobFile, map[string]any{
-					"status": "completed",
+					"status": "succeeded",
 					"result": map[string]any{
 						"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes,
 						"duration": o.Result.Duration, "width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
@@ -862,7 +862,7 @@ func timelineExport(e *env, args []string) int {
 			list = append(list, entry)
 		}
 		if *jobFile != "" {
-			_ = updateExportJobFile(*jobFile, map[string]any{"status": "completed", "result": map[string]any{"outputs": list}})
+			_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "result": map[string]any{"outputs": list}})
 		}
 		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": true, "outputs": list})
 		return ExitOK
@@ -872,7 +872,7 @@ func timelineExport(e *env, args []string) int {
 		for _, o := range outputs {
 			results = append(results, map[string]any{"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes})
 		}
-		_ = updateExportJobFile(*jobFile, map[string]any{"status": "completed", "result": map[string]any{"outputs": results}})
+		_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "result": map[string]any{"outputs": results}})
 	}
 	for _, o := range outputs {
 		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → asset %s\n",

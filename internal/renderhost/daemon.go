@@ -11,8 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -109,20 +107,11 @@ type daemon struct {
 	stopCh   chan struct{}
 }
 
-// exportParallel reads VIVAT_RENDER_EXPORT_PARALLEL: how many background/CLI
-// exports the warm render host runs at once. Default 1 (rendering one export
-// already uses the browser, encoder and GPU); 0 or a negative value disables
-// the limit.
+// exportParallel is how many exports the daemon runs at once: the shared
+// timeline.ExportParallelLimit (VIVAT_EXPORT_PARALLEL, legacy
+// VIVAT_RENDER_EXPORT_PARALLEL, default 1).
 func exportParallel() int {
-	raw := strings.TrimSpace(os.Getenv("VIVAT_RENDER_EXPORT_PARALLEL"))
-	if raw == "" {
-		return 1
-	}
-	n, err := strconv.Atoi(raw)
-	if err != nil {
-		return 1
-	}
-	return n
+	return timeline.ExportParallelLimit()
 }
 
 func (d *daemon) touch() { d.last.Store(time.Now().UnixNano()) }

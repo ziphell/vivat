@@ -8,11 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
-	"github.com/vivat-ai/vivat/internal/understand"
 )
 
 func cmdRecording(e *env, args []string) int {
@@ -67,10 +65,6 @@ func cmdRecording(e *env, args []string) int {
 		if perr != nil && p == nil {
 			return fail(perr)
 		}
-		var routes []understand.RouteOption
-		if cfg, cerr := config.Load(); cerr == nil && p != nil {
-			routes = understand.ProbeRoutes(cfg, p)
-		}
 		if *asJSON {
 			raw, _ := json.Marshal(p)
 			fields := map[string]any{}
@@ -79,7 +73,6 @@ func cmdRecording(e *env, args []string) int {
 			if perr != nil {
 				fields["error"] = perr.Error()
 			}
-			fields["routes"] = routes
 			_ = writeJSON(e.out, "vivat.cli-recording-probe@1", fields)
 		} else {
 			fmt.Fprintf(e.out, "media: %s (%s)\npath: %s\n", p.MediaType, p.Mime, p.Path)
@@ -90,24 +83,6 @@ func cmdRecording(e *env, args []string) int {
 				fmt.Fprintf(e.out, "size: %dx%d  fps=%.2f  codec=%s  audio=%v\n", p.Width, p.Height, p.FPS, p.Codec, p.HasAudio)
 			} else {
 				fmt.Fprintf(e.out, "audio: %v\n", p.HasAudio)
-			}
-			if len(routes) > 0 {
-				available := []string{}
-				for _, r := range routes {
-					if r.Available {
-						available = append(available, r.Mode)
-					}
-				}
-				if len(available) > 0 {
-					fmt.Fprintf(e.out, "understand routes: %s\n", strings.Join(available, ", "))
-				} else {
-					fmt.Fprintln(e.out, "understand routes: none")
-					for _, r := range routes {
-						if len(r.Missing) > 0 {
-							fmt.Fprintf(e.out, "  %s: %s\n", r.Mode, strings.Join(r.Missing, "; "))
-						}
-					}
-				}
 			}
 		}
 		if perr != nil {

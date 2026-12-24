@@ -214,7 +214,7 @@ Core commands:
   task list|show|wait|resume|cancel|prune   Track generation and export tasks (--kind all|generate|export): status/stage/assets; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it; prune removes finished tasks older than --older-than (default 7d)
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
-  recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata (+ understand route menu), frames, measured picture-change analysis, contact sheet, beat analysis; legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
+  recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
   image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout; stored as assets)
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio

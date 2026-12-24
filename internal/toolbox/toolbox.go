@@ -154,7 +154,7 @@ func builtinCatalog() []Tool {
 			Pack:  "recording",
 			Title: "Inspect source recordings / media",
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
-				"action=probe returns container metadata (duration, size, fps, codec, audio) plus the understand route menu (which routes fit the current configuration and what is missing); " +
+				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
 				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence and windows; options fps (0.1-10, default 6), from/to window, max_edge (default 256), threshold (default 0.3); " +
 				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +

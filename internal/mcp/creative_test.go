@@ -88,10 +88,13 @@ func TestCreativeToolsMCP(t *testing.T) {
 		t.Fatalf("models inputCaps = %s", text)
 	}
 
-	// vivat_recording probe (routes) + frames image
+	// vivat_recording probe (metadata only) + frames image
 	text, isErr = handleRecording(ctx, map[string]any{"action": "probe", "media": ref})
-	if isErr || !strings.Contains(text, `"mediaType":"image"`) || !strings.Contains(text, `"routes"`) || !strings.Contains(text, `"mode":"frames"`) {
+	if isErr || !strings.Contains(text, `"mediaType":"image"`) {
 		t.Fatalf("recording probe = %s", text)
+	}
+	if strings.Contains(text, `"routes"`) {
+		t.Fatalf("recording probe must stay independent of understand routes: %s", text)
 	}
 	text, isErr = handleRecording(ctx, map[string]any{"action": "frames", "media": imgPath})
 	if isErr || !strings.Contains(text, `"count":1`) {

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- **understand-tool 与 recording-tool 解耦**：`vivat_recording`（CLI/MCP）的 `probe` 只返回媒体元数据，不再附带模型相关 understand 路由菜单（`routes` 字段/文本与对 understand 包的依赖移除）；程序化分析仅由 recording-tool 提供（probe / frames / analyze / sheet / beats），understand 只做云端理解编排与证据准备，不再嵌入 motion/镜头分析结果。
 
 
 

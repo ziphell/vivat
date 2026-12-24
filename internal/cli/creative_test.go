@@ -113,7 +113,7 @@ func TestCreativeToolsCLI(t *testing.T) {
 		t.Fatalf("multi-image understand = %s", out.String())
 	}
 
-	// recording probe returns metadata + understand route menu
+	// recording probe returns metadata only (independent of understand routing)
 	out.Reset()
 	errb.Reset()
 	if code := run([]string{"recording", "probe", "asset:" + asset.ID, "--json"}, &out, &errb); code != ExitOK {
@@ -122,22 +122,12 @@ func TestCreativeToolsCLI(t *testing.T) {
 	var probe struct {
 		OK        bool   `json:"ok"`
 		MediaType string `json:"mediaType"`
-		Routes    []struct {
-			Mode      string `json:"mode"`
-			Available bool   `json:"available"`
-		} `json:"routes"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &probe); err != nil || !probe.OK || probe.MediaType != "image" || len(probe.Routes) == 0 {
+	if err := json.Unmarshal(out.Bytes(), &probe); err != nil || !probe.OK || probe.MediaType != "image" {
 		t.Fatalf("recording probe = %s (%v)", out.String(), err)
 	}
-	framesAvailable := false
-	for _, r := range probe.Routes {
-		if r.Mode == "frames" && r.Available {
-			framesAvailable = true
-		}
-	}
-	if !framesAvailable {
-		t.Fatalf("probe routes missing frames: %s", out.String())
+	if strings.Contains(out.String(), `"routes"`) {
+		t.Fatalf("recording probe must not depend on understand routes: %s", out.String())
 	}
 	// recording frames on an image works without Chromium
 	out.Reset()

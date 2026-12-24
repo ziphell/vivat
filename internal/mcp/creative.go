@@ -265,9 +265,6 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			payload["error"] = err.Error()
 		}
-		if cfg, cerr := surface.LoadCtx(ctx); cerr == nil && p != nil {
-			payload["routes"] = understand.ProbeRoutes(cfg, p)
-		}
 		return jsonPayload("vivat.mcp-recording@1", payload), err != nil
 	case "frames":
 		var host *render.Host

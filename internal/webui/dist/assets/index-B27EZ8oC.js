@@ -38,7 +38,7 @@ Drag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables sna
 从来不是工具，
 而是想象力。`},{key:`author`,label:`署名`,type:`string`,default:`— 每日一句`},{key:`accent`,label:`主色`,type:`color`,default:`#a78bfa`}],params:[{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:8,step:.1,default:1.5},{key:`align`,label:`对齐`,type:`enum`,options:[`left`,`center`],default:`left`}]},ed={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`label`,label:`标注文字`,type:`string`,default:`看这里`},{key:`accent`,label:`主色`,type:`color`,default:`#f59e0b`}],params:[{key:`targetX`,label:`目标 X（0-1）`,type:`number`,min:0,max:1,step:.01,default:.5},{key:`targetY`,label:`目标 Y（0-1）`,type:`number`,min:0,max:1,step:.01,default:.4},{key:`size`,label:`圈的大小`,type:`number`,min:.5,max:2,step:.1,default:1}]},td={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:5,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`title`,label:`标题（可空）`,type:`string`,default:`正在播放`},{key:`accent`,label:`主色`,type:`color`,default:`#a78bfa`}],params:[{key:`bars`,label:`柱数量`,type:`number`,min:16,max:64,step:4,default:36},{key:`style`,label:`样式`,type:`enum`,options:[`bars`,`mirror`,`circle`],default:`bars`}]},nd={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`title`,label:`标题`,type:`string`,default:`渠道占比`},{key:`data`,label:`数据（每行 标签|数值）`,type:`multiline`,default:`自然流量|45
 搜索|30
-社交媒体|25`},{key:`unit`,label:`单位`,type:`string`,default:`%`},{key:`centerLabel`,label:`中心说明`,type:`string`,default:`总计`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`duration`,label:`绘制时长（秒）`,type:`number`,min:.3,max:8,step:.1,default:1.4},{key:`thickness`,label:`环厚度`,type:`number`,min:.15,max:.45,step:.05,default:.28}]},rd={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`date`,label:`日期`,type:`string`,default:`2026.12.23`},{key:`time`,label:`时间`,type:`string`,default:`18:30`},{key:`location`,label:`地点`,type:`string`,default:`上海 · 外滩`},{key:`accent`,label:`主色`,type:`color`,default:`#f43f5e`}],params:[{key:`rec`,label:`录制红点`,type:`boolean`,default:!0},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.2,max:3,step:.1,default:.8}]},id={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`headline`,label:`主标题`,type:`string`,default:`OPEN MIC`},{key:`subline`,label:`副标题`,type:`string`,default:`今晚 20:00`},{key:`accent`,label:`霓虹色`,type:`color`,default:`#22d3ee`}],params:[{key:`flicker`,label:`闪烁`,type:`boolean`,default:!0},{key:`glitch`,label:`故障错位`,type:`boolean`,default:!0}]},ad={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`title`,label:`标题`,type:`string`,default:`综合评分`},{key:`score`,label:`分数`,type:`number`,default:4.6},{key:`accent`,label:`主色`,type:`color`,default:`#fbbf24`}],params:[{key:`max`,label:`满分`,type:`number`,min:1,max:10,step:1,default:5},{key:`duration`,label:`动画时长（秒）`,type:`number`,min:.3,max:6,step:.1,default:1.2}]},od={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`主图`,type:`asset`,default:``},{key:`video`,label:`主视频（优先于主图）`,type:`asset`,default:``},{key:`background`,label:`背景层（可选）`,type:`asset`,default:``},{key:`foreground`,label:`前景层（可选，透明 PNG）`,type:`asset`,default:``},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`move`,label:`运镜`,type:`enum`,options:[`push-in`,`pull-out`,`pan-left`,`pan-right`,`drift`],default:`push-in`},{key:`strength`,label:`幅度`,type:`number`,min:.4,max:2,step:.1,default:1},{key:`duration`,label:`运镜时长（秒）`,type:`number`,min:.5,max:20,step:.1,default:4},{key:`dim`,label:`压暗程度`,type:`number`,min:0,max:.8,step:.05,default:.12}]},sd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`logo`,label:`Logo 图片（PNG，可空）`,type:`asset`,default:``},{key:`name`,label:`品牌名（无 Logo 时使用）`,type:`string`,default:`VIVAT`},{key:`tagline`,label:`副标题`,type:`string`,default:`AI VIDEO AGENT`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`duration`,label:`揭示时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1.2},{key:`spin`,label:`摆动速度`,type:`number`,min:0,max:2,step:.1,default:.35}]},cd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`照片`,type:`asset`,default:``},{key:`caption`,label:`图片说明`,type:`string`,default:`MEMORY · 2026`},{key:`accent`,label:`主色`,type:`color`,default:`#f59e0b`}],params:[{key:`motion`,label:`动效`,type:`enum`,options:[`float`,`swing`,`flip`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},ld={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`产品图（透明 PNG 更佳）`,type:`asset`,default:``},{key:`title`,label:`标题`,type:`string`,default:`新品首发`},{key:`price`,label:`价格 / 标签`,type:`string`,default:`¥199`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`mode`,label:`悬浮方式`,type:`enum`,options:[`float`,`pulse`,`swing`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},ud={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:5,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`cover`,label:`专辑封面`,type:`asset`,default:``},{key:`title`,label:`歌曲 / 节目名`,type:`string`,default:`Night Drive`},{key:`artist`,label:`歌手 / 作者`,type:`string`,default:`VIVAT Radio`},{key:`accent`,label:`主色`,type:`color`,default:`#f472b6`}],params:[{key:`style`,label:`样式`,type:`enum`,options:[`vinyl`,`bars`,`minimal`],default:`vinyl`},{key:`duration`,label:`循环周期（秒）`,type:`number`,min:1,max:30,step:.5,default:5}]},dd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`屏幕截图 / 画面`,type:`asset`,default:``},{key:`video`,label:`视频画面（优先于截图）`,type:`asset`,default:``},{key:`title`,label:`地址栏文字（浏览器）`,type:`string`,default:`vivat.ai`},{key:`caption`,label:`底部说明`,type:`string`,default:``},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`device`,label:`设备`,type:`enum`,options:[`browser`,`phone`,`tablet`],default:`browser`},{key:`motion`,label:`运镜`,type:`enum`,options:[`float`,`sway`,`flip`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},fd={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`before`,label:`Before 图片`,type:`asset`,default:``},{key:`after`,label:`After 图片`,type:`asset`,default:``},{key:`beforeLabel`,label:`Before 标签`,type:`string`,default:`BEFORE`},{key:`afterLabel`,label:`After 标签`,type:`string`,default:`AFTER`},{key:`accent`,label:`主色`,type:`color`,default:`#ffffff`}],params:[{key:`mode`,label:`模式`,type:`enum`,options:[`wipe`,`slider`],default:`wipe`},{key:`direction`,label:`方向`,type:`enum`,options:[`left-to-right`,`right-to-left`,`top-to-bottom`],default:`left-to-right`},{key:`duration`,label:`对比时长（秒）`,type:`number`,min:.5,max:20,step:.1,default:3},{key:`showLabels`,label:`显示标签`,type:`boolean`,default:!0}]},pd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:5,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`images`,label:`图片列表（每行 图片|说明，最多 6 张）`,type:`multiline`,default:``},{key:`title`,label:`标题（可空）`,type:`string`,default:`MEMORIES`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`motion`,label:`运镜`,type:`enum`,options:[`orbit`,`pan`,`float`],default:`orbit`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:8,step:.1,default:1.2},{key:`gap`,label:`卡片间距`,type:`number`,min:.9,max:2.4,step:.05,default:1.45}]},md={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`scene`,label:`场景 JSON（objects/lights/ground/background）`,type:`multiline`,default:JSON.stringify({background:`#05070d`,ground:{color:`#0f172a`,grid:!0},objects:[{name:`Hero`,shape:`actor`,color:`#38bdf8`,at:[-.9,0,0],size:[.6,1.7,.6],anim:[[0,-.9,0,0],[4,.7,0,.5]]},{name:`Box`,shape:`box`,color:`#f59e0b`,at:[1.7,.5,-.9],size:[1,1,1]}],lights:[{color:`#ffffff`,intensity:2,at:[3,5,4]}]},null,2)},{key:`camera`,label:`相机关键帧 JSON（t/pos/look/fov）`,type:`multiline`,default:JSON.stringify([{t:0,pos:[0,2.3,6.8],look:[0,.9,0],fov:40},{t:4,pos:[1.6,1.9,5.2],look:[0,.9,.2],fov:36}],null,2)},{key:`backdrop`,label:`场景图背景（生图直出的宽幅图即可，可选）`,type:`asset`,default:``},{key:`shot`,label:`镜号 / 镜头名（HUD）`,type:`string`,default:`SHOT 01 · TRACKING`},{key:`notes`,label:`镜头说明（HUD）`,type:`string`,default:`35mm · dolly in · previz`}],params:[{key:`grid`,label:`地面网格`,type:`boolean`,default:!0},{key:`hud`,label:`镜头 HUD`,type:`boolean`,default:!0},{key:`transparent`,label:`透明背景（叠加实拍/底图）`,type:`boolean`,default:!1},{key:`backdropMode`,label:`场景图方式`,type:`enum`,options:[`cylinder`,`screen`],default:`cylinder`},{key:`backdropRotation`,label:`场景图旋转（度）`,type:`number`,min:-180,max:180,step:5,default:0},{key:`backdropDim`,label:`场景图压暗`,type:`number`,min:0,max:.8,step:.05,default:.2},{key:`duration`,label:`镜头时长（秒，HUD 进度）`,type:`number`,min:.5,max:120,step:.5,default:4}]},hd={"builtin/album-card":{manifest:ud,code:`
+社交媒体|25`},{key:`unit`,label:`单位`,type:`string`,default:`%`},{key:`centerLabel`,label:`中心说明`,type:`string`,default:`总计`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`duration`,label:`绘制时长（秒）`,type:`number`,min:.3,max:8,step:.1,default:1.4},{key:`thickness`,label:`环厚度`,type:`number`,min:.15,max:.45,step:.05,default:.28}]},rd={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`date`,label:`日期`,type:`string`,default:`2026.12.23`},{key:`time`,label:`时间`,type:`string`,default:`18:30`},{key:`location`,label:`地点`,type:`string`,default:`上海 · 外滩`},{key:`accent`,label:`主色`,type:`color`,default:`#f43f5e`}],params:[{key:`rec`,label:`录制红点`,type:`boolean`,default:!0},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.2,max:3,step:.1,default:.8}]},id={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`headline`,label:`主标题`,type:`string`,default:`OPEN MIC`},{key:`subline`,label:`副标题`,type:`string`,default:`今晚 20:00`},{key:`accent`,label:`霓虹色`,type:`color`,default:`#22d3ee`}],params:[{key:`flicker`,label:`闪烁`,type:`boolean`,default:!0},{key:`glitch`,label:`故障错位`,type:`boolean`,default:!0}]},ad={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`title`,label:`标题`,type:`string`,default:`综合评分`},{key:`score`,label:`分数`,type:`number`,default:4.6},{key:`accent`,label:`主色`,type:`color`,default:`#fbbf24`}],params:[{key:`max`,label:`满分`,type:`number`,min:1,max:10,step:1,default:5},{key:`duration`,label:`动画时长（秒）`,type:`number`,min:.3,max:6,step:.1,default:1.2}]},od={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`主图`,type:`asset`,default:``},{key:`video`,label:`主视频（优先于主图）`,type:`asset`,default:``},{key:`background`,label:`背景层（可选）`,type:`asset`,default:``},{key:`foreground`,label:`前景层（可选，透明 PNG）`,type:`asset`,default:``},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`move`,label:`运镜`,type:`enum`,options:[`push-in`,`pull-out`,`pan-left`,`pan-right`,`drift`],default:`push-in`},{key:`strength`,label:`幅度`,type:`number`,min:.4,max:2,step:.1,default:1},{key:`duration`,label:`运镜时长（秒）`,type:`number`,min:.5,max:20,step:.1,default:4},{key:`dim`,label:`压暗程度`,type:`number`,min:0,max:.8,step:.05,default:.12}]},sd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`logo`,label:`Logo 图片（PNG，可空）`,type:`asset`,default:``},{key:`name`,label:`品牌名（无 Logo 时使用）`,type:`string`,default:`VIVAT`},{key:`tagline`,label:`副标题`,type:`string`,default:`AI VIDEO AGENT`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`duration`,label:`揭示时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1.2},{key:`spin`,label:`摆动速度`,type:`number`,min:0,max:2,step:.1,default:.35}]},cd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`照片`,type:`asset`,default:``},{key:`caption`,label:`图片说明`,type:`string`,default:`MEMORY · 2026`},{key:`accent`,label:`主色`,type:`color`,default:`#f59e0b`}],params:[{key:`motion`,label:`动效`,type:`enum`,options:[`float`,`swing`,`flip`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},ld={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`产品图（透明 PNG 更佳）`,type:`asset`,default:``},{key:`title`,label:`标题`,type:`string`,default:`新品首发`},{key:`price`,label:`价格 / 标签`,type:`string`,default:`¥199`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`mode`,label:`悬浮方式`,type:`enum`,options:[`float`,`pulse`,`swing`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},ud={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:5,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`cover`,label:`专辑封面`,type:`asset`,default:``},{key:`title`,label:`歌曲 / 节目名`,type:`string`,default:`Night Drive`},{key:`artist`,label:`歌手 / 作者`,type:`string`,default:`VIVAT Radio`},{key:`accent`,label:`主色`,type:`color`,default:`#f472b6`}],params:[{key:`style`,label:`样式`,type:`enum`,options:[`vinyl`,`bars`,`minimal`],default:`vinyl`},{key:`duration`,label:`循环周期（秒）`,type:`number`,min:1,max:30,step:.5,default:5}]},dd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`image`,label:`屏幕截图 / 画面`,type:`asset`,default:``},{key:`video`,label:`视频画面（优先于截图）`,type:`asset`,default:``},{key:`title`,label:`地址栏文字（浏览器）`,type:`string`,default:`vivat.ai`},{key:`caption`,label:`底部说明`,type:`string`,default:``},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`device`,label:`设备`,type:`enum`,options:[`browser`,`phone`,`tablet`],default:`browser`},{key:`motion`,label:`运镜`,type:`enum`,options:[`float`,`sway`,`flip`],default:`float`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:4,step:.1,default:1}]},fd={version:1,three:!1,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`before`,label:`Before 图片`,type:`asset`,default:``},{key:`after`,label:`After 图片`,type:`asset`,default:``},{key:`beforeLabel`,label:`Before 标签`,type:`string`,default:`BEFORE`},{key:`afterLabel`,label:`After 标签`,type:`string`,default:`AFTER`},{key:`accent`,label:`主色`,type:`color`,default:`#ffffff`}],params:[{key:`mode`,label:`模式`,type:`enum`,options:[`wipe`,`slider`],default:`wipe`},{key:`direction`,label:`方向`,type:`enum`,options:[`left-to-right`,`right-to-left`,`top-to-bottom`],default:`left-to-right`},{key:`duration`,label:`对比时长（秒）`,type:`number`,min:.5,max:20,step:.1,default:3},{key:`showLabels`,label:`显示标签`,type:`boolean`,default:!0}]},pd={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:5,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`images`,label:`图片列表（每行 图片|说明，最多 6 张）`,type:`multiline`,default:``},{key:`title`,label:`标题（可空）`,type:`string`,default:`MEMORIES`},{key:`accent`,label:`主色`,type:`color`,default:`#38bdf8`}],params:[{key:`motion`,label:`运镜`,type:`enum`,options:[`orbit`,`pan`,`float`],default:`orbit`},{key:`duration`,label:`入场时长（秒）`,type:`number`,min:.3,max:8,step:.1,default:1.2},{key:`gap`,label:`卡片间距`,type:`number`,min:.9,max:2.4,step:.05,default:1.45}]},md={version:1,three:!0,fontFamily:`noto-sans-sc`,defaultDuration:4,defaultBox:{x:0,y:0,w:1,h:1},contentParams:[{key:`scene`,label:`场景 JSON（objects/lights/ground/background；actor 可加 action: stand|walk|run|wave|point|talk|sit）`,type:`multiline`,default:JSON.stringify({background:`#05070d`,ground:{color:`#0f172a`,grid:!0},objects:[{name:`Hero`,shape:`actor`,color:`#38bdf8`,at:[-.9,0,0],size:[.6,1.7,.6],anim:[[0,-.9,0,0],[4,.7,0,.5]]},{name:`Box`,shape:`box`,color:`#f59e0b`,at:[1.7,.5,-.9],size:[1,1,1]}],lights:[{color:`#ffffff`,intensity:2,at:[3,5,4]}]},null,2)},{key:`camera`,label:`相机关键帧 JSON（t/pos/look/fov）`,type:`multiline`,default:JSON.stringify([{t:0,pos:[0,2.3,6.8],look:[0,.9,0],fov:40},{t:4,pos:[1.6,1.9,5.2],look:[0,.9,.2],fov:36}],null,2)},{key:`backdrop`,label:`场景图背景（生图直出的宽幅图即可，可选）`,type:`asset`,default:``},{key:`shot`,label:`镜号 / 镜头名（HUD）`,type:`string`,default:`SHOT 01 · TRACKING`},{key:`notes`,label:`镜头说明（HUD）`,type:`string`,default:`35mm · dolly in · previz`}],params:[{key:`grid`,label:`地面网格`,type:`boolean`,default:!0},{key:`hud`,label:`镜头 HUD`,type:`boolean`,default:!0},{key:`transparent`,label:`透明背景（叠加实拍/底图）`,type:`boolean`,default:!1},{key:`backdropMode`,label:`场景图方式`,type:`enum`,options:[`cylinder`,`screen`],default:`cylinder`},{key:`backdropRotation`,label:`场景图旋转（度）`,type:`number`,min:-180,max:180,step:5,default:0},{key:`backdropDim`,label:`场景图压暗`,type:`number`,min:0,max:.8,step:.05,default:.2},{key:`duration`,label:`镜头时长（秒，HUD 进度）`,type:`number`,min:.5,max:120,step:.5,default:4}]},hd={"builtin/album-card":{manifest:ud,code:`
 window.CraftMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
@@ -4752,6 +4752,93 @@ window.CraftMotion.define({
     }
     return last
   }
+  function animateActorRig(rig, spec, time) {
+    const action = String(spec.action || (Array.isArray(spec.anim) && spec.anim.length >= 2 ? 'walk' : 'stand')).toLowerCase()
+    const t = time + (Number(spec.phase ?? 0) || 0)
+    const ua = rig.upperArmL, ub = rig.upperArmR, fa = rig.forearmL, fb = rig.forearmR
+    const hl = rig.hipL, hr = rig.hipR, sl = rig.shinL, sr = rig.shinR
+    const pelvis = rig.pelvis, chest = rig.chest, headG = rig.head
+    pelvis.position.y = rig.pelvisY
+    pelvis.rotation.set(0, 0, 0)
+    chest.rotation.set(0, 0, 0)
+    headG.rotation.set(0, 0, 0)
+    const limbs = [ua, ub, fa, fb, hl, hr, sl, sr]
+    for (let i = 0; i < limbs.length; i++) limbs[i].rotation.set(0, 0, 0)
+    ua.rotation.z = -0.08
+    ub.rotation.z = 0.08
+    if (action === 'walk' || action === 'run') {
+      const run = action === 'run'
+      const ph = t * (run ? 9.8 : 6.2)
+      const s = Math.sin(ph)
+      const sw = run ? 0.95 : 0.55
+      hl.rotation.x = -sw * s
+      hr.rotation.x = sw * s
+      sl.rotation.x = Math.max(0, Math.sin(ph + 0.75)) * (run ? 1.35 : 0.85)
+      sr.rotation.x = Math.max(0, Math.sin(ph + 0.75 + Math.PI)) * (run ? 1.35 : 0.85)
+      const armSw = run ? 0.85 : 0.5
+      ua.rotation.x = armSw * s
+      ub.rotation.x = -armSw * s
+      ua.rotation.z = -0.1
+      ub.rotation.z = 0.1
+      fa.rotation.x = -(run ? 1.05 : 0.38) - (run ? 0.25 : 0.12) * Math.max(0, s)
+      fb.rotation.x = -(run ? 1.05 : 0.38) - (run ? 0.25 : 0.12) * Math.max(0, -s)
+      chest.rotation.x = run ? 0.24 : 0.07
+      chest.rotation.y = s * (run ? 0.1 : 0.06)
+      pelvis.rotation.y = -s * (run ? 0.12 : 0.07)
+      pelvis.position.y = rig.pelvisY + Math.abs(Math.sin(ph)) * rig.h * (run ? 0.035 : 0.018) - (run ? rig.h * 0.015 : 0)
+    } else if (action === 'wave') {
+      const wv = Math.sin(t * 7.5)
+      ub.rotation.z = 2.15 + 0.24 * wv
+      ub.rotation.x = -0.12
+      fb.rotation.z = 0.35 + 0.22 * wv
+      fb.rotation.x = -0.18
+      headG.rotation.z = 0.06 * Math.sin(t * 2.0)
+      chest.rotation.y = -0.08
+      pelvis.position.y = rig.pelvisY + Math.sin(t * 2.2) * rig.h * 0.004
+    } else if (action === 'point') {
+      ub.rotation.x = -1.45
+      ub.rotation.z = 0.12
+      fb.rotation.x = -0.05
+      headG.rotation.x = 0.05
+      chest.rotation.y = -0.1
+    } else if (action === 'talk') {
+      const g = Math.sin(t * 3.4)
+      const g2 = Math.sin(t * 4.3 + 1.1)
+      ua.rotation.x = -0.35 + g * 0.16
+      ub.rotation.x = -0.35 - g2 * 0.16
+      ua.rotation.z = -0.22
+      ub.rotation.z = 0.22
+      fa.rotation.x = -0.95 + g * 0.24
+      fb.rotation.x = -0.95 - g2 * 0.24
+      headG.rotation.x = 0.04 * Math.sin(t * 2.2)
+      chest.rotation.y = 0.05 * Math.sin(t * 1.8)
+      pelvis.position.y = rig.pelvisY + 0.004 * rig.h * Math.sin(t * 2.6)
+    } else if (action === 'sit') {
+      pelvis.position.y = rig.h * 0.26 + Math.sin(t * 1.6) * rig.h * 0.003
+      hl.rotation.x = -1.45
+      hr.rotation.x = -1.45
+      sl.rotation.x = 1.45
+      sr.rotation.x = 1.45
+      hl.rotation.z = -0.06
+      hr.rotation.z = 0.06
+      ua.rotation.x = -0.25
+      ub.rotation.x = -0.25
+      ua.rotation.z = -0.12
+      ub.rotation.z = 0.12
+      fa.rotation.x = -0.7
+      fb.rotation.x = -0.7
+      chest.rotation.x = 0.04
+    } else if (action === 'idle') {
+      pelvis.position.y = rig.pelvisY + Math.sin(t * 1.8) * rig.h * 0.005
+      chest.rotation.z = Math.sin(t * 0.9) * 0.025
+      headG.rotation.y = Math.sin(t * 0.7) * 0.12
+      ua.rotation.x = 0.04 * Math.sin(t * 1.5)
+      ub.rotation.x = -0.04 * Math.sin(t * 1.5)
+    } else {
+      pelvis.position.y = rig.pelvisY + Math.sin(t * 1.6) * rig.h * 0.003
+      headG.rotation.y = Math.sin(t * 0.6) * 0.05
+    }
+  }
   function makeObject(T, spec) {
     const color = new T.Color(spec.color || '#94a3b8')
     const mat = new T.MeshStandardMaterial({ color: color, roughness: 0.55, metalness: 0.05 })
@@ -4761,25 +4848,93 @@ window.CraftMotion.define({
     const group = new T.Group()
     const parts = []
     if (shape === 'actor') {
-      const radius = Math.max(0.08, w * 0.28)
-      const torsoLen = Math.max(0.15, h * 0.42)
-      const torsoGeo = new T.CapsuleGeometry(radius, torsoLen, 4, 10)
-      const torso = new T.Mesh(torsoGeo, mat)
-      const torsoTotal = torsoLen + radius * 2
-      torso.position.y = torsoTotal / 2
-      group.add(torso)
+      const widthScale = Math.max(0.6, Math.min(1.6, w / 0.6))
+      const thighLen = h * 0.235
+      const shinLen = h * 0.225
+      const footH = h * 0.035
+      const footLen = h * 0.09
+      const hipY = thighLen + shinLen + footH
+      const torsoLen = h * 0.3
+      const torsoR = Math.max(0.06, w * 0.27)
+      const limbR = Math.max(0.035, w * 0.085)
+      const headR = Math.max(0.09, h * 0.082)
+      const neckLen = h * 0.03
+      const shoulderHalf = Math.max(limbR * 1.4, h * 0.115 * widthScale)
+      const hipHalf = Math.max(limbR, h * 0.062 * widthScale)
+      const upperArmLen = h * 0.175
+      const forearmLen = h * 0.16
+      function addCapsule(parent, radius, length, y) {
+        const geo = new T.CapsuleGeometry(radius, Math.max(0.01, length - radius * 2), 4, 10)
+        parts.push(geo)
+        const mesh = new T.Mesh(geo, mat)
+        mesh.position.y = y
+        parent.add(mesh)
+        return mesh
+      }
+      const pelvis = new T.Group()
+      pelvis.position.y = hipY
+      group.add(pelvis)
+      const torsoGeo = new T.CapsuleGeometry(Math.min(torsoR, torsoLen * 0.45), Math.max(0.01, torsoLen - Math.min(torsoR, torsoLen * 0.45) * 2), 4, 12)
       parts.push(torsoGeo)
-      const headGeo = new T.SphereGeometry(radius * 0.86, 16, 12)
-      const head = new T.Mesh(headGeo, mat)
-      head.position.y = torsoTotal + radius * 0.75
-      group.add(head)
+      const torsoMesh = new T.Mesh(torsoGeo, mat)
+      torsoMesh.position.y = torsoLen * 0.5
+      pelvis.add(torsoMesh)
+      const chest = new T.Group()
+      chest.position.y = torsoLen
+      pelvis.add(chest)
+      const headG = new T.Group()
+      headG.position.y = neckLen
+      chest.add(headG)
+      const neckGeo = new T.CylinderGeometry(limbR * 0.72, limbR * 0.82, neckLen + torsoR * 0.25, 12)
+      parts.push(neckGeo)
+      const neckMesh = new T.Mesh(neckGeo, mat)
+      neckMesh.position.y = (neckLen + torsoR * 0.25) / 2 - torsoR * 0.1
+      chest.add(neckMesh)
+      const headGeo = new T.SphereGeometry(headR, 20, 14)
       parts.push(headGeo)
-      const noseGeo = new T.ConeGeometry(radius * 0.24, radius * 0.7, 10)
-      const nose = new T.Mesh(noseGeo, mat)
-      nose.rotation.x = Math.PI / 2
-      nose.position.set(0, head.position.y, radius * 0.92)
-      group.add(nose)
+      const headMesh = new T.Mesh(headGeo, mat)
+      headMesh.position.y = neckLen + headR * 0.82
+      headG.add(headMesh)
+      const noseGeo = new T.ConeGeometry(headR * 0.22, headR * 0.68, 10)
       parts.push(noseGeo)
+      const noseMesh = new T.Mesh(noseGeo, mat)
+      noseMesh.rotation.x = Math.PI / 2
+      noseMesh.position.set(0, neckLen + headR * 0.82, headR * 0.92)
+      headG.add(noseMesh)
+      const rig = { pelvis: pelvis, pelvisY: hipY, chest: chest, head: headG, h: h, upperArmL: null, upperArmR: null, forearmL: null, forearmR: null, hipL: null, hipR: null, shinL: null, shinR: null }
+      for (const side of [-1, 1]) {
+        const shoulder = new T.Group()
+        shoulder.position.set(side * shoulderHalf, -torsoLen * 0.06, 0)
+        chest.add(shoulder)
+        addCapsule(shoulder, limbR * 0.92, upperArmLen, -upperArmLen / 2)
+        const elbow = new T.Group()
+        elbow.position.y = -upperArmLen
+        shoulder.add(elbow)
+        addCapsule(elbow, limbR * 0.82, forearmLen, -forearmLen / 2)
+        const handGeo = new T.SphereGeometry(limbR * 1.05, 12, 10)
+        parts.push(handGeo)
+        const hand = new T.Mesh(handGeo, mat)
+        hand.position.y = -forearmLen - limbR * 0.55
+        elbow.add(hand)
+        if (side < 0) { rig.upperArmL = shoulder; rig.forearmL = elbow } else { rig.upperArmR = shoulder; rig.forearmR = elbow }
+      }
+      for (const side of [-1, 1]) {
+        const hip = new T.Group()
+        hip.position.set(side * hipHalf, 0, 0)
+        pelvis.add(hip)
+        addCapsule(hip, limbR, thighLen, -thighLen / 2)
+        const knee = new T.Group()
+        knee.position.y = -thighLen
+        hip.add(knee)
+        addCapsule(knee, limbR * 0.9, shinLen, -shinLen / 2)
+        const footGeo = new T.BoxGeometry(limbR * 2.4, footH, footLen)
+        parts.push(footGeo)
+        const foot = new T.Mesh(footGeo, mat)
+        foot.position.set(0, -shinLen - footH / 2, footLen * 0.18)
+        knee.add(foot)
+        if (side < 0) { rig.hipL = hip; rig.shinL = knee } else { rig.hipR = hip; rig.shinR = knee }
+      }
+      return { group: group, mat: mat, parts: parts, spec: spec, rig: rig }
     } else if (shape === 'sphere') {
       const geo = new T.SphereGeometry(Math.max(w, h, d) / 2, 20, 14)
       const mesh = new T.Mesh(geo, mat)
@@ -4978,7 +5133,17 @@ window.CraftMotion.define({
         item.group.position.set(pos[0], pos[1], pos[2])
         if (spec.rot && Array.isArray(spec.rot) && spec.rot.length >= 3) {
           item.group.rotation.set(Number(spec.rot[0]) || 0, Number(spec.rot[1]) || 0, Number(spec.rot[2]) || 0)
+        } else if (item.rig && Array.isArray(spec.anim) && spec.anim.length >= 2) {
+          const action = String(spec.action || 'walk').toLowerCase()
+          if (action === 'walk' || action === 'run') {
+            const p0 = sampleAnim(spec.anim, time - 0.08, base)
+            const p1 = sampleAnim(spec.anim, time + 0.08, base)
+            const dx = p1[0] - p0[0]
+            const dz = p1[2] - p0[2]
+            if (dx * dx + dz * dz > 0.0001) item.group.rotation.y = Math.atan2(dx, dz)
+          }
         }
+        if (item.rig) animateActorRig(item.rig, spec, time)
       }
       if (this.hudMesh && this.hudCtx) {
         const h = 2 * Math.tan((this.camera.fov * Math.PI / 180) / 2)

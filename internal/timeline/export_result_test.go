@@ -39,6 +39,9 @@ func TestNewExportTempPathAndSaveExportFileMode(t *testing.T) {
 	if err != nil || string(got) != string(payload) {
 		t.Fatalf("out copy = %q, %v", got, err)
 	}
+	if _, err := os.Stat(outPath + ".part"); !os.IsNotExist(err) {
+		t.Fatalf("out .part should not remain: %v", err)
+	}
 	stored, err := assets.NewStore(os.Getenv("VIVAT_HOME")).Read(asset.ID)
 	if err != nil || string(stored) != string(payload) {
 		t.Fatalf("stored blob = %q, %v", stored, err)
@@ -86,5 +89,37 @@ func TestExportProgressReportsFileAndCallback(t *testing.T) {
 	raw, _ = os.ReadFile(progressFile)
 	if strings.TrimSpace(string(raw)) != "1.0000" {
 		t.Fatalf("clamped progress file = %q, want 1.0000", raw)
+	}
+}
+
+// A failed --out copy must not truncate an existing film and must not leave a .part behind.
+func TestSaveExportKeepsExistingOutWhenCopyFails(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	tmpPath, err := NewExportTempPath(filepath.Join(t.TempDir(), "tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tmpPath, []byte("new film"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	outDir := t.TempDir()
+	outPath := filepath.Join(outDir, "film.mp4")
+	if err := os.WriteFile(outPath, []byte("old film"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A directory where the .part file should go makes the copy fail.
+	if err := os.Mkdir(outPath+".part", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	res := &ExportResult{Path: tmpPath, Mime: "video/mp4", Container: "mp4", Bytes: 8}
+	if _, err := SaveExport(res, outPath, assets.Source{Kind: "render"}); err == nil {
+		t.Fatal("SaveExport should fail when the .part path is a directory")
+	}
+	got, err := os.ReadFile(outPath)
+	if err != nil || string(got) != "old film" {
+		t.Fatalf("existing out was changed: %q, %v", got, err)
+	}
+	if _, err := os.Stat(outPath + ".part"); !os.IsNotExist(err) {
+		t.Fatalf(".part should be cleaned up after a failed copy: %v", err)
 	}
 }

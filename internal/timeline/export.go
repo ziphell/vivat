@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -426,7 +427,13 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}
 	var jobJSON []byte
 
-	tmp, err := os.CreateTemp("", "vivat-export-*.bin")
+	// The working file lives under $VIVAT_HOME/tmp so `vivat storage gc` cleans up
+	// anything a crash leaves behind (a hard kill skips the defer below).
+	tmpDir := filepath.Join(config.Home(), "tmp")
+	if merr := os.MkdirAll(tmpDir, 0o700); merr != nil {
+		return nil, merr
+	}
+	tmp, err := os.CreateTemp(tmpDir, "vivat-export-*.bin")
 	if err != nil {
 		return nil, err
 	}
@@ -622,13 +629,22 @@ func SaveExport(res *ExportResult, outPath string, src assets.Source) (assets.As
 	if err != nil {
 		return assets.Asset{}, err
 	}
-	if strings.TrimSpace(outPath) != "" {
+	if outPath = strings.TrimSpace(outPath); outPath != "" {
 		blob, berr := store.BlobPath(asset.ID)
 		if berr != nil {
 			return assets.Asset{}, berr
 		}
-		if cerr := assets.CopyFile(blob, outPath); cerr != nil {
+		// Copy through a sibling .part and rename it onto outPath only when complete:
+		// an interrupted or failed copy leaves no half-written film under the final
+		// name and never truncates a film that was already there.
+		part := outPath + ".part"
+		if cerr := assets.CopyFile(blob, part); cerr != nil {
+			_ = os.Remove(part)
 			return assets.Asset{}, cerr
+		}
+		if rerr := os.Rename(part, outPath); rerr != nil {
+			_ = os.Remove(part)
+			return assets.Asset{}, rerr
 		}
 	}
 	return asset, nil

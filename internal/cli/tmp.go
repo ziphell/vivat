@@ -173,6 +173,35 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 		}
 	}
 
+	// Export working files from older builds (and hard-killed runs that predate the move
+	// under $VIVAT_HOME/tmp) live in the OS temp directory as vivat-export-*.bin.
+	osTempDir := os.TempDir()
+	osExportRemoved := make([]string, 0)
+	osExportFreed := int64(0)
+	if entries, err := os.ReadDir(osTempDir); err == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if !strings.HasPrefix(name, "vivat-export-") || !strings.HasSuffix(name, ".bin") {
+				continue
+			}
+			info, ierr := entry.Info()
+			if ierr != nil || now.Sub(info.ModTime()) < tmpMaxAge {
+				continue
+			}
+			path := filepath.Join(osTempDir, name)
+			if !dryRun {
+				if rerr := os.Remove(path); rerr != nil {
+					continue
+				}
+			}
+			osExportRemoved = append(osExportRemoved, path)
+			osExportFreed += info.Size()
+		}
+	}
+
 	exportDir := filepath.Join(config.Home(), "export-jobs")
 	removedJobs := make([]string, 0)
 	skippedJobs := 0
@@ -239,12 +268,14 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 	}
 
 	return map[string]any{
-		"tmpDir":            tmpRoot,
-		"tmpRemoved":        removedTmp,
-		"tmpSkipped":        skippedTmp,
-		"tmpFreedBytes":     freedTmp,
-		"exportJobsRemoved": removedJobs,
-		"exportJobsSkipped": skippedJobs,
-		"exportJobsFreed":   freedJobs,
+		"tmpDir":                  tmpRoot,
+		"tmpRemoved":              removedTmp,
+		"tmpSkipped":              skippedTmp,
+		"tmpFreedBytes":           freedTmp,
+		"exportJobsRemoved":       removedJobs,
+		"exportJobsSkipped":       skippedJobs,
+		"exportJobsFreed":         freedJobs,
+		"osTempExportsRemoved":    osExportRemoved,
+		"osTempExportsFreedBytes": osExportFreed,
 	}
 }

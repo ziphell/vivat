@@ -3,6 +3,7 @@ package renderhost
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -114,5 +115,28 @@ func TestExportConcurrencyLimitQueuesSecondExport(t *testing.T) {
 	}
 	if got := ops.callCount(); got != 1 {
 		t.Fatalf("export calls = %d, want 1 (second was canceled while queued)", got)
+	}
+}
+
+// OutFile mode: the daemon returns no payload (the file is written directly)
+// and the client reports the absolute output path; both file paths reach the
+// daemon absolute so it writes them in the caller's working directory terms.
+func TestTryExportOutFileMode(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	ops := &fakeOps{exportOut: &timeline.ExportResult{Data: nil, Bytes: 4096, Mime: "video/mp4", Container: "mp4"}}
+	startFakeDaemon(t, ops, "tok-outfile")
+	outFile := filepath.Join(t.TempDir(), "film.mp4")
+	progressFile := filepath.Join(t.TempDir(), "film.progress")
+	res, handled, err := TryExport(context.Background(), timeline.ExportOptions{
+		DocumentPath: "dir", Container: "mp4", OutFile: outFile, ProgressFile: progressFile,
+	})
+	if err != nil || !handled || res == nil {
+		t.Fatalf("TryExport handled=%v err=%v res=%v", handled, err, res)
+	}
+	if res.Path != mustAbs(t, outFile) || len(res.Data) != 0 || res.Bytes != 4096 {
+		t.Fatalf("result = Path %q Data %d bytes=%d", res.Path, len(res.Data), res.Bytes)
+	}
+	if ops.exportOpts.OutFile != mustAbs(t, outFile) || ops.exportOpts.ProgressFile != mustAbs(t, progressFile) {
+		t.Fatalf("daemon options OutFile=%q ProgressFile=%q", ops.exportOpts.OutFile, ops.exportOpts.ProgressFile)
 	}
 }

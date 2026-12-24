@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 )
@@ -46,11 +48,24 @@ type ExportOptions struct {
 	// AllowFontFallback skips missing-font / bad-font / missing-glyph errors
 	// (restricted or unknown font families are still refused).
 	AllowFontFallback bool
+	// OutFile, when set, receives the rendered file directly (the export's
+	// temporary output is moved or streamed there) and ExportResult.Data stays
+	// nil. Callers handling large videos use it so the whole file never sits in
+	// memory. The path must be absolute and should not exist yet.
+	OutFile string `json:"outFile,omitempty"`
+	// ProgressFile, when set, receives the latest encode ratio (0..1) as a
+	// decimal number, throttled. Cross-process callers (the warm render daemon
+	// answering a CLI helper) poll it for progress updates.
+	ProgressFile string `json:"progressFile,omitempty"`
+	// Progress, when set, is called with the encode ratio (0..1), throttled.
+	Progress func(ratio float64) `json:"-"`
 }
 
-// ExportResult is the finished media file.
+// ExportResult is the finished media file. When ExportOptions.OutFile was set
+// the bytes live at Path and Data is nil.
 type ExportResult struct {
 	Data      []byte
+	Path      string `json:"path,omitempty"`
 	Mime      string
 	Container string
 	Bytes     int
@@ -80,6 +95,12 @@ type exportState struct {
 	once     sync.Once
 	finalMsg string
 	progress float64
+
+	// Progress reporting (throttled): callback for in-process callers and/or a
+	// small file polled by a separate process.
+	progressFn   func(float64)
+	progressFile string
+	lastReport   time.Time
 
 	rangeMu sync.Mutex
 	ranges  map[string]*os.File
@@ -111,6 +132,37 @@ func (s *exportState) closeRanges() {
 		_ = f.Close()
 	}
 	s.ranges = nil
+}
+
+// noteProgress records the latest ratio and, at most ~4 times a second,
+// reports it to the progress callback and/or progress file.
+func (s *exportState) noteProgress(ratio float64) {
+	if ratio < 0 {
+		ratio = 0
+	}
+	if ratio > 1 {
+		ratio = 1
+	}
+	s.mu.Lock()
+	s.progress = ratio
+	if s.progressFn == nil && s.progressFile == "" {
+		s.mu.Unlock()
+		return
+	}
+	now := time.Now()
+	if !s.lastReport.IsZero() && now.Sub(s.lastReport) < 250*time.Millisecond {
+		s.mu.Unlock()
+		return
+	}
+	s.lastReport = now
+	fn, file := s.progressFn, s.progressFile
+	s.mu.Unlock()
+	if fn != nil {
+		fn(ratio)
+	}
+	if file != "" {
+		_ = os.WriteFile(file, []byte(strconv.FormatFloat(ratio, 'f', 4, 64)), 0o600)
+	}
 }
 
 func (s *exportState) finish(msg string) {
@@ -383,7 +435,22 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		_ = tmp.Close()
 		_ = os.Remove(tmpPath)
 	}()
-	state := &exportState{file: tmp, finished: make(chan struct{})}
+	progressFile := strings.TrimSpace(opts.ProgressFile)
+	if progressFile != "" {
+		if abs, aerr := pathx.Abs(progressFile); aerr == nil {
+			progressFile = abs
+		}
+	}
+	outFile := strings.TrimSpace(opts.OutFile)
+	if outFile != "" {
+		if abs, aerr := pathx.Abs(outFile); aerr == nil {
+			outFile = abs
+		}
+	}
+	state := &exportState{
+		file: tmp, finished: make(chan struct{}),
+		progressFn: opts.Progress, progressFile: progressFile,
+	}
 	defer state.closeRanges()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -464,15 +531,18 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if end <= 0 {
 		return nil, errors.New("export produced no output")
 	}
-	out := make([]byte, end)
-	if _, err := tmp.ReadAt(out, 0); err != nil && !errors.Is(err, io.EOF) {
-		return nil, err
+	reportFinal := func() {
+		if opts.Progress != nil {
+			opts.Progress(1)
+		}
+		if progressFile != "" {
+			_ = os.WriteFile(progressFile, []byte("1.0000"), 0o600)
+		}
 	}
-	return &ExportResult{
-		Data:      out,
+	res := &ExportResult{
 		Mime:      mime,
 		Container: container,
-		Bytes:     len(out),
+		Bytes:     int(end),
 		Chunks:    chunks,
 		Duration:  doc.Duration(),
 		Width:     resolved.Width,
@@ -480,7 +550,88 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		FPS:       resolved.FPS,
 		Bitrate:   resolved.Bitrate,
 		Quality:   resolved.Quality,
-	}, nil
+	}
+	if outFile != "" {
+		// Large-export path: hand the temp file to the caller and keep the
+		// bytes out of memory entirely.
+		if cerr := tmp.Close(); cerr != nil {
+			return nil, cerr
+		}
+		if merr := moveExportFile(tmpPath, outFile); merr != nil {
+			return nil, merr
+		}
+		res.Path = outFile
+		reportFinal()
+		return res, nil
+	}
+	out := make([]byte, end)
+	if _, err := tmp.ReadAt(out, 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	res.Data = out
+	reportFinal()
+	return res, nil
+}
+
+// NewExportTempPath reserves a unique, not-yet-existing path under dir for
+// ExportOptions.OutFile (dir is created when missing).
+func NewExportTempPath(dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "export-*.bin")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return name, nil
+}
+
+// moveExportFile puts the finished temp file at dst (rename when on the same
+// volume, streamed copy otherwise).
+func moveExportFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	_ = os.Remove(dst)
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	if err := assets.CopyFile(src, dst); err != nil {
+		return err
+	}
+	_ = os.Remove(src)
+	return nil
+}
+
+// SaveExport stores a finished export in the asset library. In OutFile mode
+// the file is streamed into the content-addressed blob store (no whole-file
+// memory); otherwise res.Data is used. When outPath is set a streamed copy is
+// written there too.
+func SaveExport(res *ExportResult, outPath string, src assets.Source) (assets.Asset, error) {
+	store := assets.NewStore(config.Home())
+	var asset assets.Asset
+	var err error
+	if res.Path != "" {
+		asset, err = store.PutFile(res.Path, res.Mime, src)
+	} else {
+		asset, err = store.PutBytes(res.Data, res.Mime, src)
+	}
+	if err != nil {
+		return assets.Asset{}, err
+	}
+	if strings.TrimSpace(outPath) != "" {
+		blob, berr := store.BlobPath(asset.ID)
+		if berr != nil {
+			return assets.Asset{}, berr
+		}
+		if cerr := assets.CopyFile(blob, outPath); cerr != nil {
+			return assets.Asset{}, cerr
+		}
+	}
+	return asset, nil
 }
 
 func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset, fontFiles map[string]string) http.Handler {
@@ -597,9 +748,7 @@ func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset,
 	})
 	mux.HandleFunc("/bridge/progress", func(w http.ResponseWriter, r *http.Request) {
 		if ratio, err := strconv.ParseFloat(r.URL.Query().Get("ratio"), 64); err == nil {
-			state.mu.Lock()
-			state.progress = ratio
-			state.mu.Unlock()
+			state.noteProgress(ratio)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

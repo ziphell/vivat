@@ -285,15 +285,25 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer host.Close()
+	tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
+	if terr != nil {
+		writeError(w, http.StatusInternalServerError, terr.Error())
+		return
+	}
+	defer os.Remove(tmpPath)
 	res, err := timeline.Export(r.Context(), host, timeline.ExportOptions{
 		DocumentPath: body.Path, Container: body.Container, Quality: body.Quality,
 		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Timeout: 30 * time.Minute,
+		OutFile: tmpPath,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	asset, err := putRenderAsset(res.Data, res.Mime)
+	if strings.TrimSpace(res.Path) == "" {
+		res.Path = tmpPath
+	}
+	asset, err := timeline.SaveExport(res, "", assets.Source{Kind: "render"})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

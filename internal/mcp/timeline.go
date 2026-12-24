@@ -635,6 +635,11 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 		}
 		exportRange = &timeline.ExportRange{From: from, To: to}
 	}
+	tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
+	if terr != nil {
+		return timelineText(map[string]any{"ok": false, "error": terr.Error()}, true)
+	}
+	defer os.Remove(tmpPath)
 	res, err := timeline.Export(ctx, host, timeline.ExportOptions{
 		DocumentPath:      path,
 		Container:         argString(args, "container"),
@@ -643,11 +648,15 @@ func timelineExportMCP(ctx context.Context, path string, args map[string]any) ([
 		AudioOnly:         argBool(args, "audio_only"),
 		Timeout:           30 * time.Minute,
 		AllowFontFallback: argBool(args, "allow_font_fallback"),
+		OutFile:           tmpPath,
 	})
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render"})
+	if strings.TrimSpace(res.Path) == "" {
+		res.Path = tmpPath
+	}
+	asset, aerr := timeline.SaveExport(res, "", assets.Source{Kind: "render"})
 	if aerr != nil {
 		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
 	}

@@ -148,6 +148,10 @@ export interface Job {
   billing?: Billing;
   quote?: Quote;
   result?: any;
+  /** Background export tasks (kind "export") carry their preset and output path. */
+  preset?: string;
+  out?: string;
+  progress?: number;
 }
 
 export const TERMINAL = new Set(['succeeded', 'failed', 'canceled', 'interrupted']);

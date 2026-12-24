@@ -66,6 +66,9 @@ func printExportJob(e *env, job map[string]any) {
 	if out, _ := job["out"].(string); out != "" {
 		line += "  out=" + out
 	}
+	if p, ok := job["progress"].(float64); ok && p > 0 && fmt.Sprint(job["status"]) == "running" {
+		line += fmt.Sprintf("  progress=%.0f%%", p*100)
+	}
 	if msg, _ := job["error"].(string); msg != "" {
 		line += "  error=" + msg
 	}

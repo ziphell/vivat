@@ -22,6 +22,7 @@ const CAP_LABEL: Record<string, string> = {
   audio: '音频',
   transcription: '转写',
   text: '文本',
+  export: '导出',
 };
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
@@ -351,12 +352,19 @@ export function LibraryPage({
                     <span className={`status-dot ${dotClass(task.status)}`} />
                     <div className="task-main">
                       <div className="task-title">
-                        {capKey ? tr(capKey) : task.capability || task.kind || tr('任务')}
-                        <span className="mono">{task.model || task.provider || ''}</span>
+                        {task.kind === 'export' ? tr('导出') : capKey ? tr(capKey) : task.capability || task.kind || tr('任务')}
+                        <span className="mono">
+                          {task.kind === 'export'
+                            ? [task.preset, task.out].filter(Boolean).join(' · ')
+                            : task.model || task.provider || ''}
+                        </span>
                       </div>
                       <div className={`task-sub${task.status === 'failed' ? ' err' : ''}`}>
                         {relTime(task.createdAt)}
                         {dur ? ` · ${dur}` : ''}
+                        {task.status === 'running' && typeof task.progress === 'number' && task.progress > 0
+                          ? ` · ${Math.round(task.progress * 100)}%`
+                          : ''}
                         {task.stage && task.status === 'running' ? ` · ${task.stage}` : ''}
                         {task.error ? ` · ${task.error}` : ''}
                       </div>

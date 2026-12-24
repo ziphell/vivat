@@ -413,7 +413,7 @@ func TryExport(ctx context.Context, opts timeline.ExportOptions) (*timeline.Expo
 	}
 	opts.DocumentPath = absPath(opts.DocumentPath)
 	opts.Doc = nil // the daemon loads the document from the (absolute) path
-	return tryExportCall(ctx, opts)
+	return tryExportCall(ctx, normalizeExportPaths(opts))
 }
 
 // TryExportDoc renders an in-memory document (timeline.ExportOptions.Doc)
@@ -426,7 +426,20 @@ func TryExportDoc(ctx context.Context, opts timeline.ExportOptions) (*timeline.E
 		return TryExport(ctx, opts)
 	}
 	opts.DocumentPath = absPath(opts.DocumentPath)
-	return tryExportCall(ctx, opts)
+	return tryExportCall(ctx, normalizeExportPaths(opts))
+}
+
+// normalizeExportPaths makes the file paths carried in export options absolute
+// so the daemon (which may run in another working directory) writes them where
+// the caller expects.
+func normalizeExportPaths(opts timeline.ExportOptions) timeline.ExportOptions {
+	if strings.TrimSpace(opts.OutFile) != "" {
+		opts.OutFile = absPath(opts.OutFile)
+	}
+	if strings.TrimSpace(opts.ProgressFile) != "" {
+		opts.ProgressFile = absPath(opts.ProgressFile)
+	}
+	return opts
 }
 
 func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, bool, error) {
@@ -450,8 +463,12 @@ func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.
 	if m == nil {
 		return nil, false, nil
 	}
+	path := ""
+	if strings.TrimSpace(opts.OutFile) != "" {
+		path = opts.OutFile
+	}
 	return &timeline.ExportResult{
-		Data: payload, Mime: m.Mime, Container: m.Container, Bytes: m.Bytes, Chunks: m.Chunks,
+		Data: payload, Path: path, Mime: m.Mime, Container: m.Container, Bytes: m.Bytes, Chunks: m.Chunks,
 		Duration: m.Duration, Warnings: m.Warnings, Width: m.Width, Height: m.Height, FPS: m.FPS,
 		Bitrate: m.Bitrate, Quality: m.Quality,
 	}, true, nil

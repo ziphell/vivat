@@ -15,6 +15,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
@@ -764,6 +765,18 @@ func timelineExport(e *env, args []string) int {
 		Asset  assets.Asset           `json:"asset"`
 		Out    string                 `json:"out,omitempty"`
 	}
+	// Background export jobs get progress in their record: the export writes
+	// the encode ratio to a progress file (in this process or in the warm
+	// daemon) and a poller mirrors it into the job record.
+	progressFile := ""
+	if jf := strings.TrimSpace(*jobFile); jf != "" {
+		progressFile = jf + ".progress"
+		if abs, aerr := pathx.Abs(progressFile); aerr == nil {
+			progressFile = abs
+		}
+		defer startExportProgressPoller(jf, progressFile)()
+		_ = updateExportJobFile(jf, map[string]any{"stage": "rendering", "progress": 0.0})
+	}
 	outputs := make([]exportOutput, 0, len(presets))
 	for _, preset := range presets {
 		settings := preset.Settings
@@ -785,30 +798,40 @@ func timelineExport(e *env, args []string) int {
 		if q != "" {
 			settings.Quality = q
 		}
+		tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
+		if terr != nil {
+			return fail(terr.Error())
+		}
 		exportOpts := timeline.ExportOptions{
 			DocumentPath: rest[0], Container: container, Settings: settings,
 			Range: exportRange, AudioOnly: audioOnlyEffective, Timeout: *timeout,
 			AllowFontFallback: *allowFontFallback,
+			OutFile:           tmpPath, ProgressFile: progressFile,
 		}
 		res, handled, xerr := renderhost.TryExport(context.Background(), exportOpts)
 		if !handled {
 			res, xerr = localExport(exportOpts)
 		}
 		if xerr != nil {
+			_ = os.Remove(tmpPath)
 			return fail(xerr.Error())
 		}
-		asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render", JobID: ""})
+		if strings.TrimSpace(res.Path) == "" {
+			res.Path = tmpPath
+		}
+		outPath := strings.TrimSpace(*out)
+		// Stream the finished file straight into the asset store (no whole-file
+		// read into memory) and copy it to --out when requested.
+		asset, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render", JobID: ""})
+		_ = os.Remove(tmpPath)
 		if aerr != nil {
 			return fail(aerr.Error())
 		}
-		outPath := ""
-		if strings.TrimSpace(*out) != "" {
-			if werr := os.WriteFile(*out, res.Data, 0o644); werr != nil {
-				return fail(werr.Error())
-			}
-			outPath = *out
+		actualOut := ""
+		if outPath != "" {
+			actualOut = outPath
 		}
-		outputs = append(outputs, exportOutput{Preset: preset.ID, Result: res, Asset: asset, Out: outPath})
+		outputs = append(outputs, exportOutput{Preset: preset.ID, Result: res, Asset: asset, Out: actualOut})
 	}
 	if *asJSON {
 		if len(outputs) == 1 {
@@ -838,7 +861,7 @@ func timelineExport(e *env, args []string) int {
 			}
 			if *jobFile != "" {
 				_ = updateExportJobFile(*jobFile, map[string]any{
-					"status": "succeeded",
+					"status": "succeeded", "progress": 1.0,
 					"result": map[string]any{
 						"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes,
 						"duration": o.Result.Duration, "width": o.Result.Width, "height": o.Result.Height, "fps": o.Result.FPS,
@@ -862,7 +885,7 @@ func timelineExport(e *env, args []string) int {
 			list = append(list, entry)
 		}
 		if *jobFile != "" {
-			_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "result": map[string]any{"outputs": list}})
+			_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "progress": 1.0, "result": map[string]any{"outputs": list}})
 		}
 		_ = writeJSON(e.out, "vivat.cli-timeline-export@1", map[string]any{"ok": true, "outputs": list})
 		return ExitOK
@@ -872,7 +895,7 @@ func timelineExport(e *env, args []string) int {
 		for _, o := range outputs {
 			results = append(results, map[string]any{"preset": o.Preset, "assetId": o.Asset.ID, "bytes": o.Result.Bytes})
 		}
-		_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "result": map[string]any{"outputs": results}})
+		_ = updateExportJobFile(*jobFile, map[string]any{"status": "succeeded", "progress": 1.0, "result": map[string]any{"outputs": results}})
 	}
 	for _, o := range outputs {
 		fmt.Fprintf(e.out, "export %s: %s %s (%d bytes, %d chunks, %dx%d @ %s fps) → asset %s\n",

@@ -392,6 +392,12 @@ func TaskFromRecord(j map[string]any) jobs.Job {
 	task.Status = canonicalStatus(task.Status)
 	task.Preset, _ = j["preset"].(string)
 	task.Out, _ = j["out"].(string)
+	if p, _ := j["progress"].(float64); p > 0 {
+		if p > 1 {
+			p = 1
+		}
+		task.Progress = p
+	}
 	if t, err := time.Parse(time.RFC3339, stringField(j, "createdAt")); err == nil {
 		task.CreatedAt = t
 	}
@@ -494,6 +500,7 @@ func PruneBefore(cutoff time.Time) (int, error) {
 		if pruned {
 			base := strings.TrimSuffix(path, ".json")
 			_ = os.Remove(base + ".log")
+			_ = os.Remove(base + ".progress")
 			_ = os.Remove(path + ".lock")
 		}
 	}

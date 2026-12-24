@@ -272,6 +272,10 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 			if quality != "" {
 				settings.Quality = quality
 			}
+			tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
+			if terr != nil {
+				return fail(terr.Error())
+			}
 			res, xerr := timeline.Export(ctx, host, timeline.ExportOptions{
 				DocumentPath:      ref.SourcePath,
 				Container:         container,
@@ -280,23 +284,24 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 				AudioOnly:         audioOnly,
 				Timeout:           30 * time.Minute,
 				AllowFontFallback: allowFontFallback,
+				OutFile:           tmpPath,
 			})
 			if xerr != nil {
+				_ = os.Remove(tmpPath)
 				failures = append(failures, map[string]any{
 					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "preset": preset.ID,
 					"error": xerr.Error(),
 				})
 				continue
 			}
-			asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Data, res.Mime, assets.Source{Kind: "render"})
-			if aerr != nil {
-				return fail(aerr.Error())
+			if strings.TrimSpace(res.Path) == "" {
+				res.Path = tmpPath
 			}
 			outPath := outPathFor(ref, preset.ID)
-			if outPath != "" {
-				if werr := os.WriteFile(outPath, res.Data, 0o644); werr != nil {
-					return fail(werr.Error())
-				}
+			asset, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render"})
+			_ = os.Remove(tmpPath)
+			if aerr != nil {
+				return fail(aerr.Error())
 			}
 			entry := map[string]any{
 				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "timelinePath": ref.SourcePath,

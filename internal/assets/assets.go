@@ -7,6 +7,7 @@
 package assets
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -88,7 +89,7 @@ func assetID(sha string) string {
 
 // PutBytes stores data and returns the asset (content-addressed, deduplicated).
 func (s *Store) PutBytes(data []byte, mimeType string, src Source) (Asset, error) {
-	return s.PutReader(strings.NewReader(string(data)), mimeType, src)
+	return s.PutReader(bytes.NewReader(data), mimeType, src)
 }
 
 // PutReader streams r into the blob store while hashing it.
@@ -127,11 +128,15 @@ func (s *Store) PutReader(r io.Reader, mimeType string, src Source) (Asset, erro
 		}
 	}
 
+	return s.finishMeta(id, sha, size, mimeType, src)
+}
+
+// finishMeta writes (or reuses) the metadata record once the blob is in place.
+func (s *Store) finishMeta(id, sha string, size int64, mimeType string, src Source) (Asset, error) {
 	// Reuse an existing metadata record when the same content was stored before.
 	if existing, err := s.Get(id); err == nil {
 		return existing, nil
 	}
-
 	asset := Asset{
 		ID:        id,
 		MediaType: MediaTypeFromMime(mimeType),
@@ -145,10 +150,102 @@ func (s *Store) PutReader(r io.Reader, mimeType string, src Source) (Asset, erro
 	if err != nil {
 		return Asset{}, err
 	}
-	if err := os.WriteFile(s.metaPath(id), append(data, '\n'), 0o600); err != nil {
+	if err := os.WriteFile(s.metaPath(id), append(data, 10), 0o600); err != nil {
 		return Asset{}, err
 	}
 	return asset, nil
+}
+
+// PutFile imports the file at path without loading it into memory: it streams
+// the bytes through sha256 and, when the content is new, moves the file into
+// the blob store (rename when on the same volume, streaming copy otherwise).
+// The source file is consumed (moved or removed) on success. Used for video
+// exports, where holding the whole file in memory is what we are avoiding.
+func (s *Store) PutFile(path, mimeType string, src Source) (Asset, error) {
+	if err := os.MkdirAll(filepath.Join(s.Root, "blobs"), 0o700); err != nil {
+		return Asset{}, err
+	}
+	if err := os.MkdirAll(filepath.Join(s.Root, "meta"), 0o700); err != nil {
+		return Asset{}, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return Asset{}, err
+	}
+	hash := sha256.New()
+	size, err := io.Copy(hash, f)
+	cerr := f.Close()
+	if err != nil {
+		return Asset{}, err
+	}
+	if cerr != nil {
+		return Asset{}, cerr
+	}
+	sha := hex.EncodeToString(hash.Sum(nil))
+	id := assetID(sha)
+	blob := s.blobPath(sha)
+
+	_, statErr := os.Stat(blob)
+	switch {
+	case errors.Is(statErr, os.ErrNotExist):
+		if err := os.MkdirAll(filepath.Dir(blob), 0o700); err != nil {
+			return Asset{}, err
+		}
+		if rerr := os.Rename(path, blob); rerr != nil {
+			// Cross-volume (or the target appeared concurrently): stream a copy
+			// into a temp file next to the blob and swap it in.
+			tmp, terr := os.CreateTemp(filepath.Dir(blob), ".incoming-*")
+			if terr != nil {
+				return Asset{}, terr
+			}
+			tmpName := tmp.Name()
+			defer os.Remove(tmpName)
+			in, oerr := os.Open(path)
+			if oerr != nil {
+				_ = tmp.Close()
+				return Asset{}, oerr
+			}
+			_, cerr := io.Copy(tmp, in)
+			_ = in.Close()
+			if cerr == nil {
+				cerr = tmp.Close()
+			} else {
+				_ = tmp.Close()
+			}
+			if cerr != nil {
+				return Asset{}, cerr
+			}
+			if rerr := os.Rename(tmpName, blob); rerr != nil {
+				if _, serr := os.Stat(blob); serr != nil {
+					return Asset{}, rerr
+				}
+			}
+		}
+		_ = os.Remove(path)
+	case statErr != nil:
+		return Asset{}, statErr
+	default:
+		_ = os.Remove(path)
+	}
+	return s.finishMeta(id, sha, size, mimeType, src)
+}
+
+// CopyFile copies src to dst (streaming, creating or truncating dst).
+func CopyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // Get loads one asset's metadata.

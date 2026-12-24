@@ -189,3 +189,13 @@ func TestPruneBeforeRemovesOldFinishedJobsAndLogs(t *testing.T) {
 		t.Errorf("recent finished job should be kept: %v", err)
 	}
 }
+
+func TestTaskFromRecordIncludesProgress(t *testing.T) {
+	task := TaskFromRecord(map[string]any{
+		"id": "exp-p", "status": "running", "preset": "vertical", "progress": 0.42,
+		"createdAt": time.Now().UTC().Format(time.RFC3339),
+	})
+	if task.Kind != "export" || task.Preset != "vertical" || task.Progress != 0.42 {
+		t.Fatalf("task = %+v", task)
+	}
+}

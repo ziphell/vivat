@@ -146,6 +146,17 @@ let __motionHostTime = 0;
 let __motionAssetBase = null;
 let __motionFontFamily = null;
 try { if (typeof self.window === 'undefined') self.window = self; } catch (_) {}
+// Force software 2D canvases inside the worker: GPU-rasterized OffscreenCanvas 2D can differ by a
+// rounding step between otherwise identical renders (visible as a nondeterministic check --render).
+;(function () {
+  const proto = typeof OffscreenCanvas !== 'undefined' && OffscreenCanvas.prototype;
+  if (!proto || typeof proto.getContext !== 'function') return;
+  const original = proto.getContext;
+  proto.getContext = function (type, options) {
+    if (type === '2d') return original.call(this, type, Object.assign({ willReadFrequently: true }, options || {}));
+    return original.call(this, type, options);
+  };
+})();
 function __motionSeedRandom(seed) {
   let state = (Number(seed) >>> 0) || 0x9e3779b9;
   self.Math.random = function () {
@@ -165,9 +176,7 @@ function __motionResolveAsset(src) {
     if (!assetId || /[^A-Za-z0-9_-]/.test(assetId)) return null;
     try {
       const baseUrl = new URL(__motionAssetBase);
-      // vivat's WebUI preview mounts a bundle under /api/timeline/preview/<token>/bundle/,
-      // and serves library assets under the token root (/vivat-asset/<id>).
-      const marks = ['/bundle/', '/templates/', '/motion-files/'];
+      // vivat's WebUI preview mounts a bundle under /api/timeline/preview/<token>/bundle/,\n      // and serves library assets under the token root (/vivat-asset/<id>).\n      const marks = ['/bundle/', '/templates/', '/motion-files/'];
       let root = baseUrl.origin + '/';
       for (const mark of marks) {
         const idx = baseUrl.pathname.indexOf(mark);

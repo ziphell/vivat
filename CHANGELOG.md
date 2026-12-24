@@ -1,5 +1,7 @@
 ## 0.1.12 (2026-12-24)
 
+- **内置 motion 修复同步**：`builtin/quote-card` 光晕填充改为整块面板（修复左上 1/4 紫色硬边色块）；motion worker 内所有 2D `OffscreenCanvas` 强制 `willReadFrequently` 软件光栅，修复 `builtin/glass-card-three`、`builtin/kinetic-title`（stagger）在独立渲染间偶发 1–2 阶像素差导致 `check --render` 报 `render-nondeterministic`；播放时含 motion 的合成帧改为先在后台缓冲区画完再一次性 `drawImage` 到可见画布，修复预览播放时只看到背景、motion 元素消失的问题；同步 `web/src/nle/timeline/{builtin-motion,motion-host,canvas-compositor}.ts`、`motion-builtin.json`、WebUI dist 及 runtime/snapshot/export 页面（保留 WebUI `/bundle/` 资源根补丁）。
+
 - **motion 分析精化与 understand 测量复用**：`vivat recording analyze` 改进 cut/transition 与 motion peak（fast_camera_move/flash）分类与阈值（motion-page 采样指标细化、分类结果带置信度/测量窗口）；`recording frames` 的 `sampling=changes` 现在会扫描完整区间再均匀抽稀保留首尾帧，避免开头密集运动占满帧数导致后半段漏检；`understand` 在 frames 路线会用本地测得的画面变化窗口规划抽帧时间，并把测量数值（而非 cut 标签）作为 motion facts 写入提示词与结果（无 Chromium 时静默降级）；prepared 缓存版本 2 区分新旧证据。
 
 ## 0.1.11 (2026-12-24)

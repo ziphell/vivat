@@ -196,6 +196,8 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 				stem = strings.TrimSuffix(name, ".log")
 			} else if strings.HasSuffix(name, ".lock") {
 				stem = strings.TrimSuffix(name, ".lock")
+			} else if strings.HasSuffix(name, ".progress") {
+				stem = strings.TrimSuffix(name, ".progress")
 			} else {
 				continue
 			}

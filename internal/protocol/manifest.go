@@ -366,18 +366,18 @@ func ValidateManifest(manifest Manifest) error {
 		if len(provider.Capabilities) == 0 || len(provider.Scopes) == 0 {
 			return fmt.Errorf("provider contribution %q requires capabilities and scopes", provider.ID)
 		}
-		for _, role := range provider.Roles {
-			if !validRoleToken(role) {
-				return fmt.Errorf("provider %q has invalid role %q (use lowercase tokens like cutout, smart-crop)", provider.ID, role)
+		for _, action := range provider.Actions {
+			if !validActionToken(action) {
+				return fmt.Errorf("provider %q has invalid action %q (use lowercase tokens like cutout, layer-decomposition, video-matte)", provider.ID, action)
 			}
 		}
-		for model, roles := range provider.ModelRoles {
+		for model, actions := range provider.ModelActions {
 			if strings.TrimSpace(model) == "" {
-				return fmt.Errorf("provider %q modelRoles has an empty model id", provider.ID)
+				return fmt.Errorf("provider %q modelActions has an empty model id", provider.ID)
 			}
-			for _, role := range roles {
-				if !validRoleToken(role) {
-					return fmt.Errorf("provider %q model %q has invalid role %q", provider.ID, model, role)
+			for _, action := range actions {
+				if !validActionToken(action) {
+					return fmt.Errorf("provider %q model %q has invalid action %q", provider.ID, model, action)
 				}
 			}
 		}
@@ -588,8 +588,8 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.MediaTransports = provider.MediaTransports
 	manifest.Metadata.ReferenceInputs = provider.ReferenceInputs
 	manifest.Metadata.AudioOperations = provider.AudioOperations
-	manifest.Metadata.Roles = provider.Roles
-	manifest.Metadata.ModelRoles = provider.ModelRoles
+	manifest.Metadata.Actions = provider.Actions
+	manifest.Metadata.ModelActions = provider.ModelActions
 	manifest.Metadata.Modes = provider.Modes
 	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
@@ -869,9 +869,9 @@ func validManifestIdentifier(value string) bool {
 	return true
 }
 
-// validRoleToken restricts provider capability roles to lowercase kebab tokens
-// (e.g. cutout, cutout-mask, smart-crop, video-matte).
-func validRoleToken(value string) bool {
+// validActionToken restricts provider action names to lowercase kebab tokens
+// (e.g. cutout, layer-decomposition, video-matte).
+func validActionToken(value string) bool {
 	if value == "" || len(value) > 40 {
 		return false
 	}

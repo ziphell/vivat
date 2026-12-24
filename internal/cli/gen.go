@@ -19,7 +19,6 @@ import (
 	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/pathx"
-	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
 )
@@ -54,7 +53,7 @@ func cmdGen(e *env, args []string) int {
 	fs := newFlagSet("gen " + args[0])
 	provider := fs.String("provider", "", "provider instance id (from `vivat provider list`)")
 	model := fs.String("model", "", "model id, or <provider>/<model>")
-	role := fs.String("role", "", "resolve a configured processing tool by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance); cannot be combined with --provider/--model")
+	action := fs.String("action", "", "resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with --provider/--model")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
 	system := fs.String("system", "", "system instructions (text capability, where the protocol supports it)")
@@ -181,12 +180,12 @@ func cmdGen(e *env, args []string) int {
 		return ExitError
 	}
 	providerID, modelID, err := surface.ResolveTarget(cfg, capability, *provider, *model)
-	if strings.TrimSpace(*role) != "" {
+	if strings.TrimSpace(*action) != "" {
 		if strings.TrimSpace(*provider) != "" || strings.TrimSpace(*model) != "" {
-			fmt.Fprintln(e.err, "--role cannot be combined with --provider/--model")
+			fmt.Fprintln(e.err, "--action cannot be combined with --provider/--model")
 			return ExitUsage
 		}
-		providerID, modelID, err = surface.ResolveRole(cfg, capability, *role)
+		providerID, modelID, err = surface.ResolveAction(cfg, capability, *action)
 	}
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -346,43 +345,16 @@ func parseExtra(values []string) (map[string]any, error) {
 
 func cmdTask(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat task list|show <id>|wait <id>|resume <id>|cancel <id>")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export]|show <id>|wait <id>|resume <id>|cancel <id>|prune [--older-than 7d]")
 		return ExitUsage
+	}
+	if args[0] == "prune" {
+		return taskPruneCmd(e, args[1:])
 	}
 	store := jobs.NewStore(config.Home())
 	switch args[0] {
 	case "list", "ls":
-		_, asJSON := splitJSON(args[1:])
-		list, err := store.List()
-		if err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
-		}
-		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-task-list@1", map[string]any{"count": len(list), "tasks": list})
-			return ExitOK
-		}
-		if len(list) == 0 {
-			fmt.Fprintln(e.out, "no tasks")
-			return ExitOK
-		}
-		for _, j := range list {
-			stage := ""
-			if j.Status == jobs.StatusRunning && j.Stage != "" {
-				stage = "  [" + j.Stage + "]"
-			}
-			cost := ""
-			if j.Billing != nil {
-				cost = "  cost=" + j.Billing.Cost + " " + j.Billing.Currency
-				if j.Billing.Status == pricing.StatusPartial {
-					cost += " (partial)"
-				} else if j.Billing.Status == pricing.StatusUnpriced {
-					cost = "  cost=unpriced"
-				}
-			}
-			fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s%s\n", j.ID, j.Status, j.Capability, j.Provider+"/"+j.Model, strings.Join(j.Assets, ","), cost, stage)
-		}
-		return ExitOK
+		return taskListCmd(e, store, args[1:])
 	case "show", "status":
 		rest, asJSON := splitJSON(args[1:])
 		if len(rest) != 1 {
@@ -391,6 +363,9 @@ func cmdTask(e *env, args []string) int {
 		}
 		job, err := store.Load(rest[0])
 		if err != nil {
+			if code, handled := taskShowExport(e, rest[0], asJSON); handled {
+				return code
+			}
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
@@ -449,6 +424,9 @@ func cmdTask(e *env, args []string) int {
 		}
 		if *pollInterval <= 0 {
 			*pollInterval = time.Second
+		}
+		if code, handled := taskWaitExport(e, store, rest[0], *timeout, *pollInterval, *asJSON); handled {
+			return code
 		}
 		var deadline time.Time
 		if *timeout > 0 {
@@ -557,6 +535,9 @@ func cmdTask(e *env, args []string) int {
 		}
 		job, xerr := gen.Cancel(context.Background(), cfg, rest[0])
 		if xerr != nil {
+			if code, handled := taskCancelExport(e, rest[0], *asJSON); handled {
+				return code
+			}
 			if *asJSON {
 				_ = writeJSON(e.out, "vivat.cli-task-cancel@1", map[string]any{"ok": false, "error": xerr.Error()})
 			} else {

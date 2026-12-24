@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -191,24 +192,91 @@ func (s *Session) Close() {
 
 // Page is one DevTools page target driven over its own websocket.
 type Page struct {
-	conn *cdpConn
+	conn     *cdpConn
+	httpBase string
+	targetID string
 }
 
 // NewPage opens a fresh about:blank page target and attaches to it.
 func (s *Session) NewPage(ctx context.Context) (*Page, error) {
-	wsURL, err := newPageTarget(ctx, s.httpBase)
+	wsURL, targetID, err := newPageTarget(ctx, s.httpBase)
 	if err != nil {
 		return nil, err
 	}
 	conn, err := dialCDP(wsURL)
 	if err != nil {
+		if targetID != "" {
+			closePageTarget(s.httpBase, targetID, 2*time.Second)
+		}
 		return nil, err
 	}
-	return &Page{conn: conn}, nil
+	return &Page{conn: conn, httpBase: s.httpBase, targetID: targetID}, nil
 }
 
-// Close disconnects from the page target.
-func (p *Page) Close() { p.conn.close() }
+// Close disconnects from the page target and closes the target itself, so a
+// long-lived browser (render.Shared / MCP / daemon) releases the page's
+// renderer memory instead of leaving dead targets behind.
+func (p *Page) Close() {
+	if p.httpBase != "" && p.targetID != "" {
+		closePageTarget(p.httpBase, p.targetID, 3*time.Second)
+	}
+	if p.conn != nil {
+		p.conn.close()
+	}
+}
+
+// closePageTarget asks the DevTools HTTP endpoint to close the target and
+// waits (bounded by timeout) until it disappears from /json/list, which means
+// its renderer process and memory are being released.
+func closePageTarget(httpBase, targetID string, timeout time.Duration) {
+	if httpBase == "" || targetID == "" {
+		return
+	}
+	if timeout <= 0 {
+		timeout = 2 * time.Second
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	if req, err := http.NewRequest(http.MethodGet, httpBase+"/json/close/"+url.PathEscape(targetID), nil); err == nil {
+		if resp, rerr := client.Do(req); rerr == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			_ = resp.Body.Close()
+		}
+	}
+	deadline := time.Now().Add(timeout)
+	for pageTargetExists(client, httpBase, targetID) {
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
+func pageTargetExists(client *http.Client, httpBase, targetID string) bool {
+	req, err := http.NewRequest(http.MethodGet, httpBase+"/json/list", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false
+	}
+	var targets []struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&targets); err != nil {
+		return false
+	}
+	for _, t := range targets {
+		if t.ID == targetID {
+			return true
+		}
+	}
+	return false
+}
 
 // Navigate sends Page.navigate to rawURL.
 func (p *Page) Navigate(ctx context.Context, rawURL string) error {
@@ -298,8 +366,8 @@ func (p *Page) Screenshot(ctx context.Context, format string) ([]byte, error) {
 const ScreenshotCapturesFullViewport = true
 
 // newPageTarget asks the DevTools HTTP endpoint for a fresh page target and
-// returns its WebSocket debugger URL.
-func newPageTarget(ctx context.Context, httpBase string) (string, error) {
+// returns its WebSocket debugger URL and target id.
+func newPageTarget(ctx context.Context, httpBase string) (string, string, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	try := func(method string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, method, httpBase+"/json/new?"+url.QueryEscape("about:blank"), nil)
@@ -310,29 +378,30 @@ func newPageTarget(ctx context.Context, httpBase string) (string, error) {
 	}
 	resp, err := try(http.MethodPut)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if resp.StatusCode == http.StatusMethodNotAllowed {
 		_ = resp.Body.Close()
 		resp, err = try(http.MethodGet)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("DevTools /json/new returned HTTP %d", resp.StatusCode)
+		return "", "", fmt.Errorf("DevTools /json/new returned HTTP %d", resp.StatusCode)
 	}
 	var target struct {
+		ID                   string `json:"id"`
 		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&target); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if target.WebSocketDebuggerURL == "" {
-		return "", fmt.Errorf("DevTools target has no webSocketDebuggerUrl")
+		return "", "", fmt.Errorf("DevTools target has no webSocketDebuggerUrl")
 	}
-	return target.WebSocketDebuggerURL, nil
+	return target.WebSocketDebuggerURL, target.ID, nil
 }
 
 type cdpConn struct {

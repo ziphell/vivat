@@ -26,9 +26,24 @@ type Config struct {
 	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
 	Tools     ToolsConfig         `json:"tools,omitempty"`
 	Browser   BrowserConfig       `json:"browser,omitempty"`
+	// Cutout configures the dedicated background-removal (抠图) command:
+	// engine auto|local|online, the preferred installed local model, and an
+	// optional online provider/model fallback used by `--action cutout`.
+	Cutout *CutoutConfig `json:"cutout,omitempty"`
 	// Surfaces are named exposure presets: a narrowing view over the tool
 	// catalog, configured providers/models and policy (see ADR 0009).
 	Surfaces map[string]Surface `json:"surfaces,omitempty"`
+}
+
+// CutoutConfig selects how `vivat image cutout` removes backgrounds. Engine is
+// auto (local model when installed, otherwise online), local, or online.
+// LocalModel names an installed local matting model (birefnet-lite);
+// Provider/Model optionally pin an online provider for the online path.
+type CutoutConfig struct {
+	Engine     string `json:"engine,omitempty"`
+	LocalModel string `json:"localModel,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	Model      string `json:"model,omitempty"`
 }
 
 // Surface is a named exposure preset. It only narrows what an entry point
@@ -234,6 +249,7 @@ func (c *Config) Redacted() *Config {
 	}
 	out.Models = c.Models
 	out.Storage = c.Storage
+	out.Cutout = c.Cutout
 	if out.Storage.OSS != nil {
 		oss := *out.Storage.OSS
 		if oss.AccessKeySecret != "" {

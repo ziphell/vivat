@@ -136,6 +136,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return cmdRecording(e, args[1:])
 	case "image":
 		return cmdImage(e, args[1:])
+	case "cutout":
+		return cmdCutout(e, args[1:])
 	case "video":
 		return cmdVideo(e, args[1:])
 	case "task":
@@ -199,11 +201,12 @@ Core commands:
   models list [--json]      List models available on configured providers
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
-  task list|show|wait|resume|cancel <id>   Track generation jobs: status/stage/remote task id/error; wait blocks until finished; resume keeps polling the recorded remote task after a restart; cancel stops it
+  task list|show|wait|resume|cancel|prune   Track generation and export tasks (--kind all|generate|export): status/stage/assets; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it; prune removes finished tasks older than --older-than (default 7d)
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
   recording probe|frames|sheet|beats <media>   Inspect source media: metadata (+ understand route menu), frames, contact sheet, beat analysis; legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
-  image info|resize|thumbnail|crop|rotate|convert <ref>   Local image inspection and transforms (stored as assets)
+  image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout; stored as assets)
+  cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)

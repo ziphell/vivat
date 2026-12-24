@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,4 +155,70 @@ func TestSmokeWithSystemBrowser(t *testing.T) {
 		t.Fatalf("unexpected capabilities: %+v", caps)
 	}
 	t.Logf("smoke caps: %+v", *caps)
+}
+
+func TestClosePageTargetFake(t *testing.T) {
+	var closed atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/json/close/"):
+			if got := strings.TrimPrefix(r.URL.Path, "/json/close/"); got != "target-1" {
+				t.Errorf("close target id = %q, want target-1", got)
+			}
+			closed.Store(true)
+			_, _ = w.Write([]byte("Target is closing"))
+		case r.URL.Path == "/json/list":
+			if closed.Load() {
+				_, _ = w.Write([]byte(`[]`))
+			} else {
+				_, _ = w.Write([]byte(`[{"id":"target-1"}]`))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	closePageTarget(srv.URL, "target-1", time.Second)
+	if !closed.Load() {
+		t.Fatal("DevTools /json/close was not called")
+	}
+	if pageTargetExists(&http.Client{Timeout: time.Second}, srv.URL, "target-1") {
+		t.Fatal("target still listed after close")
+	}
+}
+
+func TestPageCloseDestroysTargetWithSystemBrowser(t *testing.T) {
+	t.Setenv(EnvBrowserBin, "")
+	info := Resolve()
+	if !info.Found {
+		t.Skip("no system Chromium available")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	sess, err := Open(ctx, info.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sess.Close()
+	page, err := sess.NewPage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.targetID == "" {
+		t.Skip("DevTools /json/new returned no target id")
+	}
+	client := &http.Client{Timeout: 2 * time.Second}
+	if !pageTargetExists(client, sess.HTTPBase(), page.targetID) {
+		t.Fatal("new page target not listed")
+	}
+	page.Close()
+	if pageTargetExists(client, sess.HTTPBase(), page.targetID) {
+		t.Fatal("page target still alive after Close (renderer/memory would leak)")
+	}
+	// A fresh page still opens after closing the first one.
+	page2, err := sess.NewPage(ctx)
+	if err != nil {
+		t.Fatalf("NewPage after Close: %v", err)
+	}
+	page2.Close()
 }

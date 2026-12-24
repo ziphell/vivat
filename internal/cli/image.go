@@ -9,10 +9,13 @@ import (
 
 func cmdImage(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat image info|resize|thumbnail|crop|rotate|convert <ref> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat image info|resize|thumbnail|crop|rotate|convert|cutout <ref> [flags]")
 		return ExitUsage
 	}
 	op := strings.ToLower(strings.TrimSpace(args[0]))
+	if op == "cutout" {
+		return cutoutRun(e, args[1:])
+	}
 	fs := newFlagSet("image " + op)
 	width := fs.Int("width", 0, "target width (resize)")
 	height := fs.Int("height", 0, "target height (resize)")
@@ -31,7 +34,7 @@ func cmdImage(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat image info|resize|thumbnail|crop|rotate|convert <ref> [flags]")
+		fmt.Fprintln(e.err, "usage: vivat image info|resize|thumbnail|crop|rotate|convert|cutout <ref> [flags]")
 		return ExitUsage
 	}
 	ref := rest[0]

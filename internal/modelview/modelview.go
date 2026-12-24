@@ -25,15 +25,15 @@ type Model struct {
 	Model        string `json:"model"`
 	Protocol     string `json:"protocol"`
 	ProtocolName string `json:"protocolName,omitempty"`
-	// Kind is "processing" for provider tools (cutout / erase / smart crop / expand /
+	// Kind is "processing" for provider tools (cutout / layer decomposition / video matte /
 	// matte / enhance) that transform an input media rather than generate one;
 	// empty for generation models.
 	Kind        string `json:"kind,omitempty"`
 	Description string `json:"description,omitempty"`
-	// Roles lists capability roles for this model (e.g. cutout, cutout-mask,
-	// entity-segment, erase, smart-crop, expand, video-matte, video-enhance).
-	// Resolved from the provider's manifest (modelRoles override roles).
-	Roles             []string                  `json:"roles,omitempty"`
+	// Actions lists operation names for this model (e.g. cutout,
+	// layer-decomposition, video-matte, video-enhance, video-depth).
+	// Resolved from the provider's manifest (modelActions override actions).
+	Actions           []string                  `json:"actions,omitempty"`
 	Capabilities      []string                  `json:"capabilities,omitempty"`
 	RequiresPublicURL bool                      `json:"requiresPublicUrl"`
 	ProtocolParams    []protocol.Parameter      `json:"protocolParams,omitempty"`
@@ -72,27 +72,27 @@ type Options struct {
 	Allow      []string
 	Capability string
 	Model      string
-	// Role filters to models whose manifest roles (or modelRoles override)
+	// Action filters to models whose manifest actions (or modelActions override)
 	// contain this token (case-insensitive).
-	Role string
+	Action string
 	// Home is the vivat home used to resolve scoped skills into UsageSkills.
 	Home string
 }
 
 type protoInfo struct {
-	caps        []protocol.Capability
-	kind        protocol.ProviderKind
-	description string
-	roles       []string
-	modelRoles  map[string][]string
-	publicURL   bool
-	name        string
-	params      []protocol.Parameter
-	imageParams []protocol.ImageParameter
-	modes       []protocol.ManifestMode
-	refInputs   []string
-	audioOps    []string
-	md          protocol.Metadata
+	caps         []protocol.Capability
+	kind         protocol.ProviderKind
+	description  string
+	actions      []string
+	modelActions map[string][]string
+	publicURL    bool
+	name         string
+	params       []protocol.Parameter
+	imageParams  []protocol.ImageParameter
+	modes        []protocol.ManifestMode
+	refInputs    []string
+	audioOps     []string
+	md           protocol.Metadata
 }
 
 // Describe returns the filtered model catalog, providers sorted by id.
@@ -102,7 +102,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 	}
 	wantCap := strings.ToLower(strings.TrimSpace(opts.Capability))
 	wantModel := strings.TrimSpace(opts.Model)
-	wantRole := strings.ToLower(strings.TrimSpace(opts.Role))
+	wantAction := strings.ToLower(strings.TrimSpace(opts.Action))
 	cache := map[string]protoInfo{}
 	info := func(proto string) protoInfo {
 		if cached, ok := cache[proto]; ok {
@@ -114,8 +114,8 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			out.caps = md.Categories
 			out.kind = md.Kind
 			out.description = md.Description
-			out.roles = md.Roles
-			out.modelRoles = md.ModelRoles
+			out.actions = md.Actions
+			out.modelActions = md.ModelActions
 			out.publicURL = md.RequiresPublicMediaURLs
 			out.name = md.Name
 			out.params = md.Parameters
@@ -166,11 +166,11 @@ func Describe(cfg *config.Config, opts Options) []Model {
 					continue
 				}
 			}
-			roles := pi.modelRoles[m]
-			if len(roles) == 0 {
-				roles = pi.roles
+			actions := pi.modelActions[m]
+			if len(actions) == 0 {
+				actions = pi.actions
 			}
-			if wantRole != "" && !containsRole(roles, wantRole) {
+			if wantAction != "" && !containsAction(actions, wantAction) {
 				continue
 			}
 			var inputCaps *modelcaps.Caps
@@ -218,7 +218,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			}
 			entries = append(entries, Model{
 				ID: id + "/" + m, Provider: id, Model: m, Protocol: proto, ProtocolName: pi.name,
-				Kind: string(pi.kind), Description: pi.description, Roles: roles,
+				Kind: string(pi.kind), Description: pi.description, Actions: actions,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
 				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: modes,
 				ReferenceInputs: pi.refInputs, AudioOperations: pi.audioOps, InputCaps: inputCaps,
@@ -230,10 +230,10 @@ func Describe(cfg *config.Config, opts Options) []Model {
 	return entries
 }
 
-// containsRole reports whether roles contains want (both compared case-insensitively).
-func containsRole(roles []string, want string) bool {
-	for _, role := range roles {
-		if strings.ToLower(strings.TrimSpace(role)) == want {
+// containsAction reports whether actions contains want (both compared case-insensitively).
+func containsAction(actions []string, want string) bool {
+	for _, action := range actions {
+		if strings.ToLower(strings.TrimSpace(action)) == want {
 			return true
 		}
 	}

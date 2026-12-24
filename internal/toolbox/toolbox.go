@@ -69,7 +69,7 @@ func builtinCatalog() []Tool {
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>/<model> or unambiguous)"),
 				"model":             str("model id, or <provider>/<model>"),
-				"role":              str("resolve a configured processing tool by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance); cannot be combined with provider/model; ambiguous or unconfigured roles return candidate ids or providers to configure"),
+				"action":            str("resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with provider/model; ambiguous or unconfigured actions return candidate ids or providers to configure"),
 				"prompt":            str("prompt text (or transcript for transcription)"),
 				"instructions":      str("system instructions (text capability, where the protocol supports it)"),
 				"image_refs":        arrOf("string", "image references: local path | URL | asset:<id>; optional role prefix first_frame= / last_frame= / reference_image= sets the media role (e.g. first_frame=asset:<id>)"),
@@ -217,24 +217,30 @@ func builtinCatalog() []Tool {
 		{
 			Name:  "vivat_image",
 			Pack:  "image",
-			Title: "Inspect and transform images",
-			Description: "Local image operations on an asset or path, stored as assets (no bytes returned): " +
+			Title: "Inspect, transform and cut out images",
+			Description: "Image operations on an asset or path, stored as assets (no bytes returned): " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
-				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality). Supports PNG/JPEG/GIF input. " +
-				"Cloud image tools (background removal/cutout, erase & inpaint, smart face crop, expand, layer decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
+				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
+				"action=cutout removes the background → transparent PNG asset: dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target. " +
+				"Other cloud image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
-				"action":   map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert"}, "description": "what to do (default info)"},
-				"ref":      str("image reference: asset:<id>, bare asset id, or local path"),
-				"width":    intProp("resize: target width"),
-				"height":   intProp("resize: target height"),
-				"max_edge": intProp("thumbnail/resize: longest edge"),
-				"x":        intProp("crop: left"),
-				"y":        intProp("crop: top"),
-				"w":        intProp("crop: width (0 = to right edge)"),
-				"h":        intProp("crop: height (0 = to bottom edge)"),
-				"degrees":  intProp("rotate: clockwise degrees (90|180|270)"),
-				"format":   str("convert: output format png|jpeg|gif (default keeps source)"),
-				"quality":  intProp("jpeg quality 1-100 (default 85)"),
+				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
+				"ref":             str("image reference: asset:<id>, bare asset id, or local path"),
+				"engine":          str("cutout: auto | local | online (default from config cutout.engine, else auto)"),
+				"local_model":     str("cutout: local model id (birefnet-lite; default config or installed)"),
+				"provider":        str("cutout: online provider instance for engine=online"),
+				"model":           str("cutout: online model id for engine=online"),
+				"width":           intProp("resize: target width"),
+				"height":          intProp("resize: target height"),
+				"max_edge":        intProp("thumbnail/resize: longest edge"),
+				"x":               intProp("crop: left"),
+				"y":               intProp("crop: top"),
+				"w":               intProp("crop: width (0 = to right edge)"),
+				"h":               intProp("crop: height (0 = to bottom edge)"),
+				"degrees":         intProp("rotate: clockwise degrees (90|180|270)"),
+				"format":          str("convert: output format png|jpeg|gif (default keeps source)"),
+				"quality":         intProp("jpeg quality 1-100 (default 85)"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "cutout: timeout in seconds (default 300)"},
 			}, "ref"),
 		},
 		{
@@ -270,11 +276,11 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (ids are <provider>/<model>), optionally filtered by capability, model or role. Entries carry capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, roles, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, erase, smart crop, expand, video matte/enhance), not generation models.",
+			Description: "List models on configured providers (ids are <provider>/<model>), optionally filtered by capability, model or action. Entries carry capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
 			InputSchema: schema(object{
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name"),
-				"role":       str("filter by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance)"),
+				"action":     str("filter by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth)"),
 			}),
 		},
 		{
@@ -323,7 +329,7 @@ func builtinCatalog() []Tool {
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
-				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|completed|failed|cancelled with asset/out/bytes) and cancel=<id> stops one; " +
+				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|succeeded|failed|canceled with asset/out/bytes/progress) and cancel=<id> stops one; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
 				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice and checks determinism); " +

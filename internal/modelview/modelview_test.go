@@ -11,7 +11,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		Providers: map[string]config.Provider{
 			"ds":    {Protocol: "deepseek-chat", Models: []string{"deepseek-chat"}},
 			"img":   {Protocol: "agnes-image", Models: []string{"agnes-image"}},
-			"tools": {Protocol: "volcengine-mediakit-smart-crop-image", Models: []string{"smart-crop-image"}},
+			"tools": {Protocol: "image-tools-remove-background", Models: []string{"bria/remove-background"}},
 		},
 	}
 	all := Describe(cfg, Options{})
@@ -20,19 +20,19 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var tool *Model
 	for i := range all {
-		if all[i].ID == "tools/smart-crop-image" {
+		if all[i].ID == "tools/bria/remove-background" {
 			tool = &all[i]
 		}
 	}
-	if tool == nil || tool.Kind != "processing" || len(tool.Roles) != 1 || tool.Roles[0] != "smart-crop" || tool.Description == "" {
+	if tool == nil || tool.Kind != "processing" || len(tool.Actions) != 1 || tool.Actions[0] != "cutout" || tool.Description == "" {
 		t.Fatalf("processing tool view = %+v", tool)
 	}
-	byRole := Describe(cfg, Options{Role: "smart-crop"})
-	if len(byRole) != 1 || byRole[0].ID != "tools/smart-crop-image" {
-		t.Fatalf("role filter = %+v", byRole)
+	byAction := Describe(cfg, Options{Action: "cutout"})
+	if len(byAction) != 1 || byAction[0].ID != "tools/bria/remove-background" {
+		t.Fatalf("action filter = %+v", byAction)
 	}
-	if none := Describe(cfg, Options{Role: "cutout"}); len(none) != 0 {
-		t.Fatalf("unexpected cutout role candidates = %+v", none)
+	if none := Describe(cfg, Options{Action: "smart-crop"}); len(none) != 0 {
+		t.Fatalf("unexpected smart-crop action candidates = %+v", none)
 	}
 	var ds *Model
 	for i := range all {
@@ -47,7 +47,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		t.Fatalf("inputCaps missing source: %+v", ds.InputCaps)
 	}
 	imageOnly := Describe(cfg, Options{Capability: "image"})
-	if len(imageOnly) != 2 || imageOnly[0].ID != "img/agnes-image" || imageOnly[1].ID != "tools/smart-crop-image" || imageOnly[1].Kind != "processing" {
+	if len(imageOnly) != 2 || imageOnly[0].ID != "img/agnes-image" || imageOnly[1].ID != "tools/bria/remove-background" || imageOnly[1].Kind != "processing" {
 		t.Fatalf("capability filter = %+v", imageOnly)
 	}
 	allowed := Describe(cfg, Options{Allow: []string{"ds/*"}})

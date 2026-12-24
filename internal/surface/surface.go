@@ -625,18 +625,18 @@ func ResolveTargetFor(cfg *config.Config, name string, capability protocol.Capab
 	return providerID, modelID, nil
 }
 
-// ResolveRole resolves provider + model by manifest capability role under the
+// ResolveAction resolves provider + model by manifest media action under the
 // bound surface (narrowed config + model allowlist). With no bound surface it
-// is gen.ResolveRole.
-func ResolveRole(cfg *config.Config, capability protocol.Capability, role string) (providerID, modelID string, err error) {
-	return ResolveRoleFor(cfg, Active(), capability, role)
+// is gen.ResolveAction.
+func ResolveAction(cfg *config.Config, capability protocol.Capability, action string) (providerID, modelID string, err error) {
+	return ResolveActionFor(cfg, Active(), capability, action)
 }
 
-// ResolveRoleFor is ResolveRole for an explicit surface name ("" = unbound).
-func ResolveRoleFor(cfg *config.Config, name string, capability protocol.Capability, role string) (providerID, modelID string, err error) {
+// ResolveActionFor is ResolveAction for an explicit surface name ("" = unbound).
+func ResolveActionFor(cfg *config.Config, name string, capability protocol.Capability, action string) (providerID, modelID string, err error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return gen.ResolveRole(cfg, capability, role)
+		return gen.ResolveAction(cfg, capability, action)
 	}
 	if cfg == nil {
 		cfg = &config.Config{}
@@ -649,10 +649,10 @@ func ResolveRoleFor(cfg *config.Config, name string, capability protocol.Capabil
 	if err != nil {
 		return "", "", err
 	}
-	providerID, modelID, err = gen.ResolveRole(narrowed, capability, role)
+	providerID, modelID, err = gen.ResolveAction(narrowed, capability, action)
 	if err != nil {
-		if rawProvider, rawModel, rawErr := gen.ResolveRole(cfg, capability, role); rawErr == nil {
-			return "", "", fmt.Errorf("role %q resolves to %s/%s but is not allowed by surface %q (allowed: %s)", role, rawProvider, rawModel, name, allowedModelsText(s))
+		if rawProvider, rawModel, rawErr := gen.ResolveAction(cfg, capability, action); rawErr == nil {
+			return "", "", fmt.Errorf("action %q resolves to %s/%s but is not allowed by surface %q (allowed: %s)", action, rawProvider, rawModel, name, allowedModelsText(s))
 		}
 		return "", "", err
 	}

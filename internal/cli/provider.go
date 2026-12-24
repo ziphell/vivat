@@ -471,7 +471,7 @@ func cmdModels(e *env, args []string) int {
 		fs := newFlagSet("models list")
 		capability := fs.String("capability", "", "filter by capability (image|video|audio|transcription|text)")
 		modelName := fs.String("model", "", "filter by model name")
-		role := fs.String("role", "", "filter by capability role (e.g. cutout, cutout-mask, entity-segment, erase, smart-crop, expand, video-matte, video-enhance)")
+		action := fs.String("action", "", "filter by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth)")
 		asJSON := fs.Bool("json", false, "JSON output")
 		if err := fs.Parse(args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
@@ -482,7 +482,7 @@ func cmdModels(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
-		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName, Role: *role, Home: config.Home()})
+		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName, Action: *action, Home: config.Home()})
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-models@1", map[string]any{"count": len(entries), "models": entries})
 			return ExitOK
@@ -496,8 +496,8 @@ func cmdModels(e *env, args []string) int {
 			if en.Kind != "" {
 				line += "  kind=" + en.Kind
 			}
-			if len(en.Roles) > 0 {
-				line += "  roles=" + strings.Join(en.Roles, ",")
+			if len(en.Actions) > 0 {
+				line += "  actions=" + strings.Join(en.Actions, ",")
 			}
 			if en.InputCaps != nil {
 				line += "  inputs=" + strings.Join(en.InputCaps.Inputs, ",")

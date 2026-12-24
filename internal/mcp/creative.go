@@ -8,10 +8,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/imageops"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/understand"
@@ -375,7 +378,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 	}
 }
 
-func handleImage(_ context.Context, args map[string]any) (string, bool) {
+func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 	action := strings.ToLower(argString(args, "action"))
 	if action == "" {
 		action = "info"
@@ -389,6 +392,43 @@ func handleImage(_ context.Context, args map[string]any) (string, bool) {
 	}
 	if ref == "" {
 		return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": "ref (asset:<id> or local path) is required"}), true
+	}
+	if action == "cutout" {
+		cfg, err := config.Load()
+		if err != nil {
+			return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": err.Error()}), true
+		}
+		opts := matting.Options{
+			Engine:     argString(args, "engine"),
+			LocalModel: argString(args, "local_model"),
+			Provider:   argString(args, "provider"),
+			Model:      argString(args, "model"),
+			Timeout:    timeoutSecondsFrom(args, 300),
+		}
+		var res *matting.Result
+		var cerr error
+		if matting.UsesLocal(cfg, opts) {
+			if out, handled, derr := renderhost.TryCutoutLocal(ctx, ref, opts); handled {
+				res, cerr = out, derr
+			}
+		}
+		if res == nil && cerr == nil {
+			var host *render.Host
+			if h, herr := render.Shared(); herr == nil {
+				host = h
+			}
+			res, cerr = matting.Cutout(ctx, host, cfg, ref, opts)
+		}
+		if cerr != nil {
+			return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": cerr.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-image@1", map[string]any{
+			"ok": true, "action": action, "engine": res.Engine, "model": res.Model, "provider": res.Provider, "kind": res.Kind,
+			"asset": res.Asset, "path": res.Path, "mime": res.Mime,
+			"width": res.Width, "height": res.Height, "bytes": res.Bytes,
+			"inputWidth": res.InputWidth, "inputHeight": res.InputHeight,
+			"inferMs": res.InferMs, "sessionMs": res.SessionMs, "loadMs": res.LoadMs, "totalMs": res.TotalMs, "queuedMs": res.QueuedMs,
+		}), false
 	}
 	if action == "info" {
 		info, err := imageops.Inspect(ref)

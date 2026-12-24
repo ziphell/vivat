@@ -17,7 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-// volcengine-mediakit-matte-greenscreen-video: local video upload (mediakit-upload
+// volcengine-mediakit-matte-video (model=matte-greenscreen-video): local video upload (mediakit-upload
 // flow) → async matte task → poll completed → transient video_url downloaded and
 // stored as a video asset.
 func TestMediaKitVideoMattingEndToEnd(t *testing.T) {
@@ -70,7 +70,7 @@ func TestMediaKitVideoMattingEndToEnd(t *testing.T) {
 
 	cfg := &config.Config{Providers: map[string]config.Provider{
 		"mk-video": {
-			Protocol: "volcengine-mediakit-matte-greenscreen-video", APIKey: "mk-key", BaseURL: srv.URL,
+			Protocol: "volcengine-mediakit-matte-video", APIKey: "mk-key", BaseURL: srv.URL,
 			Models: []string{"matte-greenscreen-video"},
 		},
 	}}
@@ -88,7 +88,7 @@ func TestMediaKitVideoMattingEndToEnd(t *testing.T) {
 			DataURL: EncodeDataURL("video/mp4", source),
 		}},
 		ProviderOptions: map[string]map[string]any{
-			"volcengine-mediakit-matte-greenscreen-video": {"format": "MOV"},
+			"volcengine-mediakit-matte-video": {"format": "MOV"},
 		},
 	}
 

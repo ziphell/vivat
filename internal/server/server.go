@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	pathpkg "path"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/doctor"
+	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/modelview"
@@ -210,7 +212,7 @@ func (s *Server) handleModels(w http.ResponseWriter, r *http.Request) {
 		Allow:      allowPatterns,
 		Capability: strings.TrimSpace(r.URL.Query().Get("capability")),
 		Model:      strings.TrimSpace(r.URL.Query().Get("model")),
-		Role:       strings.TrimSpace(r.URL.Query().Get("role")),
+		Action:     strings.TrimSpace(r.URL.Query().Get("action")),
 		Home:       config.Home(),
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"count": len(entries), "models": entries})
@@ -366,6 +368,13 @@ func handleTasks(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	list = append(list, exportjob.AsTasks()...)
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].CreatedAt.Equal(list[j].CreatedAt) {
+			return list[i].ID > list[j].ID
+		}
+		return list[i].CreatedAt.After(list[j].CreatedAt)
+	})
 	if list == nil {
 		list = []jobs.Job{}
 	}
@@ -392,6 +401,10 @@ func (s *Server) handleTaskPath(w http.ResponseWriter, r *http.Request) {
 		}
 		job, err := jobs.NewStore(config.Home()).Load(id)
 		if err != nil {
+			if rec, eerr := exportjob.Get(id); eerr == nil {
+				writeJSON(w, http.StatusOK, map[string]any{"task": exportjob.TaskFromRecord(rec)})
+				return
+			}
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
@@ -413,6 +426,22 @@ func (s *Server) handleTaskPath(w http.ResponseWriter, r *http.Request) {
 		if action == "" {
 			writeError(w, http.StatusBadRequest, `action is required: {"action":"cancel"|"resume"|"wait"}`)
 			return
+		}
+		// Background export tasks live in the exportjob store, not the
+		// generation job store: cancel them here instead of forwarding to
+		// vivat_task (which only knows generation jobs).
+		if action == "cancel" {
+			if _, lerr := jobs.NewStore(config.Home()).Load(id); lerr != nil {
+				if _, eerr := exportjob.Get(id); eerr == nil {
+					rec, cerr := exportjob.Cancel(id)
+					if cerr != nil {
+						writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": cerr.Error()})
+						return
+					}
+					writeJSON(w, http.StatusOK, map[string]any{"ok": true, "task": exportjob.TaskFromRecord(rec)})
+					return
+				}
+			}
 		}
 		args := map[string]any{"action": action, "id": id}
 		if v, ok := body["timeout_seconds"]; ok {

@@ -98,7 +98,7 @@ function PlayheadLine({
   return (
     <div
       className="nle-playhead-hit"
-      style={{ left: `calc(var(--nle-head-w) + ${time * pxPerSecond}px)` }}
+      style={{ transform: `translate3d(calc(var(--nle-head-w) + ${time * pxPerSecond}px), 0, 0)` }}
       onPointerDown={onPointerDown}
       title="Drag playhead"
     >
@@ -800,17 +800,33 @@ export function TimelineView({
     const scroller = scrollRef.current;
     const ruler = rulerRef.current;
     if (!scroller || !ruler) return;
+    // Measuring every tick forces a synchronous layout on every playback frame; the geometry only
+    // changes on resize, so it is read once and then kept up to date by the observer.
+    let view: DOMRect | null = null;
+    /** Where time 0 sits inside the scroller's content, in px from the scroller's left edge. */
+    let origin = 0;
+    const measure = () => {
+      view = scroller.getBoundingClientRect();
+      origin = ruler.getBoundingClientRect().left - view.left + scroller.scrollLeft;
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
     const follow = () => {
-      const box = scroller.getBoundingClientRect();
-      const head = ruler.getBoundingClientRect().left + playheadStore.get() * pxRef.current;
-      const left = box.left + 150;
-      const margin = Math.min(220, Math.max(60, (box.right - left) * 0.12));
-      if (head > box.right - margin || head < left) {
+      if (!view) return;
+      const head = view.left + origin - scroller.scrollLeft + playheadStore.get() * pxRef.current;
+      const left = view.left + 150;
+      const margin = Math.min(220, Math.max(60, (view.right - left) * 0.12));
+      if (head > view.right - margin || head < left) {
         scroller.scrollLeft = Math.max(0, scroller.scrollLeft + head - (left + margin));
       }
     };
     follow();
-    return playheadStore.subscribe(follow);
+    const unsubscribe = playheadStore.subscribe(follow);
+    return () => {
+      unsubscribe();
+      observer.disconnect();
+    };
   }, [playing, playheadStore]);
 
   const showHint = useCallback((message: string) => {

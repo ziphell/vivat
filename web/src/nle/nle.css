@@ -135,7 +135,7 @@
 .nle-tl-row.is-track-drop-target .nle-tl-lane { box-shadow: inset 0 2px 0 var(--accent); }
 .nle-tl-row.is-track-drop-target .nle-track-head { box-shadow: inset 0 2px 0 var(--accent); }
 
-.nle-playhead-hit { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -5px; z-index: 9; cursor: grab; touch-action: none; }
+.nle-playhead-hit { position: absolute; top: 0; bottom: 0; left: 0; width: 12px; margin-left: -5px; z-index: 9; cursor: grab; touch-action: none; will-change: transform; }
 .nle-playhead-hit:active { cursor: grabbing; }
 .nle-playhead-bar { position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; background: var(--accent); pointer-events: none; }
 .nle-playhead-bar::before { content: ''; position: absolute; top: 0; left: -4px; width: 10px; height: 10px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%); }

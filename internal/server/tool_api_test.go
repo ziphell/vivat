@@ -282,14 +282,14 @@ func TestToolCallWithTokenAuth(t *testing.T) {
 	srv := NewWithOptions(Options{Token: "secret-token"})
 	buf, _ := json.Marshal(map[string]any{"args": map[string]any{}})
 	req := httptest.NewRequest(http.MethodPost, "/api/tool/vivat_doctor", bytes.NewReader(buf))
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token = %d", rec.Code)
 	}
 	req = httptest.NewRequest(http.MethodPost, "/api/tool/vivat_doctor", bytes.NewReader(buf))
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Authorization", "Bearer secret-token")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)

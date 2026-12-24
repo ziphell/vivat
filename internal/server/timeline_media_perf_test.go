@@ -27,7 +27,7 @@ func TestAssetBlobSupportsRange(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/assets/"+asset.ID+"/blob", nil)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Range", "bytes=100-199")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -46,7 +46,7 @@ func TestAssetBlobSupportsRange(t *testing.T) {
 
 	// An open-ended range (what <video> sends for the tail) works as well.
 	req = httptest.NewRequest(http.MethodGet, "/api/assets/"+asset.ID+"/blob", nil)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Range", "bytes=3990-")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)

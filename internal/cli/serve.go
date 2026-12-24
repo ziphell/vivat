@@ -21,7 +21,7 @@ import (
 )
 
 // DefaultServeAddr is the local daemon listen address.
-const DefaultServeAddr = "127.0.0.1:11435"
+const DefaultServeAddr = "127.0.0.1:11616"
 
 func cmdServe(e *env, args []string) int { return serveCmd(e, args, false) }
 func cmdUI(e *env, args []string) int    { return serveCmd(e, args, true) }

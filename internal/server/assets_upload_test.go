@@ -56,7 +56,7 @@ func TestAssetUploadMultipart(t *testing.T) {
 	body, ct := multipartBody(t, map[string][]byte{"green.png": pngData})
 
 	req := httptest.NewRequest(http.MethodPost, "/api/assets", body)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", ct)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -99,7 +99,7 @@ func TestAssetUploadMultipart(t *testing.T) {
 	// re-uploading the same bytes dedupes to the same asset id
 	body2, ct2 := multipartBody(t, map[string][]byte{"copy.png": pngData})
 	req = httptest.NewRequest(http.MethodPost, "/api/assets", body2)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", ct2)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -126,7 +126,7 @@ func TestAssetUploadLocalPathAndErrors(t *testing.T) {
 	}
 	body, _ := json.Marshal(map[string]any{"path": file})
 	req := httptest.NewRequest(http.MethodPost, "/api/assets", bytes.NewReader(body))
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -137,7 +137,7 @@ func TestAssetUploadLocalPathAndErrors(t *testing.T) {
 	// directory → 400
 	body, _ = json.Marshal(map[string]any{"path": dir})
 	req = httptest.NewRequest(http.MethodPost, "/api/assets", bytes.NewReader(body))
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", "application/json")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -148,7 +148,7 @@ func TestAssetUploadLocalPathAndErrors(t *testing.T) {
 	// multipart without a file → 400
 	body2, ct2 := multipartBody(t, map[string][]byte{})
 	req = httptest.NewRequest(http.MethodPost, "/api/assets", body2)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", ct2)
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -158,7 +158,7 @@ func TestAssetUploadLocalPathAndErrors(t *testing.T) {
 
 	// unsupported content type → 415
 	req = httptest.NewRequest(http.MethodPost, "/api/assets", strings.NewReader("raw"))
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", "text/plain")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -172,7 +172,7 @@ func TestAssetUploadNeedsTokenWhenAuthEnabled(t *testing.T) {
 	srv := NewWithOptions(Options{Token: "tok-0123456789abcdef"})
 	body, ct := multipartBody(t, map[string][]byte{"a.png": pngBytes(t)})
 	req := httptest.NewRequest(http.MethodPost, "/api/assets", body)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Content-Type", ct)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)

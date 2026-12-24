@@ -14,7 +14,7 @@ func TestTokenAuthOnAPI(t *testing.T) {
 
 	do := func(method, path, body string, mutate func(r *http.Request)) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Host = "127.0.0.1:11435"
+		req.Host = "127.0.0.1:11616"
 		if mutate != nil {
 			mutate(req)
 		}
@@ -86,29 +86,29 @@ func TestAuthHostAndOriginGuards(t *testing.T) {
 		t.Fatalf("evil host: %d %s", rec.Code, rec.Body.String())
 	}
 	// localhost and [::1] are fine.
-	if rec := call(http.MethodGet, "/api/status", "", "localhost:11435", nil); rec.Code != http.StatusOK {
+	if rec := call(http.MethodGet, "/api/status", "", "localhost:11616", nil); rec.Code != http.StatusOK {
 		t.Fatalf("localhost host: %d", rec.Code)
 	}
-	if rec := call(http.MethodGet, "/api/status", "", "[::1]:11435", nil); rec.Code != http.StatusOK {
+	if rec := call(http.MethodGet, "/api/status", "", "[::1]:11616", nil); rec.Code != http.StatusOK {
 		t.Fatalf("ipv6 loopback host: %d", rec.Code)
 	}
 	// cross-origin POST is refused even with a valid token
-	rec := call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11435", map[string]string{"Origin": "http://evil.example"})
+	rec := call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11616", map[string]string{"Origin": "http://evil.example"})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-origin post: %d %s", rec.Code, rec.Body.String())
 	}
 	// Sec-Fetch-Site: cross-site is refused
-	rec = call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11435", map[string]string{"Sec-Fetch-Site": "cross-site"})
+	rec = call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11616", map[string]string{"Sec-Fetch-Site": "cross-site"})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site fetch: %d", rec.Code)
 	}
 	// same-origin POST passes the guard (and then fails on the empty body, not on auth)
-	rec = call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11435", map[string]string{"Origin": "http://127.0.0.1:11435", "Sec-Fetch-Site": "same-origin"})
+	rec = call(http.MethodPost, "/api/generate", "{}", "127.0.0.1:11616", map[string]string{"Origin": "http://127.0.0.1:11616", "Sec-Fetch-Site": "same-origin"})
 	if rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
 		t.Fatalf("same-origin post refused: %d %s", rec.Code, rec.Body.String())
 	}
 	// GET without Origin is unaffected (navigation, <img>, fetch GET)
-	if rec := call(http.MethodGet, "/api/status", "", "127.0.0.1:11435", map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusOK {
+	if rec := call(http.MethodGet, "/api/status", "", "127.0.0.1:11616", map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusOK {
 		t.Fatalf("cross-site GET should only need the token: %d", rec.Code)
 	}
 }
@@ -150,7 +150,7 @@ func TestLoadOrCreateToken(t *testing.T) {
 	if isLoopbackHost("127.0.0.1:80") != true || isLoopbackHost("evil.example") != false || isLoopbackHost("localhost") != true {
 		t.Fatal("isLoopbackHost mismatch")
 	}
-	if !sameOrigin("http://127.0.0.1:11435", "127.0.0.1:11435") || sameOrigin("http://evil.example", "127.0.0.1:11435") || sameOrigin("null", "127.0.0.1:11435") {
+	if !sameOrigin("http://127.0.0.1:11616", "127.0.0.1:11616") || sameOrigin("http://evil.example", "127.0.0.1:11616") || sameOrigin("null", "127.0.0.1:11616") {
 		t.Fatal("sameOrigin mismatch")
 	}
 }

@@ -9,7 +9,7 @@ packaging need no node).
 npm ci
 
 # dev loop: terminal 1 starts the daemon without auth on the loopback interface
-(cd .. && go run ./cmd/vivat serve --no-auth --port 11435)
+(cd .. && go run ./cmd/vivat serve --no-auth --port 11616)
 # terminal 2: Vite dev server on :5173 proxies /api to the daemon
 npm run dev
 

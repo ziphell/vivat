@@ -45,7 +45,7 @@ func doServerJSON(t *testing.T, srv *Server, method, path string, body any) (*ht
 		reader = strings.NewReader("")
 	}
 	req := httptest.NewRequest(method, path, reader)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	var payload map[string]any

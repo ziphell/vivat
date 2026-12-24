@@ -38,7 +38,7 @@ func writeNLETimeline(t *testing.T, dir string) {
 func doServerRequest(t *testing.T, srv *Server, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	req := httptest.NewRequest(method, target, nil)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	return rec
@@ -154,7 +154,7 @@ func TestTimelineMediaAllowlistAPI(t *testing.T) {
 	q.Set("path", mediaPath)
 	q.Set("timeline", dir)
 	req := httptest.NewRequest(http.MethodGet, "/api/media?"+q.Encode(), nil)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || rec.Body.String() != "0123456789abcdef" {
@@ -169,7 +169,7 @@ func TestTimelineMediaAllowlistAPI(t *testing.T) {
 	// Range request
 	q.Set("path", mediaPath)
 	req = httptest.NewRequest(http.MethodGet, "/api/media?"+q.Encode(), nil)
-	req.Host = "127.0.0.1:11435"
+	req.Host = "127.0.0.1:11616"
 	req.Header.Set("Range", "bytes=2-5")
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)

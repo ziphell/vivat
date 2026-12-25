@@ -68,7 +68,8 @@ the semantic asset index it feeds.
     - explicitly saved `recording frames --save` assets (carry
       `source.parent` + `source.atSec`);
     - opt-in video indexing (`embed index --videos`): scratch frames are
-      extracted with `recording.Frames` (`NoSave`), embedded, then deleted —
+      extracted with `recording.Frames` (`NoSave`) through `timeline.SnapshotTimes`
+      (one Chromium page/readCache for all timestamps of a video), embedded, then deleted —
       never library assets. Record ids are `frame:<videoAssetId>:<ms>`,
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
       `"<name> @12.5s"`. Default sampling is **1 frame per second plus the
@@ -86,9 +87,10 @@ the semantic asset index it feeds.
       `--video-sampling timeline|changes|auto` selects the sampler
       (`changes` = motion-only frames).
 - **Incremental sync**: `Collect` scans the library + jobs, `Sync` embeds only
-  missing records in job batches (256 texts / 32 images by default — the
-  embedding page loads the local model once per call (~3s), then chunks texts
-  internally in 32s and encodes images one at a time), upserts each batch and saves,
+  missing records in shared text+image job batches (256 texts / 32 images per
+  call by default — the embedding page loads the local model once per call
+  (~3s), then chunks texts internally in 32s and encodes images one at a time,
+  so one job embeds both kinds with one model load), upserts each batch and saves,
   prunes records whose source disappeared, and preserves existing video-sampled
   frame records while their parent video exists. `--force` re-embeds everything;
   a different `--dim`/model rebuilds the index.
@@ -161,7 +163,9 @@ the semantic asset index it feeds.
     `video_frames`, `kinds`, `force`.
   - WebUI: Library semantic mode (语义) with kind filter chips, hybrid results
     marked 关键词, frame thumbnails via `GET /api/assets/<id>/frame?at=&max_edge=`
-    and click-to-seek on the video/audio player (frame/transcript hits);
+    (extracted video previews are cached under `$VIVAT_HOME/threads/prepared/`
+    keyed by asset + ms + edge) and click-to-seek on the video/audio player
+    (frame/transcript hits);
     `找相似` in an image's detail drawer runs image search; index button shows
     availability, running state, record/pending/orphaned counts.
 

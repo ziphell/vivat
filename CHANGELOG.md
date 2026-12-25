@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **抽帧与快照批量优化**：新增 `timeline.SnapshotTimes(ctx, host, opts, ats)` 复用同一 Chromium page / 本地 page server / 页面 `readCache` 字节缓存；`recording.Frames`（timeline/显式 times/first-last）、`recording.TimelineFrames`、`timeline.Storyboard` 改走批量快照，不再每帧新建 page+导航。实测 5s 视频抽 24 帧：6.7s → 约 1.2–2.2s；默认索引（1 fps 6 帧）9.6s → 7.4s，24 帧索引 18.2s → 12.3s。
+- **文本+图片合并嵌入批次**：`vindex.Sync` 把 text batch 与 image batch 合并进同一个 `embed.Job`（上限仍 256 texts / 32 images，本地嵌入页加载模型一次后文本分块、图片逐张），文本和图片并存的库一次同步只需一次 ~3s 模型加载。
+- **帧预览缓存**：`GET /api/assets/<id>/frame` 抽出的视频帧缓存到 `$VIVAT_HOME/threads/prepared/frame-preview-<assetId>-<ms>-<edge>.d/frame.jpg`（内容寻址资产不可变；Cache-Control 86400），WebUI 语义结果/重复请求不再重复走 Chromium 抽帧。
+
 - **索引批量提速**：`vindex.Sync` 默认批大小 32 texts / 16 images → **256 texts / 32 images**（本地嵌入页每次调用都要重新加载模型 ~3s，页内文本仍按 32 分块、图片逐张编码内存安全）；24 帧视频索引由 2 次模型加载降为 1 次，实测 5s 视频 24 帧总耗时 20.8s → 约 17s。
 
 - **视频索引抽帧默认密度**：`embed index --videos` 默认每个视频 **1 fps + 尾帧**（`videoSampleTimes`：0s、1s、2s…及 `duration - 0.001s`），上限 24 帧——≤~24s 视频保持每秒 1 帧网格并补尾帧，更长视频保留首尾均匀抽稀到 24 帧，短视频至少首+尾；`--video-frames N` / MCP `video_frames` 仍可指定固定帧数（或 `--video-sampling changes` 选运动帧），帧最长边仍默认 768px；旧索引中已有帧记录的视频仍默认跳过，可用 `--video` 重采样或 `--force` 重建。

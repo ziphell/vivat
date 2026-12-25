@@ -263,16 +263,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		opts.OutDir = dir
 	}
 	frameSeq := 0
-	capture := func(at float64) (Frame, error) {
-		if cerr := ctx.Err(); cerr != nil {
-			return Frame{}, cerr
-		}
-		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
-			Doc: doc, DocumentPath: local.Path, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
-		})
-		if serr != nil {
-			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
-		}
+	finishFrame := func(at float64, res *timeline.SnapshotResult) (Frame, error) {
 		atR := math.Round(at*1000) / 1000
 		if !opts.Save {
 			name := fmt.Sprintf("frame-%04d_%.3fs%s", frameSeq, atR, frameFileExt(res.Mime))
@@ -303,10 +294,44 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
-		return Frame{At: math.Round(at*1000) / 1000, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+		return Frame{At: atR, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+	}
+	snapOpts := timeline.SnapshotOptions{Doc: doc, DocumentPath: local.Path, MaxEdge: opts.MaxEdge, Timeout: perTimeout}
+	capture := func(at float64) (Frame, error) {
+		if cerr := ctx.Err(); cerr != nil {
+			return Frame{}, cerr
+		}
+		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
+			Doc: snapOpts.Doc, DocumentPath: snapOpts.DocumentPath, At: at, MaxEdge: snapOpts.MaxEdge, Timeout: snapOpts.Timeout,
+		})
+		if serr != nil {
+			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
+		}
+		return finishFrame(at, res)
+	}
+	captureMany := func(times []float64) ([]Frame, error) {
+		if len(times) == 0 {
+			return nil, nil
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		results, serr := timeline.SnapshotTimes(ctx, host, snapOpts, times)
+		if serr != nil {
+			return nil, fmt.Errorf("snapshot frames: %w", serr)
+		}
+		out := make([]Frame, 0, len(results))
+		for i, res := range results {
+			fr, ferr := finishFrame(times[i], res)
+			if ferr != nil {
+				return out, fmt.Errorf("frame at %.2fs: %w", times[i], ferr)
+			}
+			out = append(out, fr)
+		}
+		return out, nil
 	}
 
-	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture)
+	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture, captureMany)
 }
 
 // spanFrameCount counts frames covering a half-open [start, end) span on a millisecond timebase.
@@ -323,16 +348,23 @@ func spanFrameCount(spanMs int64, rate float64) int {
 	return n
 }
 
-func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, end, endT float64, clampT func(float64) float64, capture func(float64) (Frame, error)) ([]Frame, error) {
+func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, end, endT float64, clampT func(float64) float64, capture func(float64) (Frame, error), captureMany func([]float64) ([]Frame, error)) ([]Frame, error) {
 	store := assets.NewStore(config.Home())
 	// Explicit timestamps (and --first/--last alone) are taken literally.
 	if len(opts.Times) > 0 {
-		out := make([]Frame, 0, len(opts.Times))
+		times := make([]float64, 0, len(opts.Times))
 		for _, t := range opts.Times {
 			if t < 0 || t > duration+1e-6 {
 				return nil, fmt.Errorf("frame time %.3fs is outside the %.3fs media", t, duration)
 			}
-			fr, cerr := capture(clampT(t))
+			times = append(times, clampT(t))
+		}
+		if captureMany != nil {
+			return captureMany(times)
+		}
+		out := make([]Frame, 0, len(times))
+		for _, t := range times {
+			fr, cerr := capture(t)
 			if cerr != nil {
 				return out, cerr
 			}
@@ -350,8 +382,16 @@ func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, en
 		} else if opts.Last && len(times) == 0 {
 			times = append(times, endT)
 		}
+		times = dedupeTimes(times, 0.001)
+		if captureMany != nil {
+			clamped := make([]float64, len(times))
+			for i, t := range times {
+				clamped[i] = clampT(t)
+			}
+			return captureMany(clamped)
+		}
 		out := make([]Frame, 0, len(times))
-		for _, t := range dedupeTimes(times, 0.001) {
+		for _, t := range times {
 			fr, cerr := capture(clampT(t))
 			if cerr != nil {
 				return out, cerr
@@ -406,6 +446,9 @@ func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, en
 				}
 				times = append(times, clampT(t))
 			}
+		}
+		if captureMany != nil {
+			return captureMany(times)
 		}
 		out := make([]Frame, 0, len(times))
 		for _, t := range times {

@@ -222,16 +222,7 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		outDir = d
 	}
 	frameSeq := 0
-	capture := func(at float64) (Frame, error) {
-		if cerr := ctx.Err(); cerr != nil {
-			return Frame{}, cerr
-		}
-		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
-			DocumentPath: sourcePath, Doc: doc, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
-		})
-		if serr != nil {
-			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
-		}
+	finishFrame := func(at float64, res *timeline.SnapshotResult) (Frame, error) {
 		atR := math.Round(at*1000) / 1000
 		if !opts.Save {
 			name := fmt.Sprintf("frame-%04d_%.3fs%s", frameSeq, atR, frameFileExt(res.Mime))
@@ -256,5 +247,39 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		}
 		return Frame{At: atR, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
 	}
-	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture)
+	snapOpts := timeline.SnapshotOptions{DocumentPath: sourcePath, Doc: doc, MaxEdge: opts.MaxEdge, Timeout: perTimeout}
+	capture := func(at float64) (Frame, error) {
+		if cerr := ctx.Err(); cerr != nil {
+			return Frame{}, cerr
+		}
+		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
+			DocumentPath: snapOpts.DocumentPath, Doc: snapOpts.Doc, At: at, MaxEdge: snapOpts.MaxEdge, Timeout: snapOpts.Timeout,
+		})
+		if serr != nil {
+			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
+		}
+		return finishFrame(at, res)
+	}
+	captureMany := func(times []float64) ([]Frame, error) {
+		if len(times) == 0 {
+			return nil, nil
+		}
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		results, serr := timeline.SnapshotTimes(ctx, host, snapOpts, times)
+		if serr != nil {
+			return nil, fmt.Errorf("snapshot frames: %w", serr)
+		}
+		out := make([]Frame, 0, len(results))
+		for i, res := range results {
+			fr, ferr := finishFrame(times[i], res)
+			if ferr != nil {
+				return out, fmt.Errorf("frame at %.2fs: %w", times[i], ferr)
+			}
+			out = append(out, fr)
+		}
+		return out, nil
+	}
+	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture, captureMany)
 }

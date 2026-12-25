@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/render"
 )
@@ -64,6 +65,50 @@ type SnapshotResult struct {
 
 // Snapshot renders one frame of the timeline to JPEG using the Chromium render host.
 func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*SnapshotResult, error) {
+	results, err := SnapshotTimes(ctx, host, opts, []float64{opts.At})
+	if err != nil {
+		return nil, err
+	}
+	if len(results) == 0 {
+		return nil, errors.New("snapshot returned no frame")
+	}
+	return results[0], nil
+}
+
+// SnapshotTimes renders several moments of the same document through one Chromium
+// page, one local page server and the page's in-memory file cache (the snapshot
+// page keeps decoded file bytes for the life of the page). Per-frame work only
+// decodes the sample at the requested time, so batches avoid the per-call page
+// navigation and bundle load that dominate single-frame snapshots.
+func SnapshotTimes(ctx context.Context, host *render.Host, opts SnapshotOptions, ats []float64) ([]*SnapshotResult, error) {
+	if len(ats) == 0 {
+		return nil, nil
+	}
+	s, err := openSnapshotSession(ctx, host, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer s.close()
+	out := make([]*SnapshotResult, 0, len(ats))
+	for _, at := range ats {
+		res, rerr := s.render(ctx, at)
+		if rerr != nil {
+			return out, rerr
+		}
+		out = append(out, res)
+	}
+	return out, nil
+}
+
+type snapshotSession struct {
+	page          *browser.Page
+	srv           *http.Server
+	timeout       time.Duration
+	base          map[string]any
+	parseWarnings []string
+}
+
+func openSnapshotSession(ctx context.Context, host *render.Host, opts SnapshotOptions) (*snapshotSession, error) {
 	doc := opts.Doc
 	baseDir := ""
 	var parseWarnings []string
@@ -98,7 +143,6 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		"overlays":         doc.RenderOverlays(baseDir),
 		"width":            doc.Width,
 		"height":           doc.Height,
-		"at":               opts.At,
 		"motionComponents": motionSources,
 	}
 	if fd := ProjectFontDir(baseDir); fd != "" {
@@ -115,46 +159,70 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 	fonts, fontFiles := collectProjectFonts(baseDir)
 	base := "http://" + ln.Addr().String()
 	AttachMotionAssetBases(motionSources, base)
-	jobJSON, err := json.Marshal(job)
-	if err != nil {
-		return nil, err
-	}
 	srv := &http.Server{Handler: withRenderAssets(snapshotHandler(fonts, fontFiles), baseDir)}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	fail := func(err error) (*snapshotSession, error) {
+		srv.Close()
+		return nil, err
+	}
 
 	timeout := opts.Timeout
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	sess, err := host.Session(setupCtx)
+	if err != nil {
+		return fail(err)
+	}
+	page, err := sess.NewPage(setupCtx)
+	if err != nil {
+		return fail(err)
+	}
+	if err := page.Navigate(setupCtx, base+"/page.html"); err != nil {
+		page.Close()
+		return fail(err)
+	}
+	if err := page.WaitFor(setupCtx, `document.readyState === "complete" && typeof window.__snapshot === 'function'`); err != nil {
+		page.Close()
+		return fail(err)
+	}
+	return &snapshotSession{page: page, srv: srv, timeout: timeout, base: job, parseWarnings: parseWarnings}, nil
+}
 
-	sess, err := host.Session(ctx)
+func (s *snapshotSession) close() {
+	if s.page != nil {
+		s.page.Close()
+	}
+	if s.srv != nil {
+		_ = s.srv.Close()
+	}
+}
+
+func (s *snapshotSession) render(ctx context.Context, at float64) (*SnapshotResult, error) {
+	rctx, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	job := make(map[string]any, len(s.base)+1)
+	for k, v := range s.base {
+		job[k] = v
+	}
+	job["at"] = at
+	jobJSON, err := json.Marshal(job)
 	if err != nil {
 		return nil, err
 	}
-	page, err := sess.NewPage(ctx)
+	raw, err := s.page.Eval(rctx, "window.__snapshot("+string(jobJSON)+")")
 	if err != nil {
 		return nil, err
 	}
-	defer page.Close()
-	if err := page.Navigate(ctx, base+"/page.html"); err != nil {
-		return nil, err
-	}
-	if err := page.WaitFor(ctx, `document.readyState === "complete" && typeof window.__snapshot === 'function'`); err != nil {
-		return nil, err
-	}
-	raw, err := page.Eval(ctx, "window.__snapshot("+string(jobJSON)+")")
-	if err != nil {
-		return nil, err
-	}
-	if errsRaw, eerr := page.Eval(ctx, "JSON.stringify(window.__vivatFontErrors || [])"); eerr == nil {
+	warnings := append([]string(nil), s.parseWarnings...)
+	if errsRaw, eerr := s.page.Eval(rctx, "JSON.stringify(window.__vivatFontErrors || [])"); eerr == nil {
 		var fontErrs []string
 		if json.Unmarshal([]byte(errsRaw), &fontErrs) == nil {
 			for _, msg := range fontErrs {
 				if strings.TrimSpace(msg) != "" {
-					parseWarnings = append(parseWarnings, "font load failed: "+msg)
+					warnings = append(warnings, "font load failed: "+msg)
 				}
 			}
 		}
@@ -171,7 +239,7 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		return nil, fmt.Errorf("decode snapshot answer: %w (%s)", err, truncate(raw, 400))
 	}
 	if !answer.OK {
-		return &SnapshotResult{Warnings: append(parseWarnings, answer.Warnings...), At: opts.At}, fmt.Errorf("snapshot failed: %s", firstNonEmpty(answer.Message, "unknown error"))
+		return &SnapshotResult{Warnings: append(warnings, answer.Warnings...), At: at}, fmt.Errorf("snapshot failed: %s", firstNonEmpty(answer.Message, "unknown error"))
 	}
 	mime, data, err := decodeImageDataURL(answer.DataURL)
 	if err != nil {
@@ -182,8 +250,8 @@ func Snapshot(ctx context.Context, host *render.Host, opts SnapshotOptions) (*Sn
 		Mime:     mime,
 		Width:    answer.Width,
 		Height:   answer.Height,
-		Warnings: append(parseWarnings, answer.Warnings...),
-		At:       opts.At,
+		Warnings: append(warnings, answer.Warnings...),
+		At:       at,
 	}, nil
 }
 

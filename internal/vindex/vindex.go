@@ -404,78 +404,91 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		}
 	}
 
-	// Text records in batches.
+	// Embed text and image records in shared job batches. The local embed page
+	// loads the WebGPU model (~3s) once per call and then handles texts and
+	// images in the same job (texts chunked internally, images one at a time),
+	// so pairing a text batch with an image batch avoids a second model load for
+	// libraries that have both.
 	totalToDo := len(textItems) + len(imageItems)
 	overallDone := 0
 	progress("start", 0, totalToDo)
-	for start := 0; start < len(textItems); start += batchTexts {
+	textIdx, imageIdx := 0, 0
+	for textIdx < len(textItems) || imageIdx < len(imageItems) {
 		if err := ctx.Err(); err != nil {
 			return ix, stats, err
 		}
-		end := start + batchTexts
-		if end > len(textItems) {
-			end = len(textItems)
+		textEnd := textIdx + batchTexts
+		if textEnd > len(textItems) {
+			textEnd = len(textItems)
 		}
-		batch := textItems[start:end]
-		inputs := make([]string, len(batch))
-		for i, it := range batch {
-			inputs[i] = it.textInput
+		imageEnd := imageIdx + batchImages
+		if imageEnd > len(imageItems) {
+			imageEnd = len(imageItems)
 		}
-		res, eerr := embedFn(ctx, embed.Job{Texts: inputs}, embedOpts)
-		if eerr != nil {
-			return ix, stats, fmt.Errorf("embed texts: %w", eerr)
-		}
-		recs := make([]vector.Record, len(batch))
-		for i, it := range batch {
-			recs[i] = vector.Record{
-				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
-				Vector: res.Vectors[i],
+		var tItems, iItems []item
+		var job embed.Job
+		if textEnd > textIdx {
+			tItems = textItems[textIdx:textEnd]
+			job.Texts = make([]string, len(tItems))
+			for i, it := range tItems {
+				job.Texts[i] = it.textInput
 			}
 		}
-		added, updated := ix.Upsert(recs)
-		stats.Added += added
-		stats.Updated += updated
-		stats.EmbeddedTexts += len(batch)
-		overallDone += len(batch)
-		progress("texts", overallDone, totalToDo)
-		if err := ix.Save(path); err != nil {
-			return ix, stats, err
+		if imageEnd > imageIdx {
+			iItems = imageItems[imageIdx:imageEnd]
+			job.Images = make([]string, len(iItems))
+			for i, it := range iItems {
+				job.Images[i] = it.imagePath
+			}
 		}
-	}
-	// Image records in batches (RunLocal encodes images one by one inside a batch).
-	for start := 0; start < len(imageItems); start += batchImages {
-		if err := ctx.Err(); err != nil {
-			return ix, stats, err
-		}
-		end := start + batchImages
-		if end > len(imageItems) {
-			end = len(imageItems)
-		}
-		batch := imageItems[start:end]
-		paths := make([]string, len(batch))
-		for i, it := range batch {
-			paths[i] = it.imagePath
-		}
-		res, eerr := embedFn(ctx, embed.Job{Images: paths}, embedOpts)
+		res, eerr := embedFn(ctx, job, embedOpts)
 		if eerr != nil {
+			if len(tItems) > 0 && len(iItems) > 0 {
+				return ix, stats, fmt.Errorf("embed batch: %w", eerr)
+			}
+			if len(tItems) > 0 {
+				return ix, stats, fmt.Errorf("embed texts: %w", eerr)
+			}
 			return ix, stats, fmt.Errorf("embed images: %w", eerr)
 		}
-		recs := make([]vector.Record, len(batch))
-		for i, it := range batch {
-			recs[i] = vector.Record{
+		n := len(tItems) + len(iItems)
+		if len(res.Vectors) < n {
+			return ix, stats, fmt.Errorf("embed batch returned %d vectors for %d inputs", len(res.Vectors), n)
+		}
+		recs := make([]vector.Record, 0, n)
+		vi := 0
+		for _, it := range tItems {
+			recs = append(recs, vector.Record{
 				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
-				Vector: res.Vectors[i],
-			}
+				Vector: res.Vectors[vi],
+			})
+			vi++
+		}
+		for _, it := range iItems {
+			recs = append(recs, vector.Record{
+				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				Vector: res.Vectors[vi],
+			})
+			vi++
 		}
 		added, updated := ix.Upsert(recs)
 		stats.Added += added
 		stats.Updated += updated
-		stats.EmbeddedImages += len(batch)
-		overallDone += len(batch)
-		progress("images", overallDone, totalToDo)
+		stats.EmbeddedTexts += len(tItems)
+		stats.EmbeddedImages += len(iItems)
+		overallDone += n
+		stage := "embed"
+		switch {
+		case len(tItems) > 0 && len(iItems) == 0:
+			stage = "texts"
+		case len(iItems) > 0 && len(tItems) == 0:
+			stage = "images"
+		}
+		progress(stage, overallDone, totalToDo)
 		if err := ix.Save(path); err != nil {
 			return ix, stats, err
 		}
+		textIdx, imageIdx = textEnd, imageEnd
 	}
 	stats.Removed = ix.Prune(desired)
 	stats.Records = len(ix.Records)

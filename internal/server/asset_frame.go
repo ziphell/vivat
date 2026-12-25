@@ -1,14 +1,17 @@
 package server
 
 import (
+	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/recording"
 )
 
@@ -54,6 +57,9 @@ func (s *Server) handleAssetFrame(w http.ResponseWriter, r *http.Request, id str
 		}
 	}
 	writeImage := func(data []byte, mime, cache string) {
+		if strings.TrimSpace(mime) == "" {
+			mime = http.DetectContentType(data)
+		}
 		w.Header().Set("Content-Type", mime)
 		w.Header().Set("Cache-Control", cache)
 		if r.Method != http.MethodHead {
@@ -75,6 +81,16 @@ func (s *Server) handleAssetFrame(w http.ResponseWriter, r *http.Request, id str
 	}
 	if !strings.HasPrefix(strings.ToLower(asset.Mime), "video/") && asset.MediaType != "video" {
 		writeError(w, http.StatusBadRequest, "frame preview needs a video or image asset")
+		return
+	}
+	// Frame previews are immutable for an asset id (content-addressed): cache the
+	// extracted JPEG in the prepared cache so repeated thumbnails/requests do not
+	// re-extract through Chromium. Keyed by millisecond timestamp + max edge.
+	atMs := int64(math.Round(at * 1000))
+	cacheKey := "frame-preview-" + asset.ID + "-" + strconv.FormatInt(atMs, 10) + "-" + strconv.Itoa(maxEdge)
+	cachePath := filepath.Join(llmthread.PreparedArtifactDir(cacheKey), "frame.jpg")
+	if data, rerr := os.ReadFile(cachePath); rerr == nil && len(data) > 0 {
+		writeImage(data, "", "private, max-age=86400")
 		return
 	}
 	host, ok := renderHostOr503(w)
@@ -102,5 +118,8 @@ func (s *Server) handleAssetFrame(w http.ResponseWriter, r *http.Request, id str
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	writeImage(data, mime, "private, max-age=300")
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o700); err == nil {
+		_ = os.WriteFile(cachePath, data, 0o600)
+	}
+	writeImage(data, mime, "private, max-age=86400")
 }

@@ -186,7 +186,7 @@ func TestShortClipFirstLastAndTail(t *testing.T) {
 	capture := func(at float64) (Frame, error) { return Frame{At: at}, nil }
 	clamp := func(v float64) float64 { return v }
 	// --first --last on a clip shorter than 0.5s must keep both ends.
-	frames, err := sampleFrameSet(context.Background(), FramesOptions{First: true, Last: true}, 0.4, 0, 0.4, 0.35, clamp, capture)
+	frames, err := sampleFrameSet(context.Background(), FramesOptions{First: true, Last: true}, 0.4, 0, 0.4, 0.35, clamp, capture, nil)
 	if err != nil || len(frames) != 2 || frames[0].At != 0 || frames[1].At != 0.35 {
 		t.Fatalf("first/last short clip = %+v (%v)", frames, err)
 	}

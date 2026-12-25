@@ -143,17 +143,17 @@ func Storyboard(ctx context.Context, host *render.Host, opts StoryboardOptions) 
 	var warnings []string
 	seenWarn := map[string]bool{}
 	tileW, tileH := 0, 0
-	for _, at := range times {
-		res, err := Snapshot(ctx, host, SnapshotOptions{
-			DocumentPath: opts.DocumentPath, Doc: doc, At: at, MaxEdge: tile, Timeout: timeout,
-			AllowFontFallback: opts.AllowFontFallback,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("frame at %vs: %w", at, err)
-		}
-		img, _, err := image.Decode(bytes.NewReader(res.Image))
-		if err != nil {
-			return nil, fmt.Errorf("decode frame at %vs: %w", at, err)
+	results, serr := SnapshotTimes(ctx, host, SnapshotOptions{
+		DocumentPath: opts.DocumentPath, Doc: doc, MaxEdge: tile, Timeout: timeout,
+		AllowFontFallback: opts.AllowFontFallback,
+	}, times)
+	if serr != nil {
+		return nil, serr
+	}
+	for i, res := range results {
+		img, _, derr := image.Decode(bytes.NewReader(res.Image))
+		if derr != nil {
+			return nil, fmt.Errorf("decode frame at %vs: %w", times[i], derr)
 		}
 		for _, w := range res.Warnings {
 			if !seenWarn[w] {

@@ -92,7 +92,7 @@
         resolve(true)
       }
       video.addEventListener('seeked', done)
-      video.currentTime = Math.min(seconds, Math.max(0, (durationMs - 40) / 1000))
+      video.currentTime = Math.min(seconds, Math.max(0, (durationMs - 1) / 1000))
       setTimeout(done, 3000)
     })
 
@@ -281,7 +281,7 @@
       }
     } else {
       for (let t = rangeStart; t <= rangeEnd; t += stride) times.push(t)
-      if (times.length && rangeEnd - times[times.length - 1] > Math.max(20, stride * 0.5)) {
+      if (times.length && rangeEnd - times[times.length - 1] > 1) {
         times.push(rangeEnd)
       }
     }

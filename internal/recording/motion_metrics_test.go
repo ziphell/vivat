@@ -26,6 +26,20 @@ func TestPlanMotionSampleTimesSpreadsWhenCapped(t *testing.T) {
 	}
 }
 
+func TestPlanMotionSampleTimesIncludesTail(t *testing.T) {
+	times, stride := planMotionSampleTimes(0, 5500, 200, 500)
+	if stride != 200 || len(times) == 0 || times[len(times)-1] != 5500 {
+		t.Fatalf("times=%v stride=%d, want tail 5500", times, stride)
+	}
+	if len(times) != 29 {
+		t.Fatalf("len(times)=%d, want 29", len(times))
+	}
+	exact, _ := planMotionSampleTimes(0, 5000, 200, 500)
+	if exact[len(exact)-1] != 5000 || len(exact) != 26 {
+		t.Fatalf("exact multiple = %d values ending %d, want 26 ending 5000", len(exact), exact[len(exact)-1])
+	}
+}
+
 func TestMotionAccumulatorMeasuresHardCut(t *testing.T) {
 	acc := newMotionAccumulator()
 	red := solidFrame(64, 36, color.RGBA{R: 230, G: 20, B: 20, A: 255})

@@ -79,8 +79,8 @@ the semantic asset index it feeds.
       tail frame lands at `duration - 0.001s` (snapshot page decodes via
       MediaBunny and looks up the exact sample timestamp: `duration-0.0001`
       still returns the true last frame, exact `duration` draws black; the
-      HTML-video `recording analyze` path keeps a conservative `duration-0.04s`
-      clamp).
+      HTML-video `recording analyze` path also clamps seeks to `duration - 1ms`
+      and appends the tail sample whenever the sampling grid leaves a gap).
       `--video-frames N` (MCP `video_frames`) fixes the count instead.
       `--video <asset|name>` narrows/re-samples selected videos;
       `--video-sampling timeline|changes|auto` selects the sampler

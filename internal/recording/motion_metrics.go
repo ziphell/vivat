@@ -399,11 +399,10 @@ func planMotionSampleTimes(rangeStart, rangeEnd, step int64, ceiling int) ([]int
 		for t := rangeStart; t <= rangeEnd; t += stride {
 			times = append(times, t)
 		}
-		if len(times) > 0 {
-			gapThresh := int64(math.Max(20, float64(stride)*0.5))
-			if rangeEnd-times[len(times)-1] > gapThresh {
-				times = append(times, rangeEnd)
-			}
+		// Always include the tail when the grid leaves any gap > 1ms: a half-stride
+		// threshold silently dropped the end of non-multiple ranges.
+		if len(times) > 0 && rangeEnd-times[len(times)-1] > 1 {
+			times = append(times, rangeEnd)
 		}
 	}
 	return times, stride

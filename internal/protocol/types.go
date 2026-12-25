@@ -54,6 +54,9 @@ type MediaReference struct {
 	Role      string         `json:"role,omitempty"`
 	MIMEType  string         `json:"mimeType,omitempty"`
 	Name      string         `json:"name,omitempty"`
+	// Label is a short text caption placed immediately before this media in a chat request
+	// (e.g. "Frame 2 at 0.5s" so each sampled frame carries its own moment).
+	Label     string         `json:"label,omitempty"`
 	Order     int            `json:"order,omitempty"`
 	Weight    float64        `json:"weight,omitempty"`
 	Metadata  map[string]any `json:"metadata,omitempty"`

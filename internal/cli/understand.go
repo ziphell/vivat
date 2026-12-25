@@ -39,7 +39,7 @@ func cmdUnderstand(e *env, args []string) int {
 	fps := fs.Float64("fps", 0, "frames route: frame density, one frame every 1/fps seconds (0.1-10; also the local change measurement rate); --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps")
 	from := fs.Float64("from", 0, "inspection window start in seconds, decimals OK; both boundary moments are included (closed [from,to], unlike a half-open clip range)")
 	to := fs.Float64("to", 0, "inspection window end in seconds, decimals OK (0 = to the end); the closing moment is included (closed [from,to])")
-	framesFlag := fs.String("frames", "auto", "frames to read: auto (4 growing to 12) | 0-24 | off; explicit up to 24 for dense action/cuts")
+	framesFlag := fs.String("frames", "auto", "frames to read: auto (grows with length, one per 3s, 6-24) | 0-24 | off; explicit up to 24 for dense action/cuts")
 	audio := fs.Bool("audio", true, "use the soundtrack (false ignores audio)")
 	maxEdge := fs.Int("max-edge", 768, "cap sampled frame size")
 	var images stringList

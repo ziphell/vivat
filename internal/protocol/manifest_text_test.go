@@ -43,6 +43,35 @@ func TestManifestTextProjectionPreservesHistoryAndMedia(t *testing.T) {
 	}
 }
 
+func TestManifestTextProjectionInterleavesMediaLabels(t *testing.T) {
+	request := GenerationRequest{
+		Capability: CapabilityText, Prompt: "describe",
+		Images: []MediaReference{
+			{URL: "https://example.test/f1.jpg", Label: "Frame 1 at 0.0s"},
+			{URL: "https://example.test/f2.jpg", Label: "Frame 2 at 0.5s"},
+		},
+	}
+	values := manifestRequestValues(request)
+	messages := values["messages"].([]any)
+	content := messages[0].(map[string]any)["content"].([]any)
+	if len(content) != 5 {
+		t.Fatalf("messages content = %#v", content)
+	}
+	if content[1].(map[string]any)["type"] != "text" || content[1].(map[string]any)["text"] != "Frame 1 at 0.0s" ||
+		content[2].(map[string]any)["type"] != "image_url" ||
+		content[3].(map[string]any)["text"] != "Frame 2 at 0.5s" ||
+		content[4].(map[string]any)["type"] != "image_url" {
+		t.Fatalf("messages content label order = %#v", content)
+	}
+	textMessages := values["textMessages"].([]any)
+	parts := textMessages[0].(map[string]any)["parts"].([]any)
+	if len(parts) != 5 || parts[1].(map[string]any)["type"] != "text" || parts[1].(map[string]any)["text"] != "Frame 1 at 0.0s" ||
+		parts[2].(map[string]any)["type"] != "image" || parts[3].(map[string]any)["text"] != "Frame 2 at 0.5s" ||
+		parts[4].(map[string]any)["type"] != "image" {
+		t.Fatalf("textMessages parts label order = %#v", parts)
+	}
+}
+
 func TestManifestTextProjectionCurrentReferences(t *testing.T) {
 	for _, tc := range []struct {
 		name                   string

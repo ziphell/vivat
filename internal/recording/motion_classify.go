@@ -254,17 +254,39 @@ func buildChangeTimeline(steps []MotionStep) []MotionChangePoint {
 	return out
 }
 
+// A window strong enough to require frame verification: high overall score or a large colour shift.
+const (
+	StrongScoreThreshold = 0.60
+	StrongHistThreshold  = 0.30
+)
+
+// IsStrongWindow reports whether an event crosses the strong-window thresholds that trigger
+// verification and a preliminary answer in understand.
+func IsStrongWindow(event MotionEvent) bool {
+	return event.Score >= StrongScoreThreshold || event.SubScores.Hist >= StrongHistThreshold
+}
+
 // IsCutHint reports whether the event's heuristic label suggests a cut/transition — a hint only.
 func IsCutHint(event MotionEvent) bool {
 	return event.HeuristicType == MotionHardCut || event.HeuristicType == MotionTransition
 }
 
-// CandidatesForUnderstand selects up to maxCandidates strongest candidate windows (returned in
-// time order) plus one follow-up per candidate with the same ms-based MotionFollowUp shape as
-// SuggestedFollowUp (divide by 1000 for understand's from/to seconds). It returns nil when nothing
-// was measured. Candidates remain unverified hints: the caller must check each window with frames.
+// CandidatesForUnderstand selects up to maxCandidates strong windows (returned in time order)
+// plus one follow-up per candidate with the same ms-based MotionFollowUp shape as
+// SuggestedFollowUp (divide by 1000 for understand's from/to seconds). It returns nil when no
+// strong window was measured. Candidates remain unverified hints: the caller must check each
+// window with frames.
 func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]MotionEvent, []MotionFollowUp) {
 	if len(analysis.Peaks) == 0 {
+		return nil, nil
+	}
+	strong := make([]MotionEvent, 0, len(analysis.Peaks))
+	for _, event := range analysis.Peaks {
+		if IsStrongWindow(event) {
+			strong = append(strong, event)
+		}
+	}
+	if len(strong) == 0 {
 		return nil, nil
 	}
 	if maxCandidates <= 0 {
@@ -274,8 +296,8 @@ func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]Moti
 		event MotionEvent
 		index int
 	}
-	ordered := make([]indexedEvent, 0, len(analysis.Peaks))
-	for i, event := range analysis.Peaks {
+	ordered := make([]indexedEvent, 0, len(strong))
+	for i, event := range strong {
 		ordered = append(ordered, indexedEvent{event: event, index: i})
 	}
 	sort.SliceStable(ordered, func(i, j int) bool {
@@ -893,13 +915,20 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 		"near 1 = content mismatch). score combines mad/hist/ssim and is not a cut probability. Combine these "+
 		"numbers with the frames: one sharp replacement step suggests a cut, several blended steps a transition, "+
 		"and frames that still show the same scene under a pan/zoom camera movement.")
-	if len(analysis.Peaks) > 0 {
-		lines = append(lines, "Verification rule: for every window listed above with score >= 0.60 or hist >= 0.30, you must either "+
-			"classify it from the frames around it (cut, transition, or camera movement) or list it under "+
-			"\"needs verification\"; never answer \"no cuts\" or give a final cut count without addressing each such "+
-			"window individually. When any listed window remains unverified, begin your answer with "+
-			"\"初步判断（未核验 / Preliminary, unverified）\" and present any cut count as preliminary, not final; "+
-			"when you cannot settle one from these frames, say so and leave it for a follow-up call on that window with from/to.")
+	hasStrong := false
+	for _, event := range analysis.Peaks {
+		if IsStrongWindow(event) {
+			hasStrong = true
+			break
+		}
+	}
+	if hasStrong {
+		lines = append(lines, fmt.Sprintf("Verification rule: a strong window has score >= %.2f or hist >= %.2f. "+
+			"For every strong window listed above, either classify it from the frames around it (cut, transition, or camera movement) "+
+			"or list it under \"needs verification\"; never answer \"no cuts\" or give a final cut count without addressing each strong "+
+			"window individually. Whenever any strong window is listed, begin your answer with \"Preliminary, unverified:\" and present "+
+			"any cut count as preliminary, not final; when these frames cannot settle a window, say so and defer it to a follow-up "+
+			"call on that window with from/to.", StrongScoreThreshold, StrongHistThreshold))
 	}
 	if analysis.SamplingNote != "" {
 		lines = append(lines, "Note: "+analysis.SamplingNote+".")

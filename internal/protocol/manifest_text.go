@@ -26,6 +26,9 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 			for _, media := range group.media {
 				value := defaultValue(media.URL, media.DataURL)
 				hasLegacyCurrent = hasLegacyCurrent || value != ""
+				if label := strings.TrimSpace(media.Label); label != "" {
+					content = append(content, map[string]any{"type": "text", "text": label})
+				}
 				part := map[string]any{"type": group.kind + "_url", group.kind + "_url": map[string]any{"url": value}}
 				if media.MIMEType != "" {
 					part["mimeType"] = media.MIMEType

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
@@ -146,9 +147,76 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	}
 }
 
+func TestCollapseDuplicateFrames(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, data []byte) recording.Frame {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return recording.Frame{Path: path}
+	}
+	frames := []recording.Frame{
+		write("0.jpg", []byte("a")),
+		write("1.jpg", []byte("a")),
+		write("2.jpg", []byte("a")),
+		write("3.jpg", []byte("b")),
+		write("4.jpg", []byte("b")),
+		write("5.jpg", []byte("c")),
+		write("6.jpg", []byte("a")),
+	}
+	kept, collapsed := collapseDuplicateFrames(frames, assets.NewStore(t.TempDir()))
+	if collapsed != 3 {
+		t.Fatalf("collapsed = %d, want 3", collapsed)
+	}
+	// First and last frames stay; interior duplicates fold into the first of each run.
+	want := []string{"0.jpg", "3.jpg", "5.jpg", "6.jpg"}
+	if len(kept) != len(want) {
+		t.Fatalf("kept %d frames, want %d", len(kept), len(want))
+	}
+	for i, name := range want {
+		if filepath.Base(kept[i].Path) != name {
+			t.Fatalf("kept[%d] = %s, want %s", i, filepath.Base(kept[i].Path), name)
+		}
+	}
+}
+
+func containsHanRunes(text string) bool {
+	for _, r := range text {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestPromptsEnglishOnlyAndEvidenceInUserContext(t *testing.T) {
+	p := &prepared{
+		MediaType: "video", DurationMs: 10_000, WindowFromMs: 1_000, WindowToMs: 4_000,
+		Route: ModeFrames, HasPicture: true,
+		Frames: []preparedFrame{{AtMs: 1_000, File: "f1.jpg"}, {AtMs: 4_000, File: "f2.jpg"}},
+		SamplingNote: "1 duplicate frame collapsed (identical picture to the previous frame; sampling denser than the source frame rate)",
+	}
+	instr := buildInstruction(p)
+	for _, text := range []string{DefaultInstructions, DefaultReplicationTask, PreliminaryPrefix, instr} {
+		if containsHanRunes(text) {
+			t.Fatalf("prompt text should be English-only: %q", text)
+		}
+	}
+	if !strings.Contains(instr, "#1 = 1.0s") || !strings.Contains(instr, "#2 = 4.0s") ||
+		!strings.Contains(instr, "The window includes both endpoints.") ||
+		!strings.Contains(instr, "Frame times are on the recording's clock.") ||
+		!strings.Contains(instr, "Sampling note:") {
+		t.Fatalf("instruction = %s", instr)
+	}
+}
+
 func TestFrameCountForCeilings(t *testing.T) {
-	if got := defaultFramesFor(30_000); got != 4 {
-		t.Fatalf("short default = %d, want 4", got)
+	if got := defaultFramesFor(30_000); got != 10 {
+		t.Fatalf("30s default = %d, want 10", got)
+	}
+	if got := defaultFramesFor(3_000); got != DefaultFrames {
+		t.Fatalf("short default = %d, want %d", got, DefaultFrames)
 	}
 	if got := defaultFramesFor(300_000); got != AutoMaxFrames {
 		t.Fatalf("long default = %d, want %d", got, AutoMaxFrames)
@@ -164,7 +232,7 @@ func TestFrameCountForCeilings(t *testing.T) {
 		{name: "overview ceiling", windowMs: 300_000, want: AutoMaxFrames},
 		{name: "explicit fps grows density", windowMs: 2_000, fps: 4, want: 9},
 		{name: "explicit fps capped", windowMs: 10_000, fps: 5, want: MaxFrames},
-		{name: "explicit frames extend past overview", windowMs: 30_000, frames: 18, framesSet: true, want: 18},
+		{name: "explicit frames change count", windowMs: 30_000, frames: 18, framesSet: true, want: 18},
 		{name: "explicit frames win over fps", windowMs: 30_000, fps: 5, frames: 6, framesSet: true, want: 6},
 		{name: "explicit frames capped", windowMs: 30_000, frames: 99, framesSet: true, want: MaxFrames},
 	}
@@ -344,8 +412,14 @@ func TestUnderstandVideoFramesRoute(t *testing.T) {
 	mu.Lock()
 	body := bodies[0]
 	mu.Unlock()
-	if !strings.Contains(body, "Frames, in time order") || !strings.Contains(body, "The recording is") {
+	if !strings.Contains(body, "Frames, attached in this order") || !strings.Contains(body, "The recording is") || !strings.Contains(body, `"Frame 1 at `) {
 		t.Fatalf("video request body missing prepared frame context: %s", body)
+	}
+	if !strings.Contains(body, "Media context:") {
+		t.Fatalf("video request body missing media context: %s", body)
+	}
+	if containsHanRunes(body) {
+		t.Fatalf("video request body should be English-only: %s", body)
 	}
 	// second fresh call reuses the prepared frames/instruction cache
 	res2, err := Run(ctx, cfg, Options{Ref: mp4, Mode: ModeAuto, Sampling: "timeline"})

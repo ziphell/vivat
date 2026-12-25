@@ -246,6 +246,9 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 		if val == "" {
 			continue
 		}
+		if label := strings.TrimSpace(img.Label); label != "" {
+			userContent = append(userContent, map[string]any{"type": "text", "text": label})
+		}
 		if isClaudeWire {
 			source := map[string]any{"type": "url", "url": val}
 			if strings.HasPrefix(val, "data:") {
@@ -466,6 +469,7 @@ func manifestMediaValues(values []MediaReference, mp3Alias bool) []any {
 			"role":     value.Role,
 			"mimeType": value.MIMEType,
 			"name":     value.Name,
+			"label":    value.Label,
 			"order":    order,
 			"weight":   value.Weight,
 			"metadata": value.Metadata,

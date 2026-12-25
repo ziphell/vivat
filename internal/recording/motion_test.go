@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -65,7 +66,7 @@ func motionTestSeries(events []motionTestEvent, brightness func(int64) float64) 
 
 func classicClipRaw() RawMotionAnalysis {
 	return motionTestSeries([]motionTestEvent{
-		{fromMs: 5_000, toMs: 5_500, values: map[string]float64{"mad": 0.1, "hist": 0.22, "ssim": 0.65, "aligned": 0.85}},
+		{fromMs: 5_000, toMs: 5_500, values: map[string]float64{"mad": 0.12, "hist": 0.32, "ssim": 0.5, "aligned": 0.85}},
 		{fromMs: 11_700, toMs: 12_367, values: map[string]float64{"mad": 0.26, "hist": 0.08, "ssim": 0.62, "aligned": 0.45}},
 	}, nil)
 }
@@ -362,6 +363,51 @@ func writeColorPNG(t *testing.T, path string, w, h int, c color.RGBA) {
 	if err := png.Encode(f, img); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestStrongWindowsDriveUnderstandCandidates(t *testing.T) {
+	analysis := ClassifyMotion(classicClipRaw())
+	if len(analysis.Peaks) != 2 || !IsStrongWindow(analysis.Peaks[0]) || !IsStrongWindow(analysis.Peaks[1]) {
+		t.Fatalf("peaks = %+v", analysis.Peaks)
+	}
+	weak := MotionEvent{
+		TMs: 1_000, PeakMs: 1_000, Score: 0.45,
+		SubScores:         MotionSubScores{Mad: 0.1, Hist: 0.1, SSim: 0.7, Aligned: 0.9},
+		WindowMs:          [2]int64{900, 1_100},
+		SuggestedFollowUp: followUpFor(1_000, 5_000),
+	}
+	if IsStrongWindow(weak) {
+		t.Fatalf("weak event should not be strong: %+v", weak)
+	}
+	weakOnly := MotionAnalysis{Peaks: []MotionEvent{weak}}
+	if cands, followUps := CandidatesForUnderstand(weakOnly, 12); len(cands) != 0 || len(followUps) != 0 {
+		t.Fatalf("weak-only candidates=%+v followUps=%+v", cands, followUps)
+	}
+	if prompt := DescribeMotionMeasurementsForPrompt(weakOnly); strings.Contains(prompt, "Verification rule") {
+		t.Fatalf("weak-only prompt should not demand strong-window verification: %s", prompt)
+	}
+	mixed := analysis
+	mixed.Peaks = append(append([]MotionEvent{}, analysis.Peaks...), weak)
+	cands, followUps := CandidatesForUnderstand(mixed, 12)
+	if len(cands) != 2 || len(followUps) != 2 {
+		t.Fatalf("mixed candidates=%+v followUps=%+v", cands, followUps)
+	}
+	prompt := DescribeMotionMeasurementsForPrompt(mixed)
+	if !strings.Contains(prompt, "Verification rule") || !strings.Contains(prompt, "Preliminary, unverified:") {
+		t.Fatalf("measurement prompt = %s", prompt)
+	}
+	if containsHan(prompt) {
+		t.Fatalf("measurement prompt contains Chinese: %s", prompt)
+	}
+}
+
+func containsHan(text string) bool {
+	for _, r := range text {
+		if unicode.Is(unicode.Han, r) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPlanFrameTimesEvidenceFirst(t *testing.T) {

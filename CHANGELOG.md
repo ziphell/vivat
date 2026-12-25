@@ -1,4 +1,4 @@
-## Unreleased
+## 0.1.13 (2026-12-25)
 
 - **本地 EmbeddingGemma 2 与语义检索闭环（显式索引）**：内置本地嵌入模型 `embeddinggemma-2-q4`（q4 ONNX 文本+视觉，301 MiB，onnxruntime-web WebGPU 在系统 Chromium 里运行，无原生 ORT）与运行时安装 `vivat embed install|status|remove`（hf-mirror→dl 镜像回退，实际运行文件为 asyncify 版）。`vivat embed index [--force] [--kinds image|frame|prompt|text|transcript] [--videos] [--video <asset|name>] [--video-sampling timeline|changes|auto]` 构建/增量同步扁平向量索引 `$VIVAT_HOME/vectors/assets.idx`（VIVIDX1 格式，MRL dim 默认 256，L2 归一化）：收录图片、生成 prompt、文本分块（480 字/60 重叠）、转写分段（优先挂源音视频资产 `job.inputAssets`/`protocol.MediaAssetIDKey`，内部 `NoAssets` 证据转写不入索引）、`--save` 的帧以及 opt-in `--videos` 抽帧记录（草稿抽帧、嵌入后删除，不写入资产库；记录 `id=frame:<videoId>:<ms>`、`assetId/parent` 为视频、`atSec`、`text="名称 @Xs"`）。
 

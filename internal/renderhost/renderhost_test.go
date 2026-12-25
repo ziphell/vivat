@@ -16,6 +16,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -44,6 +45,10 @@ type fakeOps struct {
 	asrOpts asrTranscribeReq
 	asrOut  *asr.Result
 	asrErr  error
+
+	embedOpts embedReq
+	embedOut  *embed.Result
+	embedErr  error
 
 	calls int
 
@@ -188,6 +193,14 @@ func (f *fakeOps) asrTranscribe(_ context.Context, req asrTranscribeReq) (*asr.R
 	f.calls++
 	f.asrOpts = req
 	return f.asrOut, f.asrErr
+}
+
+func (f *fakeOps) embed(_ context.Context, req embedReq) (*embed.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.embedOpts = req
+	return f.embedOut, f.embedErr
 }
 
 func (f *fakeOps) callCount() int {
@@ -358,6 +371,37 @@ func TestTryASRTranscribeUsesDaemon(t *testing.T) {
 	ops.asrOut = nil
 	ops.asrErr = errors.New("local ASR model \"sensevoice-small\" is not installed")
 	if _, handled, err := TryASRTranscribe(context.Background(), "a.wav", asr.Options{}); !handled || err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("daemon error: handled=%v err=%v", handled, err)
+	}
+}
+
+func TestTryEmbedUsesDaemon(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	out := &embed.Result{
+		Engine: "local", Model: "embeddinggemma-2-q4", Dim: 256,
+		Vectors: [][]float32{make([]float32, 256)},
+		Timings: embed.Timings{LoadMs: 3500, InferMs: 20, TotalMs: 3600},
+	}
+	ops := &fakeOps{embedOut: out}
+	startFakeDaemon(t, ops, "tok-embed")
+
+	res, handled, err := TryEmbed(context.Background(), embed.Job{Texts: []string{"task: search result | query: hi"}, Images: []string{"relative/a.png"}}, embed.Options{Dim: 256, Timeout: 90 * time.Second})
+	if err != nil || !handled || res == nil {
+		t.Fatalf("TryEmbed handled=%v err=%v res=%v", handled, err, res)
+	}
+	if res.Dim != 256 || len(res.Vectors) != 1 || len(res.Vectors[0]) != 256 || res.Model != "embeddinggemma-2-q4" {
+		t.Fatalf("embed result = %+v", res)
+	}
+	if len(ops.embedOpts.Texts) != 1 || ops.embedOpts.Texts[0] != "task: search result | query: hi" || ops.embedOpts.Dim != 256 || ops.embedOpts.Timeout != 90*time.Second {
+		t.Fatalf("daemon got embed req %+v", ops.embedOpts)
+	}
+	if len(ops.embedOpts.Images) != 1 || !filepath.IsAbs(ops.embedOpts.Images[0]) || !strings.HasSuffix(filepath.ToSlash(ops.embedOpts.Images[0]), "relative/a.png") {
+		t.Fatalf("daemon got image refs %v, want absolute relative/a.png", ops.embedOpts.Images)
+	}
+
+	ops.embedOut = nil
+	ops.embedErr = errors.New("local embedding model \"embeddinggemma-2-q4\" is not installed")
+	if _, handled, err := TryEmbed(context.Background(), embed.Job{Texts: []string{"x"}}, embed.Options{}); !handled || err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("daemon error: handled=%v err=%v", handled, err)
 	}
 }

@@ -100,11 +100,11 @@ const RuntimeVersion = "1.31.0-dev.20260914-8d85527a0"
 const runtimeCDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + RuntimeVersion + "/dist/"
 const runtimeR2 = "https://dl.vivat-ai.com/runtime/onnxruntime-web-" + RuntimeVersion + "/"
 
-// RuntimeFiles is the onnxruntime-web WebGPU (jsep) asset set (~27 MB).
+// RuntimeFiles is the onnxruntime-web asset set the bundled transformers.js
+// WebGPU build loads at runtime (the asyncify WASM pair, ~25.6 MB).
 var RuntimeFiles = []RuntimeFile{
-	{Name: "ort.webgpu.min.js", Bytes: 66611, SHA256: "4801514fe4d9eb85884c8569c59190397bd619ff09c1e979e8414e43f8852be2", URL: runtimeCDN + "ort.webgpu.min.js", Fallback: runtimeR2 + "ort.webgpu.min.js"},
-	{Name: "ort-wasm-simd-threaded.jsep.mjs", Bytes: 46851, SHA256: "c2f80e915e9df63289788a99d434d8c4e00e64e9c1f030f4b80b022458dd2c99", URL: runtimeCDN + "ort-wasm-simd-threaded.jsep.mjs", Fallback: runtimeR2 + "ort-wasm-simd-threaded.jsep.mjs"},
-	{Name: "ort-wasm-simd-threaded.jsep.wasm", Bytes: 28352885, SHA256: "62ff86b2f2fa3a79eb87a7e4720e8ea9051942bf975f314181bf7dcef2feac06", URL: runtimeCDN + "ort-wasm-simd-threaded.jsep.wasm", Fallback: runtimeR2 + "ort-wasm-simd-threaded.jsep.wasm"},
+	{Name: "ort-wasm-simd-threaded.asyncify.mjs", Bytes: 53057, SHA256: "0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611", URL: runtimeCDN + "ort-wasm-simd-threaded.asyncify.mjs", Fallback: runtimeR2 + "ort-wasm-simd-threaded.asyncify.mjs"},
+	{Name: "ort-wasm-simd-threaded.asyncify.wasm", Bytes: 26861777, SHA256: "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082", URL: runtimeCDN + "ort-wasm-simd-threaded.asyncify.wasm", Fallback: runtimeR2 + "ort-wasm-simd-threaded.asyncify.wasm"},
 }
 
 // Dir is the local embedding model root ($VIVAT_HOME/models/embed).

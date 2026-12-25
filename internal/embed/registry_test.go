@@ -112,7 +112,7 @@ func TestStatusAndMissingFiles(t *testing.T) {
 }
 
 func TestRuntimeFiles(t *testing.T) {
-	if RuntimeVersion != "1.31.0-dev.20260914-8d85527a0" || len(RuntimeFiles) != 3 {
+	if RuntimeVersion != "1.31.0-dev.20260914-8d85527a0" || len(RuntimeFiles) != 2 {
 		t.Fatalf("runtime pin changed: %s (%d files)", RuntimeVersion, len(RuntimeFiles))
 	}
 	byName := map[string]RuntimeFile{}
@@ -120,9 +120,8 @@ func TestRuntimeFiles(t *testing.T) {
 		byName[rf.Name] = rf
 	}
 	for name, sha := range map[string]string{
-		"ort.webgpu.min.js":                "4801514fe4d9eb85884c8569c59190397bd619ff09c1e979e8414e43f8852be2",
-		"ort-wasm-simd-threaded.jsep.mjs":  "c2f80e915e9df63289788a99d434d8c4e00e64e9c1f030f4b80b022458dd2c99",
-		"ort-wasm-simd-threaded.jsep.wasm": "62ff86b2f2fa3a79eb87a7e4720e8ea9051942bf975f314181bf7dcef2feac06",
+		"ort-wasm-simd-threaded.asyncify.mjs":  "0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611",
+		"ort-wasm-simd-threaded.asyncify.wasm": "49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082",
 	} {
 		rf, ok := byName[name]
 		if !ok || rf.SHA256 != sha || rf.Bytes <= 0 || rf.Fallback == "" {

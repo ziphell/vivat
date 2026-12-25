@@ -7,6 +7,8 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 )
 
 const embedUsage = `usage:
@@ -14,6 +16,9 @@ const embedUsage = `usage:
                                                        Sources: huggingface.co → hf-mirror.com → aifasthub.com → dl.vivat-ai.com (last); runtime from jsDelivr → dl.vivat-ai.com
   vivat embed status [--json]                          Show the local embedding model and runtime install state
   vivat embed remove [embeddinggemma-2-q4] [--json]    Remove the installed local embedding model
+  vivat embed query <text...> [--dim N] [--json]       Embed search-query text(s) (query prefix)
+  vivat embed text <text...> [--dim N] [--json]        Embed corpus/document text(s) (document prefix)
+  vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
   vivat embed help
 
 The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot run on the WASM EP).
@@ -31,6 +36,10 @@ func cmdEmbed(e *env, args []string) int {
 		return embedStatus(e, args[1:])
 	case "remove", "rm":
 		return embedRemove(e, args[1:])
+	case "query", "text", "doc", "docs":
+		return embedTextCmd(e, args[1:], strings.HasPrefix(strings.ToLower(strings.TrimSpace(args[0])), "q"))
+	case "image", "img":
+		return embedImageCmd(e, args[1:])
 	case "help", "-h", "--help":
 		fmt.Fprintln(e.out, embedUsage)
 		return ExitOK
@@ -148,5 +157,81 @@ func embedRemove(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "removed local embedding model %s\n", modelID)
+	return ExitOK
+}
+
+func embedTextCmd(e *env, args []string, asQuery bool) int {
+	fs := newFlagSet("embed text")
+	dim := fs.Int("dim", 0, "MRL truncation dim: 768|512|256|128 (default 256)")
+	timeout := fs.Duration("timeout", 0, "timeout for one embedding run (default 5m)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil || len(rest) == 0 {
+		fmt.Fprintln(e.err, "usage: vivat embed query|text <text...> [--dim N] [--timeout 5m] [--json]")
+		return ExitUsage
+	}
+	texts := make([]string, len(rest))
+	for i, s := range rest {
+		if asQuery {
+			texts[i] = embed.QueryText(s)
+		} else {
+			texts[i] = embed.DocText("", s)
+		}
+	}
+	return runEmbedCLI(e, embed.Job{Texts: texts}, embed.Options{Dim: *dim, Timeout: *timeout}, *asJSON)
+}
+
+func embedImageCmd(e *env, args []string) int {
+	fs := newFlagSet("embed image")
+	dim := fs.Int("dim", 0, "MRL truncation dim: 768|512|256|128 (default 256)")
+	timeout := fs.Duration("timeout", 0, "timeout for one embedding run (default 5m)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil || len(rest) == 0 {
+		fmt.Fprintln(e.err, "usage: vivat embed image <ref...> [--dim N] [--timeout 5m] [--json]")
+		return ExitUsage
+	}
+	return runEmbedCLI(e, embed.Job{Images: rest}, embed.Options{Dim: *dim, Timeout: *timeout}, *asJSON)
+}
+
+// runEmbedCLI runs one local embedding job: through the warm render daemon
+// when available, otherwise in-process through a throwaway render host.
+func runEmbedCLI(e *env, job embed.Job, opts embed.Options, asJSON bool) int {
+	ctx := context.Background()
+	var res *embed.Result
+	var err error
+	if out, handled, derr := renderhost.TryEmbed(ctx, job, opts); handled {
+		res, err = out, derr
+	} else {
+		var host *render.Host
+		host, err = render.New()
+		if err == nil {
+			res, err = embed.RunLocal(ctx, host, job, opts)
+			host.Close()
+		}
+	}
+	if err != nil {
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-embed@1", map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			fmt.Fprintln(e.err, err)
+		}
+		return ExitError
+	}
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-embed@1", map[string]any{
+			"ok": true, "engine": res.Engine, "model": res.Model, "dim": res.Dim, "count": len(res.Vectors),
+			"vectors": res.Vectors, "timings": res.Timings, "queuedMs": res.QueuedMs,
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "dim=%d vectors=%d (model %s, load %dms, infer %dms)\n", res.Dim, len(res.Vectors), res.Model, res.Timings.LoadMs, res.Timings.InferMs)
+	for i, v := range res.Vectors {
+		parts := make([]string, len(v))
+		for j, x := range v {
+			parts[j] = fmt.Sprintf("%.4f", x)
+		}
+		fmt.Fprintf(e.out, "vector[%d]: [%s]\n", i, strings.Join(parts, ", "))
+	}
 	return ExitOK
 }

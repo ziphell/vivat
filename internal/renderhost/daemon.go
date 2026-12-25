@@ -18,6 +18,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -40,6 +41,7 @@ type renderOps interface {
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 	asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error)
+	embed(ctx context.Context, req embedReq) (*embed.Result, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -103,6 +105,12 @@ func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matt
 func (o timelineOps) asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error) {
 	return asr.TranscribeLocal(ctx, o.host, req.Ref, asr.Options{
 		Language: req.Language, NoITN: req.NoITN, Timeout: req.Timeout, Model: req.Model,
+	})
+}
+
+func (o timelineOps) embed(ctx context.Context, req embedReq) (*embed.Result, error) {
+	return embed.RunLocal(ctx, o.host, embed.Job{Texts: req.Texts, Images: req.Images, Dim: req.Dim}, embed.Options{
+		Timeout: req.Timeout, Model: req.Model,
 	})
 }
 
@@ -372,6 +380,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.asrTranscribe(ctx, req)
+		setResult(&meta, res, rerr)
+	case "embed":
+		var req embedReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.embed(ctx, req)
 		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/asr"
+	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -85,6 +86,14 @@ type asrTranscribeReq struct {
 	NoITN    bool          `json:"noItn,omitempty"`
 	Timeout  time.Duration `json:"timeout,omitempty"`
 	Model    string        `json:"model,omitempty"`
+}
+
+type embedReq struct {
+	Texts   []string      `json:"texts,omitempty"`
+	Images  []string      `json:"images,omitempty"`
+	Dim     int           `json:"dim,omitempty"`
+	Timeout time.Duration `json:"timeout,omitempty"`
+	Model   string        `json:"model,omitempty"`
 }
 
 // absRef resolves a relative local media reference against the caller's working
@@ -244,6 +253,28 @@ func TryASRTranscribe(ctx context.Context, ref string, opts asr.Options) (*asr.R
 	}
 	return tryJSON[asr.Result](ctx, "asr_transcribe", asrTranscribeReq{
 		Ref: absRef(ref), Language: opts.Language, NoITN: opts.NoITN, Timeout: opts.Timeout, Model: opts.Model,
+	}, timeout+time.Minute)
+}
+
+// TryEmbed runs the built-in local embedding model on the warm render daemon.
+// Image references are made absolute for the daemon's working directory.
+// handled=false means the daemon is disabled or unreachable and the caller
+// should run embed.RunLocal in-process instead.
+func TryEmbed(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	imgs := make([]string, len(job.Images))
+	for i, ref := range job.Images {
+		imgs[i] = absRef(ref)
+	}
+	dim := job.Dim
+	if dim == 0 {
+		dim = opts.Dim
+	}
+	return tryJSON[embed.Result](ctx, "embed", embedReq{
+		Texts: job.Texts, Images: imgs, Dim: dim, Timeout: opts.Timeout, Model: opts.Model,
 	}, timeout+time.Minute)
 }
 

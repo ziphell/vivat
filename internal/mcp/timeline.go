@@ -21,6 +21,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/subtitles"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -174,7 +175,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	if perr != "" {
 		return timelineText(map[string]any{"ok": false, "error": perr}, true)
 	}
-	needsBrowser := action == "snapshot" || action == "storyboard" || action == "beats" || action == "bake" || (action == "check" && argBool(args, "render"))
+	needsBrowser := action == "snapshot" || action == "storyboard" || action == "analyze" || action == "beats" || action == "bake" || (action == "check" && argBool(args, "render"))
 	if action == "export" {
 		_, hasStatus := args["status"]
 		needsBrowser = !hasStatus && strings.TrimSpace(argString(args, "cancel")) == ""
@@ -191,6 +192,8 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineSnapshotMCP(ctx, path, args)
 	case "storyboard":
 		return timelineStoryboardMCP(ctx, path, args)
+	case "analyze":
+		return timelineAnalyzeMCP(ctx, path, args)
 	case "export":
 		return timelineExportMCP(ctx, path, args)
 	case "bake":
@@ -283,7 +286,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		text := jsonPayload("vivat.mcp-timeline@1", map[string]any{"ok": true, "asset": asset, "path": assetFilePath(asset.ID), "bytes": asset.Size, "fidelity": timeline.TimelineFidelity(doc)})
 		return []map[string]any{{"type": "text", "text": text}, assetLinkBlock(asset, ".fcpxml", "vivat fcpxml export", int(asset.Size))}, false
 	default:
-		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|export|bake|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|components|jianying|jianying_otio)", action)}, true)
+		return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("unknown action %q (state|apply|snapshot|storyboard|analyze|export|bake|srt_import|srt_export|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|components|jianying|jianying_otio)", action)}, true)
 	}
 }
 
@@ -728,6 +731,36 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 		{"type": "text", "text": text},
 		assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image)),
 	}, false
+}
+
+func timelineAnalyzeMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
+	host, err := newRenderHost()
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	defer host.Close()
+	maxSamples := argInt(args, "max_samples")
+	if maxSamples == 0 {
+		maxSamples = argInt(args, "max")
+	}
+	res, err := recording.AnalyzeTimeline(ctx, host, path, recording.MotionOptions{
+		FPS:        argFloat(args, "fps", 0),
+		Start:      argFloat(args, "from", 0),
+		End:        argFloat(args, "to", 0),
+		MaxEdge:    argInt(args, "max_edge"),
+		Threshold:  argFloat(args, "threshold", 0),
+		MaxSamples: maxSamples,
+		Timeout:    timeoutSecondsFrom(args, 0),
+	})
+	if err != nil {
+		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
+	}
+	fields := map[string]any{}
+	if data, merr := json.Marshal(res); merr == nil {
+		_ = json.Unmarshal(data, &fields)
+	}
+	fields["ok"] = true
+	return timelineText(fields, false)
 }
 
 // srtFromArgs reads SRT text for srt_import from inline `srt`, a file path

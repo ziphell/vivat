@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -28,6 +29,7 @@ usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--no-save] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--at t1,t2,...] [--every 1] [--from 0] [--to D] [--offset 0] [--columns 4] [--tile-width 320] [--format png|jpeg] [--out sheet.png|sheet.jpg] [--no-save] [--json]
+       vivat timeline analyze <dir|index.tlml.html> [--from S] [--to S] [--fps N] [--max-samples N] [--max-edge N] [--threshold R] [--json]
        vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--no-save] [--timeout 30m] [--json]
        vivat timeline bake <dir|index.tlml.html> [--out baked.mp4] [--name <new timeline dir>] [--from S --to S] [--timeout 30m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
@@ -142,6 +144,8 @@ func cmdTimeline(e *env, args []string) int {
 		return timelineApply(e, subArgs)
 	case "storyboard", "sheet":
 		return timelineStoryboard(e, subArgs)
+	case "analyze":
+		return timelineAnalyze(e, subArgs)
 	case "export", "render":
 		return timelineExport(e, subArgs)
 	case "bake":
@@ -331,7 +335,7 @@ func timelineState(e *env, args []string) int {
 
 func timelineCapabilities() []string {
 	return []string{
-		"create", "state", "apply", "snapshot", "storyboard", "export",
+		"create", "state", "apply", "snapshot", "storyboard", "analyze", "export",
 		"ops:add_track,remove_track,move_track,set_track,set_track_audio,add_clip,move_clip,trim_clip,split_clip,remove_clip,duplicate_clip,cut_at,ripple_delete,close_gap,remove_gaps,freeze_frame,set_transform,set_opacity,set_crop,set_blend_mode,set_effect,set_keyframes,clear_keyframes,set_mask,clear_mask,set_speed,set_transition,clear_transition,set_audio_transition,clear_audio_transition,set_master_fade,add_overlay,update_overlay,remove_overlay,move_overlay,set_overlay_frame,set_overlay_animation,set_clip_animation,set_audio,set_fade,set_automation,clear_ducking,set_audio_effect,add_subtitles,clear_subtitles,shift_subtitles,replace_subtitle_text,dedupe_subtitles,style_subtitles,add_clip_take,set_clip_take,remove_clip_take,set_generation,add_clip_marker,update_clip_marker,remove_clip_marker,add_marker,rename_marker,remove_marker,rename,set_settings,cut_on_beats,apply_ducking,auto_edit,detach_audio",
 	}
 }
@@ -1088,6 +1092,70 @@ func trimFloatCLI(v float64) string {
 		return fmt.Sprintf("%.0f", v)
 	}
 	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func timelineAnalyze(e *env, args []string) int {
+	fs := newFlagSet("timeline analyze")
+	var from, to float64
+	fs.Float64Var(&from, "from", 0, "window start in seconds")
+	fs.Float64Var(&to, "to", 0, "window end in seconds (0 = timeline end)")
+	fps := fs.Float64("fps", recording.MotionDefaultFPS, "samples per second (0.1..10)")
+	maxSamples := fs.Int("max-samples", recording.MotionDefaultMaxSamples, "ceiling on analysed samples (10..1000)")
+	maxAlias := fs.Int("max", 0, "alias of --max-samples")
+	maxEdge := fs.Int("max-edge", recording.MotionDefaultMaxEdge, "longest edge of each analysed frame (64..1024)")
+	threshold := fs.Float64("threshold", recording.MotionDefaultThreshold, "minimum event score to report (0.01..1)")
+	timeout := fs.Duration("timeout", 120*time.Second, "overall analysis timeout")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat timeline analyze <dir|index.tlml.html> [--from S] [--to S] [--fps N] [--max-samples N] [--max-edge N] [--threshold R] [--json]")
+		return ExitUsage
+	}
+	samples := *maxSamples
+	if *maxAlias > 0 {
+		samples = *maxAlias
+	}
+	host, err := render.New()
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	defer host.Close()
+	res, err := recording.AnalyzeTimeline(context.Background(), host, rest[0], recording.MotionOptions{
+		FPS: *fps, Start: from, End: to, MaxEdge: *maxEdge, Threshold: *threshold, MaxSamples: samples, Timeout: *timeout,
+	})
+	if err != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-analyze@1", map[string]any{"ok": false, "error": err.Error()})
+		} else {
+			fmt.Fprintln(e.err, "analyze failed:", err)
+		}
+		return ExitError
+	}
+	payload := map[string]any{}
+	if data, merr := json.Marshal(res); merr == nil {
+		_ = json.Unmarshal(data, &payload)
+	}
+	payload["ok"] = true
+	payload["source"] = rest[0]
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-timeline-analyze@1", payload)
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "analyze: %s %.2fs (%dx%d) — %d samples @ %.2f fps, %d cut(s), %d peak(s)\n",
+		res.Name, float64(res.DurationMs)/1000, res.Picture.Width, res.Picture.Height, res.Samples, res.SampleFPS, len(res.Cuts), len(res.Peaks))
+	for _, ev := range res.Peaks {
+		fmt.Fprintf(e.out, "  %.2fs %s score %.2f confidence %.2f%s\n",
+			float64(ev.TMs)/1000, ev.Type, ev.Score, ev.Confidence, map[bool]string{true: " (cut)", false: ""}[ev.IsCut])
+	}
+	if res.Note != "" {
+		fmt.Fprintln(e.out, "  note:", res.Note)
+	}
+	return ExitOK
 }
 
 func timelineSnapshot(e *env, args []string) int {

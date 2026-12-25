@@ -43,6 +43,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // Understand routes (modes).
@@ -368,11 +369,46 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if len(refs) == 0 {
 		return nil, fmt.Errorf("media reference is required (asset:<id> or a local path)")
 	}
+	// A timeline project is a subject too: frames come from its renderer and sound from an
+	// audio-only render, so no video export is needed first.
+	var timelineSource string
+	var timelineDoc *timeline.Document
+	if len(refs) == 1 {
+		src, doc, ok, terr := resolveTimelineInput(refs[0])
+		if terr != nil {
+			return nil, terr
+		}
+		if ok {
+			timelineSource, timelineDoc = src, doc
+		}
+	}
 	locals := make([]mediaref.Local, 0, len(refs))
 	probes := make([]*recording.Probe, 0, len(refs))
 	mediaTypes := make([]string, 0, len(refs))
 	allImages := true
 	for _, r := range refs {
+		if timelineDoc != nil {
+			st, _ := os.Stat(timelineSource)
+			size := int64(0)
+			if st != nil {
+				size = st.Size()
+			}
+			loc := mediaref.Local{Ref: r, Path: timelineSource, MediaType: "video", Mime: "text/html", Size: size}
+			dur := timelineDoc.Duration()
+			pr := &recording.Probe{
+				Ref: r, Path: timelineSource, Mime: "text/html", MediaType: "video",
+				SourceInfo: timeline.SourceInfo{
+					Path: timelineSource, Duration: &dur,
+					Width: timelineDoc.Width, Height: timelineDoc.Height, FPS: timelineDoc.FPS,
+					HasAudio: timelineHasSound(timelineDoc),
+				},
+			}
+			locals = append(locals, loc)
+			probes = append(probes, pr)
+			mediaTypes = append(mediaTypes, "video")
+			allImages = false
+			continue
+		}
 		loc, lerr := mediaref.Resolve(r)
 		if lerr != nil {
 			return nil, lerr
@@ -509,6 +545,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if rerr != nil {
 		return nil, rerr
 	}
+	if timelineDoc != nil && route == ModeVideo {
+		return nil, fmt.Errorf("native-video is not available for a timeline project; use frames, frames-audio, audio or transcript")
+	}
 
 	seed := struct {
 		PreparedVersion int
@@ -548,7 +587,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if allImages {
 			p, err = buildPreparedImages(locals, refs, route, key)
 		} else {
-			p, err = buildPrepared(ctx, cfg, &opts, local, probe, mediaType, route, sampling, facts, caps, fromMs, toMs, key, asrProvider, asrModel, progress)
+			p, err = buildPrepared(ctx, cfg, &opts, local, probe, mediaType, route, sampling, facts, caps, fromMs, toMs, key, asrProvider, asrModel, timelineSource, timelineDoc, progress)
 		}
 		if err != nil {
 			return nil, err
@@ -657,9 +696,9 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	return res, nil
 }
 
-func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local mediaref.Local, probe *recording.Probe, mediaType, route, sampling string, facts mediaFacts, caps modelcaps.Caps, fromMs, toMs int64, key, asrProvider, asrModel string, progress func(string)) (*prepared, error) {
+func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local mediaref.Local, probe *recording.Probe, mediaType, route, sampling string, facts mediaFacts, caps modelcaps.Caps, fromMs, toMs int64, key, asrProvider, asrModel string, timelineSource string, timelineDoc *timeline.Document, progress func(string)) (*prepared, error) {
 	p := &prepared{
-		Key: key, Ref: local.Ref, AssetID: local.AssetID, MediaType: mediaType,
+		Key: key, Ref: local.Ref, AssetID: local.AssetID, MediaType: mediaType, Timeline: timelineDoc != nil,
 		HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, WindowFromMs: fromMs, WindowToMs: toMs, Route: route,
 	}
@@ -744,9 +783,15 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if herr != nil {
 			return nil, herr
 		}
-		audio, aerr := recording.AudioWithOptions(ctx, h, local.Ref, recording.AudioOptions{
-			From: float64(fromMs) / 1000, To: float64(toMs) / 1000,
-		})
+		var audio *recording.AudioResult
+		var aerr error
+		if timelineDoc != nil {
+			audio, aerr = exportTimelineAudio(ctx, h, timelineSource, timelineDoc, fromMs, toMs, store)
+		} else {
+			audio, aerr = recording.AudioWithOptions(ctx, h, local.Ref, recording.AudioOptions{
+				From: float64(fromMs) / 1000, To: float64(toMs) / 1000,
+			})
+		}
 		if aerr != nil {
 			return nil, aerr
 		}
@@ -785,9 +830,19 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		// and pass the numbers — never the code's cut label — as measurements to the model.
 		var plannedTimes []float64
 		if facts.HasPicture {
-			if measured, aerr := recording.Analyze(ctx, h, local.Ref, recording.MotionOptions{
+			var measured *recording.MotionAnalysis
+			if timelineDoc != nil {
+				if tl, aerr := recording.AnalyzeTimeline(ctx, h, timelineSource, recording.MotionOptions{
+					FPS: opts.FPS, Start: float64(fromMs) / 1000, End: float64(toMs) / 1000, Timeout: 60 * time.Second,
+				}); aerr == nil && tl != nil {
+					measured = &tl.MotionAnalysis
+				}
+			} else if m, aerr := recording.Analyze(ctx, h, local.Ref, recording.MotionOptions{
 				FPS: opts.FPS, Start: float64(fromMs) / 1000, End: float64(toMs) / 1000, Timeout: 60 * time.Second,
-			}); aerr == nil && measured != nil && len(measured.Peaks) > 0 {
+			}); aerr == nil {
+				measured = m
+			}
+			if measured != nil && len(measured.Peaks) > 0 {
 				motionContext = recording.DescribeMotionMeasurementsForPrompt(*measured)
 				p.MotionFact = recording.SummarizeMotionMeasurements(*measured)
 				plannedTimes = make([]float64, 0, frameCount)
@@ -806,17 +861,23 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			MaxEdge:     maxEdge,
 			Timeout:     60 * time.Second,
 		}
+		sample := func(o recording.FramesOptions) ([]recording.Frame, error) {
+			if timelineDoc != nil {
+				return recording.TimelineFrames(ctx, h, timelineSource, o)
+			}
+			return recording.Frames(ctx, h, local.Ref, o)
+		}
 		var frames []recording.Frame
 		var ferr error
 		if len(plannedTimes) > 0 {
 			withTimes := sampleOpts
 			withTimes.Times = plannedTimes
-			frames, ferr = recording.Frames(ctx, h, local.Ref, withTimes)
+			frames, ferr = sample(withTimes)
 			if ferr != nil {
-				frames, ferr = recording.Frames(ctx, h, local.Ref, sampleOpts)
+				frames, ferr = sample(sampleOpts)
 			}
 		} else {
-			frames, ferr = recording.Frames(ctx, h, local.Ref, sampleOpts)
+			frames, ferr = sample(sampleOpts)
 		}
 		if ferr != nil {
 			return nil, ferr
@@ -929,7 +990,11 @@ func buildInstruction(p *prepared) string {
 		}
 		return b.String()
 	}
-	fmt.Fprintf(&b, "The recording is %.1fs long.", float64(p.DurationMs)/1000)
+	if p.Timeline {
+		fmt.Fprintf(&b, "The timeline is %.1fs long.", float64(p.DurationMs)/1000)
+	} else {
+		fmt.Fprintf(&b, "The recording is %.1fs long.", float64(p.DurationMs)/1000)
+	}
 	windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
 	if windowed {
 		fmt.Fprintf(&b, "\nThis question covers %.1fs–%.1fs of it.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000)

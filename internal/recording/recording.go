@@ -223,6 +223,11 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		return Frame{At: math.Round(at*1000) / 1000, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
 	}
 
+	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture)
+}
+
+func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, end, endT float64, clampT func(float64) float64, capture func(float64) (Frame, error)) ([]Frame, error) {
+	store := assets.NewStore(config.Home())
 	// Explicit timestamps (and --first/--last alone) are taken literally.
 	if len(opts.Times) > 0 {
 		out := make([]Frame, 0, len(opts.Times))

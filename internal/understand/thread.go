@@ -31,6 +31,7 @@ type prepared struct {
 	Refs            []string        `json:"refs,omitempty"`
 	AssetID         string          `json:"assetId,omitempty"`
 	MediaType       string          `json:"mediaType"`
+	Timeline        bool            `json:"timeline,omitempty"`
 	HasPicture      bool            `json:"hasPicture"`
 	HasAudio        bool            `json:"hasAudio"`
 	DurationMs      int64           `json:"durationMs"`

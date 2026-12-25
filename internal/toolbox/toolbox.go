@@ -108,9 +108,10 @@ func builtinCatalog() []Tool {
 				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
 				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
+				"A timeline project (directory holding index.tlml.html, or that file) works as the subject too: frames are rendered and its sound mixed on the fly, no export needed. " +
 				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
 			InputSchema: schema(object{
-				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path), or an array of up to maxImages image references (omit on a thread follow-up)"},
+				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path) or a timeline project (directory holding index.tlml.html, or that file), or an array of up to maxImages image references (omit on a thread follow-up)"},
 				"images":          arrOf("string", "multiple image references (asset:<id> or local path; videos/audio are one per call)"),
 				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
 				"instructions":    str("extra system instructions"),
@@ -330,6 +331,7 @@ func builtinCatalog() []Tool {
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
 				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
 				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
+				"action=analyze measures picture change on the cut without exporting (fps/from/to/max_samples/max_edge/threshold; JSON cuts, peaks, picture, frameRate); " +
 				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|succeeded|failed|canceled with asset/out/bytes/progress) and cancel=<id> stops one; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
@@ -343,7 +345,7 @@ func builtinCatalog() []Tool {
 				"Text fonts are commercial-safe catalog ids: a catalog font resolves from a project font file (fonts/<id>.ttf|otf) or the same font installed on this machine; restricted families (微软雅黑, 苹方…) are always refused, and action=fonts (with path) reports project-file and system-installed availability. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
+				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "analyze", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline directory (containing index.tlml.html) or path to the source file — required for timeline actions (not for vocabulary/templates/fonts/components); or use project + timeline"),
 				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path)"),
 				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
@@ -360,10 +362,10 @@ func builtinCatalog() []Tool {
 				"allow_font_fallback": boolProp("for snapshot / storyboard / export: draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs (restricted or unknown families are still refused)"),
 				"width":               intProp("for export: output width in pixels (overrides the preset)"),
 				"height":              intProp("for export: output height in pixels (overrides the preset)"),
-				"fps":                 map[string]any{"type": "number", "description": "for export: output frame rate (overrides the preset)"},
+				"fps":                 map[string]any{"type": "number", "description": "for export: output frame rate (overrides the preset); for analyze: samples per second (0.1..10)"},
 				"bitrate":             map[string]any{"type": "number", "description": "for export: video bitrate in kbps (overrides the preset)"},
-				"from":                map[string]any{"type": "number", "description": "for export / bake: range start in seconds"},
-				"to":                  map[string]any{"type": "number", "description": "for export / bake: range end in seconds (default timeline end)"},
+				"from":                map[string]any{"type": "number", "description": "for export / bake / analyze: range start in seconds"},
+				"to":                  map[string]any{"type": "number", "description": "for export / bake / analyze: range end in seconds (default timeline end)"},
 				"at":                  map[string]any{"type": "number", "description": "for snapshot: timeline time in seconds"},
 				"every":               map[string]any{"type": "number", "description": "for storyboard: seconds between frames (default 1)"},
 				"start":               map[string]any{"type": "number", "description": "for storyboard: first frame time (default 0)"},
@@ -371,7 +373,9 @@ func builtinCatalog() []Tool {
 				"samples":             intProp("for check with render: uniform frames to sample (default 6; check also accepts from/to/every)"),
 				"columns":             intProp("for storyboard: grid columns (default 4)"),
 				"tile_width":          intProp("for storyboard: longest edge of each tile in pixels (default 320)"),
-				"max_edge":            intProp("for snapshot: cap the longest edge of the returned picture"),
+				"max_edge":            intProp("for snapshot / analyze: cap the longest edge of the rendered picture"),
+				"max_samples":         intProp("for analyze: ceiling on analysed samples (default 600, 10..1000)"),
+				"threshold":           map[string]any{"type": "number", "description": "for analyze: minimum event score to report (0.01..1, default 0.3)"},
 				"container":           map[string]any{"type": "string", "enum": []string{"mp4", "webm", "mp3"}, "description": "for export: output container (default mp4)"},
 				"quality":             map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
 				"video_bitrate":       intProp("for export: video bitrate in bits per second (overrides quality)"),

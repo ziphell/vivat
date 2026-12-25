@@ -121,6 +121,7 @@ func matchesTerms(a Asset, terms []string) bool {
 	parts := []string{
 		a.ID, a.Mime, a.MediaType,
 		a.Source.Kind, a.Source.Name, a.Source.Provider, a.Source.Protocol, a.Source.Model, a.Source.JobID,
+		a.Source.Prompt,
 	}
 	// File-extension keyword ("srt", "png", "mp4", …) derived from the MIME type.
 	if ext := strings.TrimPrefix(strings.ToLower(ExtForMime(a.Mime)), "."); ext != "" {

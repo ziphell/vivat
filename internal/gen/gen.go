@@ -493,6 +493,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			Provider:       req.ProviderID,
 			Model:          req.Model,
 			PromptChars:    len([]rune(req.Prompt)),
+			Prompt:         truncatePrompt(req.Prompt),
 			CreatedAt:      time.Now().UTC(),
 			PID:            os.Getpid(),
 			Helper:         os.Getenv("VIVAT_GEN_HELPER") == "1",
@@ -854,7 +855,7 @@ func stageProgress(jobStore *jobs.Store, job *jobs.Job, forward func(string)) fu
 // completeOutcome stores a successful outcome's media/text into the asset
 // library and finishes the job. Shared by Run and Resume.
 func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store, jobStore *jobs.Store, job *jobs.Job, req Request, adapter protocol.Adapter, outcome *host.Outcome, transcriptFormat string) (*Result, error) {
-	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID}
+	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: adapter.Metadata().ID, Model: req.Model, JobID: job.ID, Prompt: truncatePrompt(req.Prompt)}
 	finish := func(status, errMsg string, assetList []assets.Asset, usage map[string]any) {
 		if status == jobs.StatusSucceeded {
 			job.Billing = computeBilling(req, adapter, job, usage, assetList)

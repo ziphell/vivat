@@ -29,6 +29,10 @@ type Source struct {
 	Protocol string `json:"protocol,omitempty"`
 	Model    string `json:"model,omitempty"`
 	JobID    string `json:"jobId,omitempty"`
+	// Prompt is the generation prompt that produced this asset (truncated to a
+	// few thousand runes). It makes asset keyword search and embedding of
+	// prompt text possible without reading the job record.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // Asset is one stored media object.

@@ -182,11 +182,15 @@ func TestRunLocalTranscriptionUsesDaemonHook(t *testing.T) {
 		Capability: protocol.CapabilityTranscription,
 		ProviderID: "local",
 		Model:      "sensevoice-small",
+		Prompt:     "测试提示词 prompt-for-job",
 		Audios:     []protocol.MediaReference{ref},
 		Extra:      map[string]any{"language": "zh", "noItn": true},
 	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
+	}
+	if res.Job == nil || res.Job.Prompt != "测试提示词 prompt-for-job" {
+		t.Fatalf("job prompt not stored: %+v", res.Job)
 	}
 	if called != 1 {
 		t.Fatalf("DaemonRunner called %d times, want 1", called)
@@ -204,7 +208,26 @@ func TestRunLocalTranscriptionUsesDaemonHook(t *testing.T) {
 	if res.Assets[0].Mime != "text/plain; charset=utf-8" || res.Assets[1].Mime != assets.MimeSRT {
 		t.Fatalf("asset mimes = %s, %s", res.Assets[0].Mime, res.Assets[1].Mime)
 	}
+	if res.Assets[0].Source.Prompt != "测试提示词 prompt-for-job" {
+		t.Fatalf("asset source prompt = %q", res.Assets[0].Source.Prompt)
+	}
 	if res.Job == nil || res.Job.Status != jobs.StatusSucceeded || res.Job.Protocol != localASRProtocol {
 		t.Fatalf("job = %+v", res.Job)
+	}
+}
+
+func TestTruncatePrompt(t *testing.T) {
+	if got := truncatePrompt(""); got != "" {
+		t.Fatalf("empty prompt = %q", got)
+	}
+	short := "一只红色的方块"
+	if got := truncatePrompt(short); got != short {
+		t.Fatalf("short prompt changed: %q", got)
+	}
+	long := strings.Repeat("字", maxStoredPromptRunes+50)
+	got := truncatePrompt(long)
+	r := []rune(got)
+	if len(r) != maxStoredPromptRunes+1 || r[len(r)-1] != '…' {
+		t.Fatalf("long prompt truncated to %d runes (last %q)", len(r), string(r[len(r)-1]))
 	}
 }

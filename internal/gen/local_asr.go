@@ -188,7 +188,7 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 	}
 	transcriptText := subtitles.PlainText(cues)
 
-	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: localASRProtocol, Model: res.Model, JobID: job.ID}
+	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: localASRProtocol, Model: res.Model, JobID: job.ID, Prompt: truncatePrompt(req.Prompt)}
 	stored := make([]assets.Asset, 0, 2)
 	if transcriptFormat != "srt" && transcriptText != "" {
 		asset, aerr := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
@@ -228,4 +228,22 @@ func noModelHint(capability protocol.Capability) string {
 		return " — or install the built-in local SenseVoice with `vivat asr install`"
 	}
 	return ""
+}
+
+// maxStoredPromptRunes caps the prompt text stored on job/asset records
+// (PromptChars keeps the full length). Keyword search and embedding only need
+// a bounded prefix.
+const maxStoredPromptRunes = 4000
+
+// truncatePrompt returns s unchanged when short, or cut to
+// maxStoredPromptRunes runes with an ellipsis.
+func truncatePrompt(s string) string {
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	if len(r) <= maxStoredPromptRunes {
+		return s
+	}
+	return string(r[:maxStoredPromptRunes]) + "…"
 }

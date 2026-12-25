@@ -130,3 +130,31 @@ func TestValidMediaType(t *testing.T) {
 		t.Fatal("ValidMediaType(gif) must be false")
 	}
 }
+
+func TestSearchMatchesSourcePrompt(t *testing.T) {
+	store := NewStore(t.TempDir())
+	a, err := store.PutBytes([]byte("poster-img"), "image/png", Source{
+		Kind: "generate", Model: "seedream", JobID: "job_1",
+		Prompt: "一只赛博朋克风格的机械猫在霓虹雨夜街头，电影感光影",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutBytes([]byte("other-img"), "image/png", Source{Kind: "upload", Name: "cat.png"}); err != nil {
+		t.Fatal(err)
+	}
+	// Keyword found only in the prompt (Chinese, case-insensitive for Latin).
+	for _, q := range []string{"赛博朋克", "机械猫", "霓虹雨夜", "SEEDREAM", "seedream 机械猫"} {
+		res, err := store.Search(ListOptions{Query: q})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Total != 1 || res.Assets[0].ID != a.ID {
+			t.Fatalf("query %q: total=%d assets=%v", q, res.Total, res.Assets)
+		}
+	}
+	// A prompt term combined with a non-matching term stays empty.
+	if res, _ := store.Search(ListOptions{Query: "赛博朋克 cat.png"}); res.Total != 0 {
+		t.Fatalf("query should not match: %+v", res.Assets)
+	}
+}

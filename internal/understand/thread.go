@@ -52,6 +52,7 @@ type prepared struct {
 	VideoFPS        float64         `json:"videoFps,omitempty"`
 	Instruction     string          `json:"instruction"`
 	MotionFact      string          `json:"motionFact,omitempty"`
+	SamplingNote    string          `json:"samplingNote,omitempty"`
 	CreatedAt       int64           `json:"createdAt"`
 }
 

@@ -66,7 +66,10 @@ var menuOrder = []string{ModeFramesAudio, ModeAudio, ModeFrames, ModeTranscript,
 
 const (
 	DefaultFrames = 4
-	MaxFrames     = 12
+	// AutoMaxFrames is the overview ceiling when the caller names neither frames nor fps.
+	AutoMaxFrames = 12
+	// MaxFrames is the ceiling for an explicit frames request or an fps-derived count.
+	MaxFrames     = 24
 	MaxDurationMs = 120 * 60 * 1000
 )
 
@@ -130,9 +133,10 @@ type Result struct {
 }
 
 // DefaultInstructions is the system prompt for the understanding model.
-const DefaultInstructions = "You are vivat's media understanding workflow. You answer from the prepared media evidence " +
-	"(sampled frames with their moments, optional soundtrack or transcript). Do not invent details that the evidence does " +
-	"not support; state uncertainty explicitly."
+const DefaultInstructions = "You are vivat's media understanding workflow. Answer from the prepared media evidence " +
+	"(sampled frames with their moments, optional soundtrack or transcript, and local picture-change measurements when present). " +
+	"Treat those measurements as numeric evidence, not verdicts: combine them with the frames to judge cuts, transitions or camera movement. " +
+	"Use timestamps from the evidence when they matter; do not invent details the evidence does not support, and state uncertainty explicitly."
 
 // DefaultReplicationTask is the prompt used when Options.Prompt is empty on a
 // fresh call.
@@ -140,7 +144,7 @@ const DefaultReplicationTask = `Produce a structured analysis that lets an agent
 ## Summary
 A short summary of what the video is and what it communicates.
 ## Shot list
-For every shot/segment: time range, framing and camera movement, visual description (subject, action, setting, composition, lighting), on-screen text, speech/subtitles.
+For every shot/segment: time range, framing and camera movement, visual description (subject, action, setting, composition, lighting), on-screen text, speech/subtitles. Use the frame timestamps and any picture-change measurements to place shot boundaries; do not treat a fast camera movement as a cut.
 ## Audio
 Voiceover/dialogue, music, sound effects, pacing.
 ## Visual style
@@ -338,10 +342,40 @@ func defaultFramesFor(windowMs int64) int {
 	if n < DefaultFrames {
 		n = DefaultFrames
 	}
-	if n > MaxFrames {
-		n = MaxFrames
+	if n > AutoMaxFrames {
+		n = AutoMaxFrames
 	}
 	return n
+}
+
+// frameCountFor decides how many frames one call reads: an explicit frames wins; otherwise an
+// explicit fps raises the default ceiling to fit the requested density, up to MaxFrames; otherwise
+// the length-based overview default (capped at AutoMaxFrames) applies.
+func frameCountFor(windowMs int64, fps float64, frames int, framesSet bool) int {
+	count := defaultFramesFor(windowMs)
+	if fps > 0 {
+		rate := math.Min(10, math.Max(0.1, fps))
+		atFps := int(math.Floor(float64(windowMs)/1000*rate)) + 1
+		if atFps < 1 {
+			atFps = 1
+		}
+		if atFps > MaxFrames {
+			atFps = MaxFrames
+		}
+		if atFps > count {
+			count = atFps
+		}
+	}
+	if framesSet {
+		count = frames
+	}
+	if count <= 0 {
+		count = DefaultFrames
+	}
+	if count > MaxFrames {
+		count = MaxFrames
+	}
+	return count
 }
 
 // Run executes one understanding call (fresh, or a thread follow-up).
@@ -573,7 +607,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		Caps            modelcaps.Caps
 		HasASR          bool
 	}{
-		PreparedVersion: 2,
+		PreparedVersion: seedPreparedVersion,
 		Ref:             local.Ref, Refs: refs, AssetID: local.AssetID, Path: local.Path, Size: local.Size,
 		MediaType: mediaType, HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, FromMs: fromMs, ToMs: toMs, Route: route, Sampling: sampling,
@@ -816,13 +850,7 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if herr != nil {
 			return nil, herr
 		}
-		frameCount := defaultFramesFor(facts.WindowMs)
-		if opts.FramesSet {
-			frameCount = opts.Frames
-		}
-		if frameCount <= 0 {
-			frameCount = DefaultFrames
-		}
+		frameCount := frameCountFor(facts.WindowMs, opts.FPS, opts.Frames, opts.FramesSet)
 		maxEdge := opts.MaxEdge
 		if maxEdge <= 0 {
 			maxEdge = 768
@@ -854,7 +882,6 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		}
 		sampleOpts := recording.FramesOptions{
 			Count:       frameCount,
-			FPS:         opts.FPS,
 			Sampling:    sampling,
 			Start:       float64(fromMs) / 1000,
 			End:         float64(toMs) / 1000,
@@ -888,6 +915,15 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		}
 		for _, f := range frames {
 			p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+		}
+		if opts.FPS > 0 {
+			rate := math.Min(10, math.Max(0.1, opts.FPS))
+			requested := int(math.Ceil(float64(facts.WindowMs) / 1000 * rate))
+			if requested > frameCount {
+				p.SamplingNote = fmt.Sprintf(
+					"requested %gfps over %.1fs is %d frames, above this call's ceiling of %d (sampled %d); narrow with from/to or raise frames (up to %d) for finer detail",
+					rate, float64(facts.WindowMs)/1000, requested, frameCount, len(p.Frames), MaxFrames)
+			}
 		}
 	}
 
@@ -937,6 +973,10 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 	}
 	return p, nil
 }
+
+// seedPreparedVersion invalidates cached prepared evidence whose instruction, frame plan or
+// measurement facts changed format.
+const seedPreparedVersion = 3
 
 func buildPreparedImages(locals []mediaref.Local, refs []string, route, key string) (*prepared, error) {
 	store := assets.NewStore(config.Home())
@@ -1177,8 +1217,15 @@ func factsLine(p *prepared, model string) string {
 			}
 			parts = append(parts, fmt.Sprintf("looked at %d %s", len(p.Frames), noun))
 		} else {
-			parts = append(parts, fmt.Sprintf("looked at %d frames", len(p.Frames)))
+			times := make([]string, 0, len(p.Frames))
+			for _, f := range p.Frames {
+				times = append(times, fmt.Sprintf("%.1fs", float64(f.AtMs)/1000))
+			}
+			parts = append(parts, fmt.Sprintf("looked at %d frames at %s", len(p.Frames), strings.Join(times, ", ")))
 		}
+	}
+	if p.SamplingNote != "" {
+		parts = append(parts, p.SamplingNote)
 	}
 	if p.FramesDropped > 0 {
 		parts = append(parts, fmt.Sprintf("%d frames not shown", p.FramesDropped))

@@ -296,7 +296,8 @@ func TestPlanFrameTimesEvidenceFirst(t *testing.T) {
 
 	text := DescribeMotionMeasurementsForPrompt(analysis)
 	if !strings.Contains(text, "window ") || !strings.Contains(text, "aligned 0.85") ||
-		!strings.Contains(text, "not a cut probability") || strings.Contains(text, "transition, a cut") {
+		!strings.Contains(text, "not a cut probability") || !strings.Contains(text, "Frames were placed") ||
+		strings.Contains(text, "transition, a cut") || strings.Contains(text, "fast_camera_move") {
 		t.Fatalf("measurement prompt = %s", text)
 	}
 	if !strings.Contains(SummarizeMotionMeasurements(analysis), "strongest windows") {

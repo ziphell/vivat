@@ -601,15 +601,40 @@ func PlanFrameTimes(analysis MotionAnalysis, fromMs, toMs int64, frameCount int,
 // cut label — so the model/agent can judge what the changes mean.
 func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 	fps := roundTo(analysis.SampleFPS, 1)
-	lines := []string{fmt.Sprintf("Local picture-change measurements (sampled at %g fps; values only, not a model judgement or a cut label):", fps)}
+	lines := []string{fmt.Sprintf("Local picture-change measurements (sampled at %g fps; values only, not a model judgement or a cut label). "+
+		"Timestamps are on the recording clock. Frames were placed around these windows (start, peak, end) "+
+		"plus even or fps filling, so read the frames near a window before judging it.", fps)}
 	if len(analysis.Peaks) == 0 {
 		lines = append(lines, "- No strong change window detected.")
 	} else {
-		limit := len(analysis.Peaks)
-		if limit > 6 {
-			limit = 6
+		type indexedEvent struct {
+			event MotionEvent
+			index int
 		}
-		for _, event := range analysis.Peaks[:limit] {
+		ordered := make([]indexedEvent, 0, len(analysis.Peaks))
+		for i, event := range analysis.Peaks {
+			ordered = append(ordered, indexedEvent{event: event, index: i})
+		}
+		sort.SliceStable(ordered, func(i, j int) bool {
+			if ordered[i].event.Score != ordered[j].event.Score {
+				return ordered[i].event.Score > ordered[j].event.Score
+			}
+			if ordered[i].event.TMs != ordered[j].event.TMs {
+				return ordered[i].event.TMs < ordered[j].event.TMs
+			}
+			return ordered[i].index < ordered[j].index
+		})
+		if len(ordered) > 6 {
+			ordered = ordered[:6]
+		}
+		sort.SliceStable(ordered, func(i, j int) bool {
+			if ordered[i].event.TMs != ordered[j].event.TMs {
+				return ordered[i].event.TMs < ordered[j].event.TMs
+			}
+			return ordered[i].index < ordered[j].index
+		})
+		for _, item := range ordered {
+			event := item.event
 			s := event.SubScores
 			lines = append(lines, fmt.Sprintf(
 				"- window %s–%s (peak %s): score %.2f, mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
@@ -617,15 +642,16 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 				event.Score, s.Mad, s.Hist, s.SSim, s.Aligned,
 			))
 		}
-		if len(analysis.Peaks) > limit {
-			lines = append(lines, fmt.Sprintf("- %d weaker change windows omitted.", len(analysis.Peaks)-limit))
+		if len(analysis.Peaks) > len(ordered) {
+			lines = append(lines, fmt.Sprintf("- %d weaker change windows omitted.", len(analysis.Peaks)-len(ordered)))
 		}
 	}
-	lines = append(lines, "Metric guide: mad = luma change (higher = more pixels changed); hist = colour-distribution shift; "+
-		"ssim = structural similarity (lower = more structural change); aligned = residual after the best "+
-		"global pan/zoom alignment divided by the raw difference (low = coherent camera motion, high = "+
-		"content mismatch). score combines mad/hist/ssim and is not a cut probability. Use these values "+
-		"together with the frames to decide whether each window is a cut/transition or fast camera movement.")
+	lines = append(lines, "Metric guide: mad = mean luma difference (higher = more pixels changed); hist = colour-distribution shift; "+
+		"ssim = structural similarity (lower = more structure changed); aligned = residual after the best global "+
+		"pan/zoom alignment divided by the raw difference (low while structure stays = coherent camera motion; "+
+		"near 1 = content mismatch). score combines mad/hist/ssim and is not a cut probability. Combine these "+
+		"numbers with the frames: one sharp replacement step suggests a cut, several blended steps a transition, "+
+		"and frames that still show the same scene under a pan/zoom camera movement.")
 	if analysis.Note != "" {
 		lines = append(lines, "Note: "+analysis.Note+".")
 	}
@@ -635,21 +661,38 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 // SummarizeMotionMeasurements is the one-line footer form of the measurements.
 func SummarizeMotionMeasurements(analysis MotionAnalysis) string {
 	fps := roundTo(analysis.SampleFPS, 1)
-	peaks := append([]MotionEvent(nil), analysis.Peaks...)
-	sort.SliceStable(peaks, func(i, j int) bool {
-		if peaks[i].Score != peaks[j].Score {
-			return peaks[i].Score > peaks[j].Score
-		}
-		return peaks[i].TMs < peaks[j].TMs
-	})
-	if len(peaks) > 3 {
-		peaks = peaks[:3]
+	type indexedEvent struct {
+		event MotionEvent
+		index int
 	}
-	if len(peaks) == 0 {
+	ordered := make([]indexedEvent, 0, len(analysis.Peaks))
+	for i, event := range analysis.Peaks {
+		ordered = append(ordered, indexedEvent{event: event, index: i})
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].event.Score != ordered[j].event.Score {
+			return ordered[i].event.Score > ordered[j].event.Score
+		}
+		if ordered[i].event.TMs != ordered[j].event.TMs {
+			return ordered[i].event.TMs < ordered[j].event.TMs
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	if len(ordered) > 3 {
+		ordered = ordered[:3]
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].event.TMs != ordered[j].event.TMs {
+			return ordered[i].event.TMs < ordered[j].event.TMs
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	if len(ordered) == 0 {
 		return fmt.Sprintf("local picture-change measurement at %g fps: no strong change window", fps)
 	}
-	windows := make([]string, 0, len(peaks))
-	for _, event := range peaks {
+	windows := make([]string, 0, len(ordered))
+	for _, item := range ordered {
+		event := item.event
 		windows = append(windows, fmt.Sprintf("%s–%s (score %.2f)",
 			motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), event.Score))
 	}

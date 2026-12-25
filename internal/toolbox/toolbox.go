@@ -102,8 +102,8 @@ func builtinCatalog() []Tool {
 			Title: "Understand media (high-level workflow)",
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
 				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
-				"(frames sampled with timeline/changes strategies, windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
+				"(frames placed on locally measured picture-change windows plus even/fps filling, sampling as fallback; windowed audio, optional ASR transcript), then asks the configured vision/text " +
+				"model. Frames: default 4 growing to 12 for an overview, explicit frames goes up to 24, fps 0.1-10 sets both density and measurement rate; narrow with from/to for detail. Local picture-change numbers (mad/hist/ssim/aligned/score) are passed as evidence, not cut labels — the model judges cuts/transitions vs camera movement with the frames. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
@@ -115,15 +115,15 @@ func builtinCatalog() []Tool {
 				"project":         str("project name/id used to resolve timeline (a timeline id/name via the project store)"),
 				"timeline":        str("timeline id/name as the subject instead of media (unique timeline id/name or project name, or project/timeline; project+timeline always disambiguates)"),
 				"images":          arrOf("string", "multiple image references (asset:<id> or local path; videos/audio are one per call)"),
-				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
+				"prompt":          str("question or task (default on fresh call: structured replication analysis); name the moment/detail you care about, or pass from/to for one stretch instead of describing it in prose"),
 				"instructions":    str("extra system instructions"),
 				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
 				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "native-video", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route: default auto uses local frame/audio preparation (native-video is explicit opt-in only)"},
-				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "frame sampling: auto (uniform under 60s, movement above), timeline (uniform), changes (movement only)"},
-				"fps":             map[string]any{"type": "number", "description": "frames route: with sampling=timeline one frame every 1/fps seconds (0.1-10), capped by frames; mode=native-video: provider-side sampling fps mapped to request.videoFps"},
-				"from":            map[string]any{"type": "number", "description": "window start seconds (native-video: trimmed via lossless remux)"},
+				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "fallback frame selection when local change measurement finds no strong window: auto (uniform under 60s, movement above), timeline (uniform), changes (movement only); when change windows are measured, frames go on those windows (start/peak/end) plus even/fps filling"},
+				"fps":             map[string]any{"type": "number", "description": "frames route density: one frame every 1/fps seconds (0.1-10), also the local change measurement rate; without frames the ceiling grows to fit up to 24; mode=native-video: provider-side sampling fps mapped to request.videoFps"},
+				"from":            map[string]any{"type": "number", "description": "window start seconds (cheapest way to get a detailed look; native-video: trimmed via lossless remux)"},
 				"to":              map[string]any{"type": "number", "description": "window end seconds (omit = to the end; native-video: trimmed via lossless remux)"},
-				"frames":          map[string]any{"oneOf": []any{map[string]any{"type": "integer", "minimum": 0, "maximum": 12}, map[string]any{"type": "string", "enum": []string{"off", "auto"}}}, "description": "frames to read: omit/auto = 4 growing to 12 with length; 0/off = ignore picture; 1-12 cap"},
+				"frames":          map[string]any{"oneOf": []any{map[string]any{"type": "integer", "minimum": 0, "maximum": 24}, map[string]any{"type": "string", "enum": []string{"off", "auto"}}}, "description": "frame ceiling: omit/auto = 4 growing to 12 with length; 0/off = ignore picture; explicit 1-24 for dense action/cuts"},
 				"audio":           boolProp("use the soundtrack (default true; false ignores audio; native-video: soundtrack is stripped via lossless remux)"),
 				"max_edge":        intProp("cap sampled frame size (default 768)"),
 				"provider":        str("vision/text provider (default: models.defaults.text or provider defaults.text)"),
@@ -159,7 +159,7 @@ func builtinCatalog() []Tool {
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence and windows; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); " +
+				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence, sub-scores and windows — numeric evidence to weigh with frames, not an authoritative verdict; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); " +
 				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{

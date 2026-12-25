@@ -146,6 +146,35 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	}
 }
 
+func TestFrameCountForCeilings(t *testing.T) {
+	if got := defaultFramesFor(30_000); got != 4 {
+		t.Fatalf("short default = %d, want 4", got)
+	}
+	if got := defaultFramesFor(300_000); got != AutoMaxFrames {
+		t.Fatalf("long default = %d, want %d", got, AutoMaxFrames)
+	}
+	cases := []struct {
+		name      string
+		windowMs  int64
+		fps       float64
+		frames    int
+		framesSet bool
+		want      int
+	}{
+		{name: "overview ceiling", windowMs: 300_000, want: AutoMaxFrames},
+		{name: "explicit fps grows density", windowMs: 2_000, fps: 4, want: 9},
+		{name: "explicit fps capped", windowMs: 10_000, fps: 5, want: MaxFrames},
+		{name: "explicit frames extend past overview", windowMs: 30_000, frames: 18, framesSet: true, want: 18},
+		{name: "explicit frames win over fps", windowMs: 30_000, fps: 5, frames: 6, framesSet: true, want: 6},
+		{name: "explicit frames capped", windowMs: 30_000, frames: 99, framesSet: true, want: MaxFrames},
+	}
+	for _, tc := range cases {
+		if got := frameCountFor(tc.windowMs, tc.fps, tc.frames, tc.framesSet); got != tc.want {
+			t.Errorf("%s: frameCountFor = %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
 func TestProbeRoutesAndCapabilities(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	dur := 30.0

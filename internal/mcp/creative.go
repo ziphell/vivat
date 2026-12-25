@@ -52,7 +52,7 @@ func argFloatSlice(args map[string]any, key string) []float64 {
 }
 
 // parseFramesArg reads the understand `frames` argument: omitted = auto (unset),
-// "off" or 0 = ignore the picture, 1..12 = frame count.
+// "off" or 0 = ignore the picture, 1..MaxFrames (24) = frame count.
 func parseFramesArg(args map[string]any) (int, bool, error) {
 	raw, present := args["frames"]
 	if !present || raw == nil {

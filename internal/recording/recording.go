@@ -76,7 +76,7 @@ func ProbeMedia(ref string) (*Probe, error) {
 }
 
 // Frame is one extracted frame: stored as an asset by default, or written to
-// a scratch file when FramesOptions.NoSave is set (Asset is empty then).
+// a scratch file by default (Asset is empty then; FramesOptions.Save stores assets).
 type Frame struct {
 	At     float64      `json:"at"`
 	Asset  assets.Asset `json:"asset"`
@@ -86,7 +86,7 @@ type Frame struct {
 	Mime   string       `json:"mime,omitempty"`
 }
 
-// MarshalJSON omits the asset object for scratch frames (NoSave).
+// MarshalJSON omits the asset object for scratch frames.
 func (f Frame) MarshalJSON() ([]byte, error) {
 	type frameJSON struct {
 		At     float64       `json:"at"`
@@ -142,15 +142,16 @@ type FramesOptions struct {
 	IncludeEnds bool    // always include the first and last frame of the window
 	MaxEdge     int     // cap longest edge
 	Timeout     time.Duration
-	// NoSave writes frames as image files into OutDir instead of storing them
-	// in the asset library (scratch / 草稿 mode). OutDir empty picks a fresh
-	// directory under $VIVAT_HOME/tmp (removed by `vivat storage gc`).
-	NoSave bool
+	// Save stores the frames in the asset library. Default (false) writes
+	// scratch files into OutDir (or a fresh directory under $VIVAT_HOME/tmp —
+	// the 草稿 area, never listed or indexed, removed by `vivat storage gc`).
+	Save   bool
 	OutDir string
 }
 
 // Frames extracts frames via the Chromium render host. Images return a single
-// stored frame without needing the render host.
+// frame without needing the render host. Frames are scratch files by default;
+// set Save to store them as library assets.
 func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptions) ([]Frame, error) {
 	local, err := mediaref.Resolve(ref)
 	if err != nil {
@@ -162,7 +163,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		if ierr != nil {
 			return nil, ierr
 		}
-		if opts.NoSave {
+		if !opts.Save {
 			out := Frame{At: 0, Path: local.Path, Width: info.Width, Height: info.Height, Mime: info.Mime}
 			if local.Asset != nil {
 				out.Asset = *local.Asset
@@ -249,23 +250,10 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		}
 		return math.Round(t*1000) / 1000
 	}
-	if opts.NoSave {
-		dir := strings.TrimSpace(opts.OutDir)
-		if dir == "" {
-			root := filepath.Join(config.Home(), "tmp")
-			if err := os.MkdirAll(root, 0o700); err != nil {
-				return nil, err
-			}
-			d, derr := os.MkdirTemp(root, "frames-")
-			if derr != nil {
-				return nil, derr
-			}
-			dir = d
-		} else if err := os.MkdirAll(dir, 0o700); err != nil {
-			return nil, err
-		}
-		if abs, aerr := filepath.Abs(dir); aerr == nil {
-			dir = abs
+	if !opts.Save {
+		dir, derr := config.ScratchDir(opts.OutDir, "frames")
+		if derr != nil {
+			return nil, derr
 		}
 		opts.OutDir = dir
 	}
@@ -278,7 +266,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
 		}
 		atR := math.Round(at*1000) / 1000
-		if opts.NoSave {
+		if !opts.Save {
 			name := fmt.Sprintf("frame-%04d_%.3fs%s", frameSeq, atR, frameFileExt(res.Mime))
 			frameSeq++
 			dst := filepath.Join(opts.OutDir, name)
@@ -434,7 +422,7 @@ func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, en
 			if cerr != nil {
 				return out, cerr
 			}
-			sig, derr := frameSignature(fr.Asset.ID, store)
+			sig, derr := frameSignature(fr, store)
 			if len(out) == 0 || derr != nil || lastSig == nil {
 				out = append(out, fr)
 				if derr == nil {
@@ -585,8 +573,14 @@ func minInt(a, b int) int {
 
 // frameSignature downsamples a JPEG frame to a small grayscale grid for the
 // changes sampler.
-func frameSignature(assetID string, store *assets.Store) ([]float64, error) {
-	data, err := store.Read(assetID)
+func frameSignature(fr Frame, store *assets.Store) ([]float64, error) {
+	var data []byte
+	var err error
+	if fr.Asset.ID != "" {
+		data, err = store.Read(fr.Asset.ID)
+	} else {
+		data, err = os.ReadFile(fr.Path)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -639,6 +633,10 @@ type SheetOptions struct {
 	Columns   int
 	TileWidth int
 	Timeout   time.Duration
+	// Save stores the sheet in the asset library; default writes a scratch
+	// file into OutDir (or a fresh directory under $VIVAT_HOME/tmp).
+	Save   bool
+	OutDir string
 }
 
 // SheetResult is a stored contact sheet.
@@ -653,25 +651,61 @@ type SheetResult struct {
 	Image   []byte       `json:"-"`
 }
 
-// Sheet renders a contact sheet of a source video (or a single image).
+// MarshalJSON omits the asset object for scratch sheets.
+func (s SheetResult) MarshalJSON() ([]byte, error) {
+	type sheetJSON struct {
+		Asset   *assets.Asset `json:"asset,omitempty"`
+		Path    string        `json:"path"`
+		Mime    string        `json:"mime"`
+		Width   int           `json:"width"`
+		Height  int           `json:"height"`
+		Columns int           `json:"columns"`
+		Times   []float64     `json:"times,omitempty"`
+	}
+	out := sheetJSON{Path: s.Path, Mime: s.Mime, Width: s.Width, Height: s.Height, Columns: s.Columns, Times: s.Times}
+	if s.Asset.ID != "" {
+		a := s.Asset
+		out.Asset = &a
+	}
+	return json.Marshal(out)
+}
+
+// Sheet renders a contact sheet of a source video (or a single image) into a
+// scratch file by default (SheetOptions.Save stores it as a library asset).
 func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions) (*SheetResult, error) {
 	local, err := mediaref.Resolve(ref)
 	if err != nil {
 		return nil, err
 	}
 	store := assets.NewStore(config.Home())
+	outDir := ""
+	if !opts.Save {
+		d, derr := config.ScratchDir(opts.OutDir, "sheet")
+		if derr != nil {
+			return nil, derr
+		}
+		outDir = d
+	}
 	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
 		info, ierr := imageops.Inspect(local.Path)
 		if ierr != nil {
 			return nil, ierr
 		}
-		data, rerr := os.ReadFile(local.Path)
-		if rerr != nil {
-			return nil, rerr
-		}
 		mime := local.Mime
 		if mime == "" {
 			mime = info.Mime
+		}
+		if !opts.Save {
+			// An image is already its own sheet: point at the source file.
+			out := &SheetResult{Path: local.Path, Mime: mime, Width: info.Width, Height: info.Height, Times: []float64{0}}
+			if local.Asset != nil {
+				out.Asset = *local.Asset
+			}
+			return out, nil
+		}
+		data, rerr := os.ReadFile(local.Path)
+		if rerr != nil {
+			return nil, rerr
 		}
 		asset, perr := store.PutBytes(data, mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
 		if perr != nil {
@@ -723,6 +757,13 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 	if err != nil {
 		return nil, err
 	}
+	if !opts.Save {
+		dst := filepath.Join(outDir, "sheet"+frameFileExt(res.Mime))
+		if werr := os.WriteFile(dst, res.Image, 0o644); werr != nil {
+			return nil, werr
+		}
+		return &SheetResult{Path: dst, Mime: res.Mime, Width: res.Width, Height: res.Height, Columns: res.Columns, Times: res.Times, Image: res.Image}, nil
+	}
 	asset, err := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
 	if err != nil {
 		return nil, err
@@ -751,9 +792,33 @@ type AudioResult struct {
 type AudioOptions struct {
 	From float64 // seconds
 	To   float64 // seconds; 0 = to the end
+	// Save stores the extracted audio in the asset library; default writes a
+	// scratch MP3 into OutDir (or a fresh directory under $VIVAT_HOME/tmp).
+	Save   bool
+	OutDir string
 }
 
-// Audio extracts the full audio track of a source video/audio as an MP3 asset.
+// MarshalJSON omits the asset object for scratch audio files.
+func (a AudioResult) MarshalJSON() ([]byte, error) {
+	type audioJSON struct {
+		Asset    *assets.Asset `json:"asset,omitempty"`
+		Path     string        `json:"path"`
+		Mime     string        `json:"mime"`
+		Bytes    int           `json:"bytes"`
+		Format   string        `json:"format"`
+		From     float64       `json:"from,omitempty"`
+		To       float64       `json:"to,omitempty"`
+		Duration float64       `json:"duration,omitempty"`
+	}
+	out := audioJSON{Path: a.Path, Mime: a.Mime, Bytes: a.Bytes, Format: a.Format, From: a.From, To: a.To, Duration: a.Duration}
+	if a.Asset.ID != "" {
+		asset := a.Asset
+		out.Asset = &asset
+	}
+	return json.Marshal(out)
+}
+
+// Audio extracts the full audio track of a source video/audio as an MP3.
 func Audio(ctx context.Context, host *render.Host, ref string) (*AudioResult, error) {
 	return AudioWithOptions(ctx, host, ref, AudioOptions{})
 }
@@ -766,6 +831,14 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 		return nil, err
 	}
 	store := assets.NewStore(config.Home())
+	outDir := ""
+	if !opts.Save {
+		d, derr := config.ScratchDir(opts.OutDir, "audio")
+		if derr != nil {
+			return nil, derr
+		}
+		outDir = d
+	}
 	if strings.HasPrefix(local.Mime, "audio/mpeg") && opts.From <= 0 && opts.To <= 0 {
 		if local.Asset != nil {
 			return &AudioResult{Asset: *local.Asset, Path: local.Path, Mime: local.Mime, Bytes: int(local.Asset.Size), Format: "mp3"}, nil
@@ -773,6 +846,9 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 		data, rerr := os.ReadFile(local.Path)
 		if rerr != nil {
 			return nil, rerr
+		}
+		if !opts.Save {
+			return &AudioResult{Path: local.Path, Mime: "audio/mpeg", Bytes: len(data), Format: "mp3"}, nil
 		}
 		asset, perr := store.PutBytes(data, "audio/mpeg", assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
 		if perr != nil {
@@ -833,6 +909,13 @@ func AudioWithOptions(ctx context.Context, host *render.Host, ref string, opts A
 	})
 	if err != nil {
 		return nil, err
+	}
+	if !opts.Save {
+		dst := filepath.Join(outDir, "audio.mp3")
+		if werr := os.WriteFile(dst, res.Data, 0o644); werr != nil {
+			return nil, werr
+		}
+		return &AudioResult{Path: dst, Mime: res.Mime, Bytes: res.Bytes, Format: "mp3", From: from, To: to, Duration: to - from}, nil
 	}
 	asset, err := store.PutBytes(res.Data, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
 	if err != nil {

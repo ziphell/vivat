@@ -187,7 +187,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		defer host.Close()
 		res, err := recording.AudioWithOptions(ctx, host, ref, recording.AudioOptions{
-			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0),
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: true,
 		})
 		if err != nil {
 			return fail(err)

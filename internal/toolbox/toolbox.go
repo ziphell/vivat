@@ -107,9 +107,9 @@ func builtinCatalog() []Tool {
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
-				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
+				"Prepared evidence (frames, extracted audio, remuxed video, transcript text) is cached by signature under $VIVAT_HOME/threads/prepared — cache files, never added to the asset library; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
 				"A timeline works as the subject too — pass timeline (a project timeline id/name; optionally project; also project/timeline, a unique timeline id/name in the project store, or a project name for its default timeline) or media=timeline:<id>, or a timeline path (folder holding index.tlml.html, or that file): frames are rendered and its sound mixed on the fly, no export needed. " +
-				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
+				"Output: text + facts line + thread + evidence file paths (cache under $VIVAT_HOME/threads/prepared, never library assets; never media bytes).",
 			InputSchema: schema(object{
 				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path), a timeline (prefer the timeline arg + optional project; also timeline:<id> or a folder/file path with index.tlml.html), or an array of up to maxImages image references (omit on a thread follow-up)"},
 				"project":         str("project name/id used to resolve timeline (a timeline id/name via the project store)"),
@@ -160,7 +160,7 @@ func builtinCatalog() []Tool {
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames into a scratch directory (files only, NOT added to the asset library; save=true stores them as image assets with provenance instead): sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
 				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence, sub-scores and windows — numeric evidence to weigh with frames, not an authoritative verdict; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); " +
-				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
+				"action=sheet renders a contact sheet into a scratch PNG file by default (save=true stores a PNG asset); action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "analyze", "sheet", "beats", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
@@ -174,7 +174,7 @@ func builtinCatalog() []Tool {
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
 				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
 				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
-				"save":            boolProp("for frames: store the frames in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
+				"save":            boolProp("for frames/sheet: store the output in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
 				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio: range start seconds"},
 				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio: range end seconds (0 = to the end)"},
 				"max_edge":        intProp("for frames: cap the longest edge"),
@@ -342,8 +342,8 @@ func builtinCatalog() []Tool {
 				"action=apply runs an atomic batch of ops (full op list in vocabulary/state: add_track, remove_track, move_track, set_track, set_track_audio, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, cut_at, ripple_delete, close_gap, remove_gaps, freeze_frame, set_transform, set_opacity, set_crop, set_blend_mode, set_effect, set_keyframes, clear_keyframes, set_mask, clear_mask, set_speed, set_transition, clear_transition, set_audio_transition, clear_audio_transition, set_master_fade, add_overlay, update_overlay, remove_overlay, move_overlay, set_overlay_frame, set_overlay_animation, set_clip_animation, set_audio, set_fade, set_audio_transition, clear_audio_transition, set_master_fade, set_track_audio (muted, solo, volume, fadeIn, fadeOut), set_automation, clear_ducking, set_audio_effect, add_subtitles, clear_subtitles, shift_subtitles, replace_subtitle_text, dedupe_subtitles, style_subtitles, add_clip_take, set_clip_take, remove_clip_take, set_generation, add_clip_marker, update_clip_marker, remove_clip_marker, add_marker, rename_marker, remove_marker, rename, set_settings, cut_on_beats, apply_ducking, auto_edit, detach_audio), " +
 				"track order is paint order (later tracks paint above earlier ones); add_track without `at` lands above the existing tracks of its kind (video above video, graphics between video and captions, caption/text above their own kind, sound last), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
-				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (stored as an asset; returns its asset id and a file:// resource_link — no image bytes); " +
-				"action=storyboard renders a contact sheet every `every` seconds (asset id + file:// resource_link); " +
+				"action=snapshot renders one frame at `at` or a clip's edge (`clip` + `edge` first|last) (scratch file by default — returns its path + a file:// resource_link, never added to the asset library; save=true stores an asset and returns its asset id — no image bytes); " +
+				"action=storyboard renders a contact sheet every `every` seconds (scratch file by default; save=true stores an asset — file:// resource_link); " +
 				"action=analyze measures picture change on the cut without exporting (fps/from/to/max_samples/max_edge/threshold; JSON cuts, peaks, picture, frameRate); " +
 				"action=export renders the cut (or a from/to range slice, placed from 0) to mp4 / webm / mp3 with delivery presets (project|vertical|vertical-lite|square|landscape) and explicit width/height/fps/bitrate(kbps)/quality overrides (WebCodecs, stored as a video/audio asset); clip volume/mute/fades/automation/audio effects are mixed; export with background=true starts a detached job and returns its id, status=[<id>|all] reads job(s) (running|succeeded|failed|canceled with asset/out/bytes/progress) and cancel=<id> stops one; " +
 				"action=srt_import turns SRT (inline `srt` text, `srt_path`, or an SRT `asset` id) into caption overlays on the caption track (offset seconds, replace, preset; same revision guard/diff as apply); " +
@@ -371,6 +371,7 @@ func builtinCatalog() []Tool {
 				"status":              str("for export: background job to read — a job id, or all"),
 				"cancel":              str("for export: background job id to cancel"),
 				"edge":                str("for snapshot with clip: first (default) or last frame"),
+				"save":                boolProp("for snapshot / storyboard: store the render in the asset library (default false: scratch file under $VIVAT_HOME/tmp, not in the library)"),
 				"allow_font_fallback": boolProp("for snapshot / storyboard / export: draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs (restricted or unknown families are still refused)"),
 				"width":               intProp("for export: output width in pixels (overrides the preset)"),
 				"height":              intProp("for export: output height in pixels (overrides the preset)"),

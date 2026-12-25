@@ -502,7 +502,7 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 		}
 		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, recording.FramesOptions{
 			Count: count, Sampling: recording.SamplingTimeline, MaxEdge: maxEdge, IncludeEnds: true,
-			NoSave: true, OutDir: filepath.Join(scratch, v.ID),
+			OutDir: filepath.Join(scratch, v.ID),
 		})
 		if ferr != nil {
 			cleanup()

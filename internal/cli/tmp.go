@@ -14,12 +14,7 @@ import (
 )
 
 // vivatTmpRoot is the scratch root: $VIVAT_TMP when set, else $VIVAT_HOME/tmp.
-func vivatTmpRoot() string {
-	if v := strings.TrimSpace(os.Getenv("VIVAT_TMP")); v != "" {
-		return v
-	}
-	return filepath.Join(config.Home(), "tmp")
-}
+func vivatTmpRoot() string { return config.ScratchRoot() }
 
 func newTmpRunDir() (string, error) {
 	root := vivatTmpRoot()

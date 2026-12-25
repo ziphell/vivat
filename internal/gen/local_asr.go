@@ -190,20 +190,22 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 
 	src := assets.Source{Kind: "generate", Provider: req.ProviderID, Protocol: localASRProtocol, Model: res.Model, JobID: job.ID, Prompt: truncatePrompt(req.Prompt)}
 	stored := make([]assets.Asset, 0, 2)
-	if transcriptFormat != "srt" && transcriptText != "" {
-		asset, aerr := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
-		if aerr != nil {
-			return fail(aerr)
-		}
-		stored = append(stored, asset)
-	}
-	if transcriptFormat != "text" {
-		if srt := subtitles.FormatSRT(cues); srt != "" {
-			asset, aerr := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
+	if !req.NoAssets {
+		if transcriptFormat != "srt" && transcriptText != "" {
+			asset, aerr := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
 			if aerr != nil {
 				return fail(aerr)
 			}
 			stored = append(stored, asset)
+		}
+		if transcriptFormat != "text" {
+			if srt := subtitles.FormatSRT(cues); srt != "" {
+				asset, aerr := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
+				if aerr != nil {
+					return fail(aerr)
+				}
+				stored = append(stored, asset)
+			}
 		}
 	}
 

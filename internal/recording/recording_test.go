@@ -77,11 +77,11 @@ func TestProbeAndImageFramesWithoutBrowser(t *testing.T) {
 	if err != nil || p.MediaType != "image" || p.Width != 64 || p.Height != 32 {
 		t.Fatalf("probe image = %+v (%v)", p, err)
 	}
-	frames, err := Frames(context.Background(), nil, img, FramesOptions{})
+	frames, err := Frames(context.Background(), nil, img, FramesOptions{Save: true})
 	if err != nil || len(frames) != 1 || frames[0].Width != 64 || frames[0].Height != 32 {
 		t.Fatalf("image frames = %+v (%v)", frames, err)
 	}
-	sheet, err := Sheet(context.Background(), nil, img, SheetOptions{})
+	sheet, err := Sheet(context.Background(), nil, img, SheetOptions{Save: true})
 	if err != nil || sheet.Asset.ID == "" {
 		t.Fatalf("image sheet = %+v (%v)", sheet, err)
 	}
@@ -126,7 +126,7 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 	if err != nil || probe.MediaType != "video" || probe.Duration == nil || *probe.Duration <= 0 || !probe.HasAudio {
 		t.Fatalf("probe video = %+v (%v)", probe, err)
 	}
-	frames, err := Frames(ctx, host, mp4, FramesOptions{Count: 3, MaxEdge: 48})
+	frames, err := Frames(ctx, host, mp4, FramesOptions{Count: 3, MaxEdge: 48, Save: true})
 	if err != nil || len(frames) != 3 {
 		t.Fatalf("video frames = %d %+v (%v)", len(frames), frames, err)
 	}
@@ -135,13 +135,13 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 			t.Fatalf("frame = %+v", f)
 		}
 	}
-	sheet, err := Sheet(ctx, host, mp4, SheetOptions{Every: 0.5, Columns: 2, TileWidth: 48})
+	sheet, err := Sheet(ctx, host, mp4, SheetOptions{Every: 0.5, Columns: 2, TileWidth: 48, Save: true})
 	// The exported 1s clip may land on exactly 1.0s or one frame longer
 	// depending on the encoder, so the 0.5s grid yields 2 or 3 tiles.
 	if err != nil || sheet.Asset.MediaType != "image" || len(sheet.Times) < 2 || sheet.Times[0] != 0 {
 		t.Fatalf("sheet = %+v (%v)", sheet, err)
 	}
-	audio, err := Audio(ctx, host, mp4)
+	audio, err := AudioWithOptions(ctx, host, mp4, AudioOptions{Save: true})
 	if err != nil || audio.Asset.Mime != "audio/mpeg" || audio.Bytes < 100 {
 		t.Fatalf("audio = %+v (%v)", audio, err)
 	}
@@ -186,7 +186,7 @@ func TestImageFramesScratchMode(t *testing.T) {
 	dir := t.TempDir()
 	img := filepath.Join(dir, "shot.png")
 	writePNG(t, img, 32, 24)
-	frames, err := Frames(context.Background(), nil, img, FramesOptions{NoSave: true})
+	frames, err := Frames(context.Background(), nil, img, FramesOptions{})
 	if err != nil || len(frames) != 1 {
 		t.Fatalf("scratch image frames = %+v (%v)", frames, err)
 	}
@@ -203,8 +203,8 @@ func TestImageFramesScratchMode(t *testing.T) {
 	if err != nil || len(list) != 0 {
 		t.Fatalf("scratch frames must not create assets: %d (%v)", len(list), err)
 	}
-	// --save (default) still stores the asset
-	saved, err := Frames(context.Background(), nil, img, FramesOptions{})
+	// explicit Save stores the asset
+	saved, err := Frames(context.Background(), nil, img, FramesOptions{Save: true})
 	if err != nil || len(saved) != 1 || saved[0].Asset.ID == "" {
 		t.Fatalf("saved frame = %+v (%v)", saved, err)
 	}

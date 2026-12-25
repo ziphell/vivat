@@ -120,6 +120,9 @@ func (e Engine) export(ctx context.Context, opts timeline.ExportOptions) (*timel
 }
 
 func (e Engine) remux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
+	// Video transforms are explicit creation commands: their output is a new
+	// asset in the library.
+	opts.Save = true
 	if e.RemuxFn != nil {
 		return e.RemuxFn(ctx, ref, opts)
 	}
@@ -488,5 +491,6 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts recording.Mut
 // ExtractAudio extracts the soundtrack (optionally a [From, To] window) as an
 // MP3 asset (delegates to recording.AudioWithOptions).
 func ExtractAudio(ctx context.Context, host *render.Host, ref string, opts recording.AudioOptions) (*recording.AudioResult, error) {
+	opts.Save = true
 	return recording.AudioWithOptions(ctx, host, ref, opts)
 }

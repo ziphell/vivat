@@ -362,7 +362,7 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.recordingRemux(ctx, req.Ref, recording.RemuxOptions{
-			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout,
+			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout, Save: true,
 		})
 		setResult(&meta, res, rerr)
 	case "cutout_local":

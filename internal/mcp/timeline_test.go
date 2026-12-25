@@ -139,7 +139,7 @@ func TestTimelineMCPStateApplySnapshot(t *testing.T) {
 	// snapshot returns text + a file:// resource_link — never image/base64 data
 	_, blocks, ok = callTimelineTool(t, server, "vivat_timeline", map[string]any{"action": "snapshot", "path": dir, "at": 0.5})
 	assertTextAndLink(t, blocks, "image/jpeg")
-	if !strings.Contains(blocks[0]["text"].(string), `"asset"`) || !strings.Contains(blocks[0]["text"].(string), `"path"`) {
+	if !strings.Contains(blocks[0]["text"].(string), `"scratch":true`) || !strings.Contains(blocks[0]["text"].(string), `"path"`) || !strings.Contains(blocks[0]["text"].(string), `"saved":false`) {
 		t.Fatalf("snapshot text = %s", blocks[0]["text"])
 	}
 	// the linked file is the rendered JPEG on disk

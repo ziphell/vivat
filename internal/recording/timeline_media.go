@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -212,6 +213,15 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		perTimeout = 60 * time.Second
 	}
 	store := assets.NewStore(config.Home())
+	outDir := ""
+	if !opts.Save {
+		d, derr := config.ScratchDir(opts.OutDir, "frames")
+		if derr != nil {
+			return nil, derr
+		}
+		outDir = d
+	}
+	frameSeq := 0
 	capture := func(at float64) (Frame, error) {
 		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
 			DocumentPath: sourcePath, Doc: doc, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
@@ -219,11 +229,21 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		if serr != nil {
 			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
 		}
+		atR := math.Round(at*1000) / 1000
+		if !opts.Save {
+			name := fmt.Sprintf("frame-%04d_%.3fs%s", frameSeq, atR, frameFileExt(res.Mime))
+			frameSeq++
+			dst := filepath.Join(outDir, name)
+			if werr := os.WriteFile(dst, res.Image, 0o644); werr != nil {
+				return Frame{}, werr
+			}
+			return Frame{At: atR, Path: dst, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+		}
 		name := filepath.Base(sourcePath)
 		if n := strings.TrimSpace(doc.Name); n != "" {
 			name = n
 		}
-		asset, perr := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "understand", Name: name})
+		asset, perr := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "recording", Name: name})
 		if perr != nil {
 			return Frame{}, perr
 		}
@@ -231,7 +251,7 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		if abs, aerr := pathx.Abs(blob); aerr == nil {
 			blob = abs
 		}
-		return Frame{At: math.Round(at*1000) / 1000, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+		return Frame{At: atR, Asset: asset, Path: blob, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
 	}
 	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture)
 }

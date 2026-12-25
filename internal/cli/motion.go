@@ -27,7 +27,7 @@ const motionUsage = `usage: vivat motion list|show|scaffold|validate|test|instal
   vivat motion scaffold <namespace/name> [--three] [--out dir] [--force]
                                                              create component.json + component.js starter (default: install dir)
   vivat motion validate <dir|id> [--json]                    manifest/schema + forbidden-API checks
-  vivat motion test <dir|id> [--out preview.png] [--width W] [--height H] [--duration S] [--json]
+  vivat motion test <dir|id> [--out preview.png] [--width W] [--height H] [--duration S] [--save] [--json]
                                                              render a storyboard of default params (needs Chromium)
   vivat motion install <dir|zip> [--force] [--json]          validate and install into $VIVAT_HOME/motion/<id>
   vivat motion remove <id> [--json]                          remove an installed motion plugin
@@ -537,7 +537,8 @@ func motionTest(e *env, args []string) int {
 	width := fs.Int("width", 1280, "test composition width")
 	height := fs.Int("height", 720, "test composition height")
 	duration := fs.Float64("duration", 0, "test overlay duration in seconds (0 = manifest defaultDuration)")
-	noSave := fs.Bool("no-save", false, "do not add the storyboard to the asset library")
+	save := fs.Bool("save", false, "store the storyboard in the asset library (default: scratch file only, not added to the library)")
+	noSave := fs.Bool("no-save", false, "do not add the storyboard to the asset library (default; kept for compatibility)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -545,7 +546,7 @@ func motionTest(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat motion test <dir|id> [--out preview.png|preview.jpg] [--width 1280] [--height 720] [--duration S] [--no-save] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat motion test <dir|id> [--out preview.png|preview.jpg] [--width 1280] [--height 720] [--duration S] [--save] [--no-save] [--json]")
 		return ExitUsage
 	}
 	dir, cleanup, rerr := resolveMotionArg(rest[0])
@@ -643,14 +644,15 @@ func motionTest(e *env, args []string) int {
 		}
 		return ExitError
 	}
-	if *out != "" {
-		if werr := os.WriteFile(*out, res.Image, 0o644); werr != nil {
+	outPath := strings.TrimSpace(*out)
+	if outPath != "" {
+		if werr := os.WriteFile(outPath, res.Image, 0o644); werr != nil {
 			fmt.Fprintln(e.err, werr)
 			return ExitError
 		}
 	}
 	var asset *assets.Asset
-	if !*noSave {
+	if *save && !*noSave {
 		a, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render"})
 		if aerr != nil {
 			fmt.Fprintln(e.err, aerr)
@@ -658,11 +660,28 @@ func motionTest(e *env, args []string) int {
 		}
 		asset = &a
 	}
+	if asset == nil && outPath == "" {
+		dir, derr := config.NewScratchDir("motion-test")
+		if derr != nil {
+			fmt.Fprintln(e.err, derr)
+			return ExitError
+		}
+		ext := assets.ExtForMime(res.Mime)
+		if ext == "" {
+			ext = ".png"
+		}
+		outPath = filepath.Join(dir, "motion-test"+ext)
+		if werr := os.WriteFile(outPath, res.Image, 0o644); werr != nil {
+			fmt.Fprintln(e.err, werr)
+			return ExitError
+		}
+	}
 	if *asJSON {
 		payload := map[string]any{
 			"ok": true, "id": check.ID, "width": *width, "height": *height, "duration": dur,
 			"frames": len(res.Times), "times": res.Times, "columns": res.Columns,
 			"mime": res.Mime, "bytes": len(res.Image), "saved": asset != nil, "asset": asset, "out": *out,
+			"path": outPath, "scratch": asset == nil && strings.TrimSpace(*out) == "",
 		}
 		if len(res.Warnings) > 0 {
 			payload["warnings"] = res.Warnings
@@ -674,13 +693,13 @@ func motionTest(e *env, args []string) int {
 	for _, tm := range res.Times {
 		fmt.Fprintf(e.out, "  t=%.2fs\n", tm)
 	}
-	if *out != "" {
-		fmt.Fprintf(e.out, "preview: %s\n", *out)
-	}
 	if asset != nil {
 		fmt.Fprintf(e.out, "asset: %s\n", asset.ID)
-	} else {
-		fmt.Fprintln(e.out, "not saved (--no-save)")
+	}
+	if outPath != "" && outPath != strings.TrimSpace(*out) {
+		fmt.Fprintf(e.out, "preview: %s (scratch file, not in the asset library; --save stores it)\n", outPath)
+	} else if outPath != "" {
+		fmt.Fprintf(e.out, "preview: %s\n", outPath)
 	}
 	for _, w := range res.Warnings {
 		fmt.Fprintln(e.err, "warning:", w)

@@ -296,7 +296,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			MaxEdge:     argInt(args, "max_edge"),
 			Timeout:     timeoutSecondsFrom(args, 60),
 			IncludeEnds: argBool(args, "include_ends"),
-			NoSave:      !save,
+			Save:        save,
 		})
 		if err != nil {
 			return fail(err)
@@ -337,6 +337,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			host = h
 			defer host.Close()
 		}
+		save := argBool(args, "save")
 		res, err := recording.Sheet(ctx, host, ref, recording.SheetOptions{
 			Every:     argFloat(args, "every", 0),
 			Start:     argFloat(args, "from", 0),
@@ -344,14 +345,22 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			Columns:   argInt(args, "columns"),
 			TileWidth: argInt(args, "tile_width"),
 			Timeout:   timeoutSecondsFrom(args, 180),
+			Save:      save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{
-			"ok": true, "action": "sheet", "media": ref, "asset": res.Asset, "path": res.Path,
+		payload := map[string]any{
+			"ok": true, "action": "sheet", "media": ref, "path": res.Path, "saved": save,
 			"mime": res.Mime, "width": res.Width, "height": res.Height, "columns": res.Columns, "times": res.Times,
-		}), false
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		} else {
+			payload["scratch"] = true
+			payload["note"] = "sheet is a scratch file (not in the asset library); re-run with save=true to store it as an asset"
+		}
+		return jsonPayload("vivat.mcp-recording@1", payload), false
 	case "audio":
 		host, herr := withHost()
 		if herr != nil {
@@ -359,7 +368,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		defer host.Close()
 		res, err := recording.AudioWithOptions(ctx, host, ref, recording.AudioOptions{
-			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0),
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: true,
 		})
 		if err != nil {
 			return fail(err)

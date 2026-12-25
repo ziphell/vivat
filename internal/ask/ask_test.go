@@ -14,6 +14,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
@@ -59,6 +60,10 @@ func TestAskAttachmentsAndThreads(t *testing.T) {
 	}
 	if res.Text != "ask answer" || res.Thread == "" || res.ParentThread != "" || !strings.Contains(res.Facts, "looked at 1 image") || !strings.Contains(res.Facts, "read 1 file") {
 		t.Fatalf("result = %+v", res)
+	}
+	// Asking about a local image references it by path: nothing enters the asset library.
+	if list, lerr := assets.NewStore(config.Home()).List(); lerr != nil || len(list) != 0 {
+		t.Fatalf("ask must not import attachments or answers into the asset library: %+v (%v)", list, lerr)
 	}
 	mu.Lock()
 	body := bodies[0]

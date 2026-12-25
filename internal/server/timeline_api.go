@@ -205,14 +205,12 @@ func handleTimelineSnapshot(w http.ResponseWriter, r *http.Request) {
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	asset, err := putRenderAsset(res.Image, mime)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
+	// Previews are returned inline as a data URL; they never touch the asset library.
 	payload := map[string]any{
 		"ok": true, "at": res.At, "width": res.Width, "height": res.Height,
-		"mime": mime, "bytes": len(res.Image), "asset": asset,
+		"mime": mime, "bytes": len(res.Image),
+		"dataUrl": "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(res.Image),
+		"scratch": true,
 	}
 	if len(res.Warnings) > 0 {
 		payload["warnings"] = res.Warnings
@@ -249,15 +247,12 @@ func handleTimelineStoryboard(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	asset, err := putRenderAsset(res.Image, res.Mime)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
 	payload := map[string]any{
 		"ok": true, "frames": len(res.Times), "times": res.Times, "columns": res.Columns,
 		"width": res.Width, "height": res.Height, "mime": res.Mime,
-		"bytes": len(res.Image), "asset": asset,
+		"bytes":   len(res.Image),
+		"dataUrl": "data:" + res.Mime + ";base64," + base64.StdEncoding.EncodeToString(res.Image),
+		"scratch": true,
 	}
 	if len(res.Warnings) > 0 {
 		payload["warnings"] = res.Warnings

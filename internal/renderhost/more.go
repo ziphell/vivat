@@ -224,7 +224,7 @@ func TryRecordingRemux(ctx context.Context, ref string, opts recording.RemuxOpti
 
 // TryRecordingMute mutes a video on the warm host (recording mute).
 func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
-	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout})
+	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: true})
 }
 
 // TryCutoutLocal runs a local-model cutout on the warm render daemon. The

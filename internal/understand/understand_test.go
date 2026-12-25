@@ -325,6 +325,22 @@ func TestUnderstandVideoFramesRoute(t *testing.T) {
 	if res.Thread == "" {
 		t.Fatalf("missing thread handle")
 	}
+	// Evidence lives in the prepared cache, never in the asset library.
+	if list, lerr := assets.NewStore(config.Home()).List(); lerr != nil || len(list) != 0 {
+		t.Fatalf("understand must not write evidence into the asset library: %d assets %+v (%v)", len(list), list, lerr)
+	}
+	preparedRoot := filepath.Join(config.Home(), "threads", "prepared")
+	for _, f := range res.Frames {
+		if f.Asset.ID != "" {
+			t.Fatalf("cache frame should not carry an asset id: %+v", f)
+		}
+		if !strings.HasPrefix(f.Path, preparedRoot) {
+			t.Fatalf("frame path %q is not under the prepared cache %q", f.Path, preparedRoot)
+		}
+		if _, serr := os.Stat(f.Path); serr != nil {
+			t.Fatalf("cache frame missing on disk: %v", serr)
+		}
+	}
 	mu.Lock()
 	body := bodies[0]
 	mu.Unlock()

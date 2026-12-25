@@ -145,12 +145,12 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
     });
 
   const assetCard = (res: any) => {
-    if (!res?.asset) return null;
-    const a = res.asset as Asset;
+    if (!res || (!res.asset && !res.dataUrl)) return null;
+    const a = res.asset as Asset | undefined;
     return (
       <div className="card" style={{ marginTop: 8 }}>
-        <JsonView value={{ mime: res.mime, bytes: res.bytes || res.size, chunks: res.chunks, duration: res.duration, warnings: res.warnings }} />
-        <MediaPreview asset={a} />
+        <JsonView value={{ mime: res.mime, bytes: res.bytes || res.size, chunks: res.chunks, duration: res.duration, warnings: res.warnings, scratch: res.scratch }} />
+        {a ? <MediaPreview asset={a} /> : <img src={res.dataUrl} alt="preview" style={{ maxWidth: '100%' }} />}
       </div>
     );
   };

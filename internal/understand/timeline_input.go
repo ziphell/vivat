@@ -9,10 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/project"
-	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -163,9 +161,10 @@ func timelineHasSound(doc *timeline.Document) bool {
 	return false
 }
 
-// exportTimelineAudio renders a timeline's sound as an MP3 asset (audio-only export) for
-// understand's audio/transcript routes — no video is encoded.
-func exportTimelineAudio(ctx context.Context, host *render.Host, source string, doc *timeline.Document, fromMs, toMs int64, store *assets.Store) (*recording.AudioResult, error) {
+// renderTimelineAudio renders a timeline's sound as MP3 bytes (audio-only export) for
+// understand's audio/transcript routes — no video is encoded and nothing is stored
+// in the asset library (the caller writes it into the prepared evidence cache).
+func renderTimelineAudio(ctx context.Context, host *render.Host, source string, doc *timeline.Document, fromMs, toMs int64) ([]byte, string, float64, float64, error) {
 	total := doc.Duration()
 	from := float64(fromMs) / 1000
 	to := float64(toMs) / 1000
@@ -176,7 +175,7 @@ func exportTimelineAudio(ctx context.Context, host *render.Host, source string, 
 		to = total
 	}
 	if from >= to {
-		return nil, fmt.Errorf("empty audio window: from %.3fs >= to %.3fs", from, to)
+		return nil, "", 0, 0, fmt.Errorf("empty audio window: from %.3fs >= to %.3fs", from, to)
 	}
 	opts := timeline.ExportOptions{
 		DocumentPath: source,
@@ -190,22 +189,7 @@ func exportTimelineAudio(ctx context.Context, host *render.Host, source string, 
 	}
 	res, err := timeline.Export(ctx, host, opts)
 	if err != nil {
-		return nil, err
+		return nil, "", 0, 0, err
 	}
-	name := filepath.Base(source)
-	if n := strings.TrimSpace(doc.Name); n != "" {
-		name = n
-	}
-	asset, err := store.PutBytes(res.Data, res.Mime, assets.Source{Kind: "understand", Name: name})
-	if err != nil {
-		return nil, err
-	}
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
-	}
-	return &recording.AudioResult{
-		Asset: asset, Path: blob, Mime: res.Mime, Bytes: res.Bytes, Format: "mp3",
-		From: from, To: to, Duration: to - from,
-	}, nil
+	return res.Data, res.Mime, from, to, nil
 }

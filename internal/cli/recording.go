@@ -37,8 +37,8 @@ func cmdRecording(e *env, args []string) int {
 	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
 	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
-	outPath := fs.String("out", "", "frames: write frame files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); mute: also write the muted video to this path (it is stored as an asset either way)")
-	saveFrames := fs.Bool("save", false, "frames: store each frame in the asset library (default: scratch files only, not added to the library)")
+	outPath := fs.String("out", "", "frames/sheet: write files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); mute: also write the muted video to this path (it is stored as an asset either way)")
+	saveFrames := fs.Bool("save", false, "frames/sheet: store the output in the asset library (default: scratch files only, not added to the library)")
 	container := fs.String("container", "", "mute: output container mp4 | webm (default: keep the source container family)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
@@ -109,12 +109,17 @@ func cmdRecording(e *env, args []string) int {
 		outDir := ""
 		if !*saveFrames {
 			outDir = *outPath
+			if outDir != "" {
+				if abs, aerr := filepath.Abs(outDir); aerr == nil {
+					outDir = abs
+				}
+			}
 		}
 		framesOpts := recording.FramesOptions{
 			Times: parsedTimes, Count: *count, Every: *every, FPS: *fps,
 			Sampling: *sampling, Threshold: *threshold, First: *first, Last: *last,
 			Start: *start, End: *end, MaxEdge: *maxEdge,
-			NoSave: !*saveFrames, OutDir: outDir,
+			Save: *saveFrames, OutDir: outDir,
 		}
 		var frames []recording.Frame
 		var ferr error
@@ -203,8 +208,18 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "sheet":
+		sheetOutDir := ""
+		if !*saveFrames {
+			sheetOutDir = *outPath
+			if sheetOutDir != "" {
+				if abs, aerr := filepath.Abs(sheetOutDir); aerr == nil {
+					sheetOutDir = abs
+				}
+			}
+		}
 		sheetOpts := recording.SheetOptions{
 			Every: *every, Start: *start, End: *end, Columns: *columns, TileWidth: *tileWidth,
+			Save: *saveFrames, OutDir: sheetOutDir,
 		}
 		var res *recording.SheetResult
 		var serr error
@@ -226,12 +241,23 @@ func cmdRecording(e *env, args []string) int {
 			return fail(serr)
 		}
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-recording-sheet@1", map[string]any{
-				"ok": true, "asset": res.Asset, "path": res.Path, "mime": res.Mime,
+			payload := map[string]any{
+				"ok": true, "path": res.Path, "mime": res.Mime, "saved": *saveFrames,
 				"width": res.Width, "height": res.Height, "columns": res.Columns, "times": res.Times,
-			})
+			}
+			if res.Asset.ID != "" {
+				payload["asset"] = res.Asset
+			} else {
+				payload["scratch"] = true
+			}
+			_ = writeJSON(e.out, "vivat.cli-recording-sheet@1", payload)
 		} else {
-			fmt.Fprintf(e.out, "%s  %dx%d  %s\n", res.Asset.ID, res.Width, res.Height, res.Path)
+			if res.Asset.ID != "" {
+				fmt.Fprintf(e.out, "%s  %dx%d  %s\n", res.Asset.ID, res.Width, res.Height, res.Path)
+			} else {
+				fmt.Fprintf(e.out, "%dx%d  %s\n", res.Width, res.Height, res.Path)
+				fmt.Fprintln(e.out, "scratch sheet — not in the asset library (--save stores it; `vivat asset add <file>` promotes it)")
+			}
 			if len(res.Times) > 0 {
 				parts := make([]string, 0, len(res.Times))
 				for _, t := range res.Times {
@@ -242,7 +268,7 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "audio":
-		audioOpts := recording.AudioOptions{From: *start, To: *end}
+		audioOpts := recording.AudioOptions{From: *start, To: *end, Save: true}
 		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
 		if !handled {
 			h, herr := openHost()

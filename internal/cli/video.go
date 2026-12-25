@@ -361,7 +361,7 @@ func cmdVideo(e *env, args []string) int {
 		return ExitOK
 
 	case "extract_audio":
-		audioOpts := recording.AudioOptions{From: *from, To: *to}
+		audioOpts := recording.AudioOptions{From: *from, To: *to, Save: true}
 		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
 		if !handled {
 			host, herr := ensureHost()

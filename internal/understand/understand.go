@@ -737,24 +737,31 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		HasPicture: facts.HasPicture, HasAudio: facts.HasAudio,
 		DurationMs: facts.DurationMs, WindowFromMs: fromMs, WindowToMs: toMs, Route: route,
 	}
-	store := assets.NewStore(config.Home())
+	if _, rerr := llmthread.ResetPreparedArtifacts(key); rerr != nil {
+		return nil, rerr
+	}
 
-	// Image input: store as an asset and use it directly.
+	// Image input: an asset input is referenced directly; a local file is
+	// copied into the prepared evidence cache (not the asset library).
 	if mediaType == "image" {
-		asset := local.Asset
-		if asset == nil {
+		if local.Asset != nil && local.AssetID != "" {
+			p.AssetID = local.AssetID
+			p.Frames = []preparedFrame{{AtMs: 0, AssetID: local.AssetID}}
+		} else {
 			data, err := os.ReadFile(local.Path)
 			if err != nil {
 				return nil, err
 			}
-			a, perr := store.PutBytes(data, local.Mime, assets.Source{Kind: "understand", Name: filepath.Base(local.Path)})
-			if perr != nil {
-				return nil, perr
+			mime := local.Mime
+			if mime == "" {
+				mime = "image/png"
 			}
-			asset = &a
-			p.AssetID = a.ID
+			name, werr := writeEvidence(key, "image-0"+evidenceExt(mime), data)
+			if werr != nil {
+				return nil, werr
+			}
+			p.Frames = []preparedFrame{{AtMs: 0, File: name, Mime: mime}}
 		}
-		p.Frames = []preparedFrame{{AtMs: 0, AssetID: asset.ID}}
 		p.Instruction = "The attached image is the source media."
 		return p, nil
 	}
@@ -770,6 +777,7 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if ropts, need := nativeVideoRemuxOptions(fromMs, toMs, facts.DurationMs, opts.NoAudio, facts.HasAudio); need {
 			progress("prepare video")
 			ropts.Timeout = opts.Timeout
+			ropts.OutDir = llmthread.PreparedArtifactDir(key)
 			res, handled, rerr := renderhost.TryRecordingRemux(ctx, local.Path, ropts)
 			if !handled {
 				h, herr := render.New()
@@ -782,10 +790,14 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			if rerr != nil {
 				return nil, fmt.Errorf("prepare native video: %w", rerr)
 			}
-			ref = "asset:" + res.Asset.ID
+			if res == nil || strings.TrimSpace(res.Path) == "" {
+				return nil, fmt.Errorf("prepare native video: remux produced no file")
+			}
+			p.VideoFile = filepath.Base(res.Path)
 			p.VideoMuted = ropts.DiscardAudio
+		} else {
+			p.VideoRef = ref
 		}
-		p.VideoRef = ref
 		if opts.FPS > 0 {
 			p.VideoFPS = opts.FPS
 		}
@@ -811,7 +823,8 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		}
 	}()
 
-	// Audio extraction: whole or windowed, stored as an MP3 asset.
+	// Audio extraction: whole or windowed, written into the prepared evidence
+	// cache (never the asset library).
 	if routeNeedsSound(route) {
 		progress("extract audio")
 		h, herr := getHost()
@@ -821,10 +834,21 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		var audio *recording.AudioResult
 		var aerr error
 		if timelineDoc != nil {
-			audio, aerr = exportTimelineAudio(ctx, h, timelineSource, timelineDoc, fromMs, toMs, store)
+			var data []byte
+			var mime string
+			var from, to float64
+			data, mime, from, to, aerr = renderTimelineAudio(ctx, h, timelineSource, timelineDoc, fromMs, toMs)
+			if aerr == nil {
+				name, werr := writeEvidence(key, "audio"+evidenceExt(mime), data)
+				if werr != nil {
+					return nil, werr
+				}
+				audio = &recording.AudioResult{Path: evidencePath(key, name), Mime: mime, Bytes: len(data), Format: "mp3", From: from, To: to, Duration: to - from}
+			}
 		} else {
 			audio, aerr = recording.AudioWithOptions(ctx, h, local.Ref, recording.AudioOptions{
 				From: float64(fromMs) / 1000, To: float64(toMs) / 1000,
+				OutDir: llmthread.PreparedArtifactDir(key),
 			})
 		}
 		if aerr != nil {
@@ -833,7 +857,8 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 		if routeSendsAudio(route) && caps.AudioMaxBytes > 0 && int64(audio.Bytes) > caps.AudioMaxBytes {
 			return nil, fmt.Errorf("extracted audio is %d bytes, exceeding the model audio payload budget %d bytes; shorten the window or use a transcript route", audio.Bytes, caps.AudioMaxBytes)
 		}
-		p.AudioAssetID = audio.Asset.ID
+		p.AudioFile = filepath.Base(audio.Path)
+		p.AudioMime = audio.Mime
 		p.AudioFromMs = int64(audio.From * 1000)
 		p.AudioToMs = int64(audio.To * 1000)
 		p.AudioDurationMs = int64(audio.Duration * 1000)
@@ -888,6 +913,7 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			IncludeEnds: true,
 			MaxEdge:     maxEdge,
 			Timeout:     60 * time.Second,
+			OutDir:      llmthread.PreparedArtifactDir(key),
 		}
 		sample := func(o recording.FramesOptions) ([]recording.Frame, error) {
 			if timelineDoc != nil {
@@ -914,7 +940,10 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			return nil, fmt.Errorf("no frames could be sampled from %s", local.Path)
 		}
 		for _, f := range frames {
-			p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+			p.Frames = append(p.Frames, preparedFrame{
+				AtMs: int64(math.Round(f.At * 1000)),
+				File: filepath.Base(f.Path), Mime: f.Mime,
+			})
 		}
 		if opts.FPS > 0 {
 			rate := math.Min(10, math.Max(0.1, opts.FPS))
@@ -930,7 +959,11 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 	// ASR for transcript routes.
 	if routeSendsTranscript(route) {
 		progress("transcribe")
-		audios, rerr := gen.ResolveMediaRefs([]string{"asset:" + p.AudioAssetID}, "audio")
+		audioRef := evidencePath(key, p.AudioFile)
+		if p.AudioFile == "" {
+			audioRef = "asset:" + p.AudioAssetID
+		}
+		audios, rerr := gen.ResolveMediaRefs([]string{audioRef}, "audio")
 		if rerr != nil {
 			return nil, rerr
 		}
@@ -940,6 +973,7 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			Model:            asrModel,
 			Audios:           audios,
 			TranscriptFormat: "both",
+			NoAssets:         true,
 			Timeout:          opts.Timeout,
 		})
 		if terr != nil {
@@ -976,33 +1010,36 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 
 // seedPreparedVersion invalidates cached prepared evidence whose instruction, frame plan or
 // measurement facts changed format.
-const seedPreparedVersion = 3
+const seedPreparedVersion = 4
 
 func buildPreparedImages(locals []mediaref.Local, refs []string, route, key string) (*prepared, error) {
-	store := assets.NewStore(config.Home())
+	if _, rerr := llmthread.ResetPreparedArtifacts(key); rerr != nil {
+		return nil, rerr
+	}
 	p := &prepared{Key: key, Ref: refs[0], Refs: append([]string{}, refs...), MediaType: "image", HasPicture: true, Route: route}
 	names := make([]string, 0, len(locals))
 	for i, loc := range locals {
-		asset := loc.Asset
-		if asset == nil {
-			data, err := os.ReadFile(loc.Path)
-			if err != nil {
-				return nil, err
+		if loc.Asset != nil && loc.AssetID != "" {
+			if i == 0 && len(locals) == 1 {
+				p.AssetID = loc.AssetID
 			}
-			mime := loc.Mime
-			if mime == "" {
-				mime = "image/png"
-			}
-			a, perr := store.PutBytes(data, mime, assets.Source{Kind: "understand", Name: filepath.Base(loc.Path)})
-			if perr != nil {
-				return nil, perr
-			}
-			asset = &a
+			p.Frames = append(p.Frames, preparedFrame{AtMs: 0, AssetID: loc.AssetID})
+			names = append(names, filepath.Base(loc.Path))
+			continue
 		}
-		if i == 0 && len(locals) == 1 {
-			p.AssetID = asset.ID
+		data, err := os.ReadFile(loc.Path)
+		if err != nil {
+			return nil, err
 		}
-		p.Frames = append(p.Frames, preparedFrame{AtMs: 0, AssetID: asset.ID})
+		mime := loc.Mime
+		if mime == "" {
+			mime = "image/png"
+		}
+		name, werr := llmthread.WritePreparedArtifact(key, fmt.Sprintf("image-%d%s", i, evidenceExt(mime)), data)
+		if werr != nil {
+			return nil, werr
+		}
+		p.Frames = append(p.Frames, preparedFrame{AtMs: 0, File: name, Mime: mime})
 		names = append(names, filepath.Base(loc.Path))
 	}
 	if len(names) == 1 {
@@ -1070,9 +1107,15 @@ func buildInstruction(p *prepared) string {
 }
 
 func framesFromPrepared(p *prepared) []recording.Frame {
-	store := assets.NewStore(config.Home())
 	out := make([]recording.Frame, 0, len(p.Frames))
 	for _, pf := range p.Frames {
+		if pf.File != "" {
+			out = append(out, recording.Frame{
+				At: float64(pf.AtMs) / 1000, Path: llmthread.PreparedArtifactPath(p.Key, pf.File), Mime: pf.Mime,
+			})
+			continue
+		}
+		store := assets.NewStore(config.Home())
 		asset, err := store.Get(pf.AssetID)
 		if err != nil {
 			continue
@@ -1087,6 +1130,21 @@ func framesFromPrepared(p *prepared) []recording.Frame {
 }
 
 func audioFromPrepared(p *prepared) *recording.AudioResult {
+	if p.AudioFile != "" {
+		path := llmthread.PreparedArtifactPath(p.Key, p.AudioFile)
+		size := 0
+		if st, err := os.Stat(path); err == nil {
+			size = int(st.Size())
+		}
+		mime := p.AudioMime
+		if mime == "" {
+			mime = "audio/mpeg"
+		}
+		return &recording.AudioResult{
+			Path: path, Mime: mime, Bytes: size, Format: "mp3",
+			From: float64(p.AudioFromMs) / 1000, To: float64(p.AudioToMs) / 1000, Duration: float64(p.AudioDurationMs) / 1000,
+		}
+	}
 	if p.AudioAssetID == "" {
 		return nil
 	}
@@ -1103,6 +1161,38 @@ func audioFromPrepared(p *prepared) *recording.AudioResult {
 		Asset: asset, Path: blob, Mime: asset.Mime, Bytes: int(asset.Size), Format: "mp3",
 		From: float64(p.AudioFromMs) / 1000, To: float64(p.AudioToMs) / 1000, Duration: float64(p.AudioDurationMs) / 1000,
 	}
+}
+
+func evidenceExt(mime string) string {
+	mime = strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+	if ext := assets.ExtForMime(mime); ext != "" {
+		return ext
+	}
+	switch {
+	case strings.Contains(mime, "jpeg"):
+		return ".jpg"
+	case strings.Contains(mime, "png"):
+		return ".png"
+	case strings.Contains(mime, "webp"):
+		return ".webp"
+	case strings.Contains(mime, "mpeg"):
+		return ".mp3"
+	case strings.Contains(mime, "mp4"):
+		return ".mp4"
+	case strings.Contains(mime, "webm"):
+		return ".webm"
+	}
+	return ".bin"
+}
+
+// writeEvidence stores one evidence file in the prepared cache directory for key.
+func writeEvidence(key, name string, data []byte) (string, error) {
+	return llmthread.WritePreparedArtifact(key, name, data)
+}
+
+// evidencePath resolves one evidence file name inside the prepared cache for key.
+func evidencePath(key, name string) string {
+	return llmthread.PreparedArtifactPath(key, name)
 }
 
 func transcriptAssetsFromPrepared(p *prepared) []assets.Asset {
@@ -1135,16 +1225,28 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 	imageRefs := []string{}
 	audioRefs := []string{}
 	videoRefs := []string{}
-	if routeSendsVideo(p.Route) && p.VideoRef != "" {
-		videoRefs = append(videoRefs, p.VideoRef)
+	if routeSendsVideo(p.Route) {
+		if p.VideoFile != "" {
+			videoRefs = append(videoRefs, llmthread.PreparedArtifactPath(p.Key, p.VideoFile))
+		} else if p.VideoRef != "" {
+			videoRefs = append(videoRefs, p.VideoRef)
+		}
 	}
 	if routeNeedsFrames(p.Route) {
 		for _, f := range p.Frames {
-			imageRefs = append(imageRefs, "asset:"+f.AssetID)
+			if f.File != "" {
+				imageRefs = append(imageRefs, llmthread.PreparedArtifactPath(p.Key, f.File))
+			} else {
+				imageRefs = append(imageRefs, "asset:"+f.AssetID)
+			}
 		}
 	}
-	if routeSendsAudio(p.Route) && p.AudioAssetID != "" {
-		audioRefs = append(audioRefs, "asset:"+p.AudioAssetID)
+	if routeSendsAudio(p.Route) {
+		if p.AudioFile != "" {
+			audioRefs = append(audioRefs, llmthread.PreparedArtifactPath(p.Key, p.AudioFile))
+		} else if p.AudioAssetID != "" {
+			audioRefs = append(audioRefs, "asset:"+p.AudioAssetID)
+		}
 	}
 	images, err := gen.ResolveMediaRefs(imageRefs, "image")
 	if err != nil {
@@ -1189,6 +1291,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		Videos:       videos,
 		VideoFPS:     p.VideoFPS,
 		Audios:       audios,
+		NoAssets:     true,
 		Timeout:      opts.Timeout,
 	})
 	if vl != nil {
@@ -1301,7 +1404,11 @@ func BuildPrompt(local mediaref.Local, probe *recording.Probe, frames []recordin
 		p.HasPicture = true
 	}
 	for _, f := range frames {
-		p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+		if f.Asset.ID != "" {
+			p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), AssetID: f.Asset.ID})
+		} else {
+			p.Frames = append(p.Frames, preparedFrame{AtMs: int64(math.Round(f.At * 1000)), File: filepath.Base(f.Path), Mime: f.Mime})
+		}
 	}
 	route := ModeFrames
 	if len(frames) == 0 {

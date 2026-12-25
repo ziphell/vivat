@@ -47,6 +47,10 @@ type RemuxOptions struct {
 	TrimEnd      float64 // seconds (0 = to the end)
 	DiscardAudio bool
 	Timeout      time.Duration
+	// Save stores the result in the asset library. Default writes a scratch
+	// file into OutDir (or a fresh directory under $VIVAT_HOME/tmp).
+	Save   bool
+	OutDir string
 }
 
 // RemuxResult is the finished video stored as an asset.
@@ -59,6 +63,26 @@ type RemuxResult struct {
 	Width     int          `json:"width,omitempty"`
 	Height    int          `json:"height,omitempty"`
 	Duration  float64      `json:"duration,omitempty"`
+}
+
+// MarshalJSON omits the asset object for scratch remux files.
+func (r RemuxResult) MarshalJSON() ([]byte, error) {
+	type remuxJSON struct {
+		Asset     *assets.Asset `json:"asset,omitempty"`
+		Path      string        `json:"path"`
+		Mime      string        `json:"mime"`
+		Container string        `json:"container"`
+		Bytes     int           `json:"bytes"`
+		Width     int           `json:"width,omitempty"`
+		Height    int           `json:"height,omitempty"`
+		Duration  float64       `json:"duration,omitempty"`
+	}
+	out := remuxJSON{Path: r.Path, Mime: r.Mime, Container: r.Container, Bytes: r.Bytes, Width: r.Width, Height: r.Height, Duration: r.Duration}
+	if r.Asset.ID != "" {
+		asset := r.Asset
+		out.Asset = &asset
+	}
+	return json.Marshal(out)
 }
 
 // MuteResult is kept as an alias for callers of the original Mute API.
@@ -102,7 +126,7 @@ func mutePageHTML() string {
 // hidden Chromium page, so the picture stream is copied bit-for-bit and the
 // output file has no audio track at all. The result is stored as a video asset.
 func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) (*MuteResult, error) {
-	return Remux(ctx, host, ref, RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout})
+	return Remux(ctx, host, ref, RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: true})
 }
 
 // Remux copies the source's video (and audio unless DiscardAudio) packets into
@@ -261,14 +285,32 @@ func Remux(ctx context.Context, host *render.Host, ref string, opts RemuxOptions
 	if _, rerr := tmp.ReadAt(data, 0); rerr != nil && !errors.Is(rerr, io.EOF) {
 		return nil, rerr
 	}
-	store := assets.NewStore(config.Home())
-	asset, err := store.PutBytes(data, mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
-	if err != nil {
-		return nil, err
-	}
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
+	var asset assets.Asset
+	blob := ""
+	if opts.Save {
+		store := assets.NewStore(config.Home())
+		a, perr := store.PutBytes(data, mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+		if perr != nil {
+			return nil, perr
+		}
+		asset = a
+		blob, _ = store.BlobPath(asset.ID)
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
+			blob = abs
+		}
+	} else {
+		outDir, derr := config.ScratchDir(opts.OutDir, "remux")
+		if derr != nil {
+			return nil, derr
+		}
+		ext := ".mp4"
+		if container == "webm" {
+			ext = ".webm"
+		}
+		blob = filepath.Join(outDir, "video"+ext)
+		if werr := os.WriteFile(blob, data, 0o644); werr != nil {
+			return nil, werr
+		}
 	}
 	if hasTrim {
 		duration = trimEnd - trimStart

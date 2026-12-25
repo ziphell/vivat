@@ -74,9 +74,14 @@ type Request struct {
 	// result: "" / "both" (text asset + SRT asset, default), "text" (plain
 	// text asset only) or "srt" (SRT asset only).
 	TranscriptFormat string
-	PollInterval     time.Duration
-	Timeout          time.Duration
-	Progress         func(string)
+	// NoAssets keeps the result text/transcription in memory (Result.Text /
+	// Result.Transcription, job record) without writing any output into the
+	// asset library. Used for internal evidence (understand's transcription
+	// step), where library entries would be an implicit side effect.
+	NoAssets     bool
+	PollInterval time.Duration
+	Timeout      time.Duration
+	Progress     func(string)
 	// JobID lets a launcher (background helper) pre-assign the job record id.
 	JobID string
 }
@@ -868,6 +873,9 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	// often come back as text/plain while the protocol mapping already knows
 	// the file is an SRT (application/x-subrip).
 	storeWith := func(refs []protocol.MediaReference, preferDeclared bool, source assets.Source) error {
+		if req.NoAssets {
+			return nil
+		}
 		for _, ref := range refs {
 			data, mimeType, err := h.ReferenceBytes(ctx, ref)
 			if err != nil {
@@ -918,7 +926,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		// (e.g. 影策-style response.segments + textPaths). The transcription block
 		// below writes the text and SRT assets, so storing Result.Text here would
 		// duplicate the transcript (and ignore --format srt).
-		if outcome.Result.Text != "" && outcome.Result.Transcription == nil {
+		if outcome.Result.Text != "" && outcome.Result.Transcription == nil && !req.NoAssets {
 			asset, err := assetStore.PutBytes([]byte(outcome.Result.Text), "text/plain; charset=utf-8", src)
 			if err != nil {
 				finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
@@ -933,7 +941,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 				cues = append(cues, subtitles.Cue{StartMs: seg.StartMs, EndMs: seg.EndMs, Text: seg.Text})
 			}
 			transcriptText = subtitles.PlainText(cues)
-			if transcriptFormat != "srt" && transcriptText != "" {
+			if transcriptFormat != "srt" && transcriptText != "" && !req.NoAssets {
 				asset, err := assetStore.PutBytes([]byte(transcriptText), "text/plain; charset=utf-8", src)
 				if err != nil {
 					finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)
@@ -942,7 +950,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 				stored = append(stored, asset)
 			}
 			if transcriptFormat != "text" {
-				if srt := subtitles.FormatSRT(cues); srt != "" {
+				if srt := subtitles.FormatSRT(cues); srt != "" && !req.NoAssets {
 					asset, err := assetStore.PutBytes([]byte(srt), assets.MimeSRT, src)
 					if err != nil {
 						finish(jobs.StatusFailed, err.Error(), stored, outcome.Usage)

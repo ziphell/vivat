@@ -196,6 +196,7 @@ func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, sys
 		Prompt:       prompt,
 		Instructions: system,
 		Images:       refs,
+		NoAssets:     true,
 		Timeout:      timeout,
 	})
 	if vl != nil {
@@ -244,7 +245,6 @@ func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, sys
 }
 
 func buildAttachments(opts Options, caps modelcaps.Caps) ([]llmthread.Attachment, error) {
-	store := assets.NewStore(config.Home())
 	out := make([]llmthread.Attachment, 0, len(opts.Images)+len(opts.Files))
 	for _, raw := range opts.Images {
 		ref := strings.TrimSpace(raw)
@@ -262,19 +262,13 @@ func buildAttachments(opts Options, caps modelcaps.Caps) ([]llmthread.Attachment
 			out = append(out, llmthread.Attachment{Kind: "image", Ref: "asset:" + local.AssetID, Name: filepath.Base(local.Path)})
 			continue
 		}
-		data, err := os.ReadFile(local.Path)
-		if err != nil {
-			return nil, err
+		// A local image is referenced by its own path, never imported into the
+		// asset library as a side effect of asking about it.
+		abs := local.Path
+		if a, aerr := pathx.Abs(abs); aerr == nil {
+			abs = a
 		}
-		mime := local.Mime
-		if mime == "" {
-			mime = "image/png"
-		}
-		asset, perr := store.PutBytes(data, mime, assets.Source{Kind: "file", Name: filepath.Base(local.Path)})
-		if perr != nil {
-			return nil, perr
-		}
-		out = append(out, llmthread.Attachment{Kind: "image", Ref: "asset:" + asset.ID, Name: filepath.Base(local.Path)})
+		out = append(out, llmthread.Attachment{Kind: "image", Ref: abs, Name: filepath.Base(abs)})
 	}
 	totalText := 0
 	for _, f := range opts.Files {

@@ -438,6 +438,23 @@ func fileURI(abs string) string {
 // assetLinkBlock is the pointer an agent can actually use: a file:// URI to the
 // stored blob (plus its asset id in the description). Tools never hand the
 // agent raw file bytes — an agent works with references (path or asset:<id>).
+// scratchLinkBlock links to a scratch preview file (not in the asset library).
+func scratchLinkBlock(path, mime, title string, size int) map[string]any {
+	uri := ""
+	if strings.TrimSpace(path) != "" {
+		uri = fileURI(path)
+	}
+	return map[string]any{
+		"type":        "resource_link",
+		"uri":         uri,
+		"name":        filepath.Base(path),
+		"title":       title,
+		"description": fmt.Sprintf("%s — %s, %d bytes, scratch file (not in the asset library). File: %s — pass save=true to store it as an asset.", title, mime, size, path),
+		"mimeType":    mime,
+		"size":        size,
+	}
+}
+
 func assetLinkBlock(asset assets.Asset, ext, title string, size int) map[string]any {
 	local := assetFilePath(asset.ID)
 	uri := ""
@@ -514,13 +531,36 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, mime, assets.Source{Kind: "render"})
-	if aerr != nil {
-		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
-	}
+	save := argBool(args, "save")
 	fields := map[string]any{
 		"ok": true, "at": res.At, "width": res.Width, "height": res.Height, "mime": mime,
-		"bytes": len(res.Image), "asset": asset, "path": assetFilePath(asset.ID),
+		"bytes": len(res.Image), "saved": save,
+	}
+	var link map[string]any
+	if save {
+		asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, mime, assets.Source{Kind: "render"})
+		if aerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
+		}
+		fields["asset"] = asset
+		fields["path"] = assetFilePath(asset.ID)
+		link = assetLinkBlock(asset, ".jpg", fmt.Sprintf("vivat snapshot at %.2fs", res.At), len(res.Image))
+	} else {
+		dir, derr := config.NewScratchDir("mcp-snapshot")
+		if derr != nil {
+			return timelineText(map[string]any{"ok": false, "error": derr.Error()}, true)
+		}
+		ext := assets.ExtForMime(mime)
+		if ext == "" {
+			ext = ".jpg"
+		}
+		path := filepath.Join(dir, fmt.Sprintf("snapshot-%.2fs%s", res.At, ext))
+		if werr := os.WriteFile(path, res.Image, 0o644); werr != nil {
+			return timelineText(map[string]any{"ok": false, "error": werr.Error()}, true)
+		}
+		fields["path"] = path
+		fields["scratch"] = true
+		link = scratchLinkBlock(path, mime, fmt.Sprintf("vivat snapshot at %.2fs", res.At), len(res.Image))
 	}
 	if len(res.Warnings) > 0 {
 		fields["warnings"] = res.Warnings
@@ -528,7 +568,7 @@ func timelineSnapshotMCP(ctx context.Context, path string, args map[string]any) 
 	text := jsonPayload("vivat.mcp-timeline@1", fields)
 	return []map[string]any{
 		{"type": "text", "text": text},
-		assetLinkBlock(asset, ".jpg", fmt.Sprintf("vivat snapshot at %.2fs", res.At), len(res.Image)),
+		link,
 	}, false
 }
 
@@ -732,14 +772,36 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
 	}
-	asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render"})
-	if aerr != nil {
-		return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
-	}
+	save := argBool(args, "save")
 	fields := map[string]any{
 		"ok": true, "frames": len(res.Times), "times": res.Times, "columns": res.Columns,
-		"width": res.Width, "height": res.Height, "mime": res.Mime, "bytes": len(res.Image), "asset": asset,
-		"path": assetFilePath(asset.ID),
+		"width": res.Width, "height": res.Height, "mime": res.Mime, "bytes": len(res.Image), "saved": save,
+	}
+	var link map[string]any
+	if save {
+		asset, aerr := assets.NewStore(config.Home()).PutBytes(res.Image, res.Mime, assets.Source{Kind: "render"})
+		if aerr != nil {
+			return timelineText(map[string]any{"ok": false, "error": aerr.Error()}, true)
+		}
+		fields["asset"] = asset
+		fields["path"] = assetFilePath(asset.ID)
+		link = assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image))
+	} else {
+		dir, derr := config.NewScratchDir("mcp-storyboard")
+		if derr != nil {
+			return timelineText(map[string]any{"ok": false, "error": derr.Error()}, true)
+		}
+		ext := assets.ExtForMime(res.Mime)
+		if ext == "" {
+			ext = ".png"
+		}
+		path := filepath.Join(dir, "storyboard"+ext)
+		if werr := os.WriteFile(path, res.Image, 0o644); werr != nil {
+			return timelineText(map[string]any{"ok": false, "error": werr.Error()}, true)
+		}
+		fields["path"] = path
+		fields["scratch"] = true
+		link = scratchLinkBlock(path, res.Mime, fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image))
 	}
 	if len(res.Warnings) > 0 {
 		fields["warnings"] = res.Warnings
@@ -747,7 +809,7 @@ func timelineStoryboardMCP(ctx context.Context, path string, args map[string]any
 	text := jsonPayload("vivat.mcp-timeline@1", fields)
 	return []map[string]any{
 		{"type": "text", "text": text},
-		assetLinkBlock(asset, ".png", fmt.Sprintf("vivat storyboard (%d frames)", len(res.Times)), len(res.Image)),
+		link,
 	}, false
 }
 

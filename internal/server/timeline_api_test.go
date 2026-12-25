@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -152,19 +154,27 @@ func TestTimelineRenderAPI(t *testing.T) {
 	if rec.Code != http.StatusOK || payload["ok"] != true || payload["mime"] != "image/jpeg" {
 		t.Fatalf("snapshot: %d %s", rec.Code, rec.Body.String())
 	}
-	asset, _ := payload["asset"].(map[string]any)
-	if asset == nil || asset["id"] == "" {
-		t.Fatalf("snapshot asset = %v", payload["asset"])
+	// Preview renders are returned inline as a data URL and never enter the asset library.
+	if _, has := payload["asset"]; has {
+		t.Fatalf("snapshot must not create a library asset: %v", payload["asset"])
 	}
-	// the stored asset is servable
-	rec, _ = doServerJSON(t, srv, http.MethodGet, "/api/assets/"+asset["id"].(string)+"/blob", nil)
-	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/jpeg" {
-		t.Fatalf("asset blob: %d %q", rec.Code, rec.Header().Get("Content-Type"))
+	dataURL, _ := payload["dataUrl"].(string)
+	if !strings.HasPrefix(dataURL, "data:image/jpeg;base64,") || len(dataURL) < 200 {
+		t.Fatalf("snapshot dataUrl = %v", dataURL)
+	}
+	if list, lerr := assets.NewStore(config.Home()).List(); lerr != nil || len(list) != 0 {
+		t.Fatalf("snapshot preview polluted the asset library: %d (%v)", len(list), lerr)
 	}
 
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/timeline/storyboard", map[string]any{"path": dir, "every": 0.5, "columns": 2, "tile_width": 32})
 	if rec.Code != http.StatusOK || payload["ok"] != true || payload["mime"] != "image/png" || payload["frames"].(float64) != 2 {
 		t.Fatalf("storyboard: %d %s", rec.Code, rec.Body.String())
+	}
+	if sbURL, _ := payload["dataUrl"].(string); !strings.HasPrefix(sbURL, "data:image/png;base64,") {
+		t.Fatalf("storyboard dataUrl = %v", payload["dataUrl"])
+	}
+	if list, lerr := assets.NewStore(config.Home()).List(); lerr != nil || len(list) != 0 {
+		t.Fatalf("storyboard preview polluted the asset library: %d (%v)", len(list), lerr)
 	}
 
 	rec, payload = doServerJSON(t, srv, http.MethodPost, "/api/timeline/export", map[string]any{"path": dir, "container": "mp4", "quality": "low"})

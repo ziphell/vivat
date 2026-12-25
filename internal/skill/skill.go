@@ -80,7 +80,7 @@ vivat gen image --provider ark-main --model seedream-5-lite --prompt "a cat" --j
 vivat gen video --model ark-main/seedance-2.5 --prompt "..." --first-frame asset:<id> --dry-run
 vivat gen text --provider ds --model deepseek-chat --prompt "summarize this" --system "be brief"   # text models
 vivat gen text --provider gem --model gemini-2.5-flash --prompt "describe" --ref asset:<id>  # multimodal understanding (native upload)
-vivat gen audio --model <audio-model> --prompt "…" --json   # audio/music/TTS — load the model usage skill first (vivat models list --json → usageSkills; vivat skill show <name>)
+vivat gen audio --model <audio-model> --prompt "…" --json   # audio/music/TTS — load audio-prompt + the model usage skill first (vivat models list --json → usageSkills; vivat skill show <name>)
 vivat gen transcription --provider asr --model whisper-1 --audio-ref asset:<id> --srt subs.srt   # ASR → transcript + SRT asset (+ --srt file)
 
 «--generate-audio» / «--no-generate-audio» (MCP «generate_audio») is tri-state: omit it to let the protocol/upstream default decide (Seedance/SeedAudio etc. default on), «--generate-audio=true» enables, «--generate-audio=false» or «--no-generate-audio» disables explicitly; request.generateAudio is absent from the manifest view when unset.
@@ -363,7 +363,7 @@ MCP tools: «vivat_generate», «vivat_understand», «vivat_ask», «vivat_reco
 «apply» (atomic ops batch + revision guard + diff), «snapshot» and «storyboard» return image blocks, «analyze» measures cuts/motion peaks on rendered frames (JSON), «export» renders mp4/webm/mp3 into an asset);
 «vivat_config» (provider list/show/test/add/remove — writes need tools.allowConfig=true),
 «vivat_doctor» (all pack).
-Results never hand you file bytes. Model/provider-specific usage (Seed Audio 1.5 T2A/TA2A/TI2A/video_ref, dubbing, separation, Doubao TTS voices and subtitles, and plugin-contributed workflows) lives in scoped skills: «vivat skill list», «vivat skill show <name>»; each model in «vivat models list --json» names its «usageSkills» and «limitations».
+Results never hand you file bytes. The shared audio prompt-writing rules live in the capability skill «audio-prompt» (listed in the usageSkills of every capability=audio model); model/provider-specific usage (Seed Audio 1.5 T2A/TA2A/TI2A/video_ref, dubbing, separation, Doubao TTS voices and subtitles, and plugin-contributed workflows) lives in scoped skills: «vivat skill list», «vivat skill show <name>»; each model in «vivat models list --json» names its «usageSkills» and «limitations».
 
 Transcription and subtitles: «vivat gen transcription --audio-ref <audio|asset:<id>>» (openai-transcription /
 whisper-cpp-transcription / volcengine-transcription / minimax-transcription) returns the timed segments
@@ -378,7 +378,7 @@ back to SRT. MCP: «vivat_timeline» actions «srt_import» ({srt | srt_path | a
 expected_revision, dry_run}) and «srt_export» (returns the SRT as an asset + file:// resource_link).
 Captions are burned into snapshot/storyboard/export frames through the caption track.
 
-Dubbing, audio separation and plugin-specific workflows: load the model usage skill («vivat skill show seed-audio-dubbing» / «seed-audio-separate»; installed plugins may contribute their own skills). When a protocol needs public media URLs («mediaTransports.<kind>=url» or «requiresPublicMediaUrls»), configure «storage.oss» so local/asset references are materialized, or pass http(s) URLs; «vivat models list --json» reports each model's «mediaTransports», «publicUrlMaterialization» and «limitations».
+Audio prompt writing: every capability=audio model lists «audio-prompt» in usageSkills (shared prompt norm) alongside its own dialect skill. Dubbing, audio separation and plugin-specific workflows: load the model usage skill («vivat skill show seed-audio-dubbing» / «seed-audio-separate»; installed plugins may contribute their own skills). When a protocol needs public media URLs («mediaTransports.<kind>=url» or «requiresPublicMediaUrls»), configure «storage.oss» so local/asset references are materialized, or pass http(s) URLs; «vivat models list --json» reports each model's «mediaTransports», «publicUrlMaterialization» and «limitations».
 
 Asset → object-storage URL for remote APIs (video dubbing / translation takes a subtitle URL):
 Generation jobs are tracked across restarts: each job record (jobs/<id>.json) stores the pid,
@@ -479,7 +479,7 @@ func skillIndex(home string) string {
 	}
 	var b strings.Builder
 	b.WriteString("## Model & provider skills (auto index)\n\n")
-	b.WriteString("Load with `vivat skill show <name>` (built-in agent: the `skill` tool). Scoped skills apply to specific protocols/models.\n\n")
+	b.WriteString("Load with `vivat skill show <name>` (built-in agent: the `skill` tool). Scoped skills apply to specific protocols/models or whole capabilities (e.g. `audio-prompt` for every capability=audio model).\n\n")
 	for _, sk := range list {
 		line := "- `" + sk.Name + "`"
 		if sk.AppliesTo.Scoped() {

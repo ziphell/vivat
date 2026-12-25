@@ -193,3 +193,85 @@ func TestBundledModelSkillsAndMarkdownIndex(t *testing.T) {
 		t.Fatal("MarkdownFor still carries the old hardcoded Seed Audio prose")
 	}
 }
+
+func TestAudioPromptCapabilitySkill(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	list := List(home)
+	byName := map[string]Summary{}
+	for _, s := range list {
+		byName[s.Name] = s
+	}
+	ap, ok := byName["audio-prompt"]
+	if !ok {
+		t.Fatal("bundled audio-prompt missing")
+	}
+	if len(ap.AppliesTo.Capabilities) != 1 || ap.AppliesTo.Capabilities[0] != "audio" {
+		t.Fatalf("audio-prompt scope = %+v (want capabilities: audio only)", ap.AppliesTo)
+	}
+	if len(ap.AppliesTo.Protocols) != 0 || len(ap.AppliesTo.Models) != 0 || len(ap.AppliesTo.Modes) != 0 {
+		t.Fatalf("audio-prompt must be capability-scoped only: %+v", ap.AppliesTo)
+	}
+	if ap.Source != "bundled" || ap.Description == "" || ap.WhenToUse == "" {
+		t.Fatalf("audio-prompt summary = %+v", ap)
+	}
+	body, err := Load(home, "audio-prompt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"台词", "时间码", "分轨", "TTS", "limitations", "@音频1"} {
+		if !strings.Contains(body.Body, want) {
+			t.Errorf("audio-prompt body missing %q", want)
+		}
+	}
+
+	// Every capability=audio model matches audio-prompt alongside its dialect skill.
+	names := func(facts ModelFacts) []string {
+		var out []string
+		for _, s := range MatchingScoped(list, facts) {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	has := func(got []string, want string) bool {
+		for _, n := range got {
+			if n == want {
+				return true
+			}
+		}
+		return false
+	}
+	ark := names(ModelFacts{Provider: "ark", Model: "doubao-seed-audio-1-5-261128", Protocol: "volcengine-ark-audio", Capabilities: []string{"audio"}, Modes: []string{"t2a", "ta2a", "ti2a", "video_ref"}})
+	if !has(ark, "audio-prompt") || !has(ark, "seed-audio-1-5") {
+		t.Fatalf("Seed Audio model skills = %v", ark)
+	}
+	tts := names(ModelFacts{Provider: "dou", Model: "seed-tts-2.0", Protocol: "doubao-voice-tts-2-0", Capabilities: []string{"audio"}})
+	if !has(tts, "audio-prompt") || !has(tts, "doubao-tts") {
+		t.Fatalf("TTS model skills = %v", tts)
+	}
+	sep := names(ModelFacts{Provider: "ark", Model: "doubao-seed-audio-1-5-261128", Protocol: "volcengine-ark-audio-separate", Capabilities: []string{"audio"}, Modes: []string{"separate"}})
+	if !has(sep, "audio-prompt") || !has(sep, "seed-audio-separate") {
+		t.Fatalf("separation model skills = %v", sep)
+	}
+	dub := names(ModelFacts{Provider: "ark", Model: "doubao-seed-audio-1-5-261128", Protocol: "volcengine-ark-video-dubbing", Capabilities: []string{"video"}, Modes: []string{"dubbing"}})
+	if has(dub, "audio-prompt") || !has(dub, "seed-audio-dubbing") {
+		t.Fatalf("dubbing model skills = %v (audio-prompt is audio-only)", dub)
+	}
+	if got := names(ModelFacts{Provider: "ds", Model: "deepseek-chat", Protocol: "deepseek-chat", Capabilities: []string{"text"}}); len(got) != 0 {
+		t.Fatalf("text model must not match audio skills: %v", got)
+	}
+
+	// Dialect skills point back at the capability skill.
+	for _, name := range []string{"seed-audio-1-5", "seed-audio-separate", "doubao-tts"} {
+		sk, err := Load(home, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(sk.Body, "audio-prompt") {
+			t.Errorf("%s body should point at audio-prompt", name)
+		}
+	}
+	if md := MarkdownFor(home); !strings.Contains(md, "`audio-prompt` [capabilities=audio]") {
+		t.Fatal("MarkdownFor index missing audio-prompt with capabilities=audio hint")
+	}
+}

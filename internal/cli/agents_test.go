@@ -185,7 +185,7 @@ func TestCapabilitiesCLI(t *testing.T) {
 		t.Fatalf("audio model missing: %v", models)
 	}
 	usage, _ := audio["usageSkills"].([]any)
-	if len(usage) != 1 || usage[0] != "seed-audio-1-5" {
+	if len(usage) != 2 || usage[0] != "audio-prompt" || usage[1] != "seed-audio-1-5" {
 		t.Fatalf("usageSkills = %v", audio["usageSkills"])
 	}
 	transports, _ := audio["mediaTransports"].(map[string]any)

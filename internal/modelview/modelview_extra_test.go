@@ -29,7 +29,8 @@ func TestModelTransportLimitsUsageSkillsAndArgLabels(t *testing.T) {
 	if !strings.Contains(strings.Join(m.Limitations, "|"), "video references need a public URL") {
 		t.Fatalf("limitations = %v", m.Limitations)
 	}
-	if len(m.UsageSkills) != 1 || m.UsageSkills[0] != "seed-audio-1-5" {
+	// Capability-scoped audio-prompt (shared prompt norm) + the model's dialect skill.
+	if len(m.UsageSkills) != 2 || m.UsageSkills[0] != "audio-prompt" || m.UsageSkills[1] != "seed-audio-1-5" {
 		t.Fatalf("usageSkills = %v", m.UsageSkills)
 	}
 
@@ -67,7 +68,7 @@ func TestModelTransportLimitsUsageSkillsAndArgLabels(t *testing.T) {
 
 	// Bundled scoped skills resolve even without a Home (no user/plugin dirs).
 	m3 := Describe(cfg, Options{})[0]
-	if len(m3.UsageSkills) != 1 || m3.UsageSkills[0] != "seed-audio-1-5" {
+	if len(m3.UsageSkills) != 2 || m3.UsageSkills[0] != "audio-prompt" || m3.UsageSkills[1] != "seed-audio-1-5" {
 		t.Fatalf("usageSkills without Home = %v", m3.UsageSkills)
 	}
 }

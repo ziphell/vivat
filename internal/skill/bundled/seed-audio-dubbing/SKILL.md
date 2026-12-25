@@ -18,6 +18,7 @@ appliesTo:
 - **按目标语言字幕配音**：再加 `srt_refs: ["asset:<srt>"]`（或本地 SRT / 公网 URL）；模型跳过翻译，严格按字幕文本与时间轴配音。字幕要求 UTF-8 SRT、时间轴递增不重叠、单句 ≤15 秒。
 - `target_language` 必填：zh / en / ja / ko / de / fr / pt-BR / th / id / vi / ms / fil / it / ru / nl / pl / tr / sv / es-ES / es-MX / ar / pt-PT / fi / da / no / cs / hu / el / ro / hi。
 - 可选 `provider_options.volcengine-ark-video-dubbing.*`：`dialogue_enhancement`（off|low|medium|high）、`glossaries`（≤20 条 `[{source,target}]`，与自定义字幕互斥）、`include`（默认 `["video_url","subtitles.srt","subtitles_source.srt"]`）、`output_format`。
+- 水印：顶层 `--watermark`（MCP `watermark: true`）开启（音频结尾加节奏标识，默认关）。
 
 ## 前提与限制
 

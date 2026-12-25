@@ -158,3 +158,60 @@ func splitList(s string) []string {
 	}
 	return out
 }
+
+// TestEmbedLocalWarmReuseE2E verifies two consecutive RunLocal jobs with the
+// same host reuse the loaded model page, and that the idle TTL closes it so a
+// later job loads the model again.
+func TestEmbedLocalWarmReuseE2E(t *testing.T) {
+	if os.Getenv("VIVAT_EMBED_E2E") != "1" {
+		t.Skip("set VIVAT_EMBED_E2E=1 to run the local embedding e2e test")
+	}
+	host, err := render.New()
+	if err != nil {
+		t.Fatalf("render.New: %v", err)
+	}
+	defer host.Close()
+	oldTTL := localWarmTTL
+	localWarmTTL = 300 * time.Millisecond
+	closeLocalWarm()
+	defer func() {
+		localWarmTTL = oldTTL
+		closeLocalWarm()
+	}()
+
+	first, err := RunLocal(context.Background(), host, Job{Texts: []string{QueryText("发票")}}, Options{Dim: 256, Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatalf("first RunLocal: %v", err)
+	}
+	if first.Timings.LoadMs <= 0 {
+		t.Fatalf("first job should load the model, timings = %+v", first.Timings)
+	}
+	second, err := RunLocal(context.Background(), host, Job{Texts: []string{QueryText("发票")}}, Options{Dim: 256, Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatalf("second RunLocal: %v", err)
+	}
+	if second.Timings.LoadMs != 0 {
+		t.Fatalf("second job should reuse the warm page (loadMs=0), timings = %+v", second.Timings)
+	}
+	if len(first.Vectors) != 1 || len(second.Vectors) != 1 || cosine(first.Vectors[0], second.Vectors[0]) < 0.999 {
+		t.Fatalf("warm page changed the vector: %+v vs %+v", first.Vectors, second.Vectors)
+	}
+
+	// Let the idle TTL close the page: the next job loads a fresh model page.
+	time.Sleep(900 * time.Millisecond)
+	third, err := RunLocal(context.Background(), host, Job{Texts: []string{QueryText("发票")}}, Options{Dim: 256, Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatalf("third RunLocal: %v", err)
+	}
+	if third.Timings.LoadMs <= 0 {
+		t.Fatalf("after TTL expiry the page should reload the model, timings = %+v", third.Timings)
+	}
+	fourth, err := RunLocal(context.Background(), host, Job{Texts: []string{QueryText("发票")}}, Options{Dim: 256, Timeout: 4 * time.Minute})
+	if err != nil {
+		t.Fatalf("fourth RunLocal: %v", err)
+	}
+	if fourth.Timings.LoadMs != 0 {
+		t.Fatalf("fourth job should reuse the new warm page, timings = %+v", fourth.Timings)
+	}
+	t.Logf("warm reuse timings: first=%+v second=%+v third=%+v fourth=%+v", first.Timings, second.Timings, third.Timings, fourth.Timings)
+}

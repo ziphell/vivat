@@ -1,8 +1,10 @@
 ## Unreleased
 
+- **常驻暖嵌入页（5 分钟空闲 TTL）**：本地嵌入页改为 `/bootstrap` 加载一次模型后循环 `/job`→嵌入→`/result`；`embed.RunLocal` 每进程/每 render host 保留一个暖 Chromium page（`localWarmTTL = 5m`），同一 host 的连续嵌入 job（render daemon 中连续的语义搜索 query、索引多批、预览）复用已加载 WebGPU 模型，空闲超时后关闭 page/server，下次重新加载。E2E 实测：首个 job LoadMs≈3.0s / Total≈3.5s，紧接第二个 job ≈81ms（LoadMs=0），TTL 过期后重新加载 ≈3.1s，再下一个 ≈82ms。快照页仍按每个 `SnapshotTimes` 批次复用（页面 readCache 持有整段视频字节，不做跨 job 常驻以免内存累积）。
+
 - **抽帧与快照批量优化**：新增 `timeline.SnapshotTimes(ctx, host, opts, ats)` 复用同一 Chromium page / 本地 page server / 页面 `readCache` 字节缓存；`recording.Frames`（timeline/显式 times/first-last）、`recording.TimelineFrames`、`timeline.Storyboard` 改走批量快照，不再每帧新建 page+导航。实测 5s 视频抽 24 帧：6.7s → 约 1.2–2.2s；默认索引（1 fps 6 帧）9.6s → 7.4s，24 帧索引 18.2s → 12.3s。
 - **文本+图片合并嵌入批次**：`vindex.Sync` 把 text batch 与 image batch 合并进同一个 `embed.Job`（上限仍 256 texts / 32 images，本地嵌入页加载模型一次后文本分块、图片逐张），文本和图片并存的库一次同步只需一次 ~3s 模型加载。
-- **帧预览缓存**：`GET /api/assets/<id>/frame` 抽出的视频帧缓存到 `$VIVAT_HOME/threads/prepared/frame-preview-<assetId>-<ms>-<edge>.d/frame.jpg`（内容寻址资产不可变；Cache-Control 86400），WebUI 语义结果/重复请求不再重复走 Chromium 抽帧。
+- **帧预览缓存（TTL 7 天）**：`GET /api/assets/<id>/frame` 抽出的视频帧缓存到 `$VIVAT_HOME/threads/prepared/frame-preview-<assetId>-<ms>-<edge>.d/frame.jpg`（内容寻址资产不可变；原子 rename 写入，Cache-Control 86400）；读取时超过 `llmthread.FramePreviewCacheTTL`（7 天）视为过期并重新抽取，`vivat storage gc` 清理过期 `frame-preview-*.d` 目录并报告 `framePreviewsRemoved/FramePreviewsSkipped/FramePreviewsFreedBytes`。
 
 - **索引批量提速**：`vindex.Sync` 默认批大小 32 texts / 16 images → **256 texts / 32 images**（本地嵌入页每次调用都要重新加载模型 ~3s，页内文本仍按 32 分块、图片逐张编码内存安全）；24 帧视频索引由 2 次模型加载降为 1 次，实测 5s 视频 24 帧总耗时 20.8s → 约 17s。
 

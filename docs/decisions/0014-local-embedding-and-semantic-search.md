@@ -45,9 +45,15 @@ the semantic asset index it feeds.
   assets/jobs are capped at 4000 runes by `gen.truncatePrompt`).
 - **Execution**: a per-process `render.Host` (or warm render daemon) loads a
   local HTTP page (`internal/embed/pages`) that imports onnxruntime-web +
-  Transformers.js; Go sends `{texts, images, dim}` and receives vectors. A
-  local flock (`$VIVAT_HOME/models/embed/.embed.lock`) serializes GPU work and a
-  job timeout (default 5m per batch) bounds hangs.
+  Transformers.js. The page loads the model once (`/bootstrap`) and then loops
+  `GET /job` → embed → `POST /result`, so **consecutive jobs in the same host
+  reuse the loaded WebGPU model**: `embed.RunLocal` keeps one warm page per
+  process/host with a 5-minute idle TTL (`localWarmTTL`); after the TTL the page
+  and its local server are closed and the next job reloads the model. Measured
+  E2E: first job LoadMs≈3.0s, second job ≈81ms (LoadMs=0); after TTL expiry the
+  next job loads again. A local flock
+  (`$VIVAT_HOME/models/embed/.embed.lock`) serializes GPU work across processes
+  and a job timeout (default 5m per batch) bounds hangs.
 
 ## Index format and content
 
@@ -164,7 +170,8 @@ the semantic asset index it feeds.
   - WebUI: Library semantic mode (语义) with kind filter chips, hybrid results
     marked 关键词, frame thumbnails via `GET /api/assets/<id>/frame?at=&max_edge=`
     (extracted video previews are cached under `$VIVAT_HOME/threads/prepared/`
-    keyed by asset + ms + edge) and click-to-seek on the video/audio player
+    keyed by asset + ms + edge, 7-day TTL enforced on read and swept by
+    `storage gc`) and click-to-seek on the video/audio player
     (frame/transcript hits);
     `找相似` in an image's detail drawer runs image search; index button shows
     availability, running state, record/pending/orphaned counts.

@@ -172,9 +172,10 @@ func storageGC(e *env, args []string) int {
 		if *dryRun {
 			mode = "dry-run"
 		}
-		fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s\n",
+		fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s · frame-previews removed=%d freed=%s\n",
 			mode, len(local["tmpRemoved"].([]string)), humanBytes(toInt64(local["tmpFreedBytes"])),
-			len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])))
+			len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])),
+			len(local["framePreviewsRemoved"].([]string)), humanBytes(toInt64(local["framePreviewsFreedBytes"])))
 		fmt.Fprintln(e.out, "object storage: not configured —", uerr)
 		if *dryRun && len(local["tmpRemoved"].([]string))+len(local["exportJobsRemoved"].([]string)) > 0 {
 			fmt.Fprintln(e.out, "(dry-run: nothing deleted)")
@@ -208,9 +209,13 @@ func storageGC(e *env, args []string) int {
 	for _, f := range res.Failed {
 		fmt.Fprintf(e.err, "warning: delete failed (object left for the bucket lifecycle rule): %s\n", f)
 	}
-	fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s\n",
+	fmt.Fprintf(e.out, "storage %s (local): tmp removed=%d freed=%s · export-jobs removed=%d freed=%s · frame-previews removed=%d freed=%s\n",
 		mode, len(local["tmpRemoved"].([]string)), humanBytes(toInt64(local["tmpFreedBytes"])),
-		len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])))
+		len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])),
+		len(local["framePreviewsRemoved"].([]string)), humanBytes(toInt64(local["framePreviewsFreedBytes"])))
+	for _, p := range local["framePreviewsRemoved"].([]string) {
+		fmt.Fprintf(e.out, "  frame-preview %s\n", p)
+	}
 	for _, p := range local["tmpRemoved"].([]string) {
 		fmt.Fprintf(e.out, "  tmp %s\n", p)
 	}

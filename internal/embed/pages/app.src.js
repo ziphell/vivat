@@ -7,8 +7,11 @@
 //   esbuild app.src.js --bundle --format=esm --minify \
 //     --outfile=app.bundle.js
 //
-// Flow: GET /job -> {model, dim, texts[], images[url]} -> embed ->
-// POST /result {vectors, dim, timings}. Images are encoded one at a time
+// Flow: GET /bootstrap -> {model} -> load model once; then loop:
+// GET /job -> {model, dim, texts[], images[url]} -> embed ->
+// POST /result {vectors, dim, timings}. The page stays warm between jobs so
+// consecutive embedding requests in the render daemon reuse the loaded model
+// (the Go side closes it after an idle TTL). Images are encoded one at a time
 // (batching images balloons memory); vectors are truncated to `dim` (MRL) and
 // L2-normalized.
 import { env, AutoConfig, AutoModel, AutoProcessor, RawImage } from '@huggingface/transformers';
@@ -32,7 +35,8 @@ import { env, AutoConfig, AutoModel, AutoProcessor, RawImage } from '@huggingfac
       throw new Error('WebGPU adapter unavailable in this Chromium: the q4 embedding model cannot run on the WASM execution provider');
     }
 
-    const job = await (await fetch('/job')).json();
+    const boot = await (await fetch('/bootstrap')).json();
+    const modelId = boot.model;
     const t0 = performance.now();
 
     env.allowRemoteModels = false;
@@ -41,20 +45,19 @@ import { env, AutoConfig, AutoModel, AutoProcessor, RawImage } from '@huggingfac
     env.backends.onnx.wasm.wasmPaths = '/ort/';
     env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 4));
 
-    const config = await AutoConfig.from_pretrained(job.model);
+    const config = await AutoConfig.from_pretrained(modelId);
     // The text+vision mirror has no audio encoder; clear audio_config so the
     // loader does not look for audio_encoder_q4.* files.
     config.audio_config = null;
-    const model = await AutoModel.from_pretrained(job.model, {
+    const model = await AutoModel.from_pretrained(modelId, {
       config,
       dtype: { model: 'q4', vision_encoder: 'q4' },
       device: 'webgpu',
     });
-    const processor = await AutoProcessor.from_pretrained(job.model);
-    const tLoaded = performance.now();
+    const processor = await AutoProcessor.from_pretrained(modelId);
+    const loadMs = performance.now() - t0;
 
-    const dim = job.dim || 256;
-    const normalize = (row) => {
+    const normalize = (row, dim) => {
       const n = Math.min(dim, row.length);
       const v = new Array(n);
       let s = 0;
@@ -67,30 +70,43 @@ import { env, AutoConfig, AutoModel, AutoProcessor, RawImage } from '@huggingfac
       return v;
     };
 
-    const vectors = [];
-    const texts = job.texts || [];
-    const batch = job.batch || 32;
-    for (let i = 0; i < texts.length; i += batch) {
-      const slice = texts.slice(i, i + batch);
-      const out = await model(await processor(slice));
-      for (const row of out.sentence_embedding.tolist()) vectors.push(normalize(row));
+    let firstJob = true;
+    for (;;) {
+      const job = await (await fetch('/job')).json();
+      if (!job || job.stop) break;
+      const started = performance.now();
+      try {
+        const dim = job.dim || 256;
+        const vectors = [];
+        const texts = job.texts || [];
+        const batch = job.batch || 32;
+        for (let i = 0; i < texts.length; i += batch) {
+          const slice = texts.slice(i, i + batch);
+          const out = await model(await processor(slice));
+          for (const row of out.sentence_embedding.tolist()) vectors.push(normalize(row, dim));
+        }
+        for (const url of job.images || []) {
+          const img = await RawImage.read(url);
+          const out = await model(await processor(null, [[img]]));
+          vectors.push(normalize(out.sentence_embedding.tolist()[0], dim));
+        }
+        const ended = performance.now();
+        await post('/result', {
+          ok: true,
+          dim,
+          vectors,
+          timings: {
+            loadMs: firstJob ? Math.round(loadMs) : 0,
+            inferMs: Math.round(ended - started),
+            totalMs: Math.round(ended - started + (firstJob ? loadMs : 0)),
+          },
+        });
+        firstJob = false;
+      } catch (e) {
+        await fail(e);
+        break;
+      }
     }
-    for (const url of job.images || []) {
-      const img = await RawImage.read(url);
-      const out = await model(await processor(null, [[img]]));
-      vectors.push(normalize(out.sentence_embedding.tolist()[0]));
-    }
-    const tEnd = performance.now();
-    await post('/result', {
-      ok: true,
-      dim,
-      vectors,
-      timings: {
-        loadMs: Math.round(tLoaded - t0),
-        inferMs: Math.round(tEnd - tLoaded),
-        totalMs: Math.round(performance.now() - t0),
-      },
-    });
   } catch (e) {
     await fail(e);
   }

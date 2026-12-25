@@ -3,6 +3,7 @@ package llmthread
 import (
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // PreparedArtifactDir returns the cache directory holding the media evidence
@@ -29,6 +30,21 @@ func WritePreparedArtifact(key, name string, data []byte) (string, error) {
 		return "", err
 	}
 	return name, nil
+}
+
+// FramePreviewCacheTTL is how long a cached video-frame preview stays fresh.
+// Entries older than this are ignored (and removed) on read and swept by
+// `vivat storage gc` from $VIVAT_HOME/threads/prepared.
+const FramePreviewCacheTTL = 7 * 24 * time.Hour
+
+// FramePreviewCachePrefix names the preview cache directories under
+// $VIVAT_HOME/threads/prepared so storage gc can find them.
+const FramePreviewCachePrefix = "frame-preview-"
+
+// FramePreviewCacheDir returns the cache directory for one preview key
+// (<assetId>-<atMs>-<maxEdge>).
+func FramePreviewCacheDir(key string) string {
+	return PreparedArtifactDir(FramePreviewCachePrefix + key + ".d")
 }
 
 // ResetPreparedArtifacts clears the evidence cache directory for key (a new

@@ -87,11 +87,18 @@ func (s *Server) handleAssetFrame(w http.ResponseWriter, r *http.Request, id str
 	// extracted JPEG in the prepared cache so repeated thumbnails/requests do not
 	// re-extract through Chromium. Keyed by millisecond timestamp + max edge.
 	atMs := int64(math.Round(at * 1000))
-	cacheKey := "frame-preview-" + asset.ID + "-" + strconv.FormatInt(atMs, 10) + "-" + strconv.Itoa(maxEdge)
-	cachePath := filepath.Join(llmthread.PreparedArtifactDir(cacheKey), "frame.jpg")
-	if data, rerr := os.ReadFile(cachePath); rerr == nil && len(data) > 0 {
-		writeImage(data, "", "private, max-age=86400")
-		return
+	cacheKey := asset.ID + "-" + strconv.FormatInt(atMs, 10) + "-" + strconv.Itoa(maxEdge)
+	cacheDir := llmthread.FramePreviewCacheDir(cacheKey)
+	cachePath := filepath.Join(cacheDir, "frame.jpg")
+	if info, statErr := os.Stat(cachePath); statErr == nil {
+		if time.Since(info.ModTime()) <= llmthread.FramePreviewCacheTTL {
+			if data, rerr := os.ReadFile(cachePath); rerr == nil && len(data) > 0 {
+				writeImage(data, "", "private, max-age=86400")
+				return
+			}
+		}
+		// Expired preview: drop it and extract a fresh frame below.
+		_ = os.RemoveAll(cacheDir)
 	}
 	host, ok := renderHostOr503(w)
 	if !ok {
@@ -118,8 +125,20 @@ func (s *Server) handleAssetFrame(w http.ResponseWriter, r *http.Request, id str
 	if mime == "" {
 		mime = "image/jpeg"
 	}
-	if err := os.MkdirAll(filepath.Dir(cachePath), 0o700); err == nil {
-		_ = os.WriteFile(cachePath, data, 0o600)
+	if err := os.MkdirAll(cacheDir, 0o700); err == nil {
+		if tmp, terr := os.CreateTemp(cacheDir, ".incoming-*"); terr == nil {
+			tmpName := tmp.Name()
+			_, werr := tmp.Write(data)
+			if cerr := tmp.Close(); werr == nil {
+				werr = cerr
+			}
+			if werr == nil {
+				werr = os.Rename(tmpName, cachePath)
+			}
+			if werr != nil {
+				_ = os.Remove(tmpName)
+			}
+		}
 	}
 	writeImage(data, mime, "private, max-age=86400")
 }

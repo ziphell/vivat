@@ -2,14 +2,9 @@ package embed
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
-	"net/http"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -190,131 +185,17 @@ func RunLocal(ctx context.Context, host *render.Host, job Job, opts Options) (*R
 	}
 	defer release()
 
-	modelDir := ModelDir(home, spec.ID)
-	rtDir := RuntimeDir(home)
-	allowedRuntime := make(map[string]bool, len(RuntimeFiles))
-	for _, rf := range RuntimeFiles {
-		allowedRuntime[rf.Name] = true
-	}
-	results := make(chan pageResult, 1)
-	pageErrs := make(chan string, 1)
-
-	j := pageJob{Model: spec.ID, Dim: dim, Batch: 32, Texts: job.Texts}
-	if len(images) > 0 {
-		j.Images = make([]string, len(images))
-		for i := range images {
-			j.Images[i] = "/img/" + strconv.Itoa(i)
-		}
-	}
-	jobJSON, _ := json.Marshal(j)
-
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
-		w.Header().Set("Cross-Origin-Embedder-Policy", "require-corp")
-		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		w.Header().Set("Cache-Control", "no-store")
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/":
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write(indexHTML)
-		case r.Method == http.MethodGet && r.URL.Path == "/app.bundle.js":
-			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-			_, _ = w.Write(appBundle)
-		case r.Method == http.MethodGet && r.URL.Path == "/job":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(jobJSON)
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/img/"):
-			idx, ierr := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/img/"))
-			if ierr != nil || idx < 0 || idx >= len(images) {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFile(w, r, images[idx])
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/ort/"):
-			name := strings.TrimPrefix(r.URL.Path, "/ort/")
-			if !allowedRuntime[name] {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFile(w, r, filepath.Join(rtDir, name))
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/models/"):
-			// transformers.js fetches localModelPath + model id + file:
-			// /models/<model-id>/… → files live directly in ModelDir.
-			rel := strings.TrimPrefix(r.URL.Path, "/models/")
-			rel = strings.TrimPrefix(rel, spec.ID+"/")
-			clean := filepath.Clean(filepath.FromSlash(rel))
-			if clean == "." || strings.HasPrefix(clean, "..") || filepath.IsAbs(clean) {
-				http.NotFound(w, r)
-				return
-			}
-			http.ServeFile(w, r, filepath.Join(modelDir, clean))
-		case r.Method == http.MethodPost && r.URL.Path == "/result":
-			body, rerr := io.ReadAll(io.LimitReader(r.Body, 512<<20))
-			if rerr != nil {
-				http.Error(w, rerr.Error(), http.StatusBadRequest)
-				return
-			}
-			var p pageResult
-			if jerr := json.Unmarshal(body, &p); jerr != nil {
-				http.Error(w, jerr.Error(), http.StatusBadRequest)
-				return
-			}
-			select {
-			case results <- p:
-			default:
-			}
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/error":
-			body, _ := io.ReadAll(io.LimitReader(r.Body, 64<<10))
-			var pe pageError
-			msg := strings.TrimSpace(string(body))
-			if json.Unmarshal(body, &pe) == nil && pe.Error != "" {
-				msg = pe.Error
-			}
-			select {
-			case pageErrs <- msg:
-			default:
-			}
-			w.WriteHeader(http.StatusOK)
-		default:
-			http.NotFound(w, r)
-		}
-	})
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
-	}
-	srv := &http.Server{Handler: handler}
-	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
-
-	sess, err := host.Session(rctx)
-	if err != nil {
-		return nil, err
-	}
-	page, err := sess.NewPage(rctx)
-	if err != nil {
-		return nil, err
-	}
-	defer page.Close()
-	if err := page.Navigate(rctx, "http://"+ln.Addr().String()+"/"); err != nil {
-		return nil, err
-	}
-	if err := page.WaitReady(rctx); err != nil {
-		return nil, err
-	}
-
-	var pr pageResult
-	select {
-	case pr = <-results:
-	case msg := <-pageErrs:
-		return nil, fmt.Errorf("local embedding page failed: %s", msg)
-	case <-rctx.Done():
+	jobPage := pageJob{Model: spec.ID, Dim: dim, Batch: 32, Texts: job.Texts}
+	worker := acquireWarmWorker(home, host, spec.ID)
+	pr, prErr := worker.call(rctx, jobPage, images)
+	if prErr != nil {
 		if errors.Is(rctx.Err(), context.DeadlineExceeded) {
 			return nil, fmt.Errorf("local embedding timed out after %s (model %s)", timeout, spec.ID)
 		}
-		return nil, rctx.Err()
+		if errors.Is(rctx.Err(), context.Canceled) {
+			return nil, rctx.Err()
+		}
+		return nil, prErr
 	}
 	if !pr.OK {
 		return nil, errors.New("local embedding page returned an invalid result")

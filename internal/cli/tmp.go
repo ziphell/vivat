@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/llmthread"
 )
 
 // vivatTmpRoot is the scratch root: $VIVAT_TMP when set, else $VIVAT_HOME/tmp.
@@ -286,6 +287,38 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 		}
 	}
 
+	// Cached video-frame previews (GET /api/assets/<id>/frame) live under
+	// threads/prepared/frame-preview-*.d and expire after FramePreviewCacheTTL.
+	removedPreviews := make([]string, 0)
+	previewSkipped := 0
+	var previewFreed int64
+	preparedDir := filepath.Join(config.Home(), "threads", "prepared")
+	if entries, err := os.ReadDir(preparedDir); err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() || !strings.HasPrefix(entry.Name(), llmthread.FramePreviewCachePrefix) {
+				continue
+			}
+			info, ierr := entry.Info()
+			if ierr != nil {
+				continue
+			}
+			if now.Sub(info.ModTime()) < llmthread.FramePreviewCacheTTL {
+				previewSkipped++
+				continue
+			}
+			path := filepath.Join(preparedDir, entry.Name())
+			size := dirSize(path)
+			if !dryRun {
+				if rerr := os.RemoveAll(path); rerr != nil {
+					previewSkipped++
+					continue
+				}
+			}
+			removedPreviews = append(removedPreviews, path)
+			previewFreed += size
+		}
+	}
+
 	return map[string]any{
 		"tmpDir":                  tmpRoot,
 		"tmpRemoved":              removedTmp,
@@ -296,5 +329,8 @@ func gcLocal(now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge time.Durati
 		"exportJobsFreed":         freedJobs,
 		"osTempExportsRemoved":    osExportRemoved,
 		"osTempExportsFreedBytes": osExportFreed,
+		"framePreviewsRemoved":    removedPreviews,
+		"framePreviewsSkipped":    previewSkipped,
+		"framePreviewsFreedBytes": previewFreed,
 	}
 }

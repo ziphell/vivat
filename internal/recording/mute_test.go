@@ -49,7 +49,7 @@ func TestMuteRemuxesVideoWithoutAudioTrack(t *testing.T) {
 		t.Fatalf("source probe = %+v (%v)", srcProbe, err)
 	}
 
-	res, err := Mute(ctx, host, source, MuteOptions{})
+	res, err := Mute(ctx, host, source, MuteOptions{Save: true})
 	if err != nil {
 		t.Fatalf("mute: %v", err)
 	}

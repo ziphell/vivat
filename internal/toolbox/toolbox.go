@@ -174,7 +174,7 @@ func builtinCatalog() []Tool {
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
 				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
 				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
-				"save":            boolProp("for frames/sheet: store the output in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
+				"save":            boolProp("for frames/sheet and the legacy audio/mute aliases: store the output in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
 				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio: range start seconds"},
 				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio: range end seconds (0 = to the end)"},
 				"max_edge":        intProp("for frames: cap the longest edge"),
@@ -190,17 +190,18 @@ func builtinCatalog() []Tool {
 			Name:  "vivat_video",
 			Pack:  "video",
 			Title: "Transform a single video",
-			Description: "Deterministic single-file media transforms (no timeline needed), stored as assets (no bytes returned): video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/analyze/sheet/beats). " +
+			Description: "Deterministic single-file media transforms (no timeline needed), no bytes returned. By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the output as a library asset (asset id + blob path), out writes the file to a path instead: video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/analyze/sheet/beats). " +
 				"action=probe is a convenience alias of vivat_recording probe (reads container metadata); " +
 				"action=trim cuts [from, to] seconds: lossless packet-copy remux by default (fast, no quality loss; cuts snap to packet boundaries), or re-encoded via WebCodecs when render options are given or reencode=true; " +
-				"action=split cuts at ascending `at` times (seconds) into consecutive video assets (lossless remux by default, same reencode rule); " +
+				"action=split cuts at ascending `at` times (seconds) into consecutive videos (lossless remux by default, same reencode rule); " +
 				"action=compress re-encodes with width/height (aspect preserved when one side is omitted), fps, bitrate (kbps) and quality (low|medium|high|very-high), container mp4|webm; " +
 				"action=crop cuts a pixel rectangle x/y/w/h from the source frame, optional width/height resizes the cropped result; " +
 				"action=mute removes the audio track losslessly (MediaBunny remux, no video re-encode); " +
-				"action=extract_audio extracts the soundtrack (optional from/to window) as an MP3 asset. " +
-				"All actions except probe need the system Chromium render host (see vivat browser status). Outputs are stored in the asset library and the reply carries asset id, blob path, dimensions and duration.",
+				"action=extract_audio extracts the soundtrack (optional from/to window) as MP3. " +
+				"All actions except probe need the system Chromium render host (see vivat browser status). Outputs default to scratch files (path returned, never added to the asset library); save=true stores the output as a library asset (asset id + blob path) — the reply carries path, dimensions and duration.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"probe", "trim", "split", "compress", "crop", "mute", "extract_audio"}, "description": "what to do"},
+				"save":            boolProp("store the output in the asset library (default false: scratch file under $VIVAT_HOME/tmp, not in the library)"),
 				"media":           str("video reference: asset:<id>, bare asset id, or local path"),
 				"from":            map[string]any{"type": "number", "description": "trim/extract_audio: window start in seconds"},
 				"to":              map[string]any{"type": "number", "description": "trim/extract_audio: window end in seconds (0 = to the end)"},
@@ -223,13 +224,15 @@ func builtinCatalog() []Tool {
 			Name:  "vivat_image",
 			Pack:  "image",
 			Title: "Inspect, transform and cut out images",
-			Description: "Image operations on an asset or path, stored as assets (no bytes returned): " +
+			Description: "Image operations on an asset or path (no bytes returned). By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the result as a library asset (asset id + blob path), out writes it to a file path instead: " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
-				"action=cutout removes the background → transparent PNG asset: dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
+				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file): dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
 				"Other cloud image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
+				"save":            boolProp("store the result in the asset library (default false: scratch file or out path, not in the library)"),
+				"out":             str("write the result to this file path only (not added to the asset library)"),
 				"ref":             str("image reference: asset:<id>, bare asset id, or local path"),
 				"engine":          str("cutout: auto | local | online (default from config cutout.engine, else auto)"),
 				"local_model":     str("cutout: local model id (birefnet-lite; default config or installed)"),

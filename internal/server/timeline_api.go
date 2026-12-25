@@ -172,10 +172,6 @@ func renderHostOr503(w http.ResponseWriter) (*render.Host, bool) {
 	return host, true
 }
 
-func putRenderAsset(data []byte, mime string) (assets.Asset, error) {
-	return assets.NewStore(config.Home()).PutBytes(data, mime, assets.Source{Kind: "render"})
-}
-
 func handleTimelineSnapshot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path    string  `json:"path"`

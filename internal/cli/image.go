@@ -27,6 +27,8 @@ func cmdImage(e *env, args []string) int {
 	degrees := fs.Int("degrees", 90, "rotation clockwise: 90 | 180 | 270")
 	format := fs.String("format", "", "output format: png | jpeg | gif (default keeps source)")
 	quality := fs.Int("quality", 85, "jpeg quality (1-100)")
+	outPath := fs.String("out", "", "write the result to this file only (not added to the asset library)")
+	save := fs.Bool("save", false, "store the result in the asset library (default: scratch file under $VIVAT_HOME/tmp)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
 	if err != nil {
@@ -60,6 +62,7 @@ func cmdImage(e *env, args []string) int {
 	res, aerr := imageops.Apply(ref, imageops.Options{
 		Op: op, Width: *width, Height: *height, MaxEdge: *maxEdge,
 		X: *x, Y: *y, W: *w, H: *h, Degrees: *degrees, Format: *format, Quality: *quality,
+		Save: *save, OutPath: *outPath,
 	})
 	if aerr != nil {
 		if *asJSON {
@@ -70,13 +73,29 @@ func cmdImage(e *env, args []string) int {
 		return ExitError
 	}
 	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-image@1", map[string]any{
-			"ok": true, "action": res.Op, "info": res.Info, "asset": res.Asset, "path": res.Path,
+		payload := map[string]any{
+			"ok": true, "action": res.Op, "info": res.Info, "path": res.Path,
 			"width": res.Width, "height": res.Height,
-		})
+			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && strings.TrimSpace(*outPath) == "", "out": *outPath,
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		}
+		_ = writeJSON(e.out, "vivat.cli-image@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "%s  %s  %dx%d  %s  %d bytes\n", res.Asset.ID, res.Op, res.Width, res.Height, res.Asset.Mime, res.Asset.Size)
+	if res.Asset.ID != "" {
+		fmt.Fprintf(e.out, "%s  %s  %dx%d  %s  %d bytes\n", res.Asset.ID, res.Op, res.Width, res.Height, res.Asset.Mime, res.Asset.Size)
+	} else {
+		fmt.Fprintf(e.out, "%s  %dx%d  %s  %d bytes\n", res.Op, res.Width, res.Height, res.Info.Mime, res.Info.Bytes)
+	}
 	fmt.Fprintf(e.out, "path: %s\n", res.Path)
+	if res.Asset.ID == "" {
+		if strings.TrimSpace(*outPath) != "" {
+			fmt.Fprintln(e.out, "file only — not in the asset library (--save also stores it)")
+		} else {
+			fmt.Fprintln(e.out, "scratch file — not in the asset library (--save stores it; --out picks a path; `vivat asset add <file>` promotes it)")
+		}
+	}
 	return ExitOK
 }

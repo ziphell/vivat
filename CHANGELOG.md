@@ -1,5 +1,11 @@
 ## Unreleased
 
+- **派生工具的产物也不再自动进资产库：默认草稿 / `--out` 文件，`--save` 才入库**：在上一条基础上继续收紧入口。
+  - `videoops`/`vivat video`（trim/split/compress/crop/mute/extract-audio）：新增 `Engine.Save`/`RenderOptions.Save`，默认把结果写到 `$VIVAT_HOME/tmp/video-*/` 草稿文件并返回 `path`（`scratch:true`、无 `asset`），`--out` 只写该文件，`--save`（MCP `save:true`）才存资产（`Result`/`RemuxResult` JSON 草稿时省略 `asset`）；`recording.Mute`/`MuteOptions`、`renderhost` mute/remux 同步透传 `Save`。
+  - `imageops.Apply`（resize/thumbnail/crop/rotate/convert）与 `matting` 抠图（本地+在线，在线走 `gen.Request.NoAssets` + `OutputDir` 草稿下载再落最终目的地）：新增 `Save`/`OutPath`，默认草稿文件，`--out` 只写文件（CLI/MCP cutout 不再手动二次拷贝），`--save`/`save:true` 才入库；`vivat gen` 新增 `Result.Files`/`Request.OutputDir` 支持 `NoAssets` 时把下载媒体写入草稿目录。
+  - `timeline export` / `project export`：`--out` 改为只写文件（不再同时入库），新增 `--save` 在 `--out` 时也存资产；无 `--out` 仍按导出产物入库；`--no-save` 保持兼容；MCP `vivat_project export` 加 `save`。
+  - `vivat recording audio|mute` 旧别名与 MCP `vivat_recording` 的 audio/mute 同样默认草稿、`--save`/`save:true` 入库。`gen` 生成输出、`asset add`/上传、`draft add <file>` 仍为显式作品/导入入口。toolbox/skill/ADR 0012 与测试同步（新增草稿默认断言；videoops/imageops/mcp 测试改为显式 `Save`）。
+
 - **文件组织原则落地：资产库只收明确保留的作品/引用，草稿、缓存与用户文件各归其位（ADR 0012）**：新增 `internal/config/scratch.go`（`ScratchRoot`/`NewScratchDir`/`ScratchDir`，统一 `$VIVAT_TMP`/`$VIVAT_HOME/tmp` 草稿根）与 ADR `docs/decisions/0012-file-organization-and-the-asset-library.md`。
   - `recording`：`FramesOptions`/`SheetOptions`/`AudioOptions`/`RemuxOptions` 改为显式 `Save` 开关（默认写草稿文件，`Frame`/`SheetResult`/`AudioResult`/`RemuxResult` JSON 草稿模式省略 `asset` 并带 `path`）；`recording frames`/`sheet` CLI 与 MCP 默认草稿（`--save`/`save:true` 才入库，sheet 文本与 JSON 标记 `scratch`/`saved`），`recording audio`/`mute` 与 `vivat video trim/split/compress/crop/mute/extract-audio` 等显式变换命令继续把产物存入资产库（`videoops`/`renderhost`/MCP 对应路径显式 `Save:true`）；`TimelineFrames` 同样默认草稿；`sampling=changes` 签名改读草稿帧文件（不再依赖资产库）。
   - `understand`：证据（抽帧、提取音频、原生视频 remux 裁剪、内部转写文本/SRT）全部写入 prepared 缓存 `$VIVAT_HOME/threads/prepared/<key>.d/`，`preparedFrame` 记 `file`/`mime`（兼容旧 `assetId`），`gen.Request.NoAssets` 让内部转写只把文本/转写结果留在 `Result` 与 job 记录而不写资产；`seedPreparedVersion` 升到 4；`Result.Frames`/`ExtractedAudio` 带缓存路径而非资产（资产型输入仍引用原资产）。`ask` 的本地图片附件改为按绝对路径引用，不再复制进资产库（`gen`/`understand` 的本地输入本来即按路径/数据 URL 处理，不写库）。

@@ -4,6 +4,7 @@ package imageops
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"image"
 	"image/draw"
@@ -36,6 +37,10 @@ type Info struct {
 
 // Options selects one image transform.
 type Options struct {
+	// Save stores the result in the asset library. Default writes a scratch
+	// file (or OutPath when given) — transforms never enter the library implicitly.
+	Save    bool
+	OutPath string
 	Op      string // info | resize | thumbnail | crop | rotate | convert
 	Width   int
 	Height  int
@@ -100,7 +105,27 @@ func Inspect(ref string) (Info, error) {
 	}, nil
 }
 
-// Apply runs one image operation and stores the result in the asset library.
+// MarshalJSON omits the asset object when the result is a scratch/out file.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type resultJSON struct {
+		Op     string        `json:"op"`
+		Info   Info          `json:"info"`
+		Source *Info         `json:"source,omitempty"`
+		Asset  *assets.Asset `json:"asset,omitempty"`
+		Path   string        `json:"path"`
+		Width  int           `json:"width"`
+		Height int           `json:"height"`
+	}
+	out := resultJSON{Op: r.Op, Info: r.Info, Source: r.Source, Path: r.Path, Width: r.Width, Height: r.Height}
+	if r.Asset.ID != "" {
+		a := r.Asset
+		out.Asset = &a
+	}
+	return json.Marshal(out)
+}
+
+// Apply runs one image operation. By default the result is a scratch file (or
+// Options.OutPath when given); Options.Save stores it in the asset library.
 func Apply(ref string, opts Options) (*Result, error) {
 	op := strings.ToLower(strings.TrimSpace(opts.Op))
 	if op == "" {
@@ -197,18 +222,60 @@ func Apply(ref string, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	store := assets.NewStore(config.Home())
-	asset, err := store.PutBytes(data, mime, assets.Source{Kind: "image", Name: filepath.Base(local.Path)})
-	if err != nil {
-		return nil, err
-	}
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
-	}
 	bounds := out.Bounds()
+	outPath := strings.TrimSpace(opts.OutPath)
+	if outPath != "" {
+		if abs, aerr := pathx.Abs(outPath); aerr == nil {
+			outPath = abs
+		}
+		if dir := filepath.Dir(outPath); dir != "" && dir != "." {
+			if mkerr := os.MkdirAll(dir, 0o755); mkerr != nil {
+				return nil, mkerr
+			}
+		}
+	}
+	var asset assets.Asset
+	blob := ""
+	if opts.Save {
+		store := assets.NewStore(config.Home())
+		a, perr := store.PutBytes(data, mime, assets.Source{Kind: "image", Name: filepath.Base(local.Path)})
+		if perr != nil {
+			return nil, perr
+		}
+		asset = a
+		blob, _ = store.BlobPath(asset.ID)
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
+			blob = abs
+		}
+	}
+	if outPath != "" {
+		if werr := os.WriteFile(outPath, data, 0o644); werr != nil {
+			return nil, werr
+		}
+	}
+	if asset.ID == "" {
+		blob = outPath
+		if blob == "" {
+			dir, derr := config.NewScratchDir("image-" + op)
+			if derr != nil {
+				return nil, derr
+			}
+			ext := assets.ExtForMime(mime)
+			if ext == "" {
+				ext = ".img"
+			}
+			blob = filepath.Join(dir, "image-"+op+ext)
+			if werr := os.WriteFile(blob, data, 0o644); werr != nil {
+				return nil, werr
+			}
+		}
+	}
+	outRef := blob
+	if asset.ID != "" {
+		outRef = "asset:" + asset.ID
+	}
 	outInfo := Info{
-		Ref: "asset:" + asset.ID, AssetID: asset.ID, Path: blob, Mime: mime, Format: format,
+		Ref: outRef, AssetID: asset.ID, Path: blob, Mime: mime, Format: format,
 		Width: bounds.Dx(), Height: bounds.Dy(), Bytes: int64(len(data)), MediaType: "image",
 	}
 	return &Result{

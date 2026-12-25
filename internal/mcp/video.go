@@ -69,6 +69,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 	fail := func(err error) (string, bool) {
 		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "media": ref, "error": err.Error()}), true
 	}
+	save := argBool(args, "save")
 	renderOpts := videoops.RenderOptions{
 		Container:   argString(args, "container"),
 		Width:       argInt(args, "width"),
@@ -78,6 +79,26 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		Quality:     argString(args, "quality"),
 		Reencode:    argBool(args, "reencode"),
 		Timeout:     timeoutSecondsFrom(args, 0),
+		Save:        save,
+	}
+	mark := func(payload map[string]any) map[string]any {
+		saved := false
+		if _, ok := payload["asset"]; ok {
+			saved = true
+		}
+		if segs, ok := payload["segments"].([]any); ok && len(segs) > 0 {
+			if s0, ok := segs[0].(map[string]any); ok {
+				if _, has := s0["asset"]; has {
+					saved = true
+				}
+			}
+		}
+		payload["saved"] = saved
+		payload["scratch"] = !saved
+		if !saved {
+			payload["note"] = "result is a scratch file (not in the asset library); re-run with save=true to store it as an asset"
+		}
+		return payload
 	}
 	withHost := func() (*render.Host, error) { return render.Shared() }
 	switch action {
@@ -104,7 +125,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -120,7 +141,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -139,7 +160,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -156,7 +177,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -169,12 +190,12 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		defer host.Close()
 		res, err := recording.Mute(ctx, host, ref, recording.MuteOptions{
-			Container: argString(args, "container"), Timeout: timeoutSecondsFrom(args, 0),
+			Container: argString(args, "container"), Timeout: timeoutSecondsFrom(args, 0), Save: save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -187,12 +208,12 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		defer host.Close()
 		res, err := recording.AudioWithOptions(ctx, host, ref, recording.AudioOptions{
-			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: true,
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		payload := structFields(res)
+		payload := mark(structFields(res))
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref

@@ -37,6 +37,8 @@ type MuteOptions struct {
 	// (webm for WebM sources, mp4 otherwise).
 	Container string
 	Timeout   time.Duration
+	// Save stores the muted video in the asset library (default: scratch file).
+	Save bool
 }
 
 // RemuxOptions controls a lossless MediaBunny remux: optional trim window and
@@ -126,7 +128,7 @@ func mutePageHTML() string {
 // hidden Chromium page, so the picture stream is copied bit-for-bit and the
 // output file has no audio track at all. The result is stored as a video asset.
 func Mute(ctx context.Context, host *render.Host, ref string, opts MuteOptions) (*MuteResult, error) {
-	return Remux(ctx, host, ref, RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: true})
+	return Remux(ctx, host, ref, RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: opts.Save})
 }
 
 // Remux copies the source's video (and audio unless DiscardAudio) packets into

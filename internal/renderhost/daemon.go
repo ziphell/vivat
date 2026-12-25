@@ -98,7 +98,7 @@ func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matt
 	return matting.CutoutLocal(ctx, o.host, cfg, req.Ref, matting.Options{
 		Engine: "local", LocalModel: req.LocalModel, Timeout: req.Timeout,
 		Contour: req.Contour, ContourColor: req.ContourColor, ContourSize: req.ContourSize,
-		CropBackground: req.CropBackground,
+		CropBackground: req.CropBackground, Save: req.Save, OutPath: req.OutPath,
 	})
 }
 
@@ -362,7 +362,7 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.recordingRemux(ctx, req.Ref, recording.RemuxOptions{
-			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout, Save: true,
+			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout, Save: req.Options.Save,
 		})
 		setResult(&meta, res, rerr)
 	case "cutout_local":

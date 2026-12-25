@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -78,7 +79,11 @@ type Request struct {
 	// Result.Transcription, job record) without writing any output into the
 	// asset library. Used for internal evidence (understand's transcription
 	// step), where library entries would be an implicit side effect.
-	NoAssets     bool
+	NoAssets bool
+	// OutputDir, used with NoAssets, writes downloaded media outputs into this
+	// directory (0600) and lists them in Result.Files instead of dropping them
+	// (e.g. an online cutout that should land in a scratch file, not the library).
+	OutputDir    string
 	PollInterval time.Duration
 	Timeout      time.Duration
 	Progress     func(string)
@@ -109,9 +114,12 @@ type Result struct {
 	Status protocol.Status `json:"status,omitempty"`
 	Job    *jobs.Job       `json:"job,omitempty"`
 	Assets []assets.Asset  `json:"assets,omitempty"`
-	Plan   *Plan           `json:"plan,omitempty"`
-	Usage  map[string]any  `json:"usage,omitempty"`
-	DryRun bool            `json:"dryRun,omitempty"`
+	// Files lists media outputs written to Request.OutputDir when NoAssets is
+	// set (scratch outputs, not library assets).
+	Files  []string       `json:"files,omitempty"`
+	Plan   *Plan          `json:"plan,omitempty"`
+	Usage  map[string]any `json:"usage,omitempty"`
+	DryRun bool           `json:"dryRun,omitempty"`
 	// Replayed marks a result returned from the local idempotency ledger
 	// instead of a fresh generation.
 	Replayed bool `json:"replayed,omitempty"`
@@ -872,10 +880,8 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	// makes ref.MIMEType win over the HTTP Content-Type — subtitle downloads
 	// often come back as text/plain while the protocol mapping already knows
 	// the file is an SRT (application/x-subrip).
+	var files []string
 	storeWith := func(refs []protocol.MediaReference, preferDeclared bool, source assets.Source) error {
-		if req.NoAssets {
-			return nil
-		}
 		for _, ref := range refs {
 			data, mimeType, err := h.ReferenceBytes(ctx, ref)
 			if err != nil {
@@ -883,6 +889,25 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 			if (preferDeclared && ref.MIMEType != "") || mimeType == "" {
 				mimeType = ref.MIMEType
+			}
+			if req.NoAssets {
+				outDir := strings.TrimSpace(req.OutputDir)
+				if outDir == "" {
+					continue
+				}
+				if mkerr := os.MkdirAll(outDir, 0o700); mkerr != nil {
+					return mkerr
+				}
+				ext := assets.ExtForMime(mimeType)
+				if ext == "" {
+					ext = ".bin"
+				}
+				dst := filepath.Join(outDir, fmt.Sprintf("output-%d%s", len(files), ext))
+				if werr := os.WriteFile(dst, data, 0o600); werr != nil {
+					return werr
+				}
+				files = append(files, dst)
+				continue
 			}
 			refSource := source
 			if ref.Kind == "audio" && refSource.Name == "" && ref.Metadata != nil {
@@ -961,7 +986,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 		}
 	}
-	out := &Result{Status: outcome.Status, Assets: stored, Usage: outcome.Usage, Transcription: transcription}
+	out := &Result{Status: outcome.Status, Assets: stored, Files: files, Usage: outcome.Usage, Transcription: transcription}
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning

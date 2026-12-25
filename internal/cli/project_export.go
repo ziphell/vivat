@@ -32,7 +32,7 @@ func projectExport(e *env, args []string) int {
 		},
 		map[string]bool{
 			"json": true, "all": true, "audio-only": true, "allow-font-fallback": true,
-			"background": true,
+			"background": true, "save": true,
 		})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -122,6 +122,7 @@ func projectExport(e *env, args []string) int {
 		audioOnly         bool
 		allowFontFallback bool
 		background        bool
+		save              bool
 		timeout           time.Duration
 		out               string
 	}
@@ -130,6 +131,7 @@ func projectExport(e *env, args []string) int {
 	ov.audioOnly = bools["audio-only"]
 	ov.allowFontFallback = bools["allow-font-fallback"]
 	ov.background = bools["background"]
+	ov.save = bools["save"]
 	ov.timeout = 30 * time.Minute
 	if raw, ok := vals["timeout"]; ok {
 		d, derr := time.ParseDuration(strings.TrimSpace(raw))
@@ -317,6 +319,9 @@ func projectExport(e *env, args []string) int {
 				}
 				if outPath != "" {
 					forwarded = append(forwarded, "--out", outPath)
+					if ov.save {
+						forwarded = append(forwarded, "--save")
+					}
 				}
 				job, jerr := exportjob.Launch(ref.SourcePath, preset.ID, container, forwarded, outPath)
 				if jerr != nil {
@@ -415,17 +420,33 @@ func projectExport(e *env, args []string) int {
 				res.Path = tmpPath
 			}
 			outPath := outPathFor(ref, preset.ID)
-			asset, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render"})
-			_ = os.Remove(tmpPath)
-			if aerr != nil {
-				return fail(aerr.Error())
+			// --out names a destination: write only those files unless --save also
+			// asks for library assets (same rule as timeline export).
+			fileOnly := outPath != "" && !ov.save
+			var asset assets.Asset
+			if fileOnly {
+				if perr := timeline.PlaceExport(res, outPath); perr != nil {
+					_ = os.Remove(tmpPath)
+					return fail(perr.Error())
+				}
+				_ = os.Remove(tmpPath)
+			} else {
+				a, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render"})
+				_ = os.Remove(tmpPath)
+				if aerr != nil {
+					return fail(aerr.Error())
+				}
+				asset = a
 			}
 			entry := map[string]any{
 				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "timelinePath": ref.SourcePath,
 				"preset": preset.ID, "container": res.Container, "mime": res.Mime,
 				"bytes": res.Bytes, "chunks": res.Chunks, "duration": res.Duration,
 				"width": res.Width, "height": res.Height, "fps": res.FPS,
-				"asset": asset,
+				"saved": asset.ID != "",
+			}
+			if asset.ID != "" {
+				entry["asset"] = asset
 			}
 			if res.Bitrate > 0 {
 				entry["bitrate"] = res.Bitrate
@@ -458,10 +479,14 @@ func projectExport(e *env, args []string) int {
 		return ExitOK
 	}
 	for _, o := range outputs {
-		fmt.Fprintf(e.out, "export %s/%s: %v %v (%v bytes, %v chunks, %vx%v @ %v fps) → asset %v\n",
+		target := "file " + fmt.Sprint(o["out"])
+		if a, ok := o["asset"].(assets.Asset); ok && a.ID != "" {
+			target = "asset " + a.ID
+		}
+		fmt.Fprintf(e.out, "export %s/%s: %v %v (%v bytes, %v chunks, %vx%v @ %v fps) → %v\n",
 			o["timelineId"], o["preset"], o["container"], o["mime"], o["bytes"], o["chunks"],
-			o["width"], o["height"], trimFloatCLI(o["fps"].(float64)), fmt.Sprint(o["asset"].(assets.Asset).ID))
-		if out, _ := o["out"].(string); out != "" {
+			o["width"], o["height"], trimFloatCLI(o["fps"].(float64)), target)
+		if out, _ := o["out"].(string); out != "" && !strings.HasPrefix(target, "file ") {
 			fmt.Fprintf(e.out, "  out: %s\n", out)
 		}
 	}

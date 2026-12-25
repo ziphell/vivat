@@ -38,7 +38,7 @@ func cmdRecording(e *env, args []string) int {
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
 	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
 	outPath := fs.String("out", "", "frames/sheet: write files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); mute: also write the muted video to this path (it is stored as an asset either way)")
-	saveFrames := fs.Bool("save", false, "frames/sheet: store the output in the asset library (default: scratch files only, not added to the library)")
+	saveFrames := fs.Bool("save", false, "frames/sheet/audio/mute: store the output in the asset library (default: scratch files only, not added to the library)")
 	container := fs.String("container", "", "mute: output container mp4 | webm (default: keep the source container family)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
@@ -273,7 +273,7 @@ func cmdRecording(e *env, args []string) int {
 		}
 		return ExitOK
 	case "audio":
-		audioOpts := recording.AudioOptions{From: *start, To: *end, Save: true}
+		audioOpts := recording.AudioOptions{From: *start, To: *end, Save: *saveFrames}
 		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
 		if !handled {
 			h, herr := openHost()
@@ -287,16 +287,28 @@ func cmdRecording(e *env, args []string) int {
 			return fail(aerr)
 		}
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-recording-audio@1", map[string]any{
-				"ok": true, "asset": res.Asset, "path": res.Path, "mime": res.Mime, "bytes": res.Bytes,
+			payload := map[string]any{
+				"ok": true, "path": res.Path, "mime": res.Mime, "bytes": res.Bytes,
 				"format": res.Format, "from": res.From, "to": res.To, "duration": res.Duration,
-			})
+				"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "",
+			}
+			if res.Asset.ID != "" {
+				payload["asset"] = res.Asset
+			}
+			_ = writeJSON(e.out, "vivat.cli-recording-audio@1", payload)
 		} else {
-			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+			label := res.Asset.ID
+			if label == "" {
+				label = "scratch"
+			}
+			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", label, res.Mime, res.Bytes, res.Path)
+			if res.Asset.ID == "" {
+				fmt.Fprintln(e.out, "scratch file — not in the asset library (--save stores it)")
+			}
 		}
 		return ExitOK
 	case "mute":
-		muteOpts := recording.MuteOptions{Container: *container}
+		muteOpts := recording.MuteOptions{Container: *container, Save: *saveFrames}
 		res, handled, merr := renderhost.TryRecordingMute(ctx, ref, muteOpts)
 		if !handled {
 			h, herr := openHost()
@@ -322,18 +334,29 @@ func cmdRecording(e *env, args []string) int {
 		}
 		if *asJSON {
 			payload := map[string]any{
-				"ok": true, "action": "mute", "media": ref, "asset": res.Asset, "path": res.Path,
+				"ok": true, "action": "mute", "media": ref, "path": res.Path,
 				"mime": res.Mime, "container": res.Container, "bytes": res.Bytes,
 				"width": res.Width, "height": res.Height, "duration": res.Duration,
+				"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && written == "",
+			}
+			if res.Asset.ID != "" {
+				payload["asset"] = res.Asset
 			}
 			if written != "" {
 				payload["out"] = written
 			}
 			_ = writeJSON(e.out, "vivat.cli-recording-mute@1", payload)
 		} else {
-			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+			label := res.Asset.ID
+			if label == "" {
+				label = "scratch"
+			}
+			fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", label, res.Mime, res.Bytes, res.Path)
 			if written != "" {
 				fmt.Fprintf(e.out, "out: %s\n", written)
+			}
+			if res.Asset.ID == "" && written == "" {
+				fmt.Fprintln(e.out, "scratch file — not in the asset library (--save stores it)")
 			}
 		}
 		return ExitOK

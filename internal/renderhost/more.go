@@ -78,6 +78,8 @@ type cutoutLocalReq struct {
 	ContourColor   string        `json:"contourColor,omitempty"`
 	ContourSize    int           `json:"contourSize,omitempty"`
 	CropBackground bool          `json:"cropBackground,omitempty"`
+	Save           bool          `json:"save,omitempty"`
+	OutPath        string        `json:"outPath,omitempty"`
 }
 
 type asrTranscribeReq struct {
@@ -224,7 +226,7 @@ func TryRecordingRemux(ctx context.Context, ref string, opts recording.RemuxOpti
 
 // TryRecordingMute mutes a video on the warm host (recording mute).
 func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
-	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: true})
+	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: opts.Save})
 }
 
 // TryCutoutLocal runs a local-model cutout on the warm render daemon. The
@@ -239,7 +241,7 @@ func TryCutoutLocal(ctx context.Context, ref string, opts matting.Options) (*mat
 	return tryJSON[matting.Result](ctx, "cutout_local", cutoutLocalReq{
 		Ref: absRef(ref), LocalModel: opts.LocalModel, Timeout: opts.Timeout,
 		Contour: opts.Contour, ContourColor: opts.ContourColor, ContourSize: opts.ContourSize,
-		CropBackground: opts.CropBackground,
+		CropBackground: opts.CropBackground, Save: opts.Save, OutPath: absPath(opts.OutPath),
 	}, timeout+time.Minute)
 }
 

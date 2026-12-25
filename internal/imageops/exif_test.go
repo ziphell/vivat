@@ -72,7 +72,7 @@ func TestEXIFOrientationIsApplied(t *testing.T) {
 		t.Fatalf("inspect oriented = %+v, want 4x8 orientation 6", info)
 	}
 	// Re-encoding applies orientation and strips the tag.
-	res, err := Apply(oriented, Options{Op: "convert", Format: "png"})
+	res, err := Apply(oriented, Options{Op: "convert", Format: "png", Save: true})
 	if err != nil {
 		t.Fatal(err)
 	}

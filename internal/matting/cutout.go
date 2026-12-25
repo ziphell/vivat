@@ -3,6 +3,7 @@ package matting
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -50,9 +51,101 @@ type Options struct {
 	ContourSize  int
 	// CropBackground trims fully transparent margins to the alpha bounding box.
 	CropBackground bool
+	// Save stores the cutout PNG in the asset library. Default writes a scratch
+	// file (or OutPath when given) — cutout does not enter the library implicitly.
+	Save    bool
+	OutPath string
 }
 
-// Result is one finished cutout stored as a transparent PNG asset.
+// MarshalJSON omits the asset object when the cutout is a scratch/out file.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type resultJSON struct {
+		Engine      string        `json:"engine"`
+		Model       string        `json:"model,omitempty"`
+		Provider    string        `json:"provider,omitempty"`
+		Kind        string        `json:"kind,omitempty"`
+		Asset       *assets.Asset `json:"asset,omitempty"`
+		Path        string        `json:"path"`
+		Mime        string        `json:"mime"`
+		Width       int           `json:"width"`
+		Height      int           `json:"height"`
+		Bytes       int64         `json:"bytes"`
+		InputWidth  int           `json:"inputWidth,omitempty"`
+		InputHeight int           `json:"inputHeight,omitempty"`
+		InferMs     int           `json:"inferMs,omitempty"`
+		SessionMs   int           `json:"sessionMs,omitempty"`
+		LoadMs      int           `json:"loadMs,omitempty"`
+		TotalMs     int           `json:"totalMs,omitempty"`
+		QueuedMs    int           `json:"queuedMs,omitempty"`
+	}
+	out := resultJSON{
+		Engine: r.Engine, Model: r.Model, Provider: r.Provider, Kind: r.Kind, Path: r.Path,
+		Mime: r.Mime, Width: r.Width, Height: r.Height, Bytes: r.Bytes,
+		InputWidth: r.InputWidth, InputHeight: r.InputHeight,
+		InferMs: r.InferMs, SessionMs: r.SessionMs, LoadMs: r.LoadMs, TotalMs: r.TotalMs, QueuedMs: r.QueuedMs,
+	}
+	if r.Asset.ID != "" {
+		a := r.Asset
+		out.Asset = &a
+	}
+	return json.Marshal(out)
+}
+
+// storeCutout applies the destination rule: Save stores a library asset (and
+// copies to OutPath when set); otherwise OutPath (if given) or a scratch file
+// is the destination and Asset stays empty.
+func storeCutout(data []byte, mime string, opts Options, src assets.Source) (assets.Asset, string, error) {
+	outPath := strings.TrimSpace(opts.OutPath)
+	if outPath != "" {
+		if abs, aerr := pathx.Abs(outPath); aerr == nil {
+			outPath = abs
+		}
+		if dir := filepath.Dir(outPath); dir != "" && dir != "." {
+			if mkerr := os.MkdirAll(dir, 0o755); mkerr != nil {
+				return assets.Asset{}, "", mkerr
+			}
+		}
+	}
+	if opts.Save {
+		store := assets.NewStore(config.Home())
+		asset, err := store.PutBytes(data, mime, src)
+		if err != nil {
+			return assets.Asset{}, "", err
+		}
+		blob, _ := store.BlobPath(asset.ID)
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		if outPath != "" {
+			if werr := os.WriteFile(outPath, data, 0o644); werr != nil {
+				return assets.Asset{}, "", werr
+			}
+		}
+		return asset, blob, nil
+	}
+	if outPath != "" {
+		if werr := os.WriteFile(outPath, data, 0o644); werr != nil {
+			return assets.Asset{}, "", werr
+		}
+		return assets.Asset{}, outPath, nil
+	}
+	dir, derr := config.NewScratchDir("cutout")
+	if derr != nil {
+		return assets.Asset{}, "", derr
+	}
+	ext := assets.ExtForMime(mime)
+	if ext == "" {
+		ext = ".png"
+	}
+	dest := filepath.Join(dir, "cutout"+ext)
+	if werr := os.WriteFile(dest, data, 0o644); werr != nil {
+		return assets.Asset{}, "", werr
+	}
+	return assets.Asset{}, dest, nil
+}
+
+// Result is one finished cutout (library asset when Save is set, otherwise a
+// scratch/out PNG file).
 type Result struct {
 	Engine      string       `json:"engine"` // local | online
 	Model       string       `json:"model,omitempty"`
@@ -204,30 +297,46 @@ func CutoutOnline(ctx context.Context, cfg *config.Config, ref string, opts Opti
 	if err != nil {
 		return nil, err
 	}
+	// The provider result is fetched into a scratch directory (never the asset
+	// library); storeCutout decides the final destination (Save/OutPath/scratch).
+	tmpDir, derr := config.NewScratchDir("cutout-online")
+	if derr != nil {
+		return nil, derr
+	}
 	out, err := gen.Run(ctx, cfg, gen.Request{
 		Capability: protocol.CapabilityImage,
 		ProviderID: providerID,
 		Model:      modelID,
 		Images:     refs,
 		Timeout:    opts.Timeout,
+		NoAssets:   true,
+		OutputDir:  tmpDir,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(out.Assets) == 0 {
-		return nil, errors.New("online cutout returned no image asset")
+	if len(out.Files) == 0 {
+		return nil, errors.New("online cutout returned no image output")
 	}
-	asset := out.Assets[0]
-	store := assets.NewStore(config.Home())
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
+	data, rerr := os.ReadFile(out.Files[0])
+	if rerr != nil {
+		return nil, rerr
 	}
-	res := &Result{Engine: "online", Provider: providerID, Model: modelID, Asset: asset, Path: blob, Mime: asset.Mime, Bytes: asset.Size}
-	if data, rerr := store.Read(asset.ID); rerr == nil {
-		if w, h, derr := decodeDimensions(data); derr == nil {
-			res.Width, res.Height = w, h
-		}
+	mime := "image/png"
+	head := data
+	if len(head) > 512 {
+		head = head[:512]
+	}
+	if guessed := assets.GuessMime("", head, out.Files[0]); strings.HasPrefix(guessed, "image/") {
+		mime = guessed
+	}
+	asset, path, serr := storeCutout(data, mime, opts, assets.Source{Kind: "cutout", Provider: providerID, Model: modelID, Name: "cutout.png"})
+	if serr != nil {
+		return nil, serr
+	}
+	res := &Result{Engine: "online", Provider: providerID, Model: modelID, Asset: asset, Path: path, Mime: mime, Bytes: int64(len(data))}
+	if w, h, derr := decodeDimensions(data); derr == nil {
+		res.Width, res.Height = w, h
 	}
 	return res, nil
 }
@@ -410,20 +519,15 @@ func CutoutLocal(ctx context.Context, host *render.Host, cfg *config.Config, ref
 		return nil, fmt.Errorf("local cutout returned an invalid PNG: %w", err)
 	}
 
-	store := assets.NewStore(home)
-	asset, err := store.PutBytes(outPNG, "image/png", assets.Source{
+	asset, path, err := storeCutout(outPNG, "image/png", opts, assets.Source{
 		Kind: "cutout", Provider: "local", Protocol: "local-matting", Model: spec.ID, Name: "cutout.png",
 	})
 	if err != nil {
 		return nil, err
 	}
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
-	}
 	return &Result{
 		Engine: "local", Model: spec.ID, Kind: spec.Kind,
-		Asset: asset, Path: blob, Mime: "image/png",
+		Asset: asset, Path: path, Mime: "image/png",
 		Width: outW, Height: outH, Bytes: int64(len(outPNG)),
 		InputWidth: inW, InputHeight: inH,
 		InferMs: pageRes.infer, SessionMs: pageRes.sess, LoadMs: pageRes.load, TotalMs: pageRes.total,

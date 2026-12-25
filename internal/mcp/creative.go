@@ -376,37 +376,50 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(herr)
 		}
 		defer host.Close()
+		save := argBool(args, "save")
 		res, err := recording.AudioWithOptions(ctx, host, ref, recording.AudioOptions{
-			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: true,
+			From: argFloat(args, "from", 0), To: argFloat(args, "to", 0), Save: save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{
-			"ok": true, "action": "audio", "media": ref, "asset": res.Asset, "path": res.Path,
+		payload := map[string]any{
+			"ok": true, "action": "audio", "media": ref, "path": res.Path,
 			"mime": res.Mime, "bytes": res.Bytes, "format": res.Format,
 			"from": res.From, "to": res.To, "duration": res.Duration,
+			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "",
 			"deprecated": true, "hint": "legacy alias: prefer vivat_video action=extract_audio",
-		}), false
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		}
+		return jsonPayload("vivat.mcp-recording@1", payload), false
 	case "mute":
 		host, herr := withHost()
 		if herr != nil {
 			return fail(herr)
 		}
 		defer host.Close()
+		save := argBool(args, "save")
 		res, err := recording.Mute(ctx, host, ref, recording.MuteOptions{
 			Container: argString(args, "container"),
 			Timeout:   timeoutSecondsFrom(args, 120),
+			Save:      save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{
-			"ok": true, "action": "mute", "media": ref, "asset": res.Asset, "path": res.Path,
+		payload := map[string]any{
+			"ok": true, "action": "mute", "media": ref, "path": res.Path,
 			"mime": res.Mime, "container": res.Container, "bytes": res.Bytes,
 			"width": res.Width, "height": res.Height, "duration": res.Duration,
+			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "",
 			"deprecated": true, "hint": "legacy alias: prefer vivat_video action=mute",
-		}), false
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		}
+		return jsonPayload("vivat.mcp-recording@1", payload), false
 	case "beats":
 		host, herr := withHost()
 		if herr != nil {
@@ -445,6 +458,7 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": err.Error()}), true
 		}
+		save := argBool(args, "save")
 		opts := matting.Options{
 			Engine:         argString(args, "engine"),
 			LocalModel:     argString(args, "local_model"),
@@ -455,6 +469,8 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 			ContourColor:   argString(args, "contour_color"),
 			ContourSize:    argInt(args, "contour_size"),
 			CropBackground: argBool(args, "crop_background"),
+			Save:           save,
+			OutPath:        argString(args, "out"),
 		}
 		var res *matting.Result
 		var cerr error
@@ -473,13 +489,20 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 		if cerr != nil {
 			return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": cerr.Error()}), true
 		}
-		return jsonPayload("vivat.mcp-image@1", map[string]any{
+		payload := map[string]any{
 			"ok": true, "action": action, "engine": res.Engine, "model": res.Model, "provider": res.Provider, "kind": res.Kind,
-			"asset": res.Asset, "path": res.Path, "mime": res.Mime,
+			"path": res.Path, "mime": res.Mime,
 			"width": res.Width, "height": res.Height, "bytes": res.Bytes,
+			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && strings.TrimSpace(argString(args, "out")) == "",
 			"inputWidth": res.InputWidth, "inputHeight": res.InputHeight,
 			"inferMs": res.InferMs, "sessionMs": res.SessionMs, "loadMs": res.LoadMs, "totalMs": res.TotalMs, "queuedMs": res.QueuedMs,
-		}), false
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		} else if strings.TrimSpace(argString(args, "out")) == "" {
+			payload["note"] = "cutout is a scratch file (not in the asset library); re-run with save=true to store it as an asset"
+		}
+		return jsonPayload("vivat.mcp-image@1", payload), false
 	}
 	if action == "info" {
 		info, err := imageops.Inspect(ref)
@@ -488,6 +511,8 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": true, "action": action, "info": info}), false
 	}
+	save := argBool(args, "save")
+	outPath := argString(args, "out")
 	res, err := imageops.Apply(ref, imageops.Options{
 		Op:      action,
 		Width:   argInt(args, "width"),
@@ -500,14 +525,23 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 		Degrees: argInt(args, "degrees"),
 		Format:  argString(args, "format"),
 		Quality: argInt(args, "quality"),
+		Save:    save,
+		OutPath: outPath,
 	})
 	if err != nil {
 		return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": err.Error()}), true
 	}
-	return jsonPayload("vivat.mcp-image@1", map[string]any{
-		"ok": true, "action": res.Op, "asset": res.Asset, "path": res.Path,
+	payload := map[string]any{
+		"ok": true, "action": res.Op, "path": res.Path,
 		"width": res.Width, "height": res.Height, "info": res.Info,
-	}), false
+		"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && strings.TrimSpace(outPath) == "",
+	}
+	if res.Asset.ID != "" {
+		payload["asset"] = res.Asset
+	} else if strings.TrimSpace(outPath) == "" {
+		payload["note"] = "result is a scratch file (not in the asset library); re-run with save=true to store it as an asset"
+	}
+	return jsonPayload("vivat.mcp-image@1", payload), false
 }
 
 // timelineCreateMCP adds a timeline to a project, or creates a single-timeline project when the

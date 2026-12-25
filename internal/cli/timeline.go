@@ -32,7 +32,7 @@ usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [-
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--save] [--no-save] [--json]
        vivat timeline storyboard <dir|index.tlml.html> [--at t1,t2,...] [--every 1] [--from 0] [--to D] [--offset 0] [--columns 4] [--tile-width 320] [--format png|jpeg] [--out sheet.png|sheet.jpg] [--save] [--no-save] [--json]
        vivat timeline analyze <dir|index.tlml.html> [--from S] [--to S] [--fps N] [--max-samples N] [--max-edge N] [--threshold R] [--json]
-       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--no-save] [--timeout 30m] [--json]
+       vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--quality high] [--audio-only] [--out film.mp4] [--save] [--no-save] [--timeout 30m] [--json]
        vivat timeline bake <dir|index.tlml.html> [--out baked.mp4] [--name <new timeline dir>] [--from S --to S] [--timeout 30m] [--json]
        vivat timeline srt import <dir|index.tlml.html> <file.srt|asset:<id>|-> [--offset 0] [--replace] [--preset subtitle] [--expected-revision N] [--dry-run] [--json]
        vivat timeline srt export <dir|index.tlml.html> [--out subs.srt] [--json]
@@ -804,8 +804,9 @@ func timelineExport(e *env, args []string) int {
 	from := fs.Float64("from", 0, "range export: start time in seconds")
 	to := fs.Float64("to", 0, "range export: end time in seconds (default: timeline end)")
 	audioOnly := fs.Bool("audio-only", false, "render audio only")
-	out := fs.String("out", "", "write the exported file to this path")
-	noSave := fs.Bool("no-save", false, "do not add the exported file to the asset library (requires --out)")
+	out := fs.String("out", "", "write the exported file to this path only (not added to the asset library unless --save)")
+	save := fs.Bool("save", false, "with --out: also store the export in the asset library (without --out the export is stored as an asset by default)")
+	noSave := fs.Bool("no-save", false, "do not add the exported file to the asset library (requires --out; kept for compatibility)")
 	timeout := fs.Duration("timeout", 30*time.Minute, "whole export timeout")
 	allowFontFallback := fs.Bool("allow-font-fallback", false, "draw with the fallback font stack instead of refusing when project fonts are missing or lack glyphs")
 	background := fs.Bool("background", false, "start the export in the background; use --status / --cancel")
@@ -833,7 +834,7 @@ func timelineExport(e *env, args []string) int {
 		return timelineExportStatus(e, *statusFlag, *asJSON)
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--no-save] [--background] [--json]\n       vivat timeline export --status [<job id>] [--json] | --cancel <job id>")
+		fmt.Fprintln(e.err, "usage: vivat timeline export <dir|index.tlml.html> [--container mp4|webm|mp3] [--preset project|vertical|square|landscape] [--width W --height H --fps N --bitrate KBPS] [--from S --to S] [--out film.mp4] [--save] [--no-save] [--background] [--json]\n       vivat timeline export --status [<job id>] [--json] | --cancel <job id>")
 		return ExitUsage
 	}
 	usageErr := func(msg string) int {
@@ -974,6 +975,9 @@ func timelineExport(e *env, args []string) int {
 		if strings.TrimSpace(*out) != "" {
 			forwarded = append(forwarded, "--out", *out)
 		}
+		if *save {
+			forwarded = append(forwarded, "--save")
+		}
 		if *noSave {
 			forwarded = append(forwarded, "--no-save")
 		}
@@ -1074,8 +1078,11 @@ func timelineExport(e *env, args []string) int {
 			res.Path = tmpPath
 		}
 		outPath := strings.TrimSpace(*out)
+		// --out names a destination: write that file only unless --save also asks
+		// for a library asset. Without --out the export itself is the library asset.
+		fileOnly := *noSave || (outPath != "" && !*save)
 		var asset *assets.Asset
-		if *noSave {
+		if fileOnly {
 			if perr := timeline.PlaceExport(res, outPath); perr != nil {
 				_ = os.Remove(tmpPath)
 				return fail(perr.Error())

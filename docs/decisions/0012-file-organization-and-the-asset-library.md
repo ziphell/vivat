@@ -21,11 +21,15 @@ vivat keeps four distinct places for files. Only the first is the asset library
 ### Rules
 
 1. **Entering the asset library requires an explicit act.** Either the command's
-   product *is* a new work (generation outputs `vivat gen`, explicit transforms
-   `vivat video …` / `vivat image …` / `vivat image cutout`, timeline export) or
-   the user asked to keep it (`vivat asset add`, WebUI upload, `--save` /
-   `save: true` on inspection commands such as `recording frames|sheet`,
-   `timeline snapshot|storyboard`, `motion test`).
+   product *is* a new work (generation outputs `vivat gen`, an export without
+   `--out`) or the user asked to keep it (`vivat asset add`, WebUI upload,
+   `--save` / `save: true`). **Derived tools default to scratch/out files**:
+   `video trim/split/compress/crop/mute/extract-audio`, `image resize/thumbnail/
+   crop/rotate/convert`, `image cutout`, `recording frames|sheet|audio|mute`,
+   `timeline snapshot|storyboard`, `motion test` write a scratch file (or the
+   `--out` path) and return its path; only `--save` stores a library asset.
+   `--out` names a destination: writing there never also adds an asset unless
+   `--save` is given (`timeline export` / `project export` included).
 2. **Inspection and analysis never write to the library.** `recording
    probe/frames/analyze/sheet/beats` write scratch files by default; `--save`
    opts into a library asset (with provenance such as `source.parent` +
@@ -52,7 +56,8 @@ vivat keeps four distinct places for files. Only the first is the asset library
 ## Consequences
 
 - The Library shows works and references the user chose to keep; it no longer
-  fills up with frames, preview renders, attachment copies or ASR intermediates.
+  fills up with frames, preview renders, attachment copies, ASR intermediates,
+  transform outputs or files the user already wrote with `--out`.
 - Reading/understanding a source is side-effect free: inspecting or asking about
   a local file creates zero library entries.
 - To keep a scratch output, the user runs `--save` (or `vivat asset add <file>`);

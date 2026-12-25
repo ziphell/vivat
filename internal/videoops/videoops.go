@@ -6,9 +6,11 @@ package videoops
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -27,6 +29,9 @@ const DefaultTimeout = 30 * time.Minute
 
 // RenderOptions are shared encoder/output settings for video transforms.
 type RenderOptions struct {
+	// Save stores the output in the asset library. Default writes scratch
+	// files under $VIVAT_HOME/tmp — transforms never enter the library implicitly.
+	Save        bool
 	Container   string        // mp4 | webm (default: keep source container family)
 	Width       int           // output width in pixels (0 = source / preserve aspect)
 	Height      int           // output height in pixels (0 = source / preserve aspect)
@@ -53,6 +58,36 @@ type Result struct {
 	From      float64      `json:"from,omitempty"`
 	To        float64      `json:"to,omitempty"`
 	Lossless  bool         `json:"lossless,omitempty"`
+}
+
+// MarshalJSON omits the asset object when the output is a scratch file.
+func (r Result) MarshalJSON() ([]byte, error) {
+	type resultJSON struct {
+		Asset     *assets.Asset `json:"asset,omitempty"`
+		Path      string        `json:"path"`
+		Mime      string        `json:"mime"`
+		Container string        `json:"container"`
+		Bytes     int           `json:"bytes"`
+		Width     int           `json:"width,omitempty"`
+		Height    int           `json:"height,omitempty"`
+		FPS       float64       `json:"fps,omitempty"`
+		Bitrate   int           `json:"bitrate,omitempty"`
+		Quality   string        `json:"quality,omitempty"`
+		Duration  float64       `json:"duration,omitempty"`
+		From      float64       `json:"from,omitempty"`
+		To        float64       `json:"to,omitempty"`
+		Lossless  bool          `json:"lossless,omitempty"`
+	}
+	out := resultJSON{
+		Path: r.Path, Mime: r.Mime, Container: r.Container, Bytes: r.Bytes,
+		Width: r.Width, Height: r.Height, FPS: r.FPS, Bitrate: r.Bitrate, Quality: r.Quality,
+		Duration: r.Duration, From: r.From, To: r.To, Lossless: r.Lossless,
+	}
+	if r.Asset.ID != "" {
+		a := r.Asset
+		out.Asset = &a
+	}
+	return json.Marshal(out)
 }
 
 // TrimOptions selects a [From, To] window of the source video.
@@ -107,6 +142,9 @@ type Engine struct {
 	Host     *render.Host
 	ExportFn func(context.Context, timeline.ExportOptions) (*timeline.ExportResult, error)
 	RemuxFn  func(context.Context, string, recording.RemuxOptions) (*recording.RemuxResult, error)
+	// Save stores outputs in the asset library; default writes scratch files
+	// (or OutPath when the caller copies the returned path).
+	Save bool
 }
 
 // HostEngine returns an Engine that runs everything on an in-process host.
@@ -120,13 +158,41 @@ func (e Engine) export(ctx context.Context, opts timeline.ExportOptions) (*timel
 }
 
 func (e Engine) remux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
-	// Video transforms are explicit creation commands: their output is a new
-	// asset in the library.
-	opts.Save = true
+	opts.Save = e.Save
 	if e.RemuxFn != nil {
 		return e.RemuxFn(ctx, ref, opts)
 	}
 	return recording.Remux(ctx, e.Host, ref, opts)
+}
+
+// storeOutput applies the destination rule: Save stores a library asset,
+// otherwise the bytes are written to a scratch file and Asset stays empty.
+func (e Engine) storeOutput(data []byte, mime, srcName string) (assets.Asset, string, error) {
+	if e.Save {
+		store := assets.NewStore(config.Home())
+		asset, err := store.PutBytes(data, mime, assets.Source{Kind: "video", Name: srcName})
+		if err != nil {
+			return assets.Asset{}, "", err
+		}
+		blob, _ := store.BlobPath(asset.ID)
+		if abs, aerr := pathx.Abs(blob); aerr == nil {
+			blob = abs
+		}
+		return asset, blob, nil
+	}
+	dir, derr := config.NewScratchDir("video")
+	if derr != nil {
+		return assets.Asset{}, "", derr
+	}
+	ext := assets.ExtForMime(mime)
+	if ext == "" {
+		ext = ".bin"
+	}
+	dst := filepath.Join(dir, "video"+ext)
+	if werr := os.WriteFile(dst, data, 0o644); werr != nil {
+		return assets.Asset{}, "", werr
+	}
+	return assets.Asset{}, dst, nil
 }
 
 type videoSource struct {
@@ -280,14 +346,9 @@ func (e Engine) exportSegment(ctx context.Context, src *videoSource, from, to fl
 	if err != nil {
 		return nil, err
 	}
-	store := assets.NewStore(config.Home())
-	asset, err := store.PutBytes(res.Data, res.Mime, assets.Source{Kind: "video", Name: filepath.Base(src.local.Path)})
-	if err != nil {
-		return nil, err
-	}
-	blob, _ := store.BlobPath(asset.ID)
-	if abs, aerr := pathx.Abs(blob); aerr == nil {
-		blob = abs
+	asset, blob, serr := e.storeOutput(res.Data, res.Mime, filepath.Base(src.local.Path))
+	if serr != nil {
+		return nil, serr
 	}
 	return &Result{
 		Asset: asset, Path: blob, Mime: mime, Container: container, Bytes: len(res.Data),
@@ -352,7 +413,9 @@ func (e Engine) Trim(ctx context.Context, ref string, opts TrimOptions) (*Result
 
 // Trim is the convenience wrapper around HostEngine(host).Trim.
 func Trim(ctx context.Context, host *render.Host, ref string, opts TrimOptions) (*Result, error) {
-	return HostEngine(host).Trim(ctx, ref, opts)
+	e := HostEngine(host)
+	e.Save = opts.Save
+	return e.Trim(ctx, ref, opts)
 }
 
 // Compress re-encodes the whole source with the requested delivery settings.
@@ -374,7 +437,9 @@ func (e Engine) Compress(ctx context.Context, ref string, opts CompressOptions) 
 
 // Compress is the convenience wrapper around HostEngine(host).Compress.
 func Compress(ctx context.Context, host *render.Host, ref string, opts CompressOptions) (*Result, error) {
-	return HostEngine(host).Compress(ctx, ref, opts)
+	e := HostEngine(host)
+	e.Save = opts.Save
+	return e.Compress(ctx, ref, opts)
 }
 
 // Crop cuts a pixel rectangle from the source frame (and optionally resizes it
@@ -407,7 +472,9 @@ func (e Engine) Crop(ctx context.Context, ref string, opts CropOptions) (*Result
 
 // Crop is the convenience wrapper around HostEngine(host).Crop.
 func Crop(ctx context.Context, host *render.Host, ref string, opts CropOptions) (*Result, error) {
-	return HostEngine(host).Crop(ctx, ref, opts)
+	e := HostEngine(host)
+	e.Save = opts.Save
+	return e.Crop(ctx, ref, opts)
 }
 
 // Split cuts the source at each time point in opts.At into consecutive clips.
@@ -480,7 +547,9 @@ func (e Engine) Split(ctx context.Context, ref string, opts SplitOptions) (*Spli
 
 // Split is the convenience wrapper around HostEngine(host).Split.
 func Split(ctx context.Context, host *render.Host, ref string, opts SplitOptions) (*SplitResult, error) {
-	return HostEngine(host).Split(ctx, ref, opts)
+	e := HostEngine(host)
+	e.Save = opts.Save
+	return e.Split(ctx, ref, opts)
 }
 
 // Mute removes every audio track losslessly (delegates to recording.Mute).
@@ -491,6 +560,5 @@ func Mute(ctx context.Context, host *render.Host, ref string, opts recording.Mut
 // ExtractAudio extracts the soundtrack (optionally a [From, To] window) as an
 // MP3 asset (delegates to recording.AudioWithOptions).
 func ExtractAudio(ctx context.Context, host *render.Host, ref string, opts recording.AudioOptions) (*recording.AudioResult, error) {
-	opts.Save = true
 	return recording.AudioWithOptions(ctx, host, ref, opts)
 }

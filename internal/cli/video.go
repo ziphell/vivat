@@ -59,6 +59,21 @@ func parseFloatList(values []string) ([]float64, error) {
 	return out, nil
 }
 
+func resultLabel(assetID string) string {
+	if assetID != "" {
+		return assetID
+	}
+	return "scratch"
+}
+
+func printVideoScratchHint(e *env, written string) {
+	if strings.TrimSpace(written) != "" {
+		fmt.Fprintln(e.out, "file only — not in the asset library (--save also stores it)")
+		return
+	}
+	fmt.Fprintln(e.out, "scratch file — not in the asset library (--save stores it; --out picks a path; `vivat asset add <file>` promotes it)")
+}
+
 func writeVideoOut(srcPath, outPath string) error {
 	if strings.TrimSpace(outPath) == "" {
 		return nil
@@ -100,7 +115,8 @@ func cmdVideo(e *env, args []string) int {
 	y := fs.Int("y", 0, "crop: top edge in source pixels")
 	w := fs.Int("w", 0, "crop: crop width in source pixels")
 	h := fs.Int("h", 0, "crop: crop height in source pixels")
-	outPath := fs.String("out", "", "also write the output to this file (split: a directory of segment files)")
+	outPath := fs.String("out", "", "write the output to this file only (split: a directory of segment files); without --save nothing is added to the asset library")
+	save := fs.Bool("save", false, "store the output in the asset library (default: scratch file under $VIVAT_HOME/tmp; --out writes the file only)")
 	reencode := fs.Bool("reencode", false, "trim/split: force WebCodecs re-encode instead of the lossless packet-copy remux")
 	timeout := fs.Duration("timeout", 0, "whole operation timeout (default 30m)")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -139,11 +155,15 @@ func cmdVideo(e *env, args []string) int {
 		if out != "" {
 			fields["out"] = out
 		}
+		_, hasAsset := fields["asset"]
+		fields["saved"] = hasAsset
+		fields["scratch"] = !hasAsset && out == ""
 		return emitJSON(fields)
 	}
 	renderOpts := videoops.RenderOptions{
 		Container: *container, Width: *width, Height: *height, FPS: *fps,
 		BitrateKbps: *bitrate, Quality: *quality, Reencode: *reencode, Timeout: *timeout,
+		Save: *save,
 	}
 	ctx := context.Background()
 	var localHost *render.Host
@@ -164,6 +184,7 @@ func cmdVideo(e *env, args []string) int {
 		return h, nil
 	}
 	engine := videoops.Engine{
+		Save: *save,
 		ExportFn: func(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, error) {
 			if res, handled, xerr := renderhost.TryExportDoc(ctx, opts); handled {
 				return res, xerr
@@ -235,9 +256,12 @@ func cmdVideo(e *env, args []string) int {
 		if *asJSON {
 			return emitResultJSON(res, written)
 		}
-		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2fs  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Width, res.Height, res.Duration, res.Bytes, res.Path)
+		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2fs  %d bytes\npath: %s\n", resultLabel(res.Asset.ID), res.Mime, res.Width, res.Height, res.Duration, res.Bytes, res.Path)
 		if written != "" {
 			fmt.Fprintf(e.out, "out: %s\n", written)
+		}
+		if res.Asset.ID == "" {
+			printVideoScratchHint(e, written)
 		}
 		return ExitOK
 
@@ -256,9 +280,12 @@ func cmdVideo(e *env, args []string) int {
 		if *asJSON {
 			return emitResultJSON(res, written)
 		}
-		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2ffps  %.2fs  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Width, res.Height, res.FPS, res.Duration, res.Bytes, res.Path)
+		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2ffps  %.2fs  %d bytes\npath: %s\n", resultLabel(res.Asset.ID), res.Mime, res.Width, res.Height, res.FPS, res.Duration, res.Bytes, res.Path)
 		if written != "" {
 			fmt.Fprintf(e.out, "out: %s\n", written)
+		}
+		if res.Asset.ID == "" {
+			printVideoScratchHint(e, written)
 		}
 		return ExitOK
 
@@ -277,9 +304,12 @@ func cmdVideo(e *env, args []string) int {
 		if *asJSON {
 			return emitResultJSON(res, written)
 		}
-		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2fs  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Width, res.Height, res.Duration, res.Bytes, res.Path)
+		fmt.Fprintf(e.out, "%s  %s  %dx%d  %.2fs  %d bytes\npath: %s\n", resultLabel(res.Asset.ID), res.Mime, res.Width, res.Height, res.Duration, res.Bytes, res.Path)
 		if written != "" {
 			fmt.Fprintf(e.out, "out: %s\n", written)
+		}
+		if res.Asset.ID == "" {
+			printVideoScratchHint(e, written)
 		}
 		return ExitOK
 
@@ -318,10 +348,19 @@ func cmdVideo(e *env, args []string) int {
 				fields["out"] = outDir
 				fields["outFiles"] = written
 			}
+			savedSeg := false
+			if len(res.Segments) > 0 && res.Segments[0].Asset.ID != "" {
+				savedSeg = true
+			}
+			fields["saved"] = savedSeg
+			fields["scratch"] = !savedSeg && outDir == ""
 			return emitJSON(fields)
 		}
 		for _, seg := range res.Segments {
-			fmt.Fprintf(e.out, "%d  %.2fs-%.2fs  %s  %s  %d bytes  %s\n", seg.Index, seg.From, seg.To, seg.Asset.ID, seg.Mime, seg.Bytes, seg.Path)
+			fmt.Fprintf(e.out, "%d  %.2fs-%.2fs  %s  %s  %d bytes  %s\n", seg.Index, seg.From, seg.To, resultLabel(seg.Asset.ID), seg.Mime, seg.Bytes, seg.Path)
+		}
+		if len(res.Segments) > 0 && res.Segments[0].Asset.ID == "" {
+			printVideoScratchHint(e, outDir)
 		}
 		if outDir != "" {
 			fmt.Fprintf(e.out, "out: %s\n", outDir)
@@ -329,7 +368,7 @@ func cmdVideo(e *env, args []string) int {
 		return ExitOK
 
 	case "mute":
-		muteOpts := recording.MuteOptions{Container: *container, Timeout: *timeout}
+		muteOpts := recording.MuteOptions{Container: *container, Timeout: *timeout, Save: *save}
 		res, handled, merr := renderhost.TryRecordingMute(ctx, ref, muteOpts)
 		if !handled {
 			host, herr := ensureHost()
@@ -354,14 +393,17 @@ func cmdVideo(e *env, args []string) int {
 			_ = json.Unmarshal(raw, &fields)
 			return emitResultJSON(fields, written)
 		}
-		fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+		fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", resultLabel(res.Asset.ID), res.Mime, res.Bytes, res.Path)
 		if written != "" {
 			fmt.Fprintf(e.out, "out: %s\n", written)
+		}
+		if res.Asset.ID == "" {
+			printVideoScratchHint(e, written)
 		}
 		return ExitOK
 
 	case "extract_audio":
-		audioOpts := recording.AudioOptions{From: *from, To: *to, Save: true}
+		audioOpts := recording.AudioOptions{From: *from, To: *to, Save: *save}
 		res, handled, aerr := renderhost.TryRecordingAudio(ctx, ref, audioOpts)
 		if !handled {
 			host, herr := ensureHost()
@@ -383,9 +425,12 @@ func cmdVideo(e *env, args []string) int {
 		if *asJSON {
 			return emitResultJSON(res, written)
 		}
-		fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", res.Asset.ID, res.Mime, res.Bytes, res.Path)
+		fmt.Fprintf(e.out, "%s  %s  %d bytes\npath: %s\n", resultLabel(res.Asset.ID), res.Mime, res.Bytes, res.Path)
 		if written != "" {
 			fmt.Fprintf(e.out, "out: %s\n", written)
+		}
+		if res.Asset.ID == "" {
+			printVideoScratchHint(e, written)
 		}
 		return ExitOK
 

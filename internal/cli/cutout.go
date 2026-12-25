@@ -3,8 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/config"
@@ -15,7 +13,7 @@ import (
 )
 
 const cutoutUsage = `usage:
-  vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--timeout 5m] [--contour [--contour-color #FFFFFF] [--contour-size 10]] [--crop-background] [--json]
+  vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--save] [--timeout 5m] [--contour [--contour-color #FFFFFF] [--contour-size 10]] [--crop-background] [--json]
   vivat cutout <ref> ...                (alias of vivat image cutout)
   vivat cutout install [birefnet-lite] [--json]   Download the local cutout model (+ browser WASM runtime) into $VIVAT_HOME/models/matting (HuggingFace model: auto-fallback huggingface.co → hf-mirror.com → aifasthub.com; HF_ENDPOINT overrides)
   vivat cutout models [--json]           List local cutout models and install state
@@ -50,7 +48,8 @@ func cutoutRun(e *env, args []string) int {
 	localModel := fs.String("local-model", "", "local model to use (birefnet-lite mix; default: config or installed)")
 	provider := fs.String("provider", "", "online provider instance for --engine online")
 	model := fs.String("model", "", "online model id for --engine online")
-	outPath := fs.String("out", "", "also write the cutout PNG to this file")
+	outPath := fs.String("out", "", "write the cutout PNG to this file only (not added to the asset library)")
+	save := fs.Bool("save", false, "store the cutout PNG in the asset library (default: scratch file under $VIVAT_HOME/tmp)")
 	timeout := fs.Duration("timeout", 0, "timeout for one cutout run (default 5m)")
 	contour := fs.Bool("contour", false, "draw a solid outline around the subject (local engine)")
 	contourColor := fs.String("contour-color", "", "outline color #RRGGBB (default #FFFFFF)")
@@ -78,6 +77,13 @@ func cutoutRun(e *env, args []string) int {
 	// CLI just waits for the result (transparent queueing). If the daemon is
 	// disabled or unreachable we fall back to an in-process browser with the
 	// same queue semantics.
+	outTarget := ""
+	if strings.TrimSpace(*outPath) != "" {
+		outTarget = pathx.Normalize(strings.TrimSpace(*outPath))
+		if abs, aerr := pathx.Abs(outTarget); aerr == nil {
+			outTarget = abs
+		}
+	}
 	opts := matting.Options{
 		Engine:         strings.TrimSpace(*engine),
 		LocalModel:     strings.TrimSpace(*localModel),
@@ -88,6 +94,8 @@ func cutoutRun(e *env, args []string) int {
 		ContourColor:   strings.TrimSpace(*contourColor),
 		ContourSize:    *contourSize,
 		CropBackground: *cropBackground,
+		Save:           *save,
+		OutPath:        outTarget,
 	}
 	ctx := context.Background()
 	var res *matting.Result
@@ -114,42 +122,37 @@ func cutoutRun(e *env, args []string) int {
 		}
 		return ExitError
 	}
-	if strings.TrimSpace(*outPath) != "" {
-		data, rerr := os.ReadFile(res.Path)
-		if rerr != nil {
-			fmt.Fprintln(e.err, rerr)
-			return ExitError
-		}
-		dest := pathx.Normalize(strings.TrimSpace(*outPath))
-		if abs, aerr := pathx.Abs(dest); aerr == nil {
-			dest = abs
-		} else {
-			dest, _ = filepath.Abs(dest)
-		}
-		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
-		}
-		if err := os.WriteFile(dest, data, 0o644); err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
-		}
-	}
 	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-cutout@1", map[string]any{
+		payload := map[string]any{
 			"ok": true, "engine": res.Engine, "model": res.Model, "provider": res.Provider, "kind": res.Kind,
-			"asset": res.Asset, "path": res.Path, "mime": res.Mime, "width": res.Width, "height": res.Height, "bytes": res.Bytes,
+			"path": res.Path, "mime": res.Mime, "width": res.Width, "height": res.Height, "bytes": res.Bytes,
+			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && outTarget == "", "out": *outPath,
 			"inputWidth": res.InputWidth, "inputHeight": res.InputHeight,
 			"inferMs": res.InferMs, "sessionMs": res.SessionMs, "loadMs": res.LoadMs, "totalMs": res.TotalMs, "queuedMs": res.QueuedMs,
-		})
+		}
+		if res.Asset.ID != "" {
+			payload["asset"] = res.Asset
+		}
+		_ = writeJSON(e.out, "vivat.cli-cutout@1", payload)
 		return ExitOK
 	}
 	label := res.Model
 	if res.Engine == "online" {
 		label = res.Provider + "/" + res.Model
 	}
-	fmt.Fprintf(e.out, "%s  cutout  %dx%d  %s  %d bytes  engine=%s model=%s\n", res.Asset.ID, res.Width, res.Height, res.Mime, res.Bytes, res.Engine, label)
+	if res.Asset.ID != "" {
+		fmt.Fprintf(e.out, "%s  cutout  %dx%d  %s  %d bytes  engine=%s model=%s\n", res.Asset.ID, res.Width, res.Height, res.Mime, res.Bytes, res.Engine, label)
+	} else {
+		fmt.Fprintf(e.out, "cutout  %dx%d  %s  %d bytes  engine=%s model=%s\n", res.Width, res.Height, res.Mime, res.Bytes, res.Engine, label)
+	}
 	fmt.Fprintf(e.out, "path: %s\n", res.Path)
+	if res.Asset.ID == "" {
+		if outTarget != "" {
+			fmt.Fprintln(e.out, "file only — not in the asset library (--save also stores it)")
+		} else {
+			fmt.Fprintln(e.out, "scratch file — not in the asset library (--save stores it; --out picks a path; `vivat asset add <file>` promotes it)")
+		}
+	}
 	return ExitOK
 }
 

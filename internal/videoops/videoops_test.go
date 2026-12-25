@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -104,7 +105,7 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	defer cancel()
 
 	// trim
-	trimmed, err := Trim(ctx, host, source, TrimOptions{From: 0.5, To: 1.5})
+	trimmed, err := Trim(ctx, host, source, TrimOptions{From: 0.5, To: 1.5, RenderOptions: RenderOptions{Save: true}})
 	if err != nil {
 		t.Fatalf("trim: %v", err)
 	}
@@ -117,7 +118,7 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	}
 
 	// compress (resize preserving aspect: 64x64 -> 32x32)
-	compressed, err := Compress(ctx, host, source, RenderOptions{Width: 32, Quality: "low"})
+	compressed, err := Compress(ctx, host, source, RenderOptions{Width: 32, Quality: "low", Save: true})
 	if err != nil {
 		t.Fatalf("compress: %v", err)
 	}
@@ -126,7 +127,7 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	}
 
 	// crop 32x32 from the 64x64 source
-	cropped, err := Crop(ctx, host, source, CropOptions{X: 8, Y: 8, W: 32, H: 32, RenderOptions: RenderOptions{Quality: "low"}})
+	cropped, err := Crop(ctx, host, source, CropOptions{X: 8, Y: 8, W: 32, H: 32, RenderOptions: RenderOptions{Quality: "low", Save: true}})
 	if err != nil {
 		t.Fatalf("crop: %v", err)
 	}
@@ -135,7 +136,7 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 	}
 
 	// split at 0.7 and 1.4 into 3 segments
-	split, err := Split(ctx, host, source, SplitOptions{At: []float64{0.7, 1.4}})
+	split, err := Split(ctx, host, source, SplitOptions{At: []float64{0.7, 1.4}, RenderOptions: RenderOptions{Save: true}})
 	if err != nil {
 		t.Fatalf("split: %v", err)
 	}
@@ -151,6 +152,15 @@ func TestVideoOpsTrimSplitCompressCrop(t *testing.T) {
 		if serr != nil || sp.Duration == nil || math.Abs(*sp.Duration-wantDurs[i]) > 0.25 {
 			t.Fatalf("segment %d probe = %+v (%v), want ~%.2fs", i, sp, serr, wantDurs[i])
 		}
+	}
+
+	// default output is a scratch file, not a library asset
+	scratchClip, err := Trim(ctx, host, source, TrimOptions{From: 0, To: 1})
+	if err != nil || scratchClip.Asset.ID != "" || strings.Contains(scratchClip.Path, string(os.PathSeparator)+"assets"+string(os.PathSeparator)+"blobs") {
+		t.Fatalf("scratch trim = %+v (%v)", scratchClip, err)
+	}
+	if _, serr := os.Stat(scratchClip.Path); serr != nil {
+		t.Fatalf("scratch trim file missing: %v", serr)
 	}
 
 	// validation errors do not need a render

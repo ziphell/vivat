@@ -111,6 +111,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 	allowFontFallback := argBool(args, "allow_font_fallback")
 	background := argBool(args, "background")
 	outDir := strings.TrimSpace(argString(args, "out"))
+	save := argBool(args, "save")
 	if outDir != "" {
 		if st, err := os.Stat(outDir); err == nil && !st.IsDir() {
 			return fail("out must be a directory for project export")
@@ -222,6 +223,9 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 				}
 				if outPath != "" {
 					forwarded = append(forwarded, "--out", outPath)
+					if save {
+						forwarded = append(forwarded, "--save")
+					}
 				}
 				job, jerr := exportjob.Launch(ref.SourcePath, preset.ID, container, forwarded, outPath)
 				if jerr != nil {
@@ -298,17 +302,34 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 				res.Path = tmpPath
 			}
 			outPath := outPathFor(ref, preset.ID)
-			asset, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render"})
-			_ = os.Remove(tmpPath)
-			if aerr != nil {
-				return fail(aerr.Error())
+			fileOnly := outPath != "" && !save
+			var asset assets.Asset
+			if fileOnly {
+				if perr := timeline.PlaceExport(res, outPath); perr != nil {
+					_ = os.Remove(tmpPath)
+					return fail(perr.Error())
+				}
+				_ = os.Remove(tmpPath)
+			} else {
+				a, aerr := timeline.SaveExport(res, outPath, assets.Source{Kind: "render"})
+				_ = os.Remove(tmpPath)
+				if aerr != nil {
+					return fail(aerr.Error())
+				}
+				asset = a
 			}
 			entry := map[string]any{
 				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "timelinePath": ref.SourcePath,
 				"preset": preset.ID, "container": res.Container, "mime": res.Mime,
 				"bytes": res.Bytes, "chunks": res.Chunks, "duration": res.Duration,
 				"width": res.Width, "height": res.Height, "fps": res.FPS,
-				"asset": asset, "path": assetFilePath(asset.ID),
+				"saved": asset.ID != "",
+			}
+			if asset.ID != "" {
+				entry["asset"] = asset
+				entry["path"] = assetFilePath(asset.ID)
+			} else {
+				entry["path"] = outPath
 			}
 			if res.Bitrate > 0 {
 				entry["bitrate"] = res.Bitrate

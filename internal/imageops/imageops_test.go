@@ -40,14 +40,17 @@ func TestInspectAndTransforms(t *testing.T) {
 		t.Fatalf("inspect = %+v (%v)", info, err)
 	}
 	// resize with one side keeps aspect
-	res, err := Apply(src, Options{Op: "resize", Width: 20})
+	res, err := Apply(src, Options{Op: "resize", Width: 20, Save: true})
 	if err != nil || res.Width != 20 || res.Height != 10 || res.Asset.Mime != "image/png" {
 		t.Fatalf("resize = %+v (%v)", res, err)
 	}
-	// thumbnail caps the longest edge
+	// thumbnail caps the longest edge; default is a scratch file (not in the library)
 	thumb, err := Apply(src, Options{Op: "thumbnail", MaxEdge: 10})
-	if err != nil || thumb.Width != 10 || thumb.Height != 5 {
+	if err != nil || thumb.Width != 10 || thumb.Height != 5 || thumb.Asset.ID != "" {
 		t.Fatalf("thumbnail = %+v (%v)", thumb, err)
+	}
+	if _, serr := os.Stat(thumb.Path); serr != nil {
+		t.Fatalf("scratch thumbnail missing: %v", serr)
 	}
 	// crop (w/h 0 = to edge)
 	crop, err := Apply(src, Options{Op: "crop", X: 5, Y: 4, W: 10, H: 6})
@@ -64,7 +67,7 @@ func TestInspectAndTransforms(t *testing.T) {
 		t.Fatalf("rotate = %+v (%v)", rot, err)
 	}
 	// convert to jpeg
-	conv, err := Apply(src, Options{Op: "convert", Format: "jpeg", Quality: 70})
+	conv, err := Apply(src, Options{Op: "convert", Format: "jpeg", Quality: 70, Save: true})
 	if err != nil || conv.Asset.Mime != "image/jpeg" {
 		t.Fatalf("convert = %+v (%v)", conv, err)
 	}

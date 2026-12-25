@@ -73,8 +73,12 @@ func TestCreativeToolsMCP(t *testing.T) {
 		t.Fatalf("image info = %s", text)
 	}
 	text, isErr = handleImage(ctx, map[string]any{"action": "thumbnail", "ref": ref, "max_edge": 15})
-	if isErr || !strings.Contains(text, `"width":15`) || !strings.Contains(text, `"asset"`) {
-		t.Fatalf("image thumbnail = %s", text)
+	if isErr || !strings.Contains(text, `"width":15`) || !strings.Contains(text, `"scratch":true`) || strings.Contains(text, `"asset"`) {
+		t.Fatalf("image thumbnail (scratch) = %s", text)
+	}
+	text, isErr = handleImage(ctx, map[string]any{"action": "thumbnail", "ref": ref, "max_edge": 15, "save": true})
+	if isErr || !strings.Contains(text, `"width":15`) || !strings.Contains(text, `"asset"`) || !strings.Contains(text, `"saved":true`) {
+		t.Fatalf("image thumbnail (save) = %s", text)
 	}
 
 	// vivat_asset add imports local files (dedup by content)

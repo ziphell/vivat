@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/llmthread"
+	"github.com/vivat-ai/vivat/internal/recording"
 )
 
 func preparedDir() string { return llmthread.PreparedDir() }
@@ -58,10 +59,13 @@ type prepared struct {
 	VideoFile       string          `json:"videoFile,omitempty"`
 	VideoMuted      bool            `json:"videoMuted,omitempty"`
 	VideoFPS        float64         `json:"videoFps,omitempty"`
-	Instruction     string          `json:"instruction"`
-	MotionFact      string          `json:"motionFact,omitempty"`
-	SamplingNote    string          `json:"samplingNote,omitempty"`
-	CreatedAt       int64           `json:"createdAt"`
+	Instruction      string                            `json:"instruction"`
+	MotionFact       string                            `json:"motionFact,omitempty"`
+	SamplingNote     string                            `json:"samplingNote,omitempty"`
+	MotionCandidates []recording.MotionEvent           `json:"motionCandidates,omitempty"`
+	MotionFollowUps  []recording.MotionFollowUpSeconds `json:"motionFollowUps,omitempty"`
+	NeedsFollowUp    bool                              `json:"needsFollowUp,omitempty"`
+	CreatedAt        int64                             `json:"createdAt"`
 }
 
 func preparedKey(signature any) string {

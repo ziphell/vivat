@@ -44,13 +44,16 @@ func TestMotionAccumulatorMeasuresHardCut(t *testing.T) {
 	if analysis.Samples != 21 {
 		t.Fatalf("samples = %d, want 21", analysis.Samples)
 	}
-	if len(analysis.Cuts) == 0 {
-		t.Fatalf("expected a cut, got peaks %+v", analysis.Peaks)
+	if len(analysis.CandidateCuts) == 0 {
+		t.Fatalf("expected a cut candidate, got peaks %+v", analysis.Peaks)
 	}
-	if analysis.Cuts[0].Type != MotionHardCut {
-		t.Fatalf("cut type = %s, want hard_cut", analysis.Cuts[0].Type)
+	if analysis.CandidateCuts[0].Type != MotionHardCut {
+		t.Fatalf("cut candidate type = %s, want hard_cut", analysis.CandidateCuts[0].Type)
 	}
-	if analysis.Cuts[0].TMs < 1700 || analysis.Cuts[0].TMs > 2300 {
-		t.Fatalf("cut at %dms, want around 2000ms", analysis.Cuts[0].TMs)
+	if analysis.CandidateCuts[0].TMs < 1700 || analysis.CandidateCuts[0].TMs > 2300 {
+		t.Fatalf("cut candidate at %dms, want around 2000ms", analysis.CandidateCuts[0].TMs)
+	}
+	if !analysis.CandidateCuts[0].CutCandidate || !analysis.CandidateCuts[0].NeedsVerification {
+		t.Fatalf("cut candidate flags = %+v", analysis.CandidateCuts[0])
 	}
 }

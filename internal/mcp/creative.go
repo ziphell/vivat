@@ -234,6 +234,15 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 		if len(res.Usage) > 0 {
 			payload["usage"] = res.Usage
 		}
+		if len(res.MotionCandidates) > 0 {
+			payload["motionCandidates"] = res.MotionCandidates
+		}
+		if res.NeedsFollowUp {
+			payload["needsFollowUp"] = true
+		}
+		if len(res.FollowUps) > 0 {
+			payload["followUps"] = res.FollowUps
+		}
 	}
 	if uerr != nil {
 		payload["ok"] = false

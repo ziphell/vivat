@@ -126,16 +126,23 @@ type Result struct {
 	TranscriptAssets []assets.Asset         `json:"transcriptAssets,omitempty"`
 	ExtractedAudio   *recording.AudioResult `json:"extractedAudio,omitempty"`
 	Warnings         []string               `json:"warnings,omitempty"`
-	Job              *jobs.Job              `json:"job,omitempty"`
-	TranscriptJob    *jobs.Job              `json:"transcriptJob,omitempty"`
-	Usage            map[string]any         `json:"usage,omitempty"`
-	Cached           bool                   `json:"cached,omitempty"`
+	// MotionCandidates are measured change windows that still need frame verification; FollowUps
+	// gives one understand call per candidate window (seconds, 10 fps, 12 frames).
+	MotionCandidates []recording.MotionEvent           `json:"motionCandidates,omitempty"`
+	NeedsFollowUp    bool                              `json:"needsFollowUp,omitempty"`
+	FollowUps        []recording.MotionFollowUpSeconds `json:"followUps,omitempty"`
+	Job              *jobs.Job                         `json:"job,omitempty"`
+	TranscriptJob    *jobs.Job                         `json:"transcriptJob,omitempty"`
+	Usage            map[string]any                    `json:"usage,omitempty"`
+	Cached           bool                              `json:"cached,omitempty"`
 }
 
 // DefaultInstructions is the system prompt for the understanding model.
 const DefaultInstructions = "You are vivat's media understanding workflow. Answer from the prepared media evidence " +
 	"(sampled frames with their moments, optional soundtrack or transcript, and local picture-change measurements when present). " +
 	"Treat those measurements as numeric evidence, not verdicts: combine them with the frames to judge cuts, transitions or camera movement. " +
+	"When change windows are present, address every strong window (score >= 0.60 or hist >= 0.30) or list it as needs verification; " +
+	"never answer \"no cuts\" or give a final cut count without checking each strong window. " +
 	"Use timestamps from the evidence when they matter; do not invent details the evidence does not support, and state uncertainty explicitly."
 
 // DefaultReplicationTask is the prompt used when Options.Prompt is empty on a
@@ -899,6 +906,8 @@ func buildPrepared(ctx context.Context, cfg *config.Config, opts *Options, local
 			if measured != nil && len(measured.Peaks) > 0 {
 				motionContext = recording.DescribeMotionMeasurementsForPrompt(*measured)
 				p.MotionFact = recording.SummarizeMotionMeasurements(*measured)
+				p.MotionCandidates, p.MotionFollowUps = recording.CandidatesForUnderstand(*measured, 12)
+				p.NeedsFollowUp = len(p.MotionCandidates) > 0
 				plannedTimes = make([]float64, 0, frameCount)
 				for _, ms := range recording.PlanFrameTimes(*measured, fromMs, toMs, frameCount, opts.FPS) {
 					plannedTimes = append(plannedTimes, float64(ms)/1000)
@@ -1212,6 +1221,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
 		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
 		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
+		MotionCandidates: p.MotionCandidates, NeedsFollowUp: p.NeedsFollowUp, FollowUps: p.MotionFollowUps,
 	}
 	if len(p.Refs) > 1 {
 		res.Refs = append([]string{}, p.Refs...)
@@ -1335,6 +1345,9 @@ func factsLine(p *prepared, model string) string {
 	}
 	if p.MotionFact != "" {
 		parts = append(parts, p.MotionFact)
+	}
+	if p.NeedsFollowUp && len(p.MotionCandidates) > 0 {
+		parts = append(parts, fmt.Sprintf("%d motion candidate(s) need frame verification (see followUps)", len(p.MotionCandidates)))
 	}
 	if routeSendsVideo(p.Route) {
 		parts = append(parts, "used the attached video natively")

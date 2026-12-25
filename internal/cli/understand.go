@@ -35,7 +35,7 @@ func cmdUnderstand(e *env, args []string) int {
 	system := fs.String("system", "", "extra system instructions")
 	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
 	mode := fs.String("mode", "auto", "route: auto | native-video | frames-audio | audio | frames | transcript | transcript-frames")
-	sampling := fs.String("sampling", "auto", "frame sampling: auto | timeline | changes")
+	sampling := fs.String("sampling", "auto", "fallback frame sampling when local change measurement finds no strong window: auto | timeline | changes (changes is frame selection, not cut detection)")
 	fps := fs.Float64("fps", 0, "frames route: frame density, one frame every 1/fps seconds (0.1-10; also the local change measurement rate); --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps")
 	from := fs.Float64("from", 0, "window start in seconds (narrowing is the cheapest way to get a detailed look)")
 	to := fs.Float64("to", 0, "window end in seconds (0 = to the end)")
@@ -200,6 +200,15 @@ func cmdUnderstand(e *env, args []string) int {
 		if len(res.Usage) > 0 {
 			payload["usage"] = res.Usage
 		}
+		if len(res.MotionCandidates) > 0 {
+			payload["motionCandidates"] = res.MotionCandidates
+		}
+		if res.NeedsFollowUp {
+			payload["needsFollowUp"] = true
+		}
+		if len(res.FollowUps) > 0 {
+			payload["followUps"] = res.FollowUps
+		}
 		_ = writeJSON(e.out, "vivat.cli-understand@1", payload)
 		return ExitOK
 	}
@@ -208,6 +217,13 @@ func cmdUnderstand(e *env, args []string) int {
 	}
 	if res.Facts != "" {
 		fmt.Fprintf(e.out, "\n— %s.\n", res.Facts)
+	}
+	if res.NeedsFollowUp && len(res.FollowUps) > 0 {
+		parts := make([]string, 0, len(res.FollowUps))
+		for _, f := range res.FollowUps {
+			parts = append(parts, fmt.Sprintf("from=%.2f to=%.2f fps=%g frames=%d", f.From, f.To, f.FPS, f.Frames))
+		}
+		fmt.Fprintf(e.out, "— verify candidate windows: %s\n", strings.Join(parts, "; "))
 	}
 	if res.Thread != "" {
 		fmt.Fprintf(e.out, "— thread %s\n", res.Thread)

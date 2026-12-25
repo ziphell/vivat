@@ -52,6 +52,48 @@ const (
 	MotionFlash          = "flash"
 )
 
+// MotionCandidateNote is the top-level wording: every reported window is a measured candidate,
+// never a final cut verdict.
+const MotionCandidateNote = "candidates are measured change windows, not final cut verdicts; verify each window with frames " +
+	"(e.g. understand from/to at 8-10 fps) before concluding"
+
+// How a caller re-inspects one candidate window: peak ±0.5s at 10 fps, at most 12 frames.
+const (
+	MotionFollowUpHalfMs = 500
+	MotionFollowUpFPS    = 10.0
+	MotionFollowUpFrames = 12
+)
+
+// MotionFollowUp is the ready-to-use window for a follow-up understand call.
+type MotionFollowUp struct {
+	FromMs int64   `json:"fromMs"`
+	ToMs   int64   `json:"toMs"`
+	FPS    float64 `json:"fps"`
+	Frames int     `json:"frames"`
+}
+
+func followUpFor(peakMs, durationMs int64) MotionFollowUp {
+	end := durationMs
+	if end < 0 {
+		end = 0
+	}
+	from := peakMs - MotionFollowUpHalfMs
+	if from < 0 {
+		from = 0
+	}
+	if from > end {
+		from = end
+	}
+	to := peakMs + MotionFollowUpHalfMs
+	if to > end {
+		to = end
+	}
+	if to < from {
+		to = from
+	}
+	return MotionFollowUp{FromMs: from, ToMs: to, FPS: MotionFollowUpFPS, Frames: MotionFollowUpFrames}
+}
+
 // MotionSubScores are the metrics of the strongest step in an event.
 type MotionSubScores struct {
 	Mad     float64 `json:"mad"`
@@ -60,26 +102,91 @@ type MotionSubScores struct {
 	Aligned float64 `json:"aligned"`
 }
 
-// MotionEvent is one detected moment of picture change.
+// MotionEvent is one detected moment of picture change — a candidate window, not a verdict.
 type MotionEvent struct {
-	TMs        int64           `json:"tMs"`
-	Type       string          `json:"type"`
-	Score      float64         `json:"score"`
-	Confidence float64         `json:"confidence"`
-	SubScores  MotionSubScores `json:"subScores"`
-	WindowMs   [2]int64        `json:"windowMs"`
-	IsCut      bool            `json:"isCut"`
+	// TMs is the anchor for ordering/planning — the strongest step's midpoint, ms.
+	TMs int64 `json:"tMs"`
+	// PeakMs locates the strongest step; WindowMs is the stretch to verify.
+	PeakMs            int64           `json:"peakMs"`
+	Type              string          `json:"type"`
+	CutCandidate      bool            `json:"cutCandidate"`
+	NeedsVerification bool            `json:"needsVerification"`
+	Score             float64         `json:"score"`
+	Confidence        float64         `json:"confidence"`
+	SubScores         MotionSubScores `json:"subScores"`
+	WindowMs          [2]int64        `json:"windowMs"`
+	SuggestedFollowUp MotionFollowUp  `json:"suggestedFollowUp"`
 }
 
 // MotionAnalysis is the classified picture-change result.
 type MotionAnalysis struct {
-	DurationMs int64         `json:"durationMs"`
-	SampleFPS  float64       `json:"sampleFps"`
-	Samples    int           `json:"samples"`
-	Threshold  float64       `json:"threshold"`
-	Peaks      []MotionEvent `json:"peaks"`
-	Cuts       []MotionEvent `json:"cuts"`
-	Note       string        `json:"note,omitempty"`
+	DurationMs    int64         `json:"durationMs"`
+	SampleFPS     float64       `json:"sampleFps"`
+	Samples       int           `json:"samples"`
+	Threshold     float64       `json:"threshold"`
+	Note          string        `json:"note"`
+	Peaks         []MotionEvent `json:"peaks"`
+	CandidateCuts []MotionEvent `json:"candidateCuts"`
+	SamplingNote  string        `json:"samplingNote,omitempty"`
+}
+
+// MotionFollowUpSeconds is the seconds-based follow-up suggestion understand returns.
+type MotionFollowUpSeconds struct {
+	From   float64 `json:"from"`
+	To     float64 `json:"to"`
+	FPS    float64 `json:"fps"`
+	Frames int     `json:"frames"`
+}
+
+// CandidatesForUnderstand selects up to maxCandidates strongest candidate windows (returned in
+// time order) plus one seconds-based follow-up per candidate. It returns nil when nothing was
+// measured. Candidates remain unverified hints: the caller must check each window with frames.
+func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]MotionEvent, []MotionFollowUpSeconds) {
+	if len(analysis.Peaks) == 0 {
+		return nil, nil
+	}
+	if maxCandidates <= 0 {
+		maxCandidates = 12
+	}
+	type indexedEvent struct {
+		event MotionEvent
+		index int
+	}
+	ordered := make([]indexedEvent, 0, len(analysis.Peaks))
+	for i, event := range analysis.Peaks {
+		ordered = append(ordered, indexedEvent{event: event, index: i})
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].event.Score != ordered[j].event.Score {
+			return ordered[i].event.Score > ordered[j].event.Score
+		}
+		if ordered[i].event.TMs != ordered[j].event.TMs {
+			return ordered[i].event.TMs < ordered[j].event.TMs
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	if len(ordered) > maxCandidates {
+		ordered = ordered[:maxCandidates]
+	}
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if ordered[i].event.TMs != ordered[j].event.TMs {
+			return ordered[i].event.TMs < ordered[j].event.TMs
+		}
+		return ordered[i].index < ordered[j].index
+	})
+	candidates := make([]MotionEvent, 0, len(ordered))
+	followUps := make([]MotionFollowUpSeconds, 0, len(ordered))
+	for _, item := range ordered {
+		event := item.event
+		candidates = append(candidates, event)
+		followUps = append(followUps, MotionFollowUpSeconds{
+			From:   float64(event.SuggestedFollowUp.FromMs) / 1000,
+			To:     float64(event.SuggestedFollowUp.ToMs) / 1000,
+			FPS:    event.SuggestedFollowUp.FPS,
+			Frames: event.SuggestedFollowUp.Frames,
+		})
+	}
+	return candidates, followUps
 }
 
 func clamp01(v float64) float64 {
@@ -240,6 +347,12 @@ func looksLikeMotion(run motionRunFacts) bool {
 	if alignedLow && run.minSSim >= 0.15 {
 		return true
 	}
+	// Multi-step fast motion: a doorway/dolly move can push aligned a little above 0.55 when
+	// lighting changes, yet the geometry still roughly aligns and several steps share the change
+	// (no single dominant replacement step). This is a camera move, not a crossfade.
+	if len(run.steps) >= 3 && run.meanAligned <= 0.75 && run.minSSim >= 0.12 && run.maxStepShare < 0.6 {
+		return true
+	}
 	if run.peakMad < 0.11 {
 		return false
 	}
@@ -297,7 +410,13 @@ func classifyRun(raw RawMotionAnalysis, run motionRunFacts) (MotionEvent, bool) 
 	case looksLikeMotion(run):
 		kind = MotionFastCameraMove
 	default:
-		sceneChange := run.peakHist >= 0.22 || run.sumHist >= 0.34 || (run.peakMad >= 0.13 && run.minSSim <= 0.55)
+		// A long slow drift accumulates histogram distance across many small steps; a cumulative
+		// sum turned 8 steps × 0.046 into a false scene change. Use the per-step peak or mean
+		// instead, and only count a gradual mean when the run is spread across steps rather than
+		// dominated by one.
+		sceneChange := run.peakHist >= 0.22 ||
+			(run.meanHist >= 0.12 && len(run.steps) >= 2 && run.maxStepShare < 0.65) ||
+			(run.peakMad >= 0.13 && run.minSSim <= 0.55)
 		shortLimit := int64(400)
 		if scaled := int64(math.Round(float64(dt) * 2.5)); scaled > shortLimit {
 			shortLimit = scaled
@@ -318,22 +437,24 @@ func classifyRun(raw RawMotionAnalysis, run motionRunFacts) (MotionEvent, bool) 
 			return MotionEvent{}, false
 		}
 	}
-	isCut := kind == MotionHardCut || kind == MotionTransition
-	tMs := (run.peakStep.FromMs + run.peakStep.ToMs) / 2
-	if kind == MotionTransition || kind == MotionFastCameraMove {
-		tMs = (run.startMs + run.endMs) / 2
-	}
+	cutCandidate := kind == MotionHardCut || kind == MotionTransition
+	// Both locating and ordering use the strongest step rather than the middle of a long run, so a
+	// cut inside a 1s run is not reported at the run's midpoint. WindowMs stays for verification.
+	peakMs := (run.peakStep.FromMs + run.peakStep.ToMs) / 2
 	return MotionEvent{
-		TMs:        tMs,
-		Type:       kind,
-		Score:      roundTo(run.peakScore, 3),
-		Confidence: eventConfidence(kind, run, raw),
+		TMs:               peakMs,
+		PeakMs:            peakMs,
+		Type:              kind,
+		CutCandidate:      cutCandidate,
+		NeedsVerification: true,
+		Score:             roundTo(run.peakScore, 3),
+		Confidence:        eventConfidence(kind, run, raw),
 		SubScores: MotionSubScores{
 			Mad: roundTo(run.peakStep.Mad, 3), Hist: roundTo(run.peakStep.Hist, 3),
 			SSim: roundTo(run.peakStep.SSim, 3), Aligned: roundTo(run.peakStep.Aligned, 3),
 		},
-		WindowMs: [2]int64{run.startMs, run.endMs},
-		IsCut:    isCut,
+		WindowMs:          [2]int64{run.startMs, run.endMs},
+		SuggestedFollowUp: followUpFor(peakMs, raw.DurationMs),
 	}, true
 }
 
@@ -467,25 +588,26 @@ func ClassifyMotion(raw RawMotionAnalysis) MotionAnalysis {
 		}
 	}
 	sort.SliceStable(peaks, func(i, j int) bool { return peaks[i].TMs < peaks[j].TMs })
-	cuts := make([]MotionEvent, 0)
+	candidateCuts := make([]MotionEvent, 0)
 	for _, event := range peaks {
-		if event.IsCut {
-			cuts = append(cuts, event)
+		if event.CutCandidate {
+			candidateCuts = append(candidateCuts, event)
 		}
 	}
 	analysis := MotionAnalysis{
-		DurationMs: raw.DurationMs,
-		SampleFPS:  raw.SampleFPS,
-		Samples:    len(raw.Samples),
-		Threshold:  threshold,
-		Peaks:      peaks,
-		Cuts:       cuts,
+		DurationMs:    raw.DurationMs,
+		SampleFPS:     raw.SampleFPS,
+		Samples:       len(raw.Samples),
+		Threshold:     threshold,
+		Note:          MotionCandidateNote,
+		Peaks:         peaks,
+		CandidateCuts: candidateCuts,
 	}
 	if raw.Truncated {
-		analysis.Note = fmt.Sprintf("sampled at %.1f fps instead of the requested %.1f fps because the sample ceiling was reached",
+		analysis.SamplingNote = fmt.Sprintf("sampled at %.1f fps instead of the requested %.1f fps because the sample ceiling was reached",
 			roundTo(raw.SampleFPS, 1), roundTo(raw.RequestedFPS, 1))
 	} else if len(steps) == 0 {
-		analysis.Note = "too short to compare frames"
+		analysis.SamplingNote = "too short to compare frames"
 	}
 	return analysis
 }
@@ -624,8 +746,8 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 			}
 			return ordered[i].index < ordered[j].index
 		})
-		if len(ordered) > 6 {
-			ordered = ordered[:6]
+		if len(ordered) > 8 {
+			ordered = ordered[:8]
 		}
 		sort.SliceStable(ordered, func(i, j int) bool {
 			if ordered[i].event.TMs != ordered[j].event.TMs {
@@ -638,7 +760,7 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 			s := event.SubScores
 			lines = append(lines, fmt.Sprintf(
 				"- window %s–%s (peak %s): score %.2f, mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
-				motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), motionSeconds(event.TMs),
+				motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), motionSeconds(event.PeakMs),
 				event.Score, s.Mad, s.Hist, s.SSim, s.Aligned,
 			))
 		}
@@ -652,8 +774,15 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 		"near 1 = content mismatch). score combines mad/hist/ssim and is not a cut probability. Combine these "+
 		"numbers with the frames: one sharp replacement step suggests a cut, several blended steps a transition, "+
 		"and frames that still show the same scene under a pan/zoom camera movement.")
-	if analysis.Note != "" {
-		lines = append(lines, "Note: "+analysis.Note+".")
+	if len(analysis.Peaks) > 0 {
+		lines = append(lines, "Verification rule: for every window listed above with score >= 0.60 or hist >= 0.30, you must either "+
+			"classify it from the frames around it (cut, transition, or camera movement) or list it under "+
+			"\"needs verification\"; never answer \"no cuts\" or give a final cut count without addressing each such "+
+			"window individually. When you cannot settle one from these frames, say so and leave it for a "+
+			"follow-up call on that window with from/to.")
+	}
+	if analysis.SamplingNote != "" {
+		lines = append(lines, "Note: "+analysis.SamplingNote+".")
 	}
 	return strings.Join(lines, "\n")
 }
@@ -696,9 +825,9 @@ func SummarizeMotionMeasurements(analysis MotionAnalysis) string {
 		windows = append(windows, fmt.Sprintf("%s–%s (score %.2f)",
 			motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]), event.Score))
 	}
-	out := fmt.Sprintf("local picture-change measurement at %g fps: strongest windows %s", fps, strings.Join(windows, ", "))
-	if analysis.Note != "" {
-		out += "; " + analysis.Note
+	out := fmt.Sprintf("local picture-change measurement at %g fps: candidate windows (verify with frames) %s", fps, strings.Join(windows, ", "))
+	if analysis.SamplingNote != "" {
+		out += "; " + analysis.SamplingNote
 	}
 	return out
 }
@@ -710,18 +839,18 @@ func motionSeconds(ms int64) string {
 // DescribeMotionForPrompt renders the measured facts for the model prompt.
 func DescribeMotionForPrompt(analysis MotionAnalysis) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Picture-change measurements (local analysis at %.1f fps, no model involved):", roundTo(analysis.SampleFPS, 1))
+	fmt.Fprintf(&b, "Picture-change candidates (local analysis at %.1f fps, no model involved — candidates, not final verdicts):", roundTo(analysis.SampleFPS, 1))
 	if len(analysis.Peaks) == 0 {
-		b.WriteString("\n- No cuts or strong motion peaks detected.")
+		b.WriteString("\n- No strong motion/change candidates detected.")
 	} else {
 		limit := len(analysis.Peaks)
 		if limit > 20 {
 			limit = 20
 		}
 		for _, event := range analysis.Peaks[:limit] {
-			kind := event.Type + ", not a cut"
-			if event.IsCut {
-				kind = event.Type + ", a cut"
+			kind := event.Type + ", motion candidate"
+			if event.CutCandidate {
+				kind = event.Type + ", cut candidate"
 			}
 			fmt.Fprintf(&b, "\n- %s: %s, score %.2f, confidence %.2f, window %s–%s; mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
 				motionSeconds(event.TMs), kind, event.Score, event.Confidence,
@@ -729,50 +858,49 @@ func DescribeMotionForPrompt(analysis MotionAnalysis) string {
 				event.SubScores.Mad, event.SubScores.Hist, event.SubScores.SSim, event.SubScores.Aligned)
 		}
 		if len(analysis.Peaks) > 20 {
-			fmt.Fprintf(&b, "\n- %d weaker peaks omitted.", len(analysis.Peaks)-20)
+			fmt.Fprintf(&b, "\n- %d weaker candidates omitted.", len(analysis.Peaks)-20)
 		}
 	}
-	cutTimes := make([]string, 0, len(analysis.Cuts))
-	for _, cut := range analysis.Cuts {
+	cutTimes := make([]string, 0, len(analysis.CandidateCuts))
+	for _, cut := range analysis.CandidateCuts {
 		cutTimes = append(cutTimes, motionSeconds(cut.TMs))
 	}
 	if len(cutTimes) == 0 {
 		cutTimes = append(cutTimes, "none")
 	}
-	fmt.Fprintf(&b, "\nMeasured cuts: %s. Use these measurements as facts for whether and when a cut happens — a fast camera move is not a cut, and a moment not listed as a cut is not one.",
-		strings.Join(cutTimes, ", "))
-	if analysis.Note != "" {
-		fmt.Fprintf(&b, "\nNote: %s.", analysis.Note)
+	fmt.Fprintf(&b, "\nCut candidates to verify with frames: %s. %s.", strings.Join(cutTimes, ", "), MotionCandidateNote)
+	if analysis.SamplingNote != "" {
+		fmt.Fprintf(&b, "\nNote: %s.", analysis.SamplingNote)
 	}
 	return b.String()
 }
 
 // SummarizeMotionFacts is the one-line factual summary for the footer.
 func SummarizeMotionFacts(analysis MotionAnalysis) string {
-	parts := make([]string, 0, len(analysis.Cuts)+len(analysis.Peaks))
-	for _, cut := range analysis.Cuts {
-		parts = append(parts, fmt.Sprintf("%s cut at %s", cut.Type, motionSeconds(cut.TMs)))
+	parts := make([]string, 0, len(analysis.CandidateCuts)+len(analysis.Peaks))
+	for _, cut := range analysis.CandidateCuts {
+		parts = append(parts, fmt.Sprintf("%s candidate at %s (verify with frames)", cut.Type, motionSeconds(cut.TMs)))
 	}
 	motionCount := 0
 	for _, peak := range analysis.Peaks {
-		if peak.IsCut {
+		if peak.CutCandidate {
 			continue
 		}
 		if motionCount < 4 {
-			parts = append(parts, fmt.Sprintf("%s at %s (not a cut)", peak.Type, motionSeconds(peak.TMs)))
+			parts = append(parts, fmt.Sprintf("%s candidate at %s", peak.Type, motionSeconds(peak.TMs)))
 		}
 		motionCount++
 	}
 	if motionCount > 4 {
-		parts = append(parts, fmt.Sprintf("+%d more motion peaks", motionCount-4))
+		parts = append(parts, fmt.Sprintf("+%d more motion candidates", motionCount-4))
 	}
-	detail := "no cuts or strong motion peaks"
+	detail := "no strong change candidates"
 	if len(parts) > 0 {
 		detail = strings.Join(parts, "; ")
 	}
 	out := fmt.Sprintf("picture change measured locally at %.1f fps: %s", roundTo(analysis.SampleFPS, 1), detail)
-	if analysis.Note != "" {
-		out += "; " + analysis.Note
+	if analysis.SamplingNote != "" {
+		out += "; " + analysis.SamplingNote
 	}
 	return out
 }

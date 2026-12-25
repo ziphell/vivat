@@ -321,6 +321,20 @@ func TestFrameRecordsFromSavedRecordingFrames(t *testing.T) {
 	}
 }
 
+func TestVideoFrameBudget(t *testing.T) {
+	cases := []struct {
+		dur  float64
+		want int
+	}{
+		{0.1, 1}, {0.35, 2}, {1, 3}, {2.5, 8}, {7.9, 24}, {8, 24}, {8.1, 24}, {60, 24},
+	}
+	for _, c := range cases {
+		if got := videoFrameBudget(c.dur); got != c.want {
+			t.Errorf("videoFrameBudget(%.2f) = %d, want %d", c.dur, got, c.want)
+		}
+	}
+}
+
 func TestSampleVideoFramesNoVideos(t *testing.T) {
 	home := t.TempDir()
 	seedLibrary(t, home)

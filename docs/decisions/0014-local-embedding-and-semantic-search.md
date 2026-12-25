@@ -71,8 +71,12 @@ the semantic asset index it feeds.
       extracted with `recording.Frames` (`NoSave`), embedded, then deleted —
       never library assets. Record ids are `frame:<videoAssetId>:<ms>`,
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
-      `"<name> @12.5s"`. `--video <asset|name>` narrows/re-samples selected
-      videos; `--video-sampling timeline|changes|auto` selects the sampler
+      `"<name> @12.5s"`. Default sampling is **3 frames per second of video,
+      capped at 24 frames per video** (short clips get denser 3 fps coverage;
+      long clips get 24 frames spread across the full duration) at max edge
+      768px; `--video-frames N` (MCP `video_frames`) fixes the count instead.
+      `--video <asset|name>` narrows/re-samples selected videos;
+      `--video-sampling timeline|changes|auto` selects the sampler
       (`changes` = motion-only frames).
 - **Incremental sync**: `Collect` scans the library + jobs, `Sync` embeds only
   missing records in batches (32 texts / 16 images), upserts each batch and saves,
@@ -144,8 +148,8 @@ the semantic asset index it feeds.
     409 with the `vivat embed index` hint when the index is missing; 400 for bad
     image refs/min_score.
   - MCP: `vivat_asset action=search query|image|kind|limit|min_score|hybrid`;
-    `action=index` accepts `videos`, `video_refs`, `video_sampling`, `kinds`,
-    `force`.
+    `action=index` accepts `videos`, `video_refs`, `video_sampling`,
+    `video_frames`, `kinds`, `force`.
   - WebUI: Library semantic mode (语义) with kind filter chips, hybrid results
     marked 关键词, frame thumbnails via `GET /api/assets/<id>/frame?at=&max_edge=`
     and click-to-seek on the video/audio player (frame/transcript hits);

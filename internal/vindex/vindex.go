@@ -80,7 +80,7 @@ type SyncOptions struct {
 	// yet (written to a scratch directory — never added to the asset library)
 	// and indexes them as "frame" records tied to the video asset + timestamp.
 	Videos       bool
-	VideoFrames  int // frames per video (default 8)
+	VideoFrames  int // fixed frames per video; 0 = adaptive 3 fps capped at 24 frames
 	VideoMaxEdge int // max frame edge in px (default 768)
 	// VideoRefs limits --videos sampling to these videos (asset id or source
 	// name; repeatable). Explicit refs are re-sampled even when frame records
@@ -483,6 +483,25 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	return ix, stats, nil
 }
 
+// videoFrameBudget is the default frame count for one video when indexing:
+// about 3 frames per second of video, capped at 24 frames (longer videos still
+// get 24 frames spread across their full duration by the timeline sampler).
+func videoFrameBudget(durationSec float64) int {
+	n := int(math.Ceil(durationSec * videoIndexFPS))
+	if n < 1 {
+		n = 1
+	}
+	if n > videoIndexMaxFrames {
+		n = videoIndexMaxFrames
+	}
+	return n
+}
+
+const (
+	videoIndexFPS       = 3
+	videoIndexMaxFrames = 24
+)
+
 // sampleVideoFrames samples frames from video assets that have no frame
 // record in the index yet (or all videos when force is set). Frames go to a
 // scratch directory under $VIVAT_HOME/tmp (recording.Frames NoSave) — they are
@@ -550,9 +569,6 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 	if sampleMode != recording.SamplingTimeline && sampleMode != recording.SamplingChanges && sampleMode != recording.SamplingAuto {
 		return nil, nil, fmt.Errorf("unknown video sampling %q (timeline | changes | auto)", sampling)
 	}
-	if count <= 0 {
-		count = 8
-	}
 	if maxEdge <= 0 {
 		maxEdge = 768
 	}
@@ -577,8 +593,21 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 			cleanup()
 			return nil, nil, cerr
 		}
+		perCount := count
+		if perCount <= 0 {
+			probe, perr := recording.ProbeMedia("asset:" + v.ID)
+			duration := 0.0
+			if perr == nil && probe.Duration != nil {
+				duration = *probe.Duration
+			}
+			if perr != nil || duration <= 0 {
+				cleanup()
+				return nil, nil, fmt.Errorf("sample frames from video %s: cannot determine duration (%v)", v.ID, perr)
+			}
+			perCount = videoFrameBudget(duration)
+		}
 		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, recording.FramesOptions{
-			Count: count, Sampling: sampleMode, MaxEdge: maxEdge, IncludeEnds: true,
+			Count: perCount, Sampling: sampleMode, MaxEdge: maxEdge, IncludeEnds: true,
 			OutDir: filepath.Join(scratch, v.ID),
 		})
 		if ferr != nil {

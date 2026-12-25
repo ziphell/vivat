@@ -826,7 +826,7 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 	case "index":
 		videoRefs := argStringList(args, "video_refs")
 		opts := vindex.SyncOptions{Force: argBool(args, "force"), Videos: argBool(args, "videos") || len(videoRefs) > 0,
-			VideoRefs: videoRefs, VideoSampling: argString(args, "video_sampling")}
+			VideoRefs: videoRefs, VideoSampling: argString(args, "video_sampling"), VideoFrames: argInt(args, "video_frames")}
 		for _, k := range strings.Split(argString(args, "kinds"), ",") {
 			if k = strings.TrimSpace(k); k != "" {
 				opts.Kinds = append(opts.Kinds, k)

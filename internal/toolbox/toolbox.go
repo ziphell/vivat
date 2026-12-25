@@ -295,6 +295,7 @@ func builtinCatalog() []Tool {
 				"videos":         boolProp("for index: also sample frames from video assets (scratch files, never added to the library) as frame records carrying the video asset + timestamp"),
 				"video_refs":     arrOf("string", "for index: limit/force video frame sampling to these video assets (id or source name; implies videos)"),
 				"video_sampling": str("for index: video frame sampler timeline (default) | changes (motion-only frames) | auto"),
+				"video_frames":   map[string]any{"type": "number", "description": "for index: fixed frames per video (default 0 = 3 fps capped at 24 frames)"},
 			}, "action"),
 		},
 		{

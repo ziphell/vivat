@@ -150,9 +150,9 @@ func (ix *Index) Save(path string) error {
 	}
 	h := ix.Header
 	h.Version = Version
-	if h.UpdatedAt.IsZero() {
-		h.UpdatedAt = time.Now().UTC()
-	}
+	// Every save bumps the timestamp so Inspect/Sync can tell when the index
+	// last changed (incremental saves included).
+	h.UpdatedAt = time.Now().UTC()
 	ix.Header = h
 	hdrBuf, err := json.Marshal(h)
 	if err != nil {

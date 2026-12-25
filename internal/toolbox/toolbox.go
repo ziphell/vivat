@@ -270,14 +270,19 @@ func builtinCatalog() []Tool {
 		{
 			Name:        "vivat_asset",
 			Pack:        "assets",
-			Title:       "Inspect and import assets",
-			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
+			Title:       "Inspect, search and import assets",
+			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index (query text -> hits with kind image|prompt|text|transcript, score, assetId, snippet, atSec; empty index error says to run action=index); action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
 			InputSchema: schema(object{
-				"action": map[string]any{"type": "string", "enum": []string{"add", "list", "show", "url"}, "description": "add (import local files), list, show, or url (materialize to object storage and return a fetchable URL)"},
+				"action": map[string]any{"type": "string", "enum": []string{"add", "list", "search", "index", "show", "url"}, "description": "add (import local files), list, search (semantic query over the local embedding index), index (build/sync the index), show, or url (materialize to object storage and return a fetchable URL)"},
 				"id":     str("asset id, e.g. asset_ab12cd34ef56 (show / url)"),
 				"path":   str("for add: local file path to import"),
 				"paths":  arrOf("string", "for add: multiple local file paths to import"),
 				"mime":   str("for add: MIME type override (default: sniffed / from extension)"),
+				"query":  str("for search: natural-language query text"),
+				"limit":  map[string]any{"type": "number", "description": "for search: max hits (default 10, max 50)"},
+				"kind":   str("for search: comma-separated record kinds: image|prompt|text|transcript|all"),
+				"kinds":  str("for index: comma-separated record kinds to embed (default all)"),
+				"force":  boolProp("for index: re-embed every record"),
 			}, "action"),
 		},
 		{

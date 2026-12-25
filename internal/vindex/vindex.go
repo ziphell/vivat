@@ -71,6 +71,8 @@ type SyncOptions struct {
 	BatchTexts  int
 	BatchImages int
 	Progress    func(stage string, done, total int)
+	// JobID optionally pre-assigns the task id used by RunJob.
+	JobID string
 }
 
 // SyncStats summarizes one sync run.
@@ -321,6 +323,9 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	}
 
 	// Text records in batches.
+	totalToDo := len(textItems) + len(imageItems)
+	overallDone := 0
+	progress("start", 0, totalToDo)
 	for start := 0; start < len(textItems); start += batchTexts {
 		end := start + batchTexts
 		if end > len(textItems) {
@@ -346,7 +351,8 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		stats.Added += added
 		stats.Updated += updated
 		stats.EmbeddedTexts += len(batch)
-		progress("texts", end, len(textItems))
+		overallDone += len(batch)
+		progress("texts", overallDone, totalToDo)
 		if err := ix.Save(path); err != nil {
 			return ix, stats, err
 		}
@@ -377,7 +383,8 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		stats.Added += added
 		stats.Updated += updated
 		stats.EmbeddedImages += len(batch)
-		progress("images", end, len(imageItems))
+		overallDone += len(batch)
+		progress("images", overallDone, totalToDo)
 		if err := ix.Save(path); err != nil {
 			return ix, stats, err
 		}

@@ -282,7 +282,7 @@ func embedIndexCmd(e *env, args []string) int {
 			fmt.Fprintf(e.out, "\rembedding %s %d/%d", stage, done, total)
 		}
 	}
-	_, stats, serr := vindex.Sync(context.Background(), home, vindex.Embed, opts)
+	stats, jobID, serr := vindex.RunJob(context.Background(), home, vindex.Embed, opts)
 	if !*asJSON {
 		fmt.Fprintln(e.out)
 	}
@@ -296,16 +296,16 @@ func embedIndexCmd(e *env, args []string) int {
 	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-embed-index@1", map[string]any{
-			"ok": true, "model": stats.Model, "dim": stats.Dim, "index": vindex.IndexPath(home),
+			"ok": true, "jobId": jobID, "model": stats.Model, "dim": stats.Dim, "index": vindex.IndexPath(home),
 			"records": stats.Records, "desired": stats.Desired, "added": stats.Added, "updated": stats.Updated,
 			"removed": stats.Removed, "skipped": stats.Skipped,
 			"embeddedTexts": stats.EmbeddedTexts, "embeddedImages": stats.EmbeddedImages, "durationMs": stats.DurationMs,
 		})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "asset index %s: %d records (dim %d, model %s) — added %d, updated %d, removed %d, skipped %d, embedded %d texts + %d images in %dms\n",
+	fmt.Fprintf(e.out, "asset index %s: %d records (dim %d, model %s) — added %d, updated %d, removed %d, skipped %d, embedded %d texts + %d images in %dms (task %s)\n",
 		vindex.IndexPath(home), stats.Records, stats.Dim, stats.Model, stats.Added, stats.Updated, stats.Removed, stats.Skipped,
-		stats.EmbeddedTexts, stats.EmbeddedImages, stats.DurationMs)
+		stats.EmbeddedTexts, stats.EmbeddedImages, stats.DurationMs, jobID)
 	return ExitOK
 }
 

@@ -77,6 +77,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/tools", s.handleTools)
 	m.HandleFunc("/api/assets", handleAssets)
 	m.HandleFunc("/api/assets/search", handleAssetSearch)
+	m.HandleFunc("/api/embed/index", handleEmbedIndex)
 	m.HandleFunc("/api/assets/", s.handleAssetPath)
 	m.HandleFunc("/api/tasks", handleTasks)
 	m.HandleFunc("/api/tasks/", s.handleTaskPath)

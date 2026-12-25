@@ -70,7 +70,7 @@ var toolPolicies = map[string]Policy{
 	},
 	"vivat_asset": {
 		Kind:        KindRead,
-		ActionKinds: map[string]Kind{"add": KindLocal, "url": KindLocal},
+		ActionKinds: map[string]Kind{"add": KindLocal, "url": KindLocal, "index": KindLocal},
 	},
 	"vivat_task": {
 		Kind:        KindRead,

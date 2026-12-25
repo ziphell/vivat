@@ -8,6 +8,17 @@ import { Icon, mediaIcon } from '../ui/icons';
 
 type View = 'works' | 'tasks';
 
+type SemanticHit = {
+  id: string;
+  kind: string;
+  score: number;
+  assetId?: string;
+  jobId?: string;
+  atSec?: number;
+  text?: string;
+  asset?: Asset;
+};
+
 const FILTERS: { id: string; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'image', label: '图像' },
@@ -26,6 +37,7 @@ const CAP_LABEL: Record<string, string> = {
   transcription: '转写',
   text: '文本',
   export: '导出',
+  index: '嵌入索引',
 };
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
@@ -146,6 +158,10 @@ export function LibraryPage({
   const [reloadTick, setReloadTick] = useState(0);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [selectedId, setSelectedId] = useState('');
+  const [semantic, setSemantic] = useState(false);
+  const [semHits, setSemHits] = useState<SemanticHit[]>([]);
+  const [semLoading, setSemLoading] = useState(false);
+  const [semError, setSemError] = useState('');
   const [tasks, setTasks] = useState<Job[]>([]);
   const [uploading, setUploading] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -211,6 +227,34 @@ export function LibraryPage({
       cancel = true;
     };
   }, [view, debouncedSearch, filter, offset, reloadTick]);
+
+  // Semantic search mode: query /api/assets/search (local embedding index).
+  useEffect(() => {
+    if (view !== 'works' || !semantic || !debouncedSearch) {
+      setSemHits([]);
+      setSemError('');
+      setSemLoading(false);
+      return;
+    }
+    let cancel = false;
+    setSemLoading(true);
+    setSemError('');
+    get('/api/assets/search?q=' + encodeURIComponent(debouncedSearch) + '&limit=48')
+      .then((r) => {
+        if (cancel) return;
+        setSemHits((r.hits || []) as SemanticHit[]);
+        setSemLoading(false);
+      })
+      .catch((e) => {
+        if (cancel) return;
+        setSemHits([]);
+        setSemError(errorText(e));
+        setSemLoading(false);
+      });
+    return () => {
+      cancel = true;
+    };
+  }, [view, semantic, debouncedSearch, reloadTick]);
 
   // The selected asset may be opened from a task thumbnail and not be on the
   // current page: fall back to a direct lookup.
@@ -374,10 +418,64 @@ export function LibraryPage({
               ))}
             </div>
             <span className="spacer" />
-            <input className="library-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('搜索 名称 / 模型 / 类型 / 来源')} aria-label={tr('搜索作品')} />
+            <div className="chips" style={{ marginRight: 8 }}>
+              <button type="button" className={semantic ? 'active' : ''} onClick={() => setSemantic((v) => !v)} title={tr('按语义搜索（本地嵌入索引）')}>
+                {tr('语义')}
+              </button>
+            </div>
+            <input
+              className="library-search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={semantic ? tr('语义搜索 描述作品内容') : tr('搜索 名称 / 模型 / 类型 / 来源')}
+              aria-label={tr('搜索作品')}
+            />
           </div>
 
-          {libraryEmpty ? (
+          {semantic ? (
+            !debouncedSearch ? (
+              <div className="empty" style={{ minHeight: '30vh' }}>
+                <div className="empty-hint">{tr('输入描述，按语义查找作品（如：红色方块 海报）')}</div>
+              </div>
+            ) : semError ? (
+              <div className="empty" style={{ minHeight: '30vh' }}>
+                <div className="empty-hint">{semError}</div>
+              </div>
+            ) : semLoading && semHits.length === 0 ? (
+              <div className="empty" style={{ minHeight: '30vh' }}>
+                <div className="empty-hint">{tr('正在语义搜索…')}</div>
+              </div>
+            ) : semHits.length === 0 ? (
+              <div className="empty" style={{ minHeight: '30vh' }}>
+                <div className="empty-hint">{tr('没有语义匹配的作品。')}</div>
+              </div>
+            ) : (
+              <div className="gallery">
+                {semHits.map((h) => (
+                  <button key={h.id} type="button" className="tile" onClick={() => h.asset && setSelectedId(h.asset.id)} title={h.id}>
+                    <div className="tile-media">
+                      {h.asset ? (
+                        <TileMedia asset={h.asset} />
+                      ) : (
+                        <span className="tile-glyph">
+                          <Icon name="text" size={22} />
+                        </span>
+                      )}
+                    </div>
+                    <div className="tile-caption">
+                      <span className="tile-name">
+                        {Math.round(h.score * 100)}% · {h.kind}
+                      </span>
+                      <span className="tile-meta">
+                        {(h.text || (h.asset ? assetLabel(h.asset, tr) : h.id)).slice(0, 80)}
+                        {h.atSec ? ` · @${h.atSec.toFixed(1)}s` : ''}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )
+          ) : libraryEmpty ? (
             <div className="empty" style={{ minHeight: '46vh' }}>
               <Icon name="grid" size={26} />
               <div className="empty-title">{tr('这里还很安静')}</div>
@@ -405,7 +503,7 @@ export function LibraryPage({
             </div>
           )}
 
-          {total > 0 && (
+          {!semantic && total > 0 && (
             <div className="pager" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 16 }}>
               <button type="button" className="sm" disabled={offset <= 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
                 {tr('上一页')}

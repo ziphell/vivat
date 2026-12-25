@@ -29,6 +29,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/trace"
+	"github.com/vivat-ai/vivat/internal/vindex"
 	"github.com/vivat-ai/vivat/internal/voices"
 )
 
@@ -728,6 +729,48 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			list = []assets.Asset{}
 		}
 		return jsonPayload("vivat.mcp-asset@1", map[string]any{"count": len(list), "assets": list}), false
+	case "search", "find":
+		q := strings.TrimSpace(argString(args, "query"))
+		if q == "" {
+			q = strings.TrimSpace(argString(args, "q"))
+		}
+		if q == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "query is required for action search"}), true
+		}
+		limit := argInt(args, "limit")
+		if limit <= 0 {
+			limit = 10
+		}
+		if limit > 50 {
+			limit = 50
+		}
+		var kinds []string
+		for _, k := range strings.Split(argString(args, "kind"), ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				kinds = append(kinds, k)
+			}
+		}
+		hits, serr := vindex.Search(ctx, config.Home(), vindex.Embed, q, vindex.SearchOptions{Limit: limit, Kinds: kinds})
+		if serr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": serr.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": true, "action": "search", "query": q, "count": len(hits), "hits": hits}), false
+	case "index":
+		opts := vindex.SyncOptions{Force: argBool(args, "force")}
+		for _, k := range strings.Split(argString(args, "kinds"), ",") {
+			if k = strings.TrimSpace(k); k != "" {
+				opts.Kinds = append(opts.Kinds, k)
+			}
+		}
+		stats, jobID, ierr := vindex.RunJob(ctx, config.Home(), vindex.Embed, opts)
+		if ierr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": ierr.Error(), "jobId": jobID}), true
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{
+			"ok": true, "action": "index", "jobId": jobID, "model": stats.Model, "dim": stats.Dim,
+			"records": stats.Records, "desired": stats.Desired, "added": stats.Added, "updated": stats.Updated,
+			"removed": stats.Removed, "skipped": stats.Skipped, "embeddedTexts": stats.EmbeddedTexts, "embeddedImages": stats.EmbeddedImages,
+		}), false
 	case "show":
 		id := argString(args, "id")
 		if id == "" {
@@ -773,7 +816,7 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			"objectTtl": ttlText, "provider": up.Setting.Provider, "bucket": up.Setting.Bucket, "pathPrefix": up.Setting.PathPrefix,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|show|url)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|search|index|show|url)", argString(args, "action"))}), true
 	}
 }
 

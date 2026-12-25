@@ -149,6 +149,11 @@ type FramesOptions struct {
 	OutDir string
 }
 
+// frameTailMargin keeps the tail sample 1ms inside the media end: the snapshot
+// page decodes via MediaBunny/WebCodecs and looks up an exact sample timestamp
+// (duration-0.0001 still returns the true last frame, exact duration draws black).
+const frameTailMargin = 0.001
+
 // Frames extracts frames via the Chromium render host. Images return a single
 // frame without needing the render host. Frames are scratch files by default;
 // set Save to store them as library assets.
@@ -234,7 +239,7 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 	if perTimeout <= 0 {
 		perTimeout = 60 * time.Second
 	}
-	endT := end - 0.05
+	endT := end - frameTailMargin
 	if endT < start {
 		endT = start
 	}
@@ -245,8 +250,8 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		if t > endT {
 			t = endT
 		}
-		if t > duration-0.001 {
-			t = math.Max(0, duration-0.05)
+		if t > duration-frameTailMargin {
+			t = math.Max(0, duration-frameTailMargin)
 		}
 		return math.Round(t*1000) / 1000
 	}
@@ -504,13 +509,14 @@ func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Fram
 	if count >= 2 {
 		hasFirst, hasLast := false, false
 		// Timestamps are rounded to milliseconds; treat only frames within a
-		// few ms of an end as that end (a 0.5s tolerance used to treat a frame
-		// near the middle of a short clip as the tail and skipped the tail frame).
+		// couple of ms of an end as that end (a 0.5s tolerance used to treat a
+		// frame near the middle of a short clip as the tail and skipped the
+		// tail frame).
 		for _, f := range frames {
-			if math.Abs(f.At-start) < 0.005 {
+			if math.Abs(f.At-start) < 0.002 {
 				hasFirst = true
 			}
-			if math.Abs(f.At-endT) < 0.005 {
+			if math.Abs(f.At-endT) < 0.002 {
 				hasLast = true
 			}
 		}
@@ -522,7 +528,7 @@ func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Fram
 			}
 			ends = append(ends, fr)
 		}
-		if !hasLast && math.Abs(endT-start) >= 0.05 {
+		if !hasLast && math.Abs(endT-start) >= 0.002 {
 			fr, err := capture(clampT(endT))
 			if err != nil {
 				return frames, err

@@ -487,14 +487,14 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 }
 
 // videoSampleTimes is the default frame timeline for indexing one video:
-// one sample per second (0s, 1s, 2s, …) plus the tail frame at duration-0.05s,
+// one sample per second (0s, 1s, 2s, …) plus the tail frame at duration-0.001s,
 // capped at 24 frames (longer videos keep first + tail and even spacing across
 // the full duration). The first frame and the tail frame are always present.
 func videoSampleTimes(durationSec float64) []float64 {
 	if durationSec <= 0 {
 		return nil
 	}
-	endT := durationSec - 0.05
+	endT := durationSec - videoIndexTailMargin
 	if endT < 0 {
 		endT = 0
 	}
@@ -528,7 +528,10 @@ func videoFrameBudget(durationSec float64) int {
 	return n
 }
 
-const videoIndexMaxFrames = 24
+const (
+	videoIndexMaxFrames  = 24
+	videoIndexTailMargin = 0.001
+)
 
 // sampleVideoFrames samples frames from video assets that have no frame
 // record in the index yet (or all videos when force is set). Frames go to a

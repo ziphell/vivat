@@ -72,12 +72,15 @@ the semantic asset index it feeds.
       never library assets. Record ids are `frame:<videoAssetId>:<ms>`,
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
       `"<name> @12.5s"`. Default sampling is **1 frame per second plus the
-      tail frame** (`videoSampleTimes`: 0s, 1s, 2s, … and `duration - 0.05s`),
+      tail frame** (`videoSampleTimes`: 0s, 1s, 2s, … and `duration - 0.001s`),
       capped at 24 frames per video: clips up to ~24s keep the literal 1s grid
       plus tail; longer clips are thinned evenly to 24 while keeping first and
       tail; very short clips get at least first + tail. Max edge is 768px; the
-      tail frame lands at `duration - 0.05s` (same near-end clamp family as
-      `recording analyze`, which seeks at most to `duration - 0.04s`).
+      tail frame lands at `duration - 0.001s` (snapshot page decodes via
+      MediaBunny and looks up the exact sample timestamp: `duration-0.0001`
+      still returns the true last frame, exact `duration` draws black; the
+      HTML-video `recording analyze` path keeps a conservative `duration-0.04s`
+      clamp).
       `--video-frames N` (MCP `video_frames`) fixes the count instead.
       `--video <asset|name>` narrows/re-samples selected videos;
       `--video-sampling timeline|changes|auto` selects the sampler

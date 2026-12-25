@@ -2,9 +2,9 @@
 
 - **索引批量提速**：`vindex.Sync` 默认批大小 32 texts / 16 images → **256 texts / 32 images**（本地嵌入页每次调用都要重新加载模型 ~3s，页内文本仍按 32 分块、图片逐张编码内存安全）；24 帧视频索引由 2 次模型加载降为 1 次，实测 5s 视频 24 帧总耗时 20.8s → 约 17s。
 
-- **视频索引抽帧默认密度**：`embed index --videos` 默认每个视频 **1 fps + 尾帧**（`videoSampleTimes`：0s、1s、2s…及 `duration - 0.05s`），上限 24 帧——≤~24s 视频保持每秒 1 帧网格并补尾帧，更长视频保留首尾均匀抽稀到 24 帧，短视频至少首+尾；`--video-frames N` / MCP `video_frames` 仍可指定固定帧数（或 `--video-sampling changes` 选运动帧），帧最长边仍默认 768px；旧索引中已有帧记录的视频仍默认跳过，可用 `--video` 重采样或 `--force` 重建。
+- **视频索引抽帧默认密度**：`embed index --videos` 默认每个视频 **1 fps + 尾帧**（`videoSampleTimes`：0s、1s、2s…及 `duration - 0.001s`），上限 24 帧——≤~24s 视频保持每秒 1 帧网格并补尾帧，更长视频保留首尾均匀抽稀到 24 帧，短视频至少首+尾；`--video-frames N` / MCP `video_frames` 仍可指定固定帧数（或 `--video-sampling changes` 选运动帧），帧最长边仍默认 768px；旧索引中已有帧记录的视频仍默认跳过，可用 `--video` 重采样或 `--force` 重建。
 
-- **帧采样尾帧修正**：`recording.Frames` 的 `--first --last` 去重容差从 0.5s 收紧到 1ms（<0.5s 短视频不再丢尾帧），`IncludeEnds` 的首尾判定容差从 0.5s 收紧到 5ms（`changes`/`auto` 模式短片段也会补上真正的尾帧）。
+- **帧采样尾帧修正**：`recording.Frames` 的 `--first --last` 去重容差从 0.5s 收紧到 1ms（<0.5s 短视频不再丢尾帧），`IncludeEnds` 的首尾判定容差从 0.5s 收紧到 2ms（`changes`/`auto` 模式短片段也会补上真正的尾帧）；尾帧边界从 `duration - 0.05s` 改为 `duration - 0.001s`（snapshot/MediaBunny 实测 1.9999s 仍返回真实尾帧，精确 duration 才黑帧；HTML video 的 `analyze` 仍保留 40ms 保守余量）。
 
 ## 0.1.13 (2026-12-25)
 

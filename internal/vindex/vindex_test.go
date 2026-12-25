@@ -334,7 +334,7 @@ func TestVideoFrameBudget(t *testing.T) {
 		}
 	}
 	times := videoSampleTimes(5)
-	want := []float64{0, 1, 2, 3, 4, 4.95}
+	want := []float64{0, 1, 2, 3, 4, 4.999}
 	if len(times) != len(want) {
 		t.Fatalf("videoSampleTimes(5) = %v, want %v", times, want)
 	}
@@ -344,11 +344,11 @@ func TestVideoFrameBudget(t *testing.T) {
 		}
 	}
 	short := videoSampleTimes(0.5)
-	if len(short) != 2 || short[0] != 0 || short[1] != 0.45 {
-		t.Fatalf("videoSampleTimes(0.5) = %v, want [0 0.45]", short)
+	if len(short) != 2 || short[0] != 0 || short[1] != 0.499 {
+		t.Fatalf("videoSampleTimes(0.5) = %v, want [0 0.499]", short)
 	}
 	long := videoSampleTimes(60)
-	if len(long) != 24 || long[0] != 0 || long[23] != 59.95 {
+	if len(long) != 24 || long[0] != 0 || long[23] != 59.999 {
 		t.Fatalf("videoSampleTimes(60) len=%d first=%v last=%v", len(long), long[0], long[len(long)-1])
 	}
 }

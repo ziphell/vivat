@@ -192,7 +192,7 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 	if start >= end {
 		return nil, fmt.Errorf("empty window: start %.3fs >= end %.3fs", start, end)
 	}
-	endT := end - 0.05
+	endT := end - frameTailMargin
 	if endT < start {
 		endT = start
 	}
@@ -203,8 +203,8 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 		if t > endT {
 			t = endT
 		}
-		if t > duration-0.001 {
-			t = math.Max(0, duration-0.05)
+		if t > duration-frameTailMargin {
+			t = math.Max(0, duration-frameTailMargin)
 		}
 		return math.Round(t*1000) / 1000
 	}

@@ -23,8 +23,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-const timelineUsage = `target: <dir|index.tlml.html> OR --project <name> --timeline <id> (vivat project; <name> from vivat project list)
-usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]
+const timelineUsage = `target: <dir|index.tlml.html>, project/timeline, a unique timeline id/name, or a project name (its default timeline); timelines live inside projects in $VIVAT_HOME/projects (see "vivat project list")
+   or: --project <name> --timeline <id|name>
+usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]
+       vivat timeline create --project <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]
        vivat timeline state <dir|index.tlml.html> [--json]
        vivat timeline apply <dir|index.tlml.html> --ops <json|@file> [--expected-revision N] [--label L] [--dry-run] [--json]
        vivat timeline snapshot <dir|index.tlml.html> [--at <seconds> | --clip <id> [--edge first|last]] [--out frame.jpg] [--max-edge N] [--no-save] [--json]
@@ -86,6 +88,12 @@ func cmdTimeline(e *env, args []string) int {
 		fmt.Fprintln(e.err, timelineUsage)
 		return ExitUsage
 	}
+	// create adds a new timeline (auto-creating a single-timeline project when no --project is
+	// given), so --project/--timeline are the new timeline's coordinates rather than a lookup.
+	switch args[0] {
+	case "create", "new", "init":
+		return timelineCreate(e, args[1:])
+	}
 	rest, resolvedPath, rerr := extractProjectTimelineFlags(args)
 	if rerr != nil {
 		fmt.Fprintln(e.err, rerr)
@@ -116,7 +124,7 @@ func cmdTimeline(e *env, args []string) int {
 	}
 	if resolvedPath != "" {
 		switch args[0] {
-		case "create", "new", "init", "vocabulary", "vocab", "probe", "templates", "template":
+		case "vocabulary", "vocab", "probe", "templates", "template":
 			fmt.Fprintln(e.err, "timeline", args[0], "does not accept --project/--timeline")
 			return ExitUsage
 		}
@@ -134,6 +142,23 @@ func cmdTimeline(e *env, args []string) int {
 	}
 	if resolvedPath != "" {
 		subArgs = injectTimelinePath(sub, subArgs, resolvedPath)
+	} else if idx := timelinePositionalTargetIndex(sub, subArgs); idx >= 0 {
+		target := strings.TrimSpace(subArgs[idx])
+		if target != "" && !strings.HasPrefix(target, "-") {
+			if _, _, serr := timeline.ResolveSource(target); serr != nil && !looksLikeTimelinePath(target) {
+				resolved, rerr := project.ResolveTimelineSpec(target)
+				if rerr != nil {
+					if errors.Is(rerr, project.ErrInvalid) {
+						fmt.Fprintln(e.err, rerr)
+						return projectExitFor(rerr)
+					}
+					// Not a project-store name: leave it to the subcommand (it may validate flags first or
+					// report the missing path itself).
+				} else {
+					subArgs[idx] = resolved.SourcePath()
+				}
+			}
+		}
 	}
 	switch sub {
 	case "create", "new", "init":
@@ -188,59 +213,128 @@ func cmdTimeline(e *env, args []string) int {
 
 func timelineCreate(e *env, args []string) int {
 	fs := newFlagSet("timeline create")
-	width := fs.Int("width", 1080, "frame width in pixels")
-	height := fs.Int("height", 1920, "frame height in pixels")
+	projectFlag := fs.String("project", "", "add the timeline to this existing project name/id")
+	timelineName := fs.String("name", "", "timeline name (default: next unused 时间线 NN; for a new project overrides the initial name)")
+	width := fs.Int("width", 1920, "frame width in pixels")
+	height := fs.Int("height", 1080, "frame height in pixels")
 	fps := fs.Float64("fps", 30, "frames per second")
-	force := fs.Bool("force", false, "overwrite an existing index.tlml.html")
 	asJSON := fs.Bool("json", false, "JSON output")
+	usage := "usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]\n       vivat timeline create --project <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]"
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
-	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline create <dir> [--width 1080] [--height 1920] [--fps 30] [--force]")
+	projectRef := strings.TrimSpace(*projectFlag)
+	name := ""
+	if len(rest) == 1 {
+		name = strings.TrimSpace(rest[0])
+	}
+	if len(rest) > 1 || (projectRef != "" && name != "") {
+		fmt.Fprintln(e.err, usage)
 		return ExitUsage
 	}
-	dir := rest[0]
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
+	opts := project.CreateOptions{Width: *width, Height: *height, FPS: *fps}
+	if projectRef != "" {
+		p, perr := project.ResolveStoredProject(projectRef)
+		if perr != nil {
+			fmt.Fprintln(e.err, perr)
+			return projectExitFor(perr)
+		}
+		info, cerr := project.CreateTimeline(p.Root, *timelineName, opts)
+		if cerr != nil {
+			fmt.Fprintln(e.err, cerr)
+			return projectExitFor(cerr)
+		}
+		if _, rerr := timeline.WriteRuntimeFile(info.Dir); rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return ExitError
+		}
+		return writeTimelineCreate(e, p, info, false, *asJSON)
 	}
-	file := filepath.Join(dir, timeline.DefaultSourceFile)
-	if _, err := os.Stat(file); err == nil && !*force {
-		fmt.Fprintf(e.err, "%s already exists (use --force to overwrite)\n", file)
-		return ExitError
-	}
-	doc := &timeline.Document{
-		Width: *width, Height: *height, FPS: *fps, Revision: 1,
-		Tracks: []timeline.Track{
-			{Kind: "video"},
-			{Kind: "caption"},
-		},
-	}
-	if err := doc.Validate(); err != nil {
-		fmt.Fprintln(e.err, err)
+	if name == "" {
+		fmt.Fprintln(e.err, usage)
 		return ExitUsage
 	}
-	if err := os.WriteFile(file, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
-		fmt.Fprintln(e.err, err)
+	// A timeline created on its own becomes a single-timeline project; the project name is the
+	// globally unique key while timeline ids are generated and scoped inside their project.
+	if existing, rerr := project.ResolveTimelineSpec(name); rerr == nil {
+		fmt.Fprintf(e.err, "a timeline or project named %q already exists (%s at %s); pick another name, or add a timeline with: vivat timeline create --project <name> --name \"<name>\"\n",
+			name, existing.Qualified(), existing.SourcePath())
+		return ExitError
+	} else if !errors.Is(rerr, project.ErrNotFound) {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	p, perr := project.CreateNamed(name, opts)
+	if perr != nil {
+		fmt.Fprintln(e.err, perr)
+		return projectExitFor(perr)
+	}
+	info, ok := p.TimelineInfo(p.DefaultTimelineID())
+	if !ok {
+		fmt.Fprintln(e.err, "created project has no default timeline")
 		return ExitError
 	}
-	runtimeFile, rerr := timeline.WriteRuntimeFile(dir)
-	if rerr != nil {
+	if t := strings.TrimSpace(*timelineName); t != "" {
+		renamed, rerr := project.RenameTimeline(p.Root, info.ID, t)
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return projectExitFor(rerr)
+		}
+		info = renamed
+	}
+	if _, rerr := timeline.WriteRuntimeFile(info.Dir); rerr != nil {
 		fmt.Fprintln(e.err, rerr)
 		return ExitError
 	}
-	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-timeline-create@1", map[string]any{
-			"ok": true, "path": file, "runtime": runtimeFile, "revision": doc.Revision,
-			"width": doc.Width, "height": doc.Height, "fps": doc.FPS,
-		})
+	return writeTimelineCreate(e, p, info, true, *asJSON)
+}
+
+func writeTimelineCreate(e *env, p *project.Project, info project.TimelineInfo, createdProject bool, asJSON bool) int {
+	if asJSON {
+		payload := timelineInfoPayload(info)
+		payload["project"] = p.Manifest.Name
+		payload["projectId"] = filepath.Base(p.Root)
+		payload["projectRoot"] = p.Root
+		payload["createdProject"] = createdProject
+		_ = writeJSON(e.out, "vivat.cli-timeline-create@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "created timeline %s (%dx%d @%vfps, revision %d)\n", file, doc.Width, doc.Height, doc.FPS, doc.Revision)
+	if createdProject {
+		fmt.Fprintf(e.out, "created project %s with timeline %s/%s (%q) at %s (rev %d)\n",
+			p.Manifest.Name, p.Manifest.Name, info.ID, info.Name, info.Path, info.Revision)
+	} else {
+		fmt.Fprintf(e.out, "created timeline %s/%s (%q) at %s (rev %d)\n",
+			p.Manifest.Name, info.ID, info.Name, info.Path, info.Revision)
+	}
 	return ExitOK
+}
+
+// timelinePositionalTargetIndex returns where a subcommand expects its timeline target.
+func timelinePositionalTargetIndex(sub string, subArgs []string) int {
+	switch sub {
+	case "state", "apply", "storyboard", "sheet", "analyze", "export", "render", "bake",
+		"snapshot", "shot", "poster", "subtitles", "check", "validate", "preview", "fcpxml",
+		"jianying", "jianying-otio", "jianying_otio":
+		return 0
+	case "srt", "subtitle":
+		if len(subArgs) >= 2 {
+			return 1
+		}
+	case "beats":
+		if len(subArgs) >= 1 && !strings.HasPrefix(subArgs[0], "-") {
+			return 0
+		}
+	}
+	return -1
+}
+
+// looksLikeTimelinePath reports whether an argument should be treated as a filesystem path rather
+// than a project-store reference.
+func looksLikeTimelinePath(arg string) bool {
+	return strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, `\`) ||
+		(len(arg) >= 2 && arg[1] == ':') || strings.Contains(arg, `\`)
 }
 
 func timelineState(e *env, args []string) int {

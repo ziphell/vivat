@@ -18,14 +18,14 @@ type agentVivatProject struct {
 
 type agentVivatTimeline struct {
 	ID       string `json:"id"`
-	Title    string `json:"title,omitempty"`
+	Name     string `json:"name,omitempty"`
 	Path     string `json:"path,omitempty"`
 	Revision int    `json:"revision"`
 }
 
 type agentVivatTimelineSummary struct {
 	ID       string `json:"id"`
-	Title    string `json:"title,omitempty"`
+	Name     string `json:"name,omitempty"`
 	Revision int    `json:"revision"`
 }
 
@@ -69,8 +69,8 @@ func formatTimelineContext(ctx *agentTimelineContext) string {
 		}
 		if tl := ctx.VivatTimeline; tl != nil && strings.TrimSpace(tl.ID) != "" {
 			label := strings.TrimSpace(tl.ID)
-			if title := strings.TrimSpace(tl.Title); title != "" {
-				label += fmt.Sprintf(" %q", title)
+			if name := strings.TrimSpace(tl.Name); name != "" {
+				label += fmt.Sprintf(" %q", name)
 			}
 			rev := tl.Revision
 			if rev == 0 {
@@ -82,8 +82,8 @@ func formatTimelineContext(ctx *agentTimelineContext) string {
 			parts := make([]string, 0, len(ctx.VivatTimelines))
 			for _, tl := range ctx.VivatTimelines {
 				part := strings.TrimSpace(tl.ID)
-				if title := strings.TrimSpace(tl.Title); title != "" {
-					part += fmt.Sprintf(" %q", title)
+				if name := strings.TrimSpace(tl.Name); name != "" {
+					part += fmt.Sprintf(" %q", name)
 				}
 				part += fmt.Sprintf(" (rev %d)", tl.Revision)
 				parts = append(parts, part)

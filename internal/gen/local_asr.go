@@ -143,17 +143,30 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 	job.Protocol = localASRProtocol
 	_ = jobStore.Save(*job)
 
-	// gen cannot import renderhost (renderhost -> matting -> gen), so the
-	// local path runs in-process through its own render host; callers that
-	// already have a warm host can use renderhost.TryASRTranscribe directly.
-	host, nerr := render.New()
-	if nerr != nil {
-		return fail(fmt.Errorf("local ASR needs the system Chromium render host: %w", nerr))
+	// Prefer the warm render daemon through the registered hook (cli sets it
+	// to renderhost.TryASRTranscribe). gen cannot import renderhost itself
+	// (renderhost -> matting -> gen), so without a daemon we run in-process
+	// through a throwaway render host.
+	var res *asr.Result
+	if asr.DaemonRunner != nil {
+		if daemonRes, handled, derr := asr.DaemonRunner(ctx, audioPath, opts); handled {
+			if derr != nil {
+				return fail(derr)
+			}
+			res = daemonRes
+		}
 	}
-	res, terr := asr.TranscribeLocal(ctx, host, audioPath, opts)
-	host.Close()
-	if terr != nil {
-		return fail(terr)
+	if res == nil {
+		host, nerr := render.New()
+		if nerr != nil {
+			return fail(fmt.Errorf("local ASR needs the system Chromium render host: %w", nerr))
+		}
+		inproc, terr := asr.TranscribeLocal(ctx, host, audioPath, opts)
+		host.Close()
+		if terr != nil {
+			return fail(terr)
+		}
+		res = inproc
 	}
 	if res == nil {
 		return fail(fmt.Errorf("local ASR returned no result"))

@@ -2,6 +2,7 @@ package understand
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,19 +11,50 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/pathx"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
+// resolveTimelineByID resolves a timeline id/name inside one project, or a bare/qualified
+// reference from the project store (project/timeline, a unique timeline id/name, or a project
+// name for its default timeline).
+func resolveTimelineByID(id, projectRef string) (source string, found bool, err error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "", false, nil
+	}
+	target, terr := project.ResolveTimelineTarget(id, projectRef)
+	if terr != nil {
+		if strings.TrimSpace(projectRef) == "" && errors.Is(terr, project.ErrNotFound) {
+			return "", false, nil
+		}
+		return "", true, terr
+	}
+	return target.SourcePath(), true, nil
+}
+
 // resolveTimelineInput recognises a timeline project argument: a directory holding
-// index.tlml.html, or that source file itself. Ordinary media paths return ok=false.
-func resolveTimelineInput(ref string) (source string, doc *timeline.Document, ok bool, err error) {
+// index.tlml.html, that source file itself, a `timeline:<id>` reference, or a bare timeline
+// id/name found in the project store. Ordinary media paths return ok=false.
+func resolveTimelineInput(ref, projectRef string) (source string, doc *timeline.Document, ok bool, err error) {
 	raw := strings.TrimSpace(ref)
 	if raw == "" {
 		return "", nil, false, nil
 	}
 	lower := strings.ToLower(raw)
+	if strings.HasPrefix(lower, "timeline:") {
+		id := strings.TrimSpace(raw[len("timeline:"):])
+		src, found, rerr := resolveTimelineByID(id, projectRef)
+		if rerr != nil {
+			return "", nil, true, fmt.Errorf("could not resolve timeline %q: %w", id, rerr)
+		}
+		if !found {
+			return "", nil, true, fmt.Errorf("no timeline %q in the project store", id)
+		}
+		return loadTimelineSubject(src)
+	}
 	if strings.HasPrefix(lower, "asset:") || strings.HasPrefix(lower, "http://") ||
 		strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "data:") {
 		return "", nil, false, nil
@@ -32,22 +64,36 @@ func resolveTimelineInput(ref string) (source string, doc *timeline.Document, ok
 		path = abs
 	}
 	st, serr := os.Stat(path)
-	if serr != nil {
-		return "", nil, false, nil
-	}
-	if st.IsDir() {
-		candidate := filepath.Join(path, timeline.DefaultSourceFile)
-		cst, cerr := os.Stat(candidate)
-		if cerr != nil || cst.IsDir() {
-			return "", nil, false, nil
+	if serr == nil {
+		if st.IsDir() {
+			candidate := filepath.Join(path, timeline.DefaultSourceFile)
+			cst, cerr := os.Stat(candidate)
+			if cerr != nil || cst.IsDir() {
+				return "", nil, false, nil
+			}
+			return loadTimelineSubject(candidate)
 		}
-		source = candidate
-	} else {
 		if !strings.EqualFold(filepath.Base(path), timeline.DefaultSourceFile) {
 			return "", nil, false, nil
 		}
-		source = path
+		return loadTimelineSubject(path)
 	}
+	// Not a local path: a bare or qualified timeline reference from the project store.
+	pathLike := strings.Contains(raw, `\`) || strings.HasPrefix(raw, ".") || strings.HasPrefix(raw, "/") ||
+		(len(raw) >= 2 && raw[1] == ':')
+	if !pathLike {
+		src, found, rerr := resolveTimelineByID(raw, projectRef)
+		if rerr != nil {
+			return "", nil, true, fmt.Errorf("could not resolve timeline %q: %w", raw, rerr)
+		}
+		if found {
+			return loadTimelineSubject(src)
+		}
+	}
+	return "", nil, false, nil
+}
+
+func loadTimelineSubject(source string) (string, *timeline.Document, bool, error) {
 	loaded, _, lerr := timeline.Load(source)
 	if lerr != nil {
 		return "", nil, true, fmt.Errorf("could not read timeline %s: %w", source, lerr)

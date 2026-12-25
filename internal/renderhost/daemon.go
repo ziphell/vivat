@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
@@ -38,6 +39,7 @@ type renderOps interface {
 	recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error)
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
+	asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -93,6 +95,14 @@ func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matt
 	}
 	return matting.CutoutLocal(ctx, o.host, cfg, req.Ref, matting.Options{
 		Engine: "local", LocalModel: req.LocalModel, Timeout: req.Timeout,
+		Contour: req.Contour, ContourColor: req.ContourColor, ContourSize: req.ContourSize,
+		CropBackground: req.CropBackground,
+	})
+}
+
+func (o timelineOps) asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error) {
+	return asr.TranscribeLocal(ctx, o.host, req.Ref, asr.Options{
+		Language: req.Language, NoITN: req.NoITN, Timeout: req.Timeout, Model: req.Model,
 	})
 }
 
@@ -354,6 +364,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.cutoutLocal(ctx, req)
+		setResult(&meta, res, rerr)
+	case "asr_transcribe":
+		var req asrTranscribeReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.asrTranscribe(ctx, req)
 		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)

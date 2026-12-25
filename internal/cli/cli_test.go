@@ -466,16 +466,28 @@ func TestBrowserStatusWithEnvOverride(t *testing.T) {
 func TestTimelineCreateApplyAndState(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)
-	dir := filepath.Join(t.TempDir(), "tl")
 
 	var out, errb bytes.Buffer
-	if code := run([]string{"timeline", "create", dir, "--width", "64", "--height", "64"}, &out, &errb); code != ExitOK {
+	if code := run([]string{"timeline", "create", "tl", "--width", "64", "--height", "64", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("create exit = %d, stderr = %s", code, errb.String())
 	}
-	src, err := os.ReadFile(filepath.Join(dir, "index.tlml.html"))
+	var created struct {
+		Dir            string `json:"dir"`
+		Path           string `json:"path"`
+		ID             string `json:"id"`
+		Name           string `json:"name"`
+		CreatedProject bool   `json:"createdProject"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &created); err != nil || created.Dir == "" || created.Path == "" || !created.CreatedProject || created.Name != "时间线 01" {
+		t.Fatalf("create payload = %s (%v)", out.String(), err)
+	}
+	dir := created.Dir
+	src, err := os.ReadFile(created.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	out.Reset()
+	errb.Reset()
 	if !strings.Contains(string(src), `<script type="text/tlml" id="timeline-source">`) {
 		t.Fatalf("created source unexpected:\n%s", src)
 	}

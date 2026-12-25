@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { get, post, put, type Asset } from '../api';
+import { get, post, type Asset } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
@@ -12,11 +12,11 @@ import { ProjectBin } from './ProjectBin.tsx';
 import type { ProjectContext, ProjectInfo, ProjectListResponse, ProjectTimelineInfo } from './types.ts';
 import './project.css';
 
-type DialogMode = 'new' | 'duplicate' | 'rename';
+type DialogMode = 'new' | 'duplicate' | 'rename' | 'project-rename';
 
 interface ExportResultRow {
   timelineId: string;
-  title: string;
+  name: string;
   ok: boolean;
   result?: { asset?: Asset; bytes?: number; duration?: number; mime?: string };
   error?: string;
@@ -30,7 +30,7 @@ function sameProjectInfo(a: ProjectInfo, b: ProjectInfo): boolean {
   if (a.timelines.length !== b.timelines.length) return false;
   return a.timelines.every((tl, i) => {
     const other = b.timelines[i];
-    return !!other && tl.id === other.id && tl.title === other.title && tl.path === other.path && tl.revision === other.revision;
+    return !!other && tl.id === other.id && tl.name === other.name && tl.path === other.path && tl.revision === other.revision;
   });
 }
 
@@ -47,8 +47,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   const [error, setError] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [dialog, setDialog] = useState<DialogMode | null>(null);
-  const [dialogId, setDialogId] = useState('');
-  const [dialogTitle, setDialogTitle] = useState('');
+  const [dialogName, setDialogName] = useState('');
   const [dialogBusy, setDialogBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportIds, setExportIds] = useState<string[]>([]);
@@ -213,7 +212,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       name: project.name,
       manifest: 'vivat.project.json',
       defaultTimeline: project.defaultTimeline,
-      timelines: project.timelines.map((tl) => ({ id: tl.id, title: tl.title, revision: tl.revision })),
+      timelines: project.timelines.map((tl) => ({ id: tl.id, name: tl.name, revision: tl.revision })),
     };
   }, [project]);
 
@@ -244,43 +243,62 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   }, []);
 
   const openDialog = (mode: DialogMode) => {
-    if (!activeTimeline && mode !== 'new') return;
-    if (mode === 'new') {
-      setDialogId('');
-      setDialogTitle('');
+    if (mode === 'project-rename') {
+      if (!project) return;
+      setDialogName(project.name);
+    } else if (mode === 'new') {
+      if (!project) return;
+      setDialogName('');
     } else if (mode === 'duplicate' && activeTimeline) {
-      setDialogId(`${activeTimeline.id}-copy`);
-      setDialogTitle(`${activeTimeline.title} copy`);
+      setDialogName(`${activeTimeline.name} copy`);
     } else if (mode === 'rename' && activeTimeline) {
-      setDialogId(activeTimeline.id);
-      setDialogTitle(activeTimeline.title);
+      setDialogName(activeTimeline.name);
+    } else {
+      return;
     }
     setDialog(mode);
   };
 
   const submitDialog = async () => {
     if (!project || !dialog) return;
-    const id = dialogId.trim();
-    const title = dialogTitle.trim();
-    if (dialog !== 'rename' && !id) {
-      push(t('时间线 id 不能为空'), 'err');
+    const timelineName = dialogName.trim();
+    if (dialog === 'rename' && !timelineName) {
+      push(t('显示名称不能为空'), 'err');
+      return;
+    }
+    if (dialog === 'project-rename' && !timelineName) {
+      push(t('先输入项目名称'), 'err');
       return;
     }
     setDialogBusy(true);
     try {
-      if (dialog === 'new') {
-        await post('/api/project/timeline/create', { project: project.id || project.name, id, title });
-        await refreshProject();
-        selectTab(id);
-      } else if (dialog === 'duplicate' && activeTimeline) {
-        await post('/api/project/timeline/duplicate', {
-          project: project.id || project.name, from: activeTimeline.id, to: id, title,
+      if (dialog === 'project-rename') {
+        const info = await post<ProjectInfo>('/api/project/rename', {
+          project: project.id || project.name, name: timelineName,
+        });
+        setProject(info);
+        try {
+          localStorage.setItem('vivat.projectName', info.name);
+        } catch {
+          /* ignore */
+        }
+        void loadProjects();
+        push(t('项目已重命名为 {name}', { name: info.name }), 'ok');
+      } else if (dialog === 'new') {
+        const res = await post<{ ok: boolean; timeline: ProjectTimelineInfo }>('/api/project/timeline/create', {
+          project: project.id || project.name, name: timelineName,
         });
         await refreshProject();
-        selectTab(id);
+        selectTab(res.timeline?.id || '');
+      } else if (dialog === 'duplicate' && activeTimeline) {
+        const res = await post<{ ok: boolean; timeline: ProjectTimelineInfo }>('/api/project/timeline/duplicate', {
+          project: project.id || project.name, from: activeTimeline.id, name: timelineName,
+        });
+        await refreshProject();
+        selectTab(res.timeline?.id || '');
       } else if (dialog === 'rename' && activeTimeline) {
         await post('/api/project/timeline/rename', {
-          project: project.id || project.name, id: activeTimeline.id, title,
+          project: project.id || project.name, id: activeTimeline.id, name: timelineName,
         });
         await refreshProject();
       }
@@ -299,7 +317,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       push(t('项目至少保留一条时间线'), 'err');
       return;
     }
-    if (!window.confirm(t('删除时间线「{title}」({id}) 及其目录？', { title: activeTimeline.title, id: activeTimeline.id }))) return;
+    if (!window.confirm(t('删除时间线「{title}」({id}) 及其目录？', { title: activeTimeline.name, id: activeTimeline.id }))) return;
     try {
       const info = await post<ProjectInfo>('/api/project/timeline/remove', {
         project: project.id || project.name, id: activeTimeline.id,
@@ -312,14 +330,18 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     }
   };
 
-  const setDefaultActive = async () => {
+  const activeIndex = project && activeTimeline
+    ? project.timelines.findIndex((tl) => tl.id === activeTimeline.id)
+    : -1;
+
+  const moveActive = async (to: number) => {
     if (!project || !activeTimeline) return;
     try {
-      const info = await put<ProjectInfo>('/api/project/default', {
-        project: project.id || project.name, id: activeTimeline.id,
+      const info = await post<ProjectInfo>('/api/project/timeline/move', {
+        project: project.id || project.name, id: activeTimeline.id, to,
       });
       setProject(info);
-      push(t('默认时间线已设为 {title}', { title: activeTimeline.title }), 'ok');
+      push(t('已调整时间线排序'), 'ok');
     } catch (e) {
       push(errorText(e), 'err');
     }
@@ -352,7 +374,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     const rows: ExportResultRow[] = [];
     for (let i = 0; i < selected.length; i += 1) {
       const tl = selected[i]!;
-      setExportProgress(t('正在导出 {title}（{i}/{n}）…', { title: tl.title, i: i + 1, n: selected.length }));
+      setExportProgress(t('正在导出 {title}（{i}/{n}）…', { title: tl.name, i: i + 1, n: selected.length }));
       try {
         const result = await post<{ asset?: Asset; bytes?: number; duration?: number; mime?: string }>(
           '/api/timeline/export',
@@ -363,9 +385,9 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
             ...(exportQuality ? { quality: exportQuality } : {}),
           },
         );
-        rows.push({ timelineId: tl.id, title: tl.title, ok: true, result });
+        rows.push({ timelineId: tl.id, name: tl.name, ok: true, result });
       } catch (e) {
-        rows.push({ timelineId: tl.id, title: tl.title, ok: false, error: errorText(e) });
+        rows.push({ timelineId: tl.id, name: tl.name, ok: false, error: errorText(e) });
       }
       setExportResults([...rows]);
     }
@@ -500,9 +522,9 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
               aria-selected={tl.id === activeTimeline!.id}
               className={`project-tab${tl.id === activeTimeline!.id ? ' active' : ''}`}
               onClick={() => selectTab(tl.id)}
-              title={`${tl.title} · ${tl.id} · rev ${tl.revision}`}
+              title={`${tl.name} · ${tl.id} · rev ${tl.revision}`}
             >
-              <span className="project-tab-title">{tl.title}</span>
+              <span className="project-tab-title">{tl.name}</span>
             </button>
           ))}
           <button type="button" className="project-tab project-tab-add" onClick={() => openDialog('new')} title={t('新建时间线')} aria-label={t('新建时间线')}>
@@ -522,11 +544,18 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
               <div className="menu" role="menu">
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openDialog('duplicate'); }}>{t('复制为…')}</button>
                 <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openDialog('rename'); }}>{t('重命名')}</button>
-                {activeTimeline!.id !== project!.defaultTimeline && (
-                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void setDefaultActive(); }}>{t('设为默认时间线')}</button>
+                {activeIndex > 0 && (
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void moveActive(0); }}>{t('设为默认时间线')}</button>
+                )}
+                {activeIndex > 0 && (
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void moveActive(activeIndex - 1); }}>{t('上移')}</button>
+                )}
+                {project && activeIndex >= 0 && activeIndex < project.timelines.length - 1 && (
+                  <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); void moveActive(activeIndex + 1); }}>{t('下移')}</button>
                 )}
                 <hr />
-                <button type="button" role="menuitem" className="danger" onClick={() => { setMenuOpen(false); void removeActive(); }}>{t('删除时间线')}</button>
+                <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); openDialog('project-rename'); }}>{t('重命名项目')}</button>
+                <button type="button" role="menuitem" className="danger" disabled={project!.timelines.length <= 1} onClick={() => { setMenuOpen(false); void removeActive(); }}>{t('删除时间线')}</button>
               </div>
             </>
           )}
@@ -549,7 +578,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
             ref={editorRef}
             timelinePath={activeTimeline!.path}
             timelineId={activeTimeline!.id}
-            timelineTitle={activeTimeline!.title}
+            timelineName={activeTimeline!.name}
             projectContext={projectContext}
             onProjectChanged={handleProjectRenamed}
             onRevisionChange={(rev) => handleRevisionChange(activeTimeline!.id, rev)}
@@ -561,7 +590,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
           <AgentSidebar
             timelinePath={activeTimeline!.path}
             timelineId={activeTimeline!.id}
-            timelineTitle={activeTimeline!.title}
+            timelineName={activeTimeline!.name}
             projectContext={projectContext}
             revision={activeTimeline!.revision}
             selection={contextForActive?.selection ?? null}
@@ -588,7 +617,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                     onChange={() => toggleExportId(tl.id)}
                   />
                   <span className="project-export-name">
-                    <strong>{tl.title}</strong>
+                    <strong>{tl.name}</strong>
                     <code>{tl.id}</code>
                   </span>
                   <span className="muted" style={{ fontSize: 11 }}>rev {tl.revision}</span>
@@ -642,7 +671,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 {exportResults.map((row) => (
                   <div key={row.timelineId} className={`project-export-result ${row.ok ? 'ok' : 'err'}`}>
                     <div className="row" style={{ justifyContent: 'space-between' }}>
-                      <strong>{row.title} <code className="mono" style={{ color: 'var(--ink-3)', fontWeight: 400 }}>{row.timelineId}</code></strong>
+                      <strong>{row.name} <code className="mono" style={{ color: 'var(--ink-3)', fontWeight: 400 }}>{row.timelineId}</code></strong>
                       <span className={`badge ${row.ok ? 'ok' : 'err'}`}>{row.ok ? t('完成') : t('失败')}</span>
                     </div>
                     {row.ok && row.result?.asset && (
@@ -672,24 +701,14 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       {dialog && (
         <div className="nle-modal-backdrop" onPointerDown={() => !dialogBusy && setDialog(null)}>
           <div className="nle-modal" role="dialog" onPointerDown={(e) => e.stopPropagation()}>
-            <h3>{dialog === 'new' ? t('新建时间线') : dialog === 'duplicate' ? t('复制时间线') : t('重命名时间线')}</h3>
+            <h3>{dialog === 'project-rename' ? t('重命名项目') : dialog === 'new' ? t('新建时间线') : dialog === 'duplicate' ? t('复制时间线') : t('重命名时间线')}</h3>
             <label className="field">
-              <span className="lab">{t('时间线 id（小写字母、数字与连字符，创建后不可变）')}</span>
+              <span className="lab">{dialog === 'project-rename' ? t('项目名称') : t('名称（可留空，自动命名为 时间线 NN；时间线 ID 由系统生成且不可变）')}</span>
               <input
-                value={dialogId}
-                disabled={dialog !== 'new' && dialog !== 'duplicate'}
-                onChange={(e) => setDialogId(e.target.value.toLowerCase())}
-                placeholder="vertical / ep02"
-                autoFocus={dialog !== 'rename'}
-              />
-            </label>
-            <label className="field">
-              <span className="lab">{t('显示名称')}</span>
-              <input
-                value={dialogTitle}
-                onChange={(e) => setDialogTitle(e.target.value)}
-                placeholder={t('竖版 9:16 / 第 2 集')}
-                autoFocus={dialog === 'rename'}
+                value={dialogName}
+                onChange={(e) => setDialogName(e.target.value)}
+                placeholder={dialog === 'project-rename' ? t('项目名称，例如 我的短剧') : t('竖版 9:16 / 第 2 集')}
+                autoFocus
                 onKeyDown={(e) => e.key === 'Enter' && void submitDialog()}
               />
             </label>

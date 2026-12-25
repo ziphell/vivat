@@ -1,6 +1,6 @@
 export interface ProjectTimelineInfo {
   id: string;
-  title: string;
+  name: string;
   path: string;
   dir: string;
   revision: number;
@@ -28,7 +28,7 @@ export interface ProjectContext {
   name: string;
   manifest: string;
   defaultTimeline: string;
-  timelines: { id: string; title: string; revision: number }[];
+  timelines: { id: string; name: string; revision: number }[];
 }
 
 export interface ProjectListResponse {

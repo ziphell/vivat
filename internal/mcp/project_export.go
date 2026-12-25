@@ -57,7 +57,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 		return fail("pass timelines or all=true, not both")
 	}
 	if len(names) == 0 && !all {
-		return fail("export needs timelines (one or more timeline ids or exact titles) or all=true")
+		return fail("export needs timelines (one or more timeline ids or exact names) or all=true")
 	}
 	refs, warnings, rerr := project.ResolveNamedTimelines(root, names, all)
 	if rerr != nil {
@@ -228,7 +228,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 					return fail(jerr.Error())
 				}
 				job["timelineId"] = ref.Entry.ID
-				job["timelineTitle"] = ref.Entry.Title
+				job["timelineTitle"] = ref.Entry.Name
 				job["timelinePath"] = ref.SourcePath
 				jobs = append(jobs, job)
 			}
@@ -289,7 +289,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 			if xerr != nil {
 				_ = os.Remove(tmpPath)
 				failures = append(failures, map[string]any{
-					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "preset": preset.ID,
+					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "preset": preset.ID,
 					"error": xerr.Error(),
 				})
 				continue
@@ -304,7 +304,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 				return fail(aerr.Error())
 			}
 			entry := map[string]any{
-				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "timelinePath": ref.SourcePath,
+				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "timelinePath": ref.SourcePath,
 				"preset": preset.ID, "container": res.Container, "mime": res.Mime,
 				"bytes": res.Bytes, "chunks": res.Chunks, "duration": res.Duration,
 				"width": res.Width, "height": res.Height, "fps": res.FPS,

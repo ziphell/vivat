@@ -20,6 +20,13 @@ import (
 	"github.com/vivat-ai/vivat/internal/render"
 )
 
+// DaemonRunner, when set, runs a transcription on the warm render daemon.
+// The CLI package registers renderhost.TryASRTranscribe here at init so gen
+// can prefer the daemon without importing renderhost (import cycle).
+// handled=false means the daemon is disabled/unreachable: fall back to an
+// in-process render host + TranscribeLocal.
+var DaemonRunner func(ctx context.Context, ref string, opts Options) (*Result, bool, error)
+
 // Options selects how local ASR runs.
 type Options struct {
 	// Language is auto | zh | en | ja | ko | yue ("" = auto).

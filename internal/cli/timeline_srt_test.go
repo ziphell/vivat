@@ -17,11 +17,19 @@ import (
 
 func TestTimelineSRTCLI(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	dir := filepath.Join(t.TempDir(), "cut")
 	var out, errb bytes.Buffer
-	if code := run([]string{"timeline", "create", dir}, &out, &errb); code != ExitOK {
+	if code := run([]string{"timeline", "create", "cut", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("create: %d %s", code, errb.String())
 	}
+	var created struct {
+		Dir string `json:"dir"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &created); err != nil || created.Dir == "" {
+		t.Fatalf("create json = %s (%v)", out.String(), err)
+	}
+	dir := created.Dir
+	out.Reset()
+	errb.Reset()
 	srtFile := filepath.Join(t.TempDir(), "subs.srt")
 	srtText := "1\n00:00:00,500 --> 00:00:02,000\nHello\n\n2\n00:00:03,000 --> 00:00:04,250\nWorld\n"
 	if err := os.WriteFile(srtFile, []byte(srtText), 0o644); err != nil {

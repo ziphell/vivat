@@ -15,7 +15,7 @@ import (
 )
 
 const cutoutUsage = `usage:
-  vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--timeout 5m] [--json]
+  vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--timeout 5m] [--contour [--contour-color #FFFFFF] [--contour-size 10]] [--crop-background] [--json]
   vivat cutout <ref> ...                (alias of vivat image cutout)
   vivat cutout install [birefnet-lite] [--json]   Download the local cutout model (+ browser WASM runtime) into $VIVAT_HOME/models/matting (HuggingFace model: auto-fallback huggingface.co → hf-mirror.com → aifasthub.com; HF_ENDPOINT overrides)
   vivat cutout models [--json]           List local cutout models and install state
@@ -52,6 +52,10 @@ func cutoutRun(e *env, args []string) int {
 	model := fs.String("model", "", "online model id for --engine online")
 	outPath := fs.String("out", "", "also write the cutout PNG to this file")
 	timeout := fs.Duration("timeout", 0, "timeout for one cutout run (default 5m)")
+	contour := fs.Bool("contour", false, "draw a solid outline around the subject (local engine)")
+	contourColor := fs.String("contour-color", "", "outline color #RRGGBB (default #FFFFFF)")
+	contourSize := fs.Int("contour-size", 0, "outline width in px 1-100 (default 10)")
+	cropBackground := fs.Bool("crop-background", false, "crop output to the subject's alpha bounding box (local engine)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -75,11 +79,15 @@ func cutoutRun(e *env, args []string) int {
 	// disabled or unreachable we fall back to an in-process browser with the
 	// same queue semantics.
 	opts := matting.Options{
-		Engine:     strings.TrimSpace(*engine),
-		LocalModel: strings.TrimSpace(*localModel),
-		Provider:   strings.TrimSpace(*provider),
-		Model:      strings.TrimSpace(*model),
-		Timeout:    *timeout,
+		Engine:         strings.TrimSpace(*engine),
+		LocalModel:     strings.TrimSpace(*localModel),
+		Provider:       strings.TrimSpace(*provider),
+		Model:          strings.TrimSpace(*model),
+		Timeout:        *timeout,
+		Contour:        *contour,
+		ContourColor:   strings.TrimSpace(*contourColor),
+		ContourSize:    *contourSize,
+		CropBackground: *cropBackground,
 	}
 	ctx := context.Background()
 	var res *matting.Result

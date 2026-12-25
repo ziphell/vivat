@@ -246,10 +246,10 @@ func TestFormatTimelineContextProject(t *testing.T) {
 		Path: "C:/series/ep01/index.tlml.html", Revision: 7, Playhead: &playhead,
 		Selection:     map[string]any{"type": "clip", "id": "c1", "trackId": "video-1"},
 		VivatProject:  &agentVivatProject{Root: "C:/series", Name: "我的短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
-		VivatTimeline: &agentVivatTimeline{ID: "ep01", Title: "第 1 集", Path: "C:/series/ep01/index.tlml.html", Revision: 7},
+		VivatTimeline: &agentVivatTimeline{ID: "ep01", Name: "第 1 集", Path: "C:/series/ep01/index.tlml.html", Revision: 7},
 		VivatTimelines: []agentVivatTimelineSummary{
-			{ID: "main", Title: "主版本", Revision: 5},
-			{ID: "ep01", Title: "第 1 集", Revision: 7},
+			{ID: "main", Name: "主版本", Revision: 5},
+			{ID: "ep01", Name: "第 1 集", Revision: 7},
 		},
 	})
 	for _, want := range []string{
@@ -281,7 +281,7 @@ func TestFormatTimelineContextProjectNotes(t *testing.T) {
 	got := formatTimelineContext(&agentTimelineContext{
 		Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1,
 		VivatProject:  &agentVivatProject{Root: root, Name: "短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
-		VivatTimeline: &agentVivatTimeline{ID: "main", Title: "主版本", Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1},
+		VivatTimeline: &agentVivatTimeline{ID: "main", Name: "主版本", Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1},
 	})
 	for _, want := range []string{
 		"project notes: " + filepath.Join(root, "notes", "MEMORY.md"),

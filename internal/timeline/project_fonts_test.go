@@ -77,8 +77,11 @@ func TestProjectFontInjection(t *testing.T) {
 }
 
 func TestProjectRootFontsWithManifest(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"main","timelines":[{"id":"main","title":"Main","path":"main/index.tlml.html"}]}`), 0o644); err != nil {
+	root := filepath.Join(t.TempDir(), "fontproj")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"fontproj","timelines":[{"id":"fontproj","title":"P","path":"fontproj/index.tlml.html"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fontsDir := filepath.Join(root, "fonts")
@@ -88,7 +91,7 @@ func TestProjectRootFontsWithManifest(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(fontsDir, "noto-sans-sc.ttf"), []byte("font-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cut := filepath.Join(root, "main")
+	cut := filepath.Join(root, "fontproj")
 	if err := os.MkdirAll(cut, 0o755); err != nil {
 		t.Fatal(err)
 	}

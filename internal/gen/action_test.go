@@ -86,10 +86,19 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	if _, ok := seen["image-tools-remove-background"]; !ok {
 		t.Fatalf("action providers missing WaveSpeed remove-background: %+v", providers)
 	}
-	for _, removed := range []string{"volcengine-mediakit-image", "volcengine-image-seg"} {
-		if _, ok := seen[removed]; ok {
-			t.Fatalf("removed provider %s still present in action providers: %+v", removed, providers)
-		}
+	if _, ok := seen["volcengine-mediakit-remove-image-background"]; !ok {
+		t.Fatalf("optional MediaKit cutout provider missing from action providers: %+v", providers)
+	}
+	if _, ok := seen["volcengine-image-seg"]; ok {
+		t.Fatalf("removed CVProcess provider still present in action providers: %+v", providers)
+	}
+	// An explicitly configured MediaKit cutout provider resolves to remove-image-background.
+	mkCfg := &config.Config{Providers: map[string]config.Provider{
+		"mk-cutout": {Protocol: "volcengine-mediakit-remove-image-background", Models: []string{"remove-image-background"}},
+	}}
+	provider, model, err := ResolveAction(mkCfg, protocol.CapabilityImage, "cutout")
+	if err != nil || provider != "mk-cutout" || model != "remove-image-background" {
+		t.Fatalf("mediakit cutout = %s/%s err=%v", provider, model, err)
 	}
 	layers := ActionProviders("layer-decomposition", protocol.CapabilityImage)
 	foundLayers := false

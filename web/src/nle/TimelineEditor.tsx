@@ -27,7 +27,7 @@ const enc = (value: string) => encodeURIComponent(value);
 export interface TimelineEditorProps {
   timelinePath: string;
   timelineId?: string;
-  timelineTitle?: string;
+  timelineName?: string;
   projectContext?: ProjectContext | null;
   onProjectChanged?: () => void;
   onRevisionChange?: (revision: number) => void;
@@ -55,7 +55,7 @@ const editorSessionCache = new Map<string, EditorSession>();
 export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(function TimelineEditor({
   timelinePath,
   timelineId,
-  timelineTitle,
+  timelineName,
   projectContext,
   onProjectChanged,
   onRevisionChange,
@@ -378,7 +378,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     <div className="nle-page">
       <div className="nle-topbar">
         <div className="nle-editor-identity">
-          {!projectContext && <span className="nle-editor-timeline">{timelineTitle || timelineId || t('时间线')}</span>}
+          {!projectContext && <span className="nle-editor-timeline">{timelineName || timelineId || t('时间线')}</span>}
         </div>
         <div className="nle-topbar-meta">
           {data?.path && (
@@ -532,7 +532,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                 <AgentSidebar
                   timelinePath={timelinePath}
                   timelineId={timelineId}
-                  timelineTitle={timelineTitle}
+                  timelineName={timelineName}
                   projectContext={projectContext}
                   revision={revision}
                   selection={selection}

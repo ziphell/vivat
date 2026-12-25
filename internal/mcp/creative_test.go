@@ -162,26 +162,61 @@ func TestCreativeToolsMCP(t *testing.T) {
 		t.Fatalf("multi-image understand = %s", text)
 	}
 
-	// timeline create action
+	// timeline create: project names a new project (auto-created with a generated timeline id); name is the timeline name
 	tools, terr := toolbox.Resolve([]string{"all"}, nil)
 	if terr != nil {
 		t.Fatal(terr)
 	}
 	tlSrv := NewServer(tools)
-	tlDir := filepath.Join(dir, "cut")
-	_, blocks, ok := callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "path": tlDir, "width": 640, "height": 360, "fps": 24})
+	_, blocks, ok := callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "project": "cut", "width": 640, "height": 360, "fps": 24})
 	if !ok || len(blocks) == 0 || !strings.Contains(blocks[0]["text"].(string), `"ok":true`) || !strings.Contains(blocks[0]["text"].(string), `"fps":24`) {
 		t.Fatalf("timeline create = %v", blocks)
 	}
-	if _, err := os.Stat(filepath.Join(tlDir, "index.tlml.html")); err != nil {
+	var created struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(blocks[0]["text"].(string)), &created); err != nil || len(created.ID) != 8 || created.Name != "时间线 01" {
+		t.Fatalf("timeline create payload = %s (%v)", blocks[0]["text"], err)
+	}
+	mainPath := created.Path
+	if _, err := os.Stat(mainPath); err != nil {
 		t.Fatalf("timeline file: %v", err)
 	}
-	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "path": tlDir})
-	if ok || len(blocks) == 0 || !strings.Contains(blocks[0]["text"].(string), "already exists") {
-		t.Fatalf("duplicate create = %v", blocks)
+	// an existing project appends another timeline with the next unused name
+	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "project": "cut"})
+	var appended struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
 	}
-	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "path": tlDir, "force": true})
-	if !ok {
-		t.Fatalf("force create = %v", blocks)
+	if err := json.Unmarshal([]byte(blocks[0]["text"].(string)), &appended); !ok || err != nil || len(appended.ID) != 8 || appended.ID == created.ID || appended.Name != "时间线 02" {
+		t.Fatalf("append timeline = %v (%v)", blocks, err)
+	}
+	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "project": "cut", "name": "第 2 集"})
+	var added struct {
+		ID   string `json:"id"`
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(blocks[0]["text"].(string)), &added); !ok || err != nil || len(added.ID) != 8 || added.ID == created.ID || added.Name != "第 2 集" {
+		t.Fatalf("create in project = %v (%v)", blocks, err)
+	}
+	if _, err := os.Stat(added.Path); err != nil {
+		t.Fatalf("project timeline file: %v", err)
+	}
+	// create takes project (+ optional name), not path.
+	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "create", "path": mainPath})
+	if ok || len(blocks) == 0 || !strings.Contains(blocks[0]["text"].(string), "does not take path") {
+		t.Fatalf("create path = %v", blocks)
+	}
+	// Bare project name resolves to its default timeline; project/timeline resolves by id.
+	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "state", "path": "cut"})
+	if !ok || len(blocks) == 0 || !strings.Contains(blocks[0]["text"].(string), `"width":640`) {
+		t.Fatalf("state by project = %v", blocks)
+	}
+	_, blocks, ok = callTimelineTool(t, tlSrv, "vivat_timeline", map[string]any{"action": "state", "path": "cut/" + added.ID})
+	if !ok || len(blocks) == 0 || !strings.Contains(blocks[0]["text"].(string), `"revision":1`) {
+		t.Fatalf("state by qualified name = %v", blocks)
 	}
 }

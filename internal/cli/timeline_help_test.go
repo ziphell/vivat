@@ -13,7 +13,7 @@ func TestSubcommandHelpPrintsFlagsAndExitsZero(t *testing.T) {
 	}{
 		{[]string{"timeline", "snapshot", "--help"}, []string{"-at", "-clip", "-max-edge", "-no-save"}},
 		{[]string{"timeline", "export", "--help"}, []string{"-out", "-no-save", "-preset", "-from"}},
-		{[]string{"timeline", "create", "--help"}, []string{"-width", "-height", "-fps", "-force"}},
+		{[]string{"timeline", "create", "--help"}, []string{"-project", "-name", "-width", "-height", "-fps"}},
 		{[]string{"timeline", "storyboard", "--help"}, []string{"-at", "-offset", "-from", "-to", "-format", "-no-save"}},
 		{[]string{"timeline", "check", "--help"}, []string{"-render", "-samples", "-every", "-at", "-from", "-to"}},
 		{[]string{"motion", "list", "--help"}, []string{"-json"}},

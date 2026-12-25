@@ -43,6 +43,8 @@ func cmdUnderstand(e *env, args []string) int {
 	maxEdge := fs.Int("max-edge", 768, "cap sampled frame size")
 	var images stringList
 	fs.Var(&images, "image", "image reference for multi-image understanding (repeatable; max = model maxImages)")
+	projectFlag := fs.String("project", "", "project name/id when the subject is a timeline id")
+	timelineFlag := fs.String("timeline", "", "timeline id/name inside --project, or a unique timeline id/name / project name / project/timeline in the project store; resolves the subject without a path")
 	provider := fs.String("provider", "", "vision/text provider (default: models.defaults.text / provider defaults)")
 	model := fs.String("model", "", "vision/text model id, <provider>://<model>")
 	asrProvider := fs.String("asr-provider", "", "transcription provider (default: models.defaults.transcription)")
@@ -75,6 +77,15 @@ func cmdUnderstand(e *env, args []string) int {
 	ref := ""
 	var refs []string
 	p := strings.TrimSpace(*prompt)
+	if strings.TrimSpace(*timelineFlag) != "" && strings.TrimSpace(*thread) == "" {
+		// --timeline names the subject by id; any trailing words are the question unless --prompt
+		// was given explicitly.
+		if p == "" && len(rest) > 0 {
+			p = strings.Join(rest, " ")
+		}
+		rest = nil
+		rest = []string{"timeline:" + strings.TrimSpace(*timelineFlag)}
+	}
 	if strings.TrimSpace(*thread) != "" {
 		for _, im := range images {
 			refs = append(refs, im)
@@ -115,7 +126,7 @@ func cmdUnderstand(e *env, args []string) int {
 		return ExitError
 	}
 	res, uerr := understand.Run(context.Background(), cfg, understand.Options{
-		Ref: ref, Refs: refs, Prompt: p, Instructions: *system, Thread: strings.TrimSpace(*thread),
+		Ref: ref, Refs: refs, Project: *projectFlag, Prompt: p, Instructions: *system, Thread: strings.TrimSpace(*thread),
 		Mode: *mode, Sampling: *sampling, FPS: *fps, From: *from, To: *to,
 		Frames: frames, FramesSet: framesSet, NoAudio: !*audio, MaxEdge: *maxEdge,
 		Provider: *provider, Model: *model, ASRProvider: *asrProvider, ASRModel: *asrModel,

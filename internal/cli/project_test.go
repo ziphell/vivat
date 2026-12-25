@@ -26,20 +26,36 @@ func TestProjectCLICommands(t *testing.T) {
 		t.Fatalf("create: %d %s", code, raw)
 	}
 	root := payload["root"].(string)
+	defaultID, _ := payload["defaultTimeline"].(string)
+	if len(defaultID) != 8 || !strings.HasPrefix(defaultID, "t") {
+		t.Fatalf("default timeline should have a generated id: %v", payload)
+	}
 	if _, err := os.Stat(filepath.Join(root, "vivat.project.json")); err != nil {
 		t.Fatal(err)
 	}
-	// create / duplicate / rename / list
-	code, _, raw = runCLIProject(t, "project", "timeline", "create", proj, "vertical", "--title", "竖版 9:16", "--width", "1080", "--height", "1920", "--json")
-	if code != ExitOK {
+	if _, err := os.Stat(filepath.Join(root, defaultID, "index.tlml.html")); err != nil {
+		t.Fatal(err)
+	}
+	// create: only title; id generated automatically
+	code, payload, raw = runCLIProject(t, "project", "timeline", "create", proj, "--name", "竖版 9:16", "--width", "1080", "--height", "1920", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-project-timeline@1" || payload["name"] != "竖版 9:16" {
 		t.Fatalf("create timeline: %d %s", code, raw)
 	}
-	code, _, raw = runCLIProject(t, "project", "timeline", "duplicate", proj, "main", "ep01", "--title", "第 1 集", "--json")
-	if code != ExitOK || !strings.Contains(raw, `"ep01"`) {
+	verticalID, _ := payload["id"].(string)
+	if len(verticalID) != 8 || verticalID == defaultID {
+		t.Fatalf("vertical id = %q", verticalID)
+	}
+	// duplicate: from id/title + optional title; new id generated automatically
+	code, payload, raw = runCLIProject(t, "project", "timeline", "duplicate", proj, "竖版 9:16", "--name", "第 1 集", "--json")
+	if code != ExitOK || payload["name"] != "第 1 集" {
 		t.Fatalf("duplicate: %d %s", code, raw)
 	}
-	code, _, raw = runCLIProject(t, "project", "timeline", "rename", proj, "ep01", "--title", "第 1 集 · 初剪", "--json")
-	if code != ExitOK || !strings.Contains(raw, "第 1 集 · 初剪") {
+	epID, _ := payload["id"].(string)
+	if len(epID) != 8 || epID == verticalID || epID == defaultID {
+		t.Fatalf("ep id = %q", epID)
+	}
+	code, payload, raw = runCLIProject(t, "project", "timeline", "rename", proj, epID, "--name", "第 1 集 · 初剪", "--json")
+	if code != ExitOK || payload["name"] != "第 1 集 · 初剪" || payload["id"] != epID {
 		t.Fatalf("rename: %d %s", code, raw)
 	}
 	code, payload, raw = runCLIProject(t, "project", "timeline", "list", proj, "--json")
@@ -47,21 +63,21 @@ func TestProjectCLICommands(t *testing.T) {
 		t.Fatalf("list: %d %s", code, raw)
 	}
 	tls, _ := payload["timelines"].([]any)
-	if len(tls) != 3 {
+	if len(tls) != 3 || tls[0].(map[string]any)["id"] != defaultID || tls[0].(map[string]any)["name"] != "时间线 01" {
 		t.Fatalf("timelines = %v", payload["timelines"])
 	}
 	// timeline commands with --project name + --timeline
-	code, payload, raw = runCLIProject(t, "timeline", "state", "--project", proj, "--timeline", "vertical", "--json")
+	code, payload, raw = runCLIProject(t, "timeline", "state", "--project", proj, "--timeline", verticalID, "--json")
 	if code != ExitOK || payload["format"] != "vivat.cli-timeline-state@1" {
 		t.Fatalf("timeline state via project name: %d %s", code, raw)
 	}
-	code, payload, raw = runCLIProject(t, "timeline", "apply", "--project", proj, "--timeline", "ep01",
+	code, payload, raw = runCLIProject(t, "timeline", "apply", "--project", proj, "--timeline", epID,
 		"--ops", `[{"op":"add_track","kind":"graphics"}]`, "--expected-revision", "1", "--json")
 	if code != ExitOK || payload["format"] != "vivat.cli-timeline-apply@1" {
 		t.Fatalf("timeline apply via project name: %d %s", code, raw)
 	}
 	// paths are not project references
-	code, _, _ = runCLIProject(t, "timeline", "state", "--project", root, "--timeline", "main", "--json")
+	code, _, _ = runCLIProject(t, "timeline", "state", "--project", root, "--timeline", defaultID, "--json")
 	if code == ExitOK {
 		t.Fatal("project path should not be accepted as a project reference")
 	}
@@ -70,22 +86,53 @@ func TestProjectCLICommands(t *testing.T) {
 	if code == ExitOK {
 		t.Fatal("missing timeline should fail")
 	}
-	// default / remove / last refusal
-	code, payload, raw = runCLIProject(t, "project", "timeline", "default", proj, "vertical", "--json")
-	if code != ExitOK || payload["defaultTimeline"] != "vertical" {
-		t.Fatalf("default: %d %s", code, raw)
+	// every timeline can be renamed, including the initial/default one
+	code, payload, raw = runCLIProject(t, "project", "timeline", "rename", proj, defaultID, "--name", "正片", "--json")
+	if code != ExitOK || payload["name"] != "正片" || payload["id"] != defaultID {
+		t.Fatalf("rename default: %d %s", code, raw)
 	}
-	code, payload, raw = runCLIProject(t, "project", "timeline", "remove", proj, "vertical", "--json")
-	if code != ExitOK || payload["defaultTimeline"] == "vertical" {
-		t.Fatalf("remove: %d %s", code, raw)
+	code, _, _ = runCLIProject(t, "project", "timeline", "default", proj, verticalID, "--json")
+	if code == ExitOK {
+		t.Fatal("timeline default command should no longer exist")
 	}
-	code, _, _ = runCLIProject(t, "project", "timeline", "remove", proj, "ep01", "--json")
-	if code != ExitOK {
-		t.Fatalf("remove ep01 failed: %d", code)
+	// reorder: moving ep to position 0 makes it the default
+	code, payload, raw = runCLIProject(t, "project", "timeline", "move", proj, epID, "--to", "0", "--json")
+	if code != ExitOK || payload["defaultTimeline"] != epID {
+		t.Fatalf("move: %d %s", code, raw)
 	}
-	code, _, _ = runCLIProject(t, "project", "timeline", "remove", proj, "main", "--json")
+	afterMove, _ := payload["timelines"].([]any)
+	if len(afterMove) != 3 || afterMove[0].(map[string]any)["id"] != epID || afterMove[1].(map[string]any)["id"] != defaultID {
+		t.Fatalf("order after move = %v", payload["timelines"])
+	}
+	code, _, _ = runCLIProject(t, "project", "timeline", "move", proj, epID, "--to", "9", "--json")
+	if code == ExitOK {
+		t.Fatal("out-of-range move should fail")
+	}
+	// remove non-default, then the current first (default) timeline; the last refuses
+	code, payload, raw = runCLIProject(t, "project", "timeline", "remove", proj, verticalID, "--json")
+	if code != ExitOK || payload["defaultTimeline"] != epID {
+		t.Fatalf("remove vertical: %d %s", code, raw)
+	}
+	code, payload, raw = runCLIProject(t, "project", "timeline", "remove", proj, epID, "--json")
+	if code != ExitOK || payload["defaultTimeline"] != defaultID {
+		t.Fatalf("remove first: %d %s", code, raw)
+	}
+	code, _, _ = runCLIProject(t, "project", "timeline", "remove", proj, defaultID, "--json")
 	if code == ExitOK {
 		t.Fatal("removing the last timeline should fail")
+	}
+	// rename project: root/id/timelines stay; old name no longer resolves
+	code, payload, raw = runCLIProject(t, "project", "rename", proj, "--name", "改名后", "--json")
+	if code != ExitOK || payload["format"] != "vivat.cli-project@1" || payload["name"] != "改名后" || payload["root"] != root {
+		t.Fatalf("rename project: %d %s", code, raw)
+	}
+	code, _, _ = runCLIProject(t, "project", "show", proj, "--json")
+	if code == ExitOK {
+		t.Fatal("old project name should no longer resolve")
+	}
+	code, payload, raw = runCLIProject(t, "project", "show", "改名后", "--json")
+	if code != ExitOK || payload["name"] != "改名后" || payload["root"] != root {
+		t.Fatalf("show renamed project: %d %s", code, raw)
 	}
 	// init is gone — create is the only project creation command
 	code, _, _ = runCLIProject(t, "project", "init", proj)
@@ -97,21 +144,22 @@ func TestProjectCLICommands(t *testing.T) {
 func TestProjectExportCLIValidation(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	proj := "Series"
-	code, _, raw := runCLIProject(t, "project", "create", proj, "--json")
+	code, payload, raw := runCLIProject(t, "project", "create", proj, "--json")
 	if code != ExitOK {
 		t.Fatalf("create: %s", raw)
 	}
-	code, _, raw = runCLIProject(t, "project", "timeline", "create", proj, "vertical", "--json")
+	defaultID, _ := payload["defaultTimeline"].(string)
+	code, _, raw = runCLIProject(t, "project", "timeline", "create", proj, "--name", "竖版 9:16", "--json")
 	if code != ExitOK {
 		t.Fatalf("create timeline: %s", raw)
 	}
 	// unknown timeline (validation happens before any browser render)
-	code, payload, raw := runCLIProject(t, "project", "export", proj, "nope", "--json")
+	code, payload, raw = runCLIProject(t, "project", "export", proj, "nope", "--json")
 	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "available:") {
 		t.Fatalf("unknown timeline: %d %s", code, raw)
 	}
 	// names + --all conflict
-	code, payload, raw = runCLIProject(t, "project", "export", proj, "main", "--all", "--json")
+	code, payload, raw = runCLIProject(t, "project", "export", proj, defaultID, "--all", "--json")
 	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "not both") {
 		t.Fatalf("names+all: %d %s", code, raw)
 	}
@@ -120,7 +168,7 @@ func TestProjectExportCLIValidation(t *testing.T) {
 	if err := os.WriteFile(outFile, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	code, payload, raw = runCLIProject(t, "project", "export", proj, "main", "vertical", "--out", outFile, "--json")
+	code, payload, raw = runCLIProject(t, "project", "export", proj, defaultID, "竖版 9:16", "--out", outFile, "--json")
 	if code == ExitOK || payload["ok"] != false || !strings.Contains(raw, "directory") {
 		t.Fatalf("multi out file: %d %s", code, raw)
 	}
@@ -130,7 +178,7 @@ func TestProjectExportCLIValidation(t *testing.T) {
 		t.Fatal("export without timeline names should fail")
 	}
 	// project path is not accepted as export project reference
-	code, _, _ = runCLIProject(t, "project", "export", filepath.Join(t.TempDir(), "nope"), "main", "--json")
+	code, _, _ = runCLIProject(t, "project", "export", filepath.Join(t.TempDir(), "nope"), defaultID, "--json")
 	if code == ExitOK {
 		t.Fatal("export by path should fail")
 	}
@@ -150,11 +198,15 @@ func TestProjectStoreCLI(t *testing.T) {
 	if code != ExitOK || payload["format"] != "vivat.cli-project@1" || payload["name"] != "我的短剧" {
 		t.Fatalf("list one: %d %s", code, raw)
 	}
-	code, _, raw = runCLIProject(t, "project", "timeline", "create", "我的短剧", "vertical", "--title", "竖版", "--json")
+	code, payload, raw = runCLIProject(t, "project", "timeline", "create", "我的短剧", "--name", "竖版", "--json")
 	if code != ExitOK {
 		t.Fatalf("timeline create by name: %d %s", code, raw)
 	}
-	code, payload, raw = runCLIProject(t, "timeline", "state", "--project", "我的短剧", "--timeline", "vertical", "--json")
+	createdID, _ := payload["id"].(string)
+	if len(createdID) != 8 {
+		t.Fatalf("timeline create payload = %v", payload)
+	}
+	code, payload, raw = runCLIProject(t, "timeline", "state", "--project", "我的短剧", "--timeline", createdID, "--json")
 	if code != ExitOK || payload["format"] != "vivat.cli-timeline-state@1" {
 		t.Fatalf("timeline state by project name: %d %s", code, raw)
 	}

@@ -33,9 +33,9 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		return jsonPayload("vivat.mcp-project@1", fields), false
 	case "create":
-		name := strings.TrimSpace(argString(args, "name"))
+		name := projectArg(args)
 		if name == "" {
-			return fail("create needs name (the new project name)")
+			return fail("create needs project (the new project name)")
 		}
 		p, err := project.CreateNamed(name, project.CreateOptions{
 			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
@@ -44,6 +44,23 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err.Error())
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(p.Info())), false
+	case "project_rename", "rename_project":
+		if root == "" {
+			return fail("project_rename needs project (the existing project name/id)")
+		}
+		newName := strings.TrimSpace(argString(args, "new_name"))
+		if newName == "" {
+			return fail("project_rename needs new_name (the new project name)")
+		}
+		p, err := project.ResolveStoredProject(root)
+		if err != nil {
+			return fail(err.Error())
+		}
+		info, err := project.RenameProject(p.Root, newName)
+		if err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
 	case "state":
 		if root == "" {
 			return fail("project is required (a project name/id; use action=list to list projects)")
@@ -64,14 +81,10 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	root = stored.Root
 	switch action {
 	case "timeline_create":
-		id := argString(args, "id")
-		if id == "" {
-			id = argString(args, "timeline")
+		if strings.TrimSpace(argString(args, "id")) != "" || strings.TrimSpace(argString(args, "timeline")) != "" {
+			return fail("timeline_create generates the timeline id automatically; pass name and optional size instead")
 		}
-		if id == "" {
-			return fail("timeline_create needs id")
-		}
-		info, err := project.CreateTimeline(root, id, argString(args, "title"), project.CreateOptions{
+		info, err := project.CreateTimeline(root, argString(args, "name"), project.CreateOptions{
 			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
 		})
 		if err != nil {
@@ -80,11 +93,13 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "timeline": info}), false
 	case "timeline_duplicate", "duplicate":
 		from := argString(args, "from")
-		to := argString(args, "to")
-		if from == "" || to == "" {
-			return fail("timeline_duplicate needs from and to (timeline ids)")
+		if from == "" {
+			return fail("timeline_duplicate needs from (timeline id or unique name)")
 		}
-		info, err := project.DuplicateTimeline(root, from, to, argString(args, "title"))
+		if strings.TrimSpace(argString(args, "to")) != "" {
+			return fail("timeline_duplicate generates the new timeline id automatically; pass from and optional name")
+		}
+		info, err := project.DuplicateTimeline(root, from, argString(args, "name"))
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -95,9 +110,9 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 			id = argString(args, "timeline")
 		}
 		if id == "" {
-			return fail("timeline_rename needs id and title")
+			return fail("timeline_rename needs id (or unique name) and name")
 		}
-		info, err := project.RenameTimeline(root, id, argString(args, "title"))
+		info, err := project.RenameTimeline(root, id, argString(args, "name"))
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -108,30 +123,40 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 			id = argString(args, "timeline")
 		}
 		if id == "" {
-			return fail("timeline_remove needs id")
+			return fail("timeline_remove needs id (or unique name)")
 		}
 		info, err := project.RemoveTimeline(root, id)
 		if err != nil {
 			return fail(err.Error())
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
-	case "set_default", "default":
+	case "timeline_move", "timeline_reorder", "move":
 		id := argString(args, "id")
 		if id == "" {
 			id = argString(args, "timeline")
 		}
 		if id == "" {
-			return fail("set_default needs id")
+			return fail("timeline_move needs id (or unique name) and position (0-based position)")
 		}
-		info, err := project.SetDefault(root, id)
+		position, hasPosition := args["position"]
+		if !hasPosition {
+			position, hasPosition = args["to"]
+		}
+		if !hasPosition {
+			return fail("timeline_move needs position (0-based position; 0 makes it the default timeline)")
+		}
+		to := argInt(map[string]any{"position": position}, "position")
+		info, err := project.MoveTimeline(root, id, to)
 		if err != nil {
 			return fail(err.Error())
 		}
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
+	case "set_default", "default":
+		return fail("set_default was removed: timelines are ordered and the first one is the default; use timeline_move with to=0")
 	case "export":
 		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (list|state|create|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|set_default|export)", action))
+		return fail(fmt.Sprintf("unknown action %q (list|state|create|project_rename|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|timeline_move|export)", action))
 	}
 }
 

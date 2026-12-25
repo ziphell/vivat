@@ -12,19 +12,28 @@ import (
 const projectUsage = `usage: vivat project create <name> [--width 1920 --height 1080 --fps 30] [--json]
        vivat project list [--json]
        vivat project show <name> [--json]
+       vivat project rename <name> --name <new-name> [--json]
        vivat project timeline list <name> [--json]
-       vivat project timeline create <name> <id> [--title T] [--width W --height H --fps F] [--json]
-       vivat project timeline duplicate <name> <from> <to> [--title T] [--json]
-       vivat project timeline rename <name> <id> --title T [--json]
-       vivat project timeline remove <name> <id> [--json]
-       vivat project timeline default <name> <id> [--json]
+       vivat project timeline create <name> [--name N] [--width W --height H --fps F] [--json]
+       vivat project timeline duplicate <name> <from> [--name N] [--json]
+       vivat project timeline rename <name> <id|name> --name N [--json]
+       vivat project timeline remove <name> <id|name> [--json]
+       vivat project timeline move <name> <id|name> --to <index> [--json]
        vivat project export <name> <timeline...> [--all] [--container mp4|webm|mp3] [--preset project|vertical|vertical-lite|square|landscape] [--out PATH] [--background] [--json]
 
 Projects live in $VIVAT_HOME/projects and are addressed only by their name or id:
 --project <name>, project timeline ... <name>, project export <name> ..., MCP project: "<name>",
 and the WebUI project list. "vivat project list" lists all projects.
-Timelines can be named by id or exact title (case-insensitive); --all exports every timeline.
-With several timelines or presets --out is a directory and files are named <id>[-<preset>].<ext>.`
+Timelines are ordered; the first timeline in the project is its default. Every timeline can be
+renamed (name) and reordered; only the last remaining timeline cannot be removed.
+"project rename <name> --name <new-name>" renames a project; its id stays the same and names are
+unique case-insensitively across the project store.
+"project timeline move <name> <id|name> --to 0" makes that timeline the default.
+Timeline ids are generated automatically as opaque short strings and never change; names are
+editable and need not be unique. Create/duplicate only take a name (--name is optional: the
+next unused "时间线 NN" is used). Other timeline commands take an id or a unique name.
+--all exports every timeline; with several timelines or presets --out is a directory and files
+are named <id>[-<preset>].<ext>.`
 
 // parseProjectFlags parses flags anywhere among positionals (supports
 // --key value, --key=value and boolean --flag).
@@ -118,7 +127,7 @@ func timelineInfoPayload(info project.TimelineInfo) map[string]any {
 	return map[string]any{
 		"ok":         true,
 		"id":         info.ID,
-		"title":      info.Title,
+		"name":       info.Name,
 		"path":       info.Path,
 		"dir":        info.Dir,
 		"revision":   info.Revision,
@@ -146,6 +155,8 @@ func cmdProject(e *env, args []string) int {
 		return projectList(e, args[1:])
 	case "show", "state":
 		return projectShow(e, args[1:])
+	case "rename":
+		return projectRename(e, args[1:])
 	case "timeline":
 		return projectTimeline(e, args[1:])
 	case "export":
@@ -188,6 +199,45 @@ func projectCreate(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "created vivat project %q (id %s) at %s (default timeline %s)\n", info.Name, info.ID, info.Root, info.DefaultTimeline)
+	return ExitOK
+}
+
+func projectRename(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args,
+		map[string]bool{"name": true},
+		map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 1 || strings.TrimSpace(pos[0]) == "" {
+		fmt.Fprintln(e.err, "usage: vivat project rename <name> --name <new-name> [--json]")
+		return ExitUsage
+	}
+	newName := strings.TrimSpace(vals["name"])
+	if newName == "" {
+		fmt.Fprintln(e.err, "--name is required (the new project name)")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	info, err := project.RenameProject(root, newName)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return projectExitFor(err)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project@1", projectPayload(info))
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "renamed project %q -> %q (id %s)\n", pos[0], info.Name, info.ID)
 	return ExitOK
 }
 
@@ -264,7 +314,7 @@ func projectShow(e *env, args []string) int {
 	}
 	fmt.Fprintf(e.out, "project %q (id %s)  root=%s  default=%s\n", info.Name, info.ID, info.Root, info.DefaultTimeline)
 	for _, tl := range info.Timelines {
-		fmt.Fprintf(e.out, "  %-12s %-24s rev %-4d %6.2fs  %s\n", tl.ID, tl.Title, tl.Revision, tl.Duration, tl.Path)
+		fmt.Fprintf(e.out, "  %-12s %-24s rev %-4d %6.2fs  %s\n", tl.ID, tl.Name, tl.Revision, tl.Duration, tl.Path)
 		for _, w := range tl.Warnings {
 			fmt.Fprintf(e.out, "    warning: %s\n", w)
 		}
@@ -294,8 +344,8 @@ func projectTimeline(e *env, args []string) int {
 		return projectTimelineRename(e, args[1:])
 	case "remove", "rm", "delete":
 		return projectTimelineRemove(e, args[1:])
-	case "default":
-		return projectTimelineDefault(e, args[1:])
+	case "move", "reorder":
+		return projectTimelineMove(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown project timeline subcommand %q\n%s\n", args[0], projectUsage)
 		return ExitUsage
@@ -338,7 +388,7 @@ func projectTimelineList(e *env, args []string) int {
 		if tl.ID == info.DefaultTimeline {
 			mark = "*"
 		}
-		fmt.Fprintf(e.out, "%s %-12s %-24s rev %-4d %6.2fs  %s\n", mark, tl.ID, tl.Title, tl.Revision, tl.Duration, tl.Path)
+		fmt.Fprintf(e.out, "%s %-12s %-24s rev %-4d %6.2fs  %s\n", mark, tl.ID, tl.Name, tl.Revision, tl.Duration, tl.Path)
 	}
 	return ExitOK
 }
@@ -371,7 +421,7 @@ func timelineDimensions(vals map[string]string) (project.CreateOptions, error) {
 
 func projectTimelineCreate(e *env, args []string) int {
 	pos, vals, bools, err := parseProjectFlags(args,
-		map[string]bool{"title": true, "width": true, "height": true, "fps": true},
+		map[string]bool{"name": true, "width": true, "height": true, "fps": true},
 		map[string]bool{"json": true})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -381,8 +431,8 @@ func projectTimelineCreate(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	if len(pos) != 2 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline create <name> <id> [--title T] [--width W --height H --fps F] [--json]")
+	if len(pos) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline create <name> [--name N] [--width W --height H --fps F] [--json]")
 		return ExitUsage
 	}
 	root, rerr := storedProjectRoot(pos[0])
@@ -390,13 +440,12 @@ func projectTimelineCreate(e *env, args []string) int {
 		fmt.Fprintln(e.err, rerr)
 		return projectExitFor(rerr)
 	}
-	id := pos[1]
 	opts, err := timelineDimensions(vals)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
-	info, err := project.CreateTimeline(root, id, vals["title"], opts)
+	info, err := project.CreateTimeline(root, vals["name"], opts)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return projectExitFor(err)
@@ -405,45 +454,12 @@ func projectTimelineCreate(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-project-timeline@1", timelineInfoPayload(info))
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "created timeline %s (%q) at %s (rev %d)\n", info.ID, info.Title, info.Path, info.Revision)
+	fmt.Fprintf(e.out, "created timeline %s (%q) at %s (rev %d)\n", info.ID, info.Name, info.Path, info.Revision)
 	return ExitOK
 }
 
 func projectTimelineDuplicate(e *env, args []string) int {
-	pos, vals, bools, err := parseProjectFlags(args, map[string]bool{"title": true}, map[string]bool{"json": true})
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitUsage
-	}
-	if bools["help"] {
-		fmt.Fprintln(e.out, projectUsage)
-		return ExitOK
-	}
-	if len(pos) != 3 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline duplicate <name> <from> <to> [--title T] [--json]")
-		return ExitUsage
-	}
-	root, rerr := storedProjectRoot(pos[0])
-	if rerr != nil {
-		fmt.Fprintln(e.err, rerr)
-		return projectExitFor(rerr)
-	}
-	from, to := pos[1], pos[2]
-	info, err := project.DuplicateTimeline(root, from, to, vals["title"])
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return projectExitFor(err)
-	}
-	if bools["json"] {
-		_ = writeJSON(e.out, "vivat.cli-project-timeline@1", timelineInfoPayload(info))
-		return ExitOK
-	}
-	fmt.Fprintf(e.out, "duplicated timeline %s -> %s (%q) at %s (rev %d)\n", from, info.ID, info.Title, info.Path, info.Revision)
-	return ExitOK
-}
-
-func projectTimelineRename(e *env, args []string) int {
-	pos, vals, bools, err := parseProjectFlags(args, map[string]bool{"title": true}, map[string]bool{"json": true})
+	pos, vals, bools, err := parseProjectFlags(args, map[string]bool{"name": true}, map[string]bool{"json": true})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -453,7 +469,7 @@ func projectTimelineRename(e *env, args []string) int {
 		return ExitOK
 	}
 	if len(pos) != 2 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline rename <name> <id> --title T [--json]")
+		fmt.Fprintln(e.err, "usage: vivat project timeline duplicate <name> <from> [--name N] [--json]")
 		return ExitUsage
 	}
 	root, rerr := storedProjectRoot(pos[0])
@@ -461,13 +477,8 @@ func projectTimelineRename(e *env, args []string) int {
 		fmt.Fprintln(e.err, rerr)
 		return projectExitFor(rerr)
 	}
-	id := pos[1]
-	title, ok := vals["title"]
-	if !ok || strings.TrimSpace(title) == "" {
-		fmt.Fprintln(e.err, "--title is required")
-		return ExitUsage
-	}
-	info, err := project.RenameTimeline(root, id, title)
+	from := pos[1]
+	info, err := project.DuplicateTimeline(root, from, vals["name"])
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return projectExitFor(err)
@@ -476,7 +487,45 @@ func projectTimelineRename(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-project-timeline@1", timelineInfoPayload(info))
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "renamed timeline %s -> %q\n", info.ID, info.Title)
+	fmt.Fprintf(e.out, "duplicated timeline %s -> %s (%q) at %s (rev %d)\n", from, info.ID, info.Name, info.Path, info.Revision)
+	return ExitOK
+}
+
+func projectTimelineRename(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args, map[string]bool{"name": true}, map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline rename <name> <id|name> --name N [--json]")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	id := pos[1]
+	timelineName, ok := vals["name"]
+	if !ok || strings.TrimSpace(timelineName) == "" {
+		fmt.Fprintln(e.err, "--name is required")
+		return ExitUsage
+	}
+	info, err := project.RenameTimeline(root, id, timelineName)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return projectExitFor(err)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-timeline@1", timelineInfoPayload(info))
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "renamed timeline %s -> %q\n", info.ID, info.Name)
 	return ExitOK
 }
 
@@ -491,7 +540,7 @@ func projectTimelineRemove(e *env, args []string) int {
 		return ExitOK
 	}
 	if len(pos) != 2 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline remove <name> <id> [--json]")
+		fmt.Fprintln(e.err, "usage: vivat project timeline remove <name> <id|name> [--json]")
 		return ExitUsage
 	}
 	root, rerr := storedProjectRoot(pos[0])
@@ -513,8 +562,10 @@ func projectTimelineRemove(e *env, args []string) int {
 	return ExitOK
 }
 
-func projectTimelineDefault(e *env, args []string) int {
-	pos, _, bools, err := parseProjectFlags(args, map[string]bool{}, map[string]bool{"json": true})
+func projectTimelineMove(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args,
+		map[string]bool{"to": true},
+		map[string]bool{"json": true})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -523,8 +574,8 @@ func projectTimelineDefault(e *env, args []string) int {
 		fmt.Fprintln(e.out, projectUsage)
 		return ExitOK
 	}
-	if len(pos) != 2 {
-		fmt.Fprintln(e.err, "usage: vivat project timeline default <name> <id> [--json]")
+	if len(pos) != 2 || strings.TrimSpace(vals["to"]) == "" {
+		fmt.Fprintln(e.err, "usage: vivat project timeline move <name> <id|name> --to <index> [--json]")
 		return ExitUsage
 	}
 	root, rerr := storedProjectRoot(pos[0])
@@ -532,8 +583,12 @@ func projectTimelineDefault(e *env, args []string) int {
 		fmt.Fprintln(e.err, rerr)
 		return projectExitFor(rerr)
 	}
-	id := pos[1]
-	info, err := project.SetDefault(root, id)
+	to, terr := strconv.Atoi(strings.TrimSpace(vals["to"]))
+	if terr != nil {
+		fmt.Fprintln(e.err, "--to must be a 0-based position")
+		return ExitUsage
+	}
+	info, err := project.MoveTimeline(root, pos[1], to)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return projectExitFor(err)
@@ -542,7 +597,7 @@ func projectTimelineDefault(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-project@1", projectPayload(info))
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "default timeline is now %s\n", info.DefaultTimeline)
+	fmt.Fprintf(e.out, "moved timeline %s to position %d; default timeline is %s\n", pos[1], to, info.DefaultTimeline)
 	return ExitOK
 }
 
@@ -565,7 +620,7 @@ func extractProjectTimelineFlags(args []string) (rest []string, resolvedPath str
 			seenProject = true
 			if arg == "--project" {
 				if i+1 >= len(args) {
-					return nil, "", errors.New("--project needs a directory")
+					return nil, "", errors.New("--project needs a project name or id")
 				}
 				i++
 				projectRoot = args[i]
@@ -581,7 +636,7 @@ func extractProjectTimelineFlags(args []string) (rest []string, resolvedPath str
 			seenTimeline = true
 			if arg == "--timeline" {
 				if i+1 >= len(args) {
-					return nil, "", errors.New("--timeline needs an id")
+					return nil, "", errors.New("--timeline needs an id or name")
 				}
 				i++
 				timelineID = args[i]
@@ -596,13 +651,13 @@ func extractProjectTimelineFlags(args []string) (rest []string, resolvedPath str
 		return rest, "", nil
 	}
 	if !seenProject || !seenTimeline || strings.TrimSpace(projectRoot) == "" || strings.TrimSpace(timelineID) == "" {
-		return nil, "", errors.New("--project and --timeline must be given together (project directory + timeline id)")
+		return nil, "", errors.New("--project and --timeline must be given together (project name/id + timeline id/name)")
 	}
 	p, perr := project.ResolveStoredProject(projectRoot)
 	if perr != nil {
 		return nil, "", perr
 	}
-	ref, err := p.Timeline(timelineID)
+	ref, err := p.TimelineByName(timelineID)
 	if err != nil {
 		return nil, "", err
 	}

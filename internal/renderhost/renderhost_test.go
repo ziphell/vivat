@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
@@ -39,6 +40,10 @@ type fakeOps struct {
 	cutoutOpts cutoutLocalReq
 	cutoutOut  *matting.Result
 	cutoutErr  error
+
+	asrOpts asrTranscribeReq
+	asrOut  *asr.Result
+	asrErr  error
 
 	calls int
 
@@ -177,6 +182,14 @@ func (f *fakeOps) cutoutLocal(_ context.Context, req cutoutLocalReq) (*matting.R
 	return f.cutoutOut, f.cutoutErr
 }
 
+func (f *fakeOps) asrTranscribe(_ context.Context, req asrTranscribeReq) (*asr.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.asrOpts = req
+	return f.asrOut, f.asrErr
+}
+
 func (f *fakeOps) callCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -291,6 +304,7 @@ func TestTryCutoutLocalUsesDaemon(t *testing.T) {
 
 	res, handled, err := TryCutoutLocal(context.Background(), "relative/in.jpg", matting.Options{
 		Engine: "local", LocalModel: "birefnet-lite", Timeout: 90 * time.Second,
+		Contour: true, ContourColor: "#ffffff", ContourSize: 8, CropBackground: true,
 	})
 	if err != nil || !handled || res == nil {
 		t.Fatalf("TryCutoutLocal handled=%v err=%v res=%v", handled, err, res)
@@ -304,10 +318,46 @@ func TestTryCutoutLocalUsesDaemon(t *testing.T) {
 	if ops.cutoutOpts.LocalModel != "birefnet-lite" || ops.cutoutOpts.Timeout != 90*time.Second {
 		t.Fatalf("daemon got req %+v", ops.cutoutOpts)
 	}
+	if !ops.cutoutOpts.Contour || ops.cutoutOpts.ContourColor != "#ffffff" || ops.cutoutOpts.ContourSize != 8 || !ops.cutoutOpts.CropBackground {
+		t.Fatalf("daemon got effect options %+v", ops.cutoutOpts)
+	}
 
 	ops.cutoutOut = nil
 	ops.cutoutErr = errors.New("local cutout model \"birefnet-lite\" is not installed")
 	if _, handled, err := TryCutoutLocal(context.Background(), "in.jpg", matting.Options{Engine: "local"}); !handled || err == nil || !strings.Contains(err.Error(), "not installed") {
+		t.Fatalf("daemon error: handled=%v err=%v", handled, err)
+	}
+}
+
+func TestTryASRTranscribeUsesDaemon(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	out := &asr.Result{
+		Engine: "local", Model: "sensevoice-small", Text: "你好世界", Language: "zh",
+		Segments: []asr.Segment{{Start: 0, End: 1.2, Text: "你好世界"}},
+		Timings:  asr.Timings{LoadMs: 1200, InferMs: 300, TotalMs: 2500},
+	}
+	ops := &fakeOps{asrOut: out}
+	startFakeDaemon(t, ops, "tok-asr")
+
+	res, handled, err := TryASRTranscribe(context.Background(), "relative/a.wav", asr.Options{
+		Language: "zh", NoITN: true, Timeout: 90 * time.Second, Model: "sensevoice-small",
+	})
+	if err != nil || !handled || res == nil {
+		t.Fatalf("TryASRTranscribe handled=%v err=%v res=%v", handled, err, res)
+	}
+	if res.Text != "你好世界" || res.Language != "zh" || len(res.Segments) != 1 {
+		t.Fatalf("asr result = %+v", res)
+	}
+	if !filepath.IsAbs(ops.asrOpts.Ref) || !strings.HasSuffix(filepath.ToSlash(ops.asrOpts.Ref), "relative/a.wav") {
+		t.Fatalf("daemon got ref %q, want absolute relative/a.wav", ops.asrOpts.Ref)
+	}
+	if ops.asrOpts.Language != "zh" || !ops.asrOpts.NoITN || ops.asrOpts.Timeout != 90*time.Second || ops.asrOpts.Model != "sensevoice-small" {
+		t.Fatalf("daemon got req %+v", ops.asrOpts)
+	}
+
+	ops.asrOut = nil
+	ops.asrErr = errors.New("local ASR model \"sensevoice-small\" is not installed")
+	if _, handled, err := TryASRTranscribe(context.Background(), "a.wav", asr.Options{}); !handled || err == nil || !strings.Contains(err.Error(), "not installed") {
 		t.Fatalf("daemon error: handled=%v err=%v", handled, err)
 	}
 }

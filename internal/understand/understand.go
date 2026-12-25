@@ -72,8 +72,9 @@ const (
 
 // Options configures one understanding call.
 type Options struct {
-	Ref          string   // media reference: asset:<id>, bare asset id, or local path (omit on thread follow-up)
+	Ref          string   // media reference: asset:<id>, bare asset id, local path, or timeline:<id> (omit on thread follow-up)
 	Refs         []string // multiple image references (1..maxImages, images only); alternate to Ref
+	Project      string   // project name/id used to resolve `timeline:<id>` or a bare timeline id
 	Prompt       string   // question/task (required on a thread follow-up)
 	Instructions string
 	Thread       string // earlier answer handle to continue / branch from
@@ -194,7 +195,7 @@ func ProbeRoutes(cfg *config.Config, probe *recording.Probe) []RouteOption {
 		if modelErr != "" {
 			missing = append(missing, modelErr)
 			if (mode == ModeTranscript || mode == ModeTranscriptFrames) && asrErr != nil {
-				missing = append(missing, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
+				missing = append(missing, "no transcription model configured (set models.defaults.transcription, pass --asr-provider, or run `vivat asr install`)")
 			}
 		} else {
 			missing = missingFor(mode, facts, caps, asrErr == nil)
@@ -236,10 +237,10 @@ func missingFor(mode string, f mediaFacts, caps modelcaps.Caps, hasASR bool) []s
 		need(caps.Image, "model does not accept image input")
 		need(f.HasPicture, "file has no picture")
 	case ModeTranscript:
-		need(hasASR, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
+		need(hasASR, "no transcription model configured (set models.defaults.transcription, pass --asr-provider, or run `vivat asr install`)")
 		need(f.HasAudio, "file has no sound")
 	case ModeTranscriptFrames:
-		need(hasASR, "no transcription model configured (set models.defaults.transcription or pass --asr-provider)")
+		need(hasASR, "no transcription model configured (set models.defaults.transcription, pass --asr-provider, or run `vivat asr install`)")
 		need(caps.Image, "model does not accept image input")
 		need(f.HasPicture, "file has no picture")
 		need(f.HasAudio, "file has no sound")
@@ -374,7 +375,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	var timelineSource string
 	var timelineDoc *timeline.Document
 	if len(refs) == 1 {
-		src, doc, ok, terr := resolveTimelineInput(refs[0])
+		src, doc, ok, terr := resolveTimelineInput(refs[0], opts.Project)
 		if terr != nil {
 			return nil, terr
 		}

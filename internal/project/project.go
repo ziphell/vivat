@@ -6,6 +6,7 @@
 package project
 
 import (
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"encoding/json"
@@ -26,11 +27,106 @@ import (
 )
 
 const (
-	ManifestFileName = "vivat.project.json"
-	ManifestKind     = "vivat.project"
-	SchemaVersion    = 1
-	DefaultTimeline  = "main"
+	ManifestFileName    = "vivat.project.json"
+	ManifestKind        = "vivat.project"
+	SchemaVersion       = 1
+	InitialTimelineName = "时间线 01"
+	timelineIDLength    = 8
+	timelineIDAlphabet  = "0123456789abcdefghijklmnopqrstuvwxyz"
 )
+
+// newRandomTimelineID returns an opaque, name-independent timeline id:
+// "t" followed by 7 lowercase base36 characters (e.g. tk3f9a2c).
+func newRandomTimelineID() (string, error) {
+	out := make([]byte, 0, timelineIDLength)
+	out = append(out, 't')
+	buf := make([]byte, 32)
+	for len(out) < timelineIDLength {
+		if _, err := rand.Read(buf); err != nil {
+			return "", err
+		}
+		for _, b := range buf {
+			// 252 is the largest multiple of len(alphabet) that fits in a byte.
+			if int(b) >= 252 {
+				continue
+			}
+			out = append(out, timelineIDAlphabet[int(b)%len(timelineIDAlphabet)])
+			if len(out) == timelineIDLength {
+				break
+			}
+		}
+	}
+	return string(out), nil
+}
+
+// allocateTimelineID generates an id that is unique within the manifest and
+// does not collide with an existing directory under root.
+func allocateTimelineID(root string, m *Manifest) (string, error) {
+	for attempt := 0; attempt < 32; attempt++ {
+		id, err := newRandomTimelineID()
+		if err != nil {
+			return "", err
+		}
+		if m != nil && entryIndex(m, id) >= 0 {
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(root, id)); statErr == nil {
+			continue
+		}
+		return id, nil
+	}
+	return "", errors.New("could not generate a unique timeline id")
+}
+
+// nextTimelineName returns the smallest unused "时间线 NN" name.
+func nextTimelineName(m *Manifest) string {
+	used := map[string]bool{}
+	if m != nil {
+		for _, e := range m.Timelines {
+			used[strings.TrimSpace(e.Name)] = true
+		}
+	}
+	for n := 1; ; n++ {
+		name := fmt.Sprintf("时间线 %02d", n)
+		if !used[name] {
+			return name
+		}
+	}
+}
+
+// resolveTimelineIndex resolves a timeline reference (id first, then exact
+// case-insensitive name) to its index in the manifest.
+func (p *Project) resolveTimelineIndex(ref string) (int, error) {
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		return -1, fmt.Errorf("%w: timeline id or name is required", ErrInvalid)
+	}
+	if i := entryIndex(&p.Manifest, ref); i >= 0 {
+		return i, nil
+	}
+	if lower := strings.ToLower(ref); lower != ref {
+		if i := entryIndex(&p.Manifest, lower); i >= 0 {
+			return i, nil
+		}
+	}
+	match := -1
+	for i := range p.Manifest.Timelines {
+		if strings.EqualFold(strings.TrimSpace(p.Manifest.Timelines[i].Name), ref) {
+			if match >= 0 {
+				return -1, fmt.Errorf("%w: timeline name %q matches several timelines; use a timeline id", ErrInvalid, ref)
+			}
+			match = i
+		}
+	}
+	if match >= 0 {
+		return match, nil
+	}
+	available := make([]string, 0, len(p.Manifest.Timelines))
+	for _, e := range p.Manifest.Timelines {
+		available = append(available, e.ID)
+	}
+	return -1, fmt.Errorf("%w: timeline %q is not in project %s (available: %s)", ErrNotFound, ref, p.Root, strings.Join(available, ", "))
+}
 
 var (
 	ErrExists   = errors.New("vivat project already exists")
@@ -45,20 +141,21 @@ var (
 	}
 )
 
-// Manifest is the on-disk vivat.project.json.
+// Manifest is the on-disk vivat.project.json. Timelines are kept in display
+// order; the first timeline is the project's default (there is no separate
+// default pointer stored).
 type Manifest struct {
-	Kind            string          `json:"kind"`
-	SchemaVersion   int             `json:"schemaVersion"`
-	Name            string          `json:"name"`
-	DefaultTimeline string          `json:"defaultTimeline"`
-	Timelines       []TimelineEntry `json:"timelines"`
+	Kind          string          `json:"kind"`
+	SchemaVersion int             `json:"schemaVersion"`
+	Name          string          `json:"name"`
+	Timelines     []TimelineEntry `json:"timelines"`
 }
 
 // TimelineEntry is one timeline in the project manifest. Path is relative to
 // the project root.
 type TimelineEntry struct {
 	ID    string `json:"id"`
-	Title string `json:"title"`
+	Name  string `json:"name"`
 	Path  string `json:"path"`
 	Order int    `json:"order"`
 }
@@ -73,7 +170,7 @@ type Project struct {
 // TimelineInfo is the API/CLI summary of one timeline.
 type TimelineInfo struct {
 	ID         string   `json:"id"`
-	Title      string   `json:"title"`
+	Name       string   `json:"name"`
 	Path       string   `json:"path"`
 	Dir        string   `json:"dir"`
 	Revision   int      `json:"revision"`
@@ -179,9 +276,9 @@ func normalizeEntry(e TimelineEntry) (TimelineEntry, error) {
 	if !validTimelineID(e.ID) {
 		return e, fmt.Errorf("%w: invalid timeline id %q (use [a-z0-9][a-z0-9-]{0,63}, not reserved)", ErrInvalid, e.ID)
 	}
-	e.Title = strings.TrimSpace(e.Title)
-	if e.Title == "" {
-		e.Title = e.ID
+	e.Name = strings.TrimSpace(e.Name)
+	if e.Name == "" {
+		e.Name = e.ID
 	}
 	e.Path = strings.TrimSpace(e.Path)
 	if e.Path == "" {
@@ -200,6 +297,13 @@ func normalizeEntry(e TimelineEntry) (TimelineEntry, error) {
 		return e, fmt.Errorf("%w: timeline path %q is inside a reserved project directory", ErrInvalid, e.Path)
 	}
 	return e, nil
+}
+
+func sortTimelinesByOrder(m *Manifest) {
+	sort.SliceStable(m.Timelines, func(i, j int) bool { return m.Timelines[i].Order < m.Timelines[j].Order })
+	for i := range m.Timelines {
+		m.Timelines[i].Order = i
+	}
 }
 
 func validateManifest(root string, m *Manifest) error {
@@ -236,12 +340,8 @@ func validateManifest(root string, m *Manifest) error {
 	if len(m.Timelines) == 0 {
 		return fmt.Errorf("%w: project has no timelines", ErrInvalid)
 	}
-	if strings.TrimSpace(m.DefaultTimeline) == "" {
-		m.DefaultTimeline = m.Timelines[0].ID
-	}
-	if !seen[m.DefaultTimeline] {
-		return fmt.Errorf("%w: defaultTimeline %q is not in timelines", ErrInvalid, m.DefaultTimeline)
-	}
+	// Display order is authoritative; the first timeline is the default.
+	sortTimelinesByOrder(m)
 	return nil
 }
 
@@ -452,6 +552,38 @@ func CreateNamed(name string, opts CreateOptions) (*Project, error) {
 	return initUnlocked(root, name, opts)
 }
 
+// RenameProject changes a project's display name. The project id (its folder under
+// $VIVAT_HOME/projects) and every timeline stay unchanged; the new name must be unique
+// across the project store (case-insensitive).
+func RenameProject(rootArg, newName string) (ProjectInfo, error) {
+	newName = strings.TrimSpace(newName)
+	if newName == "" {
+		return ProjectInfo{}, fmt.Errorf("%w: project name is required", ErrInvalid)
+	}
+	if strings.ContainsAny(newName, `/\`) || newName == "." || newName == ".." {
+		return ProjectInfo{}, fmt.Errorf("%w: project name %q contains path characters", ErrInvalid, newName)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	p, err := loadUnlocked(rootArg)
+	if err != nil {
+		return ProjectInfo{}, err
+	}
+	if existing, found, ferr := findStoredProjectUnlocked(newName); ferr != nil {
+		return ProjectInfo{}, ferr
+	} else if found && filepath.Clean(existing.Root) != filepath.Clean(p.Root) {
+		return ProjectInfo{}, fmt.Errorf("%w: project %q already exists at %s", ErrExists, newName, existing.Root)
+	}
+	if p.Manifest.Name == newName {
+		return p.Info(), nil
+	}
+	p.Manifest.Name = newName
+	if err := p.saveUnlocked(); err != nil {
+		return ProjectInfo{}, err
+	}
+	return p.Info(), nil
+}
+
 // Load reads and validates a project manifest.
 func Load(rootArg string) (*Project, error) {
 	mu.Lock()
@@ -521,8 +653,9 @@ func skeleton(opts CreateOptions) (*timeline.Document, error) {
 	return doc, nil
 }
 
-// Init creates a new vivat project folder with a default main timeline and the
-// shared resource directories. It never overwrites an existing manifest.
+// Init creates a new vivat project folder with its initial timeline (时间线 01) and the shared
+// resource directories. The first timeline in display order is the project's default.
+// It never overwrites an existing manifest.
 func Init(rootArg, name string, opts CreateOptions) (*Project, error) {
 	mu.Lock()
 	defer mu.Unlock()
@@ -544,31 +677,34 @@ func initUnlocked(rootArg, name string, opts CreateOptions) (*Project, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
-	// Refuse to overwrite an existing main timeline file.
-	mainDir := filepath.Join(root, DefaultTimeline)
-	mainFile := filepath.Join(mainDir, timeline.DefaultSourceFile)
-	if _, err := os.Stat(mainFile); err == nil {
-		return nil, fmt.Errorf("%w: %s already exists", ErrInvalid, mainFile)
+	firstID, idErr := allocateTimelineID(root, nil)
+	if idErr != nil {
+		return nil, idErr
+	}
+	firstDir := filepath.Join(root, firstID)
+	firstFile := filepath.Join(firstDir, timeline.DefaultSourceFile)
+	if _, err := os.Stat(firstFile); err == nil {
+		return nil, fmt.Errorf("%w: %s already exists", ErrInvalid, firstFile)
 	}
 	doc, err := skeleton(opts)
 	if err != nil {
 		return nil, err
 	}
-	for _, dir := range []string{mainDir, filepath.Join(root, "media"), filepath.Join(root, "fonts"), filepath.Join(root, "templates"), filepath.Join(root, "notes")} {
+	for _, dir := range []string{firstDir, filepath.Join(root, "media"), filepath.Join(root, "fonts"), filepath.Join(root, "templates"), filepath.Join(root, "notes")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
 	}
-	if err := os.WriteFile(mainFile, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
+	if err := os.WriteFile(firstFile, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
 		return nil, err
 	}
 	m := Manifest{
-		Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: name, DefaultTimeline: DefaultTimeline,
-		Timelines: []TimelineEntry{{ID: DefaultTimeline, Title: "Main", Path: DefaultTimeline + "/" + timeline.DefaultSourceFile, Order: 0}},
+		Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: name,
+		Timelines: []TimelineEntry{{ID: firstID, Name: InitialTimelineName, Path: firstID + "/" + timeline.DefaultSourceFile, Order: 0}},
 	}
 	p := &Project{Root: root, ManifestPath: manifestPath, Manifest: m}
 	if err := p.saveUnlocked(); err != nil {
-		_ = os.Remove(mainFile)
+		_ = os.Remove(firstFile)
 		return nil, err
 	}
 	return p, nil
@@ -631,8 +767,8 @@ func ResolveTimeline(rootArg, id string) (*TimelineRef, error) {
 	return p.Timeline(id)
 }
 
-// TimelineByName resolves a timeline by its stable id, or by an exact title
-// (case-insensitive) when no id matches. Ambiguous titles are refused with the
+// TimelineByName resolves a timeline by its stable id, or by an exact name
+// (case-insensitive) when no id matches. Ambiguous names are refused with the
 // matching ids listed.
 func (p *Project) TimelineByName(name string) (*TimelineRef, error) {
 	name = strings.TrimSpace(name)
@@ -649,7 +785,7 @@ func (p *Project) TimelineByName(name string) (*TimelineRef, error) {
 	}
 	matches := make([]TimelineEntry, 0, 1)
 	for _, e := range p.Manifest.Timelines {
-		if strings.EqualFold(strings.TrimSpace(e.Title), name) {
+		if strings.EqualFold(strings.TrimSpace(e.Name), name) {
 			matches = append(matches, e)
 		}
 	}
@@ -661,7 +797,7 @@ func (p *Project) TimelineByName(name string) (*TimelineRef, error) {
 		for _, e := range matches {
 			ids = append(ids, e.ID)
 		}
-		return nil, fmt.Errorf("%w: timeline title %q matches several timelines (%s); use a timeline id", ErrInvalid, name, strings.Join(ids, ", "))
+		return nil, fmt.Errorf("%w: timeline name %q matches several timelines (%s); use a timeline id", ErrInvalid, name, strings.Join(ids, ", "))
 	}
 	available := make([]string, 0, len(p.Manifest.Timelines))
 	for _, e := range p.Manifest.Timelines {
@@ -671,7 +807,7 @@ func (p *Project) TimelineByName(name string) (*TimelineRef, error) {
 }
 
 // ResolveNamedTimeline resolves a project path plus a timeline id or exact
-// title to the canonical timeline reference.
+// name to the canonical timeline reference.
 func ResolveNamedTimeline(rootArg, name string) (*TimelineRef, error) {
 	p, err := Load(rootArg)
 	if err != nil {
@@ -680,7 +816,7 @@ func ResolveNamedTimeline(rootArg, name string) (*TimelineRef, error) {
 	return p.TimelineByName(name)
 }
 
-// ResolveNamedTimelines resolves a list of ids/titles, or every timeline when
+// ResolveNamedTimelines resolves a list of ids/names, or every timeline when
 // all is true. Selected references preserve the caller's order and are
 // de-duplicated; all timelines follow manifest order.
 func ResolveNamedTimelines(rootArg string, names []string, all bool) ([]TimelineRef, []string, error) {
@@ -725,13 +861,13 @@ func ResolveNamedTimelines(rootArg string, names []string, all bool) ([]Timeline
 		out = append(out, *ref)
 	}
 	if len(out) == 0 {
-		return nil, nil, fmt.Errorf("%w: name at least one timeline id or title, or pass all", ErrInvalid)
+		return nil, nil, fmt.Errorf("%w: name at least one timeline id or name, or pass all", ErrInvalid)
 	}
 	return out, warnings, nil
 }
 
 func timelineInfo(p *Project, e TimelineEntry) TimelineInfo {
-	info := TimelineInfo{ID: e.ID, Title: e.Title}
+	info := TimelineInfo{ID: e.ID, Name: e.Name}
 	src, err := p.entrySource(e)
 	if err != nil {
 		info.Warnings = append(info.Warnings, err.Error())
@@ -758,14 +894,32 @@ func timelineInfo(p *Project, e TimelineEntry) TimelineInfo {
 	return info
 }
 
+// DefaultTimelineID returns the first timeline's id in display order; the first
+// timeline is the project's default.
+func (p *Project) DefaultTimelineID() string {
+	if len(p.Manifest.Timelines) == 0 {
+		return ""
+	}
+	return p.Manifest.Timelines[0].ID
+}
+
+// RenumberTimelineOrders keeps Order contiguous 0..n-1 in slice order.
+func renumberTimelineOrders(m *Manifest) {
+	for i := range m.Timelines {
+		m.Timelines[i].Order = i
+	}
+}
+
 // Info returns the full project summary for APIs/CLI.
 func (p *Project) Info() ProjectInfo {
 	entries := append([]TimelineEntry(nil), p.Manifest.Timelines...)
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Order < entries[j].Order })
 	out := ProjectInfo{
 		OK: true, ID: filepath.Base(p.Root), Root: p.Root, ManifestPath: p.ManifestPath,
-		Name: p.Manifest.Name, DefaultTimeline: p.Manifest.DefaultTimeline,
-		Timelines: make([]TimelineInfo, 0, len(entries)),
+		Name: p.Manifest.Name, Timelines: make([]TimelineInfo, 0, len(entries)),
+	}
+	if len(entries) > 0 {
+		out.DefaultTimeline = entries[0].ID
 	}
 	for _, e := range entries {
 		out.Timelines = append(out.Timelines, timelineInfo(p, e))
@@ -782,35 +936,28 @@ func List(rootArg string) (ProjectInfo, error) {
 	return p.Info(), nil
 }
 
-// CreateTimeline adds a timeline skeleton at <root>/<id>/index.tlml.html.
-func CreateTimeline(rootArg, id, title string, opts CreateOptions) (TimelineInfo, error) {
+// CreateTimeline adds a timeline skeleton with a generated opaque id and the
+// given name (or the next unused "时间线 NN" name) at the end of the project's
+// display order.
+func CreateTimeline(rootArg, name string, opts CreateOptions) (TimelineInfo, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	p, err := loadUnlocked(rootArg)
 	if err != nil {
 		return TimelineInfo{}, err
 	}
-	id = strings.TrimSpace(id)
-	if !validTimelineID(id) {
-		return TimelineInfo{}, fmt.Errorf("%w: invalid timeline id %q (use [a-z0-9][a-z0-9-]{0,63}, not reserved)", ErrInvalid, id)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = nextTimelineName(&p.Manifest)
 	}
-	if entryIndex(&p.Manifest, id) >= 0 {
-		return TimelineInfo{}, fmt.Errorf("%w: timeline id %q already exists", ErrInvalid, id)
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = id
+	id, idErr := allocateTimelineID(p.Root, &p.Manifest)
+	if idErr != nil {
+		return TimelineInfo{}, idErr
 	}
 	dir := filepath.Join(p.Root, id)
 	src := filepath.Join(dir, timeline.DefaultSourceFile)
 	if _, err := os.Stat(src); err == nil {
 		return TimelineInfo{}, fmt.Errorf("%w: %s already exists", ErrInvalid, src)
-	}
-	if _, err := os.Stat(dir); err == nil {
-		// Directory exists: refuse if it has content to avoid overwriting user files.
-		if entries, readErr := os.ReadDir(dir); readErr == nil && len(entries) > 0 {
-			return TimelineInfo{}, fmt.Errorf("%w: directory %s is not empty", ErrInvalid, dir)
-		}
 	}
 	doc, err := skeleton(opts)
 	if err != nil {
@@ -822,8 +969,9 @@ func CreateTimeline(rootArg, id, title string, opts CreateOptions) (TimelineInfo
 	if err := os.WriteFile(src, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
 		return TimelineInfo{}, err
 	}
-	entry := TimelineEntry{ID: id, Title: title, Path: id + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
+	entry := TimelineEntry{ID: id, Name: name, Path: id + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
 	p.Manifest.Timelines = append(p.Manifest.Timelines, entry)
+	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {
 		_ = os.Remove(src)
 		_ = os.Remove(dir)
@@ -882,30 +1030,33 @@ func copyTree(src, dst string) error {
 	})
 }
 
-// DuplicateTimeline copies a timeline directory to a new id and adds it to the
-// project. The copied TLML keeps its content and revision; the new file is
-// independent from then on.
-func DuplicateTimeline(rootArg, fromID, toID, title string) (TimelineInfo, error) {
+// DuplicateTimeline copies a timeline (referenced by id or unique name) to a
+// newly generated id and appends it to the project. The copied TLML keeps its
+// content and revision; the new file is independent from then on.
+func DuplicateTimeline(rootArg, fromRef, name string) (TimelineInfo, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	p, err := loadUnlocked(rootArg)
 	if err != nil {
 		return TimelineInfo{}, err
 	}
-	fromID = strings.TrimSpace(fromID)
-	toID = strings.TrimSpace(toID)
-	if !validTimelineID(toID) {
-		return TimelineInfo{}, fmt.Errorf("%w: invalid timeline id %q (use [a-z0-9][a-z0-9-]{0,63}, not reserved)", ErrInvalid, toID)
+	srcIdx, serr := p.resolveTimelineIndex(fromRef)
+	if serr != nil {
+		return TimelineInfo{}, serr
 	}
-	if entryIndex(&p.Manifest, toID) >= 0 {
-		return TimelineInfo{}, fmt.Errorf("%w: timeline id %q already exists", ErrInvalid, toID)
-	}
-	srcRef, err := p.Timeline(fromID)
+	srcRef, err := p.Timeline(p.Manifest.Timelines[srcIdx].ID)
 	if err != nil {
 		return TimelineInfo{}, err
 	}
-	// Determine destination directory from the target id.
-	dstDir := filepath.Join(p.Root, toID)
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = nextTimelineName(&p.Manifest)
+	}
+	newID, idErr := allocateTimelineID(p.Root, &p.Manifest)
+	if idErr != nil {
+		return TimelineInfo{}, idErr
+	}
+	dstDir := filepath.Join(p.Root, newID)
 	dstFile := filepath.Join(dstDir, timeline.DefaultSourceFile)
 	if _, err := os.Stat(dstFile); err == nil {
 		return TimelineInfo{}, fmt.Errorf("%w: %s already exists", ErrInvalid, dstFile)
@@ -914,12 +1065,9 @@ func DuplicateTimeline(rootArg, fromID, toID, title string) (TimelineInfo, error
 		_ = os.RemoveAll(dstDir)
 		return TimelineInfo{}, err
 	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = fromID + " copy"
-	}
-	entry := TimelineEntry{ID: toID, Title: title, Path: toID + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
+	entry := TimelineEntry{ID: newID, Name: name, Path: newID + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
 	p.Manifest.Timelines = append(p.Manifest.Timelines, entry)
+	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {
 		_ = os.RemoveAll(dstDir)
 		return TimelineInfo{}, err
@@ -927,81 +1075,96 @@ func DuplicateTimeline(rootArg, fromID, toID, title string) (TimelineInfo, error
 	return timelineInfo(p, entry), nil
 }
 
-// RenameTimeline updates a timeline's display title.
-func RenameTimeline(rootArg, id, title string) (TimelineInfo, error) {
+// RenameTimeline updates any timeline's display name (referenced by id or
+// unique name); ids never change.
+func RenameTimeline(rootArg, ref, name string) (TimelineInfo, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	p, err := loadUnlocked(rootArg)
 	if err != nil {
 		return TimelineInfo{}, err
 	}
-	i := entryIndex(&p.Manifest, id)
-	if i < 0 {
-		return TimelineInfo{}, fmt.Errorf("%w: timeline %q is not in project %s", ErrNotFound, id, p.Root)
+	i, rerr := p.resolveTimelineIndex(ref)
+	if rerr != nil {
+		return TimelineInfo{}, rerr
 	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		title = p.Manifest.Timelines[i].ID
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return TimelineInfo{}, fmt.Errorf("%w: timeline name is required", ErrInvalid)
 	}
-	p.Manifest.Timelines[i].Title = title
+	p.Manifest.Timelines[i].Name = name
 	if err := p.saveUnlocked(); err != nil {
 		return TimelineInfo{}, err
 	}
 	return timelineInfo(p, p.Manifest.Timelines[i]), nil
 }
 
-// RemoveTimeline removes one timeline from the manifest and deletes its
-// directory. The last timeline cannot be removed; removing the default moves
-// the default to the first remaining timeline.
-func RemoveTimeline(rootArg, id string) (ProjectInfo, error) {
+// RemoveTimeline removes any timeline (referenced by id or unique name) from
+// the manifest and deletes its directory. A project must keep at least one
+// timeline; removing the first timeline makes the next one the default.
+func RemoveTimeline(rootArg, ref string) (ProjectInfo, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	p, err := loadUnlocked(rootArg)
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	i := entryIndex(&p.Manifest, id)
-	if i < 0 {
-		return ProjectInfo{}, fmt.Errorf("%w: timeline %q is not in project %s", ErrNotFound, id, p.Root)
+	i, rerr := p.resolveTimelineIndex(ref)
+	if rerr != nil {
+		return ProjectInfo{}, rerr
 	}
 	if len(p.Manifest.Timelines) <= 1 {
-		return ProjectInfo{}, fmt.Errorf("%w: cannot remove the project's only timeline", ErrInvalid)
+		return ProjectInfo{}, fmt.Errorf("%w: cannot remove the project's last timeline", ErrInvalid)
 	}
-	ref, err := p.Timeline(id)
+	entry := p.Manifest.Timelines[i]
+	refObj, err := p.Timeline(entry.ID)
 	if err != nil {
 		return ProjectInfo{}, err
 	}
 	// Only delete the timeline's own directory; refuse if it is the project root
 	// or a shared directory (manifest validation normally prevents this).
-	first := strings.SplitN(filepath.ToSlash(ref.Entry.Path), "/", 2)[0]
-	if ref.Dir == p.Root || reservedIDs[first] {
-		return ProjectInfo{}, fmt.Errorf("%w: timeline path %s cannot be deleted safely", ErrInvalid, ref.Dir)
+	first := strings.SplitN(filepath.ToSlash(refObj.Entry.Path), "/", 2)[0]
+	if refObj.Dir == p.Root || reservedIDs[first] {
+		return ProjectInfo{}, fmt.Errorf("%w: timeline path %s cannot be deleted safely", ErrInvalid, refObj.Dir)
 	}
-	if err := os.RemoveAll(ref.Dir); err != nil {
+	if err := os.RemoveAll(refObj.Dir); err != nil {
 		return ProjectInfo{}, err
 	}
 	p.Manifest.Timelines = append(p.Manifest.Timelines[:i], p.Manifest.Timelines[i+1:]...)
-	if p.Manifest.DefaultTimeline == id {
-		p.Manifest.DefaultTimeline = p.Manifest.Timelines[0].ID
-	}
+	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {
 		return ProjectInfo{}, err
 	}
 	return p.Info(), nil
 }
 
-// SetDefault changes the default timeline id.
-func SetDefault(rootArg, id string) (ProjectInfo, error) {
+// MoveTimeline moves a timeline (referenced by id or unique name) to a 0-based
+// position in the project's display order; position 0 makes it the default
+// timeline. Order is the single source of truth for the default timeline.
+func MoveTimeline(rootArg, ref string, to int) (ProjectInfo, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	p, err := loadUnlocked(rootArg)
 	if err != nil {
 		return ProjectInfo{}, err
 	}
-	if entryIndex(&p.Manifest, id) < 0 {
-		return ProjectInfo{}, fmt.Errorf("%w: timeline %q is not in project %s", ErrNotFound, id, p.Root)
+	i, rerr := p.resolveTimelineIndex(ref)
+	if rerr != nil {
+		return ProjectInfo{}, rerr
 	}
-	p.Manifest.DefaultTimeline = id
+	total := len(p.Manifest.Timelines)
+	if to < 0 || to >= total {
+		return ProjectInfo{}, fmt.Errorf("%w: position %d is out of range (0..%d)", ErrInvalid, to, total-1)
+	}
+	if i == to {
+		return p.Info(), nil
+	}
+	entry := p.Manifest.Timelines[i]
+	p.Manifest.Timelines = append(p.Manifest.Timelines[:i], p.Manifest.Timelines[i+1:]...)
+	p.Manifest.Timelines = append(p.Manifest.Timelines, TimelineEntry{})
+	copy(p.Manifest.Timelines[to+1:], p.Manifest.Timelines[to:])
+	p.Manifest.Timelines[to] = entry
+	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {
 		return ProjectInfo{}, err
 	}

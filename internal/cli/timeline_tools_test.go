@@ -13,12 +13,98 @@ import (
 	"testing"
 )
 
-func TestTimelineToolsCLI(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "cut")
+func TestTimelineCreateRejectsPathName(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	parent := filepath.Join(t.TempDir(), "cut")
 	var out, errb bytes.Buffer
-	if code := run([]string{"timeline", "create", dir}, &out, &errb); code != ExitOK {
+	code := run([]string{"timeline", "create", filepath.Join(parent, "index.tlml.html")}, &out, &errb)
+	if code != ExitUsage {
+		t.Fatalf("create path name: code=%d err=%s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "path characters") {
+		t.Fatalf("create path name error = %s", errb.String())
+	}
+	if _, err := os.Stat(parent); err == nil {
+		t.Fatal("create must not create arbitrary directories")
+	}
+}
+
+func TestTimelineCreateAutoProjectAndResolution(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	var out, errb bytes.Buffer
+	runJSON := func(args ...string) map[string]any {
+		t.Helper()
+		out.Reset()
+		errb.Reset()
+		if code := run(args, &out, &errb); code != ExitOK {
+			t.Fatalf("%v: code=%d out=%s err=%s", args, code, out.String(), errb.String())
+		}
+		var payload map[string]any
+		if err := json.Unmarshal(out.Bytes(), &payload); err != nil {
+			t.Fatalf("%v: json %v\n%s", args, err, out.String())
+		}
+		return payload
+	}
+	// A bare name creates a single-timeline project with a generated opaque timeline id.
+	created := runJSON("timeline", "create", "预告", "--width", "1080", "--height", "1920", "--json")
+	firstID, _ := created["id"].(string)
+	if created["createdProject"] != true || created["project"] != "预告" || len(firstID) != 8 || !strings.HasPrefix(firstID, "t") || created["name"] != "时间线 01" {
+		t.Fatalf("create project payload = %v", created)
+	}
+	// Bare project name resolves to its default timeline; qualified project/timeline resolves by id.
+	state := runJSON("timeline", "state", "预告", "--json")
+	if state["width"].(float64) != 1080 || state["height"].(float64) != 1920 {
+		t.Fatalf("state by project = %v", state)
+	}
+	added := runJSON("timeline", "create", "--project", "预告", "--name", "第 2 集", "--json")
+	epID, _ := added["id"].(string)
+	if len(epID) != 8 || epID == firstID || added["name"] != "第 2 集" {
+		t.Fatalf("add timeline payload = %v", added)
+	}
+	ep := runJSON("timeline", "state", "预告/"+epID, "--json")
+	if ep["revision"].(float64) != 1 {
+		t.Fatalf("state by qualified name = %v", ep)
+	}
+	// Duplicate titles are allowed across projects; a bare title then becomes ambiguous.
+	runJSON("timeline", "create", "另一部", "--json")
+	added2 := runJSON("timeline", "create", "--project", "另一部", "--name", "第 2 集", "--json")
+	ep2ID, _ := added2["id"].(string)
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "state", "第 2 集", "--json"}, &out, &errb); code == ExitOK {
+		t.Fatalf("ambiguous title should fail: %s", out.String())
+	}
+	if msg := errb.String(); !strings.Contains(msg, "预告/"+epID) || !strings.Contains(msg, "另一部/"+ep2ID) {
+		t.Fatalf("ambiguity error should list candidates: %s", msg)
+	}
+	// Explicit --project + --timeline always disambiguates.
+	runJSON("timeline", "state", "--project", "另一部", "--timeline", ep2ID, "--json")
+	// Re-creating a project name refuses and points at --project for adding a timeline.
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "create", "预告"}, &out, &errb); code == ExitOK {
+		t.Fatal("duplicate project create should fail")
+	}
+	if msg := errb.String(); !strings.Contains(msg, "already exists") || !strings.Contains(msg, "--project") {
+		t.Fatalf("duplicate project error = %s", msg)
+	}
+}
+
+func TestTimelineToolsCLI(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	var out, errb bytes.Buffer
+	if code := run([]string{"timeline", "create", "cut", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("create: %d %s", code, errb.String())
 	}
+	var created struct {
+		Dir string `json:"dir"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &created); err != nil || created.Dir == "" {
+		t.Fatalf("create json = %s (%v)", out.String(), err)
+	}
+	dir := created.Dir
 	// created source references the preview runtime now
 	src, err := os.ReadFile(filepath.Join(dir, "index.tlml.html"))
 	if err != nil {

@@ -60,11 +60,20 @@ func TestSnapshotClipEdgeValidation(t *testing.T) {
 }
 
 func TestApplyQuantizeAndLabel(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "cut")
+	t.Setenv("VIVAT_HOME", t.TempDir())
 	var out, errb bytes.Buffer
-	if code := run([]string{"timeline", "create", dir}, &out, &errb); code != ExitOK {
+	if code := run([]string{"timeline", "create", "cut", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("create: %d %s", code, errb.String())
 	}
+	var created struct {
+		Dir string `json:"dir"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &created); err != nil || created.Dir == "" {
+		t.Fatalf("create json = %s (%v)", out.String(), err)
+	}
+	dir := created.Dir
+	out.Reset()
+	errb.Reset()
 	ops := `[{"op":"add_overlay","kind":"text","text":"hi","at":0.11,"for":0.11}]`
 	out.Reset()
 	errb.Reset()

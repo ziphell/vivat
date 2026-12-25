@@ -7,7 +7,16 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 )
+
+func init() {
+	// Route local ASR transcriptions (gen.Run → local provider) through the
+	// warm render daemon; gen itself cannot import renderhost (import cycle).
+	asr.DaemonRunner = func(ctx context.Context, ref string, opts asr.Options) (*asr.Result, bool, error) {
+		return renderhost.TryASRTranscribe(ctx, ref, opts)
+	}
+}
 
 const asrUsage = `usage:
   vivat asr install [sensevoice-small] [--json]   Download the built-in local ASR model (SenseVoice-Small int8 + Silero VAD, 228 MiB) and the onnxruntime-web WASM runtime into $VIVAT_HOME/models/asr

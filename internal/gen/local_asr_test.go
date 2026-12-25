@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/asr"
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
@@ -151,5 +153,58 @@ func TestRunLocalTranscriptionDryRun(t *testing.T) {
 	}
 	if res.Plan.Method != "LOCAL" {
 		t.Fatalf("plan method = %q, want LOCAL", res.Plan.Method)
+	}
+}
+
+func TestRunLocalTranscriptionUsesDaemonHook(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	installFakeLocalASR(t, home)
+	called := 0
+	prev := asr.DaemonRunner
+	asr.DaemonRunner = func(ctx context.Context, ref string, opts asr.Options) (*asr.Result, bool, error) {
+		called++
+		if fi, err := os.Stat(ref); err != nil || fi.Size() == 0 {
+			t.Errorf("daemon runner got missing/empty audio file %q (%v)", ref, err)
+		}
+		if opts.Language != "zh" || !opts.NoITN {
+			t.Errorf("daemon runner opts = %+v, want Language=zh NoITN=true", opts)
+		}
+		return &asr.Result{
+			Engine: "local", Model: "sensevoice-small", Text: "你好世界。", Language: "zh", Duration: 1.5,
+			Segments: []asr.Segment{{Start: 0.1, End: 1.4, Text: "你好世界。"}},
+		}, true, nil
+	}
+	defer func() { asr.DaemonRunner = prev }()
+
+	ref := protocol.MediaReference{Kind: "audio", MIMEType: "audio/wav", DataURL: EncodeDataURL("audio/wav", []byte("fake-wav-bytes"))}
+	res, err := Run(context.Background(), &config.Config{}, Request{
+		Capability: protocol.CapabilityTranscription,
+		ProviderID: "local",
+		Model:      "sensevoice-small",
+		Audios:     []protocol.MediaReference{ref},
+		Extra:      map[string]any{"language": "zh", "noItn": true},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if called != 1 {
+		t.Fatalf("DaemonRunner called %d times, want 1", called)
+	}
+	if res.Text != "你好世界。" || res.Transcription == nil || len(res.Transcription.Segments) != 1 {
+		t.Fatalf("result = %+v", res)
+	}
+	seg := res.Transcription.Segments[0]
+	if seg.StartMs != 100 || seg.EndMs != 1400 || seg.Text != "你好世界。" {
+		t.Fatalf("segment = %+v", seg)
+	}
+	if len(res.Assets) != 2 {
+		t.Fatalf("assets = %d, want text + srt", len(res.Assets))
+	}
+	if res.Assets[0].Mime != "text/plain; charset=utf-8" || res.Assets[1].Mime != assets.MimeSRT {
+		t.Fatalf("asset mimes = %s, %s", res.Assets[0].Mime, res.Assets[1].Mime)
+	}
+	if res.Job == nil || res.Job.Status != jobs.StatusSucceeded || res.Job.Protocol != localASRProtocol {
+		t.Fatalf("job = %+v", res.Job)
 	}
 }

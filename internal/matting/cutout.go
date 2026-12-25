@@ -43,6 +43,13 @@ type Options struct {
 	Model    string
 	// Timeout bounds one cutout run (default 5m).
 	Timeout time.Duration
+	// Contour draws a solid outline around the subject's alpha silhouette
+	// (local engine): ContourColor defaults to #FFFFFF and ContourSize to 10px.
+	Contour      bool
+	ContourColor string
+	ContourSize  int
+	// CropBackground trims fully transparent margins to the alpha bounding box.
+	CropBackground bool
 }
 
 // Result is one finished cutout stored as a transparent PNG asset.
@@ -137,10 +144,14 @@ func Cutout(ctx context.Context, host *render.Host, cfg *config.Config, ref stri
 		cfg = &config.Config{}
 	}
 	engine := EffectiveEngine(cfg, opts)
+	localOnlyEffects := opts.Contour || opts.CropBackground
 	switch engine {
 	case "local":
 		return CutoutLocal(ctx, host, cfg, ref, opts)
 	case "online":
+		if localOnlyEffects {
+			return nil, errCutoutEffectsNeedLocal
+		}
 		return CutoutOnline(ctx, cfg, ref, opts)
 	case "auto":
 		if _, err := SelectLocalModel(cfg, opts.LocalModel, config.Home()); err == nil {
@@ -149,6 +160,9 @@ func Cutout(ctx context.Context, host *render.Host, cfg *config.Config, ref stri
 			// An explicitly requested local model is missing: say so rather than
 			// silently falling back to a paid online provider.
 			return nil, err
+		}
+		if localOnlyEffects {
+			return nil, fmt.Errorf("no local cutout model installed (run `vivat cutout install`): %w", errCutoutEffectsNeedLocal)
 		}
 		res, oerr := CutoutOnline(ctx, cfg, ref, opts)
 		if oerr != nil {
@@ -159,6 +173,8 @@ func Cutout(ctx context.Context, host *render.Host, cfg *config.Config, ref stri
 		return nil, fmt.Errorf("unknown cutout engine %q (use auto | local | online)", engine)
 	}
 }
+
+var errCutoutEffectsNeedLocal = errors.New("contour/crop-background are only supported by the local cutout engine")
 
 // CutoutOnline runs the configured online provider that serves action "cutout"
 // (or the explicitly pinned provider/model).
@@ -251,6 +267,10 @@ func CutoutLocal(ctx context.Context, host *render.Host, cfg *config.Config, ref
 		return nil, fmt.Errorf("input image %s is empty", local.Path)
 	}
 	inW, inH, _ := decodeDimensions(input)
+	fx, err := normalizeCutoutEffects(opts)
+	if err != nil {
+		return nil, err
+	}
 
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -378,13 +398,20 @@ func CutoutLocal(ctx context.Context, host *render.Host, cfg *config.Config, ref
 	if len(pageRes.png) == 0 {
 		return nil, errors.New("local cutout produced an empty image")
 	}
-	outW, outH, err := decodeDimensions(pageRes.png)
+	outPNG := pageRes.png
+	if fx.active() {
+		outPNG, err = fx.apply(outPNG)
+		if err != nil {
+			return nil, err
+		}
+	}
+	outW, outH, err := decodeDimensions(outPNG)
 	if err != nil {
 		return nil, fmt.Errorf("local cutout returned an invalid PNG: %w", err)
 	}
 
 	store := assets.NewStore(home)
-	asset, err := store.PutBytes(pageRes.png, "image/png", assets.Source{
+	asset, err := store.PutBytes(outPNG, "image/png", assets.Source{
 		Kind: "cutout", Provider: "local", Protocol: "local-matting", Model: spec.ID, Name: "cutout.png",
 	})
 	if err != nil {
@@ -397,7 +424,7 @@ func CutoutLocal(ctx context.Context, host *render.Host, cfg *config.Config, ref
 	return &Result{
 		Engine: "local", Model: spec.ID, Kind: spec.Kind,
 		Asset: asset, Path: blob, Mime: "image/png",
-		Width: outW, Height: outH, Bytes: int64(len(pageRes.png)),
+		Width: outW, Height: outH, Bytes: int64(len(outPNG)),
 		InputWidth: inW, InputHeight: inH,
 		InferMs: pageRes.infer, SessionMs: pageRes.sess, LoadMs: pageRes.load, TotalMs: pageRes.total,
 		QueuedMs: int(queued / time.Millisecond),

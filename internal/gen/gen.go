@@ -218,7 +218,8 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	// provider is configured; otherwise the whole string is tried as a model id.
 	if providerFlag == "" && strings.Contains(modelFlag, "/") {
 		parts := strings.SplitN(modelFlag, "/", 2)
-		if _, ok := cfg.Providers[parts[0]]; ok {
+		_, configured := cfg.Providers[parts[0]]
+		if configured || (capability == protocol.CapabilityTranscription && IsLocalASRProvider(parts[0])) {
 			providerFlag = parts[0]
 			modelFlag = parts[1]
 		}
@@ -235,6 +236,20 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 				modelFlag = defModel
 			}
 		}
+	}
+	// Built-in local ASR: provider "local" (explicit flag, <local>://<model>
+	// scheme, or models.defaults.transcription). It is not a configured provider.
+	if providerFlag != "" && capability == protocol.CapabilityTranscription && IsLocalASRProvider(providerFlag) {
+		if modelFlag == "" {
+			modelFlag = localASRModelID
+		}
+		if !strings.EqualFold(modelFlag, localASRModelID) {
+			return "", "", fmt.Errorf("unknown local ASR model %q (available: %s)", modelFlag, localASRModelID)
+		}
+		if !LocalASRAvailable() {
+			return "", "", localASRNotInstalledErr()
+		}
+		return localASRProvider, localASRModelID, nil
 	}
 	if providerFlag != "" {
 		p, ok := cfg.Providers[providerFlag]
@@ -269,7 +284,12 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	}
 	// No provider given: find providers that offer the model.
 	if modelFlag == "" {
-		// No default was configured. Pick an unambiguous configured model for
+		// No default was configured. Built-in local ASR wins for transcription
+		// when it is installed ("local default, cloud on request").
+		if capability == protocol.CapabilityTranscription && LocalASRAvailable() {
+			return localASRProvider, localASRModelID, nil
+		}
+		// Pick an unambiguous configured model for
 		// this capability (provider default, or the provider's only model).
 		type candidate struct{ provider, model string }
 		var candidates []candidate
@@ -299,14 +319,17 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		case 1:
 			return candidates[0].provider, candidates[0].model, nil
 		case 0:
-			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model or set models.defaults.%s", capability, capability)
+			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model or set models.defaults.%s%s", capability, capability, noModelHint(capability))
 		default:
 			options := make([]string, 0, len(candidates))
 			for _, c := range candidates {
 				options = append(options, c.provider+"/"+c.model)
 			}
-			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model (available: %s) or set models.defaults.%s", capability, strings.Join(options, ", "), capability)
+			return "", "", fmt.Errorf("no %s model selected: pass --provider/--model (available: %s) or set models.defaults.%s%s", capability, strings.Join(options, ", "), capability, noModelHint(capability))
 		}
+	}
+	if capability == protocol.CapabilityTranscription && strings.EqualFold(modelFlag, localASRModelID) && LocalASRAvailable() {
+		return localASRProvider, localASRModelID, nil
 	}
 	var candidates []string
 	for id, p := range cfg.Providers {
@@ -480,6 +503,11 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	transcriptFormat, err := normalizeTranscriptFormat(req.Capability, req.TranscriptFormat)
 	if err != nil {
 		return fail(err)
+	}
+	// Built-in local ASR (SenseVoice-Small in the render host): resolved as
+	// provider "local" — it has no adapter/config entry of its own.
+	if req.Capability == protocol.CapabilityTranscription && IsLocalASRProvider(req.ProviderID) {
+		return runLocalTranscription(ctx, req, transcriptFormat, jobStore, assetStore, &job)
 	}
 	p, err := providerFromConfig(cfg, req.ProviderID)
 	if err != nil {

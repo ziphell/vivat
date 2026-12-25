@@ -108,10 +108,12 @@ func builtinCatalog() []Tool {
 				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
 				"Prepared evidence is cached by signature; each answer carries a thread handle — pass thread (no media) to continue or branch. " +
-				"A timeline project (directory holding index.tlml.html, or that file) works as the subject too: frames are rendered and its sound mixed on the fly, no export needed. " +
+				"A timeline works as the subject too — pass timeline (a project timeline id/name; optionally project; also project/timeline, a unique timeline id/name in the project store, or a project name for its default timeline) or media=timeline:<id>, or a timeline path (folder holding index.tlml.html, or that file): frames are rendered and its sound mixed on the fly, no export needed. " +
 				"Output: text + facts line + thread + stored frame/transcript/result assets (never media bytes).",
 			InputSchema: schema(object{
-				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path) or a timeline project (directory holding index.tlml.html, or that file), or an array of up to maxImages image references (omit on a thread follow-up)"},
+				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media reference (asset:<id>, bare asset id, or local path), a timeline (prefer the timeline arg + optional project; also timeline:<id> or a folder/file path with index.tlml.html), or an array of up to maxImages image references (omit on a thread follow-up)"},
+				"project":         str("project name/id used to resolve timeline (a timeline id/name via the project store)"),
+				"timeline":        str("timeline id/name as the subject instead of media (unique timeline id/name or project name, or project/timeline; project+timeline always disambiguates)"),
 				"images":          arrOf("string", "multiple image references (asset:<id> or local path; videos/audio are one per call)"),
 				"prompt":          str("question or task (default on fresh call: structured replication analysis)"),
 				"instructions":    str("extra system instructions"),
@@ -223,13 +225,17 @@ func builtinCatalog() []Tool {
 			Description: "Image operations on an asset or path, stored as assets (no bytes returned): " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
-				"action=cutout removes the background → transparent PNG asset: dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target. " +
+				"action=cutout removes the background → transparent PNG asset: dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
 				"Other cloud image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
 				"ref":             str("image reference: asset:<id>, bare asset id, or local path"),
 				"engine":          str("cutout: auto | local | online (default from config cutout.engine, else auto)"),
 				"local_model":     str("cutout: local model id (birefnet-lite; default config or installed)"),
+				"contour":         boolProp("cutout (local engine): draw a solid outline around the subject"),
+				"contour_color":   str("cutout contour color #RRGGBB (default #FFFFFF)"),
+				"contour_size":    intProp("cutout contour width in px 1-100 (default 10)"),
+				"crop_background": boolProp("cutout (local engine): crop the output to the subject's alpha bounding box"),
 				"provider":        str("cutout: online provider instance for engine=online"),
 				"model":           str("cutout: online model id for engine=online"),
 				"width":           intProp("resize: target width"),
@@ -323,8 +329,8 @@ func builtinCatalog() []Tool {
 			Name:  "vivat_timeline",
 			Pack:  "timeline",
 			Title: "Edit and render timelines",
-			Description: "Work with one timeline: a timeline directory/source file (path) or a timeline inside a vivat project (project + timeline id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
-				"action=create makes a new timeline skeleton at path (width/height/fps, force=true overwrites; no browser needed); " +
+			Description: "Work with one timeline: timelines live inside vivat projects under $VIVAT_HOME/projects/<project>/<timeline>. Target with path (an explicit timeline directory/source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline) or project + timeline (project name/id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
+				"action=create makes a timeline: pass project (an existing project, or a new project name to auto-create a single-timeline project) and optional name (the timeline name; defaults to the next unused 时间线 NN; for a new project overrides the initial name 时间线 01); timeline ids are always generated by the server as opaque short strings and never change; names are freely editable (width/height/fps; no browser needed; writes the browser runtime beside index.tlml.html); " +
 				"action=state lists tracks/clips/overlays with ids and revision; " +
 				"action=apply runs an atomic batch of ops (full op list in vocabulary/state: add_track, remove_track, move_track, set_track, set_track_audio, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, cut_at, ripple_delete, close_gap, remove_gaps, freeze_frame, set_transform, set_opacity, set_crop, set_blend_mode, set_effect, set_keyframes, clear_keyframes, set_mask, clear_mask, set_speed, set_transition, clear_transition, set_audio_transition, clear_audio_transition, set_master_fade, add_overlay, update_overlay, remove_overlay, move_overlay, set_overlay_frame, set_overlay_animation, set_clip_animation, set_audio, set_fade, set_audio_transition, clear_audio_transition, set_master_fade, set_track_audio (muted, solo, volume, fadeIn, fadeOut), set_automation, clear_ducking, set_audio_effect, add_subtitles, clear_subtitles, shift_subtitles, replace_subtitle_text, dedupe_subtitles, style_subtitles, add_clip_take, set_clip_take, remove_clip_take, set_generation, add_clip_marker, update_clip_marker, remove_clip_marker, add_marker, rename_marker, remove_marker, rename, set_settings, cut_on_beats, apply_ducking, auto_edit, detach_audio), " +
 				"track order is paint order (later tracks paint above earlier ones); add_track without `at` lands above the existing tracks of its kind (video above video, graphics between video and captions, caption/text above their own kind, sound last), " +
@@ -346,13 +352,12 @@ func builtinCatalog() []Tool {
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
 				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "analyze", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
-				"path":                str("timeline directory (containing index.tlml.html) or path to the source file — required for timeline actions (not for vocabulary/templates/fonts/components); or use project + timeline"),
-				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path)"),
-				"timeline":            str("timeline id inside the vivat project (use with project instead of path)"),
+				"path":                str("timeline target for non-create actions: an explicit timeline directory (containing index.tlml.html) or source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline (not needed for vocabulary/templates/fonts/components); or use project + timeline"),
+				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path; for action=create: an existing project, or a new project name to auto-create a single-timeline project)"),
+				"timeline":            str("existing timeline id or exact name inside the vivat project (use with project instead of path; not used by action=create, which generates the id automatically — pass name to set the timeline name)"),
 				"ops":                 map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "operations for action=apply (1-50, each with an op name)"},
 				"expected_revision":   intProp("for apply: abort unless the file is at this revision"),
 				"dry_run":             boolProp("for apply: compute the diff without writing the file"),
-				"force":               boolProp("for create: overwrite an existing timeline file"),
 				"label":               str("for apply: a short label for this batch (echoed in the reply)"),
 				"render":              boolProp("for check: draw sample frames twice and check determinism"),
 				"background":          boolProp("for export: start a background export job and return its id"),
@@ -390,7 +395,7 @@ func builtinCatalog() []Tool {
 				"category":            str("for templates: filter by category (subtitle|title|label|promo|utility)"),
 				"clip":                str("for snapshot: sample this clip's first or last frame edge"),
 				"flavor":              str("for jianying: editor flavor — jianying (default) or capcut"),
-				"name":                str("for jianying / jianying_otio: draft or timeline name; for bake: directory for the new one-clip timeline"),
+				"name":                str("for action=create: timeline name (optional; defaults to the next unused 时间线 NN; for a new project overrides the initial name 时间线 01); for jianying / jianying_otio: draft or timeline name; for bake: directory for the new one-clip timeline"),
 				"out":                 str("for bake: write the baked media here (default <new timeline dir>/baked.mp4)"),
 				"os":                  str("for jianying: platform in the draft block — windows (default) or mac"),
 				"cover":               str("for jianying_otio: cover image path declared as an extra media reference"),
@@ -404,24 +409,27 @@ func builtinCatalog() []Tool {
 			Description: "A vivat project is a folder containing vivat.project.json with multiple timelines (TLML documents) and shared media/fonts/templates/notes. " +
 				"Named projects live in the local project store ($VIVAT_HOME/projects) and are addressed by project name or id everywhere. " +
 				"action=list lists stored projects (no project argument needed); " +
-				"action=create creates a named project in the project store (name, width, height, fps); " +
-				"action=state lists one project's manifest and timeline summaries (project name/id; id, title, revision, duration, fps); " +
-				"action=timeline_create adds a timeline (id, title, width, height, fps); " +
-				"action=timeline_duplicate copies a timeline directory (from, to, title); " +
-				"action=timeline_rename updates a timeline title (id, title); " +
-				"action=timeline_remove removes a timeline except the last one (id); " +
-				"action=set_default sets defaultTimeline (id); " +
-				"action=export renders one or more named timelines (timelines: array of ids or exact titles, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
+				"action=create creates a named project in the project store (project, width, height, fps) with its initial timeline (generated opaque id, name 时间线 01); " +
+				"action=project_rename renames a project (project = existing project name/id, new_name = the new display name; names are unique case-insensitively and the project id stays the same); " +
+				"action=state lists one project's manifest and timeline summaries in display order (project id, name, timeline id, name, revision, duration, fps); " +
+				"action=timeline_create appends a timeline (optional name; id generated automatically; width, height, fps); " +
+				"action=timeline_duplicate copies a timeline (from id or unique name; optional name; new id generated automatically); " +
+				"action=timeline_rename updates any timeline's name (id or unique name, name; ids never change); " +
+				"action=timeline_remove removes any timeline except the last remaining one (id or unique name); " +
+				"action=timeline_move moves a timeline to a 0-based position (id or unique name, position); position 0 makes it the default timeline; " +
+				"Timeline ids are generated automatically (opaque short strings) and never change; names are editable and may repeat. Timelines are ordered and the FIRST timeline in display order is the project's default; all timelines can be renamed and reordered; " +
+				"action=export renders one or more named timelines (timelines: array of ids or exact names, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
 				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "set_default", "export"}, "description": "what to do"},
-				"project":             str("project name/id from the project store (`vivat project list`)"),
-				"name":                str("project name for action=create (unique display name)"),
-				"id":                  str("timeline id for timeline_create / timeline_rename / timeline_remove / set_default"),
-				"title":               str("display title for timeline_create / timeline_duplicate / timeline_rename"),
-				"from":                str("source timeline id for timeline_duplicate; for export: range start seconds (number)"),
-				"to":                  str("new timeline id for timeline_duplicate; for export: range end seconds (number)"),
-				"timelines":           arrOf("string", "for export: timeline ids or exact titles to render (点名导出); omit and pass all=true for every timeline"),
+				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "project_rename", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "timeline_move", "export"}, "description": "what to do"},
+				"project":             str("project name/id from the project store (`vivat project list`); for action=create: the new project's name"),
+				"new_name":            str("for action=project_rename: the new project display name (unique case-insensitively; the project id stays the same)"),
+				"name":                str("timeline name for timeline_create / timeline_duplicate / timeline_rename (optional on create/duplicate: next unused 时间线 NN)"),
+				"id":                  str("existing timeline id (or unique exact name) for timeline_rename / timeline_remove / timeline_move; not for create/duplicate (ids generated automatically)"),
+				"from":                str("source timeline id or unique exact name for timeline_duplicate; for export: range start seconds (number)"),
+				"to":                  str("for export: range end seconds (number)"),
+				"position":            intProp("for timeline_move: 0-based target position; 0 makes it the default timeline"),
+				"timelines":           arrOf("string", "for export: timeline ids or exact names to render (点名导出); omit and pass all=true for every timeline"),
 				"all":                 boolProp("for export: render every timeline in the project"),
 				"preset":              str("for export: delivery preset project|vertical|vertical-lite|square|landscape (comma list allowed)"),
 				"container":           str("for export: output container mp4|webm|mp3 (default mp4)"),

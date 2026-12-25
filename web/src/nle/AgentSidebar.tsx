@@ -84,7 +84,7 @@ export interface AgentSidebarProps {
   selection: NleSelection | null;
   playheadStore: PlayheadStore;
   timelineId?: string;
-  timelineTitle?: string;
+  timelineName?: string;
   projectContext?: ProjectContext | null;
   onTimelineChanged: () => void;
 }
@@ -120,7 +120,7 @@ export function AgentSidebar({
   selection,
   playheadStore,
   timelineId,
-  timelineTitle,
+  timelineName,
   projectContext,
   onTimelineChanged,
 }: AgentSidebarProps) {
@@ -149,8 +149,8 @@ export function AgentSidebar({
   const [approvalReason, setApprovalReason] = useState('');
   const [deciding, setDeciding] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
-  const contextRef = useRef({ path: timelinePath, revision, selection, playheadStore, timelineId, timelineTitle, projectContext });
-  contextRef.current = { path: timelinePath, revision, selection, playheadStore, timelineId, timelineTitle, projectContext };
+  const contextRef = useRef({ path: timelinePath, revision, selection, playheadStore, timelineId, timelineName, projectContext });
+  contextRef.current = { path: timelinePath, revision, selection, playheadStore, timelineId, timelineName, projectContext };
   const eventCursorRef = useRef(0);
 
   const loadSessions = useCallback(() => {
@@ -219,12 +219,12 @@ export function AgentSidebar({
           default_timeline: ctx.projectContext.defaultTimeline,
         };
         const activeId = ctx.timelineId || ctx.projectContext.defaultTimeline || ctx.projectContext.timelines[0]?.id || '';
-        const activeTitle = ctx.timelineTitle
-          || ctx.projectContext.timelines.find((item) => item.id === activeId)?.title
+        const activeName = ctx.timelineName
+          || ctx.projectContext.timelines.find((item) => item.id === activeId)?.name
           || '';
         timelineContext.vivat_timeline = {
           id: activeId,
-          title: activeTitle,
+          name: activeName,
           path: ctx.path,
           revision: ctx.revision,
         };
@@ -394,7 +394,7 @@ export function AgentSidebar({
           </select>
         </div>
         <div className="nle-agent-context muted">
-          {projectContext ? `${projectContext.name} · ` : ''}{t('时间线 {title} rev {rev} · {sel}', { title: timelineTitle || timelineId || '', rev: revision, sel: selectedLabel })}
+          {projectContext ? `${projectContext.name} · ` : ''}{t('时间线 {title} rev {rev} · {sel}', { title: timelineName || timelineId || '', rev: revision, sel: selectedLabel })}
         </div>
       </div>
 

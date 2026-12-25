@@ -148,6 +148,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return cmdImage(e, args[1:])
 	case "cutout":
 		return cmdCutout(e, args[1:])
+	case "asr":
+		return cmdASR(e, args[1:])
 	case "video":
 		return cmdVideo(e, args[1:])
 	case "task":
@@ -217,6 +219,7 @@ Core commands:
   recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
   image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout; stored as assets)
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
+  asr install|status|remove   Built-in local ASR (SenseVoice-Small int8 + Silero VAD, runs in the render host): install/status/remove; once installed it is the default transcription model (cloud via models.defaults.transcription)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio
   asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)

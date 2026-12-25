@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -69,9 +70,21 @@ type recordingRemuxReq struct {
 }
 
 type cutoutLocalReq struct {
-	Ref        string        `json:"ref"`
-	LocalModel string        `json:"localModel,omitempty"`
-	Timeout    time.Duration `json:"timeout,omitempty"`
+	Ref            string        `json:"ref"`
+	LocalModel     string        `json:"localModel,omitempty"`
+	Timeout        time.Duration `json:"timeout,omitempty"`
+	Contour        bool          `json:"contour,omitempty"`
+	ContourColor   string        `json:"contourColor,omitempty"`
+	ContourSize    int           `json:"contourSize,omitempty"`
+	CropBackground bool          `json:"cropBackground,omitempty"`
+}
+
+type asrTranscribeReq struct {
+	Ref      string        `json:"ref"`
+	Language string        `json:"language,omitempty"`
+	NoITN    bool          `json:"noItn,omitempty"`
+	Timeout  time.Duration `json:"timeout,omitempty"`
+	Model    string        `json:"model,omitempty"`
 }
 
 // absRef resolves a relative local media reference against the caller's working
@@ -216,6 +229,21 @@ func TryCutoutLocal(ctx context.Context, ref string, opts matting.Options) (*mat
 	}
 	return tryJSON[matting.Result](ctx, "cutout_local", cutoutLocalReq{
 		Ref: absRef(ref), LocalModel: opts.LocalModel, Timeout: opts.Timeout,
+		Contour: opts.Contour, ContourColor: opts.ContourColor, ContourSize: opts.ContourSize,
+		CropBackground: opts.CropBackground,
+	}, timeout+time.Minute)
+}
+
+// TryASRTranscribe runs the built-in local SenseVoice model on the warm
+// render daemon. handled=false means the daemon is disabled or unreachable
+// and the caller should run asr.TranscribeLocal in-process instead.
+func TryASRTranscribe(ctx context.Context, ref string, opts asr.Options) (*asr.Result, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	return tryJSON[asr.Result](ctx, "asr_transcribe", asrTranscribeReq{
+		Ref: absRef(ref), Language: opts.Language, NoITN: opts.NoITN, Timeout: opts.Timeout, Model: opts.Model,
 	}, timeout+time.Minute)
 }
 

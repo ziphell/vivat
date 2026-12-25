@@ -17,11 +17,12 @@ func (s *Server) projectRoutes() {
 	m := s.mux
 	m.HandleFunc("/api/project", handleProject)
 	m.HandleFunc("/api/projects", handleProjects)
+	m.HandleFunc("/api/project/rename", handleProjectRename)
 	m.HandleFunc("/api/project/timeline/create", handleProjectTimelineCreate)
 	m.HandleFunc("/api/project/timeline/duplicate", handleProjectTimelineDuplicate)
 	m.HandleFunc("/api/project/timeline/rename", handleProjectTimelineRename)
 	m.HandleFunc("/api/project/timeline/remove", handleProjectTimelineRemove)
-	m.HandleFunc("/api/project/default", handleProjectDefault)
+	m.HandleFunc("/api/project/timeline/move", handleProjectTimelineMove)
 	m.HandleFunc("/api/project/resources", handleProjectResources)
 }
 
@@ -132,11 +133,35 @@ func handleProject(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func handleProjectRename(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Project string `json:"project"`
+		Name    string `json:"name"`
+	}
+	if !decodeProjectBody(w, r, &body) {
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	if strings.TrimSpace(body.Name) == "" {
+		writeError(w, http.StatusBadRequest, "name is required (the new project name)")
+		return
+	}
+	info, err := project.RenameProject(p.Root, body.Name)
+	if err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
 func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Project string  `json:"project"`
 		ID      string  `json:"id"`
-		Title   string  `json:"title"`
+		Name    string  `json:"name"`
 		Width   int     `json:"width"`
 		Height  int     `json:"height"`
 		FPS     float64 `json:"fps"`
@@ -148,11 +173,11 @@ func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if strings.TrimSpace(body.ID) == "" {
-		writeError(w, http.StatusBadRequest, "id is required")
+	if strings.TrimSpace(body.ID) != "" {
+		writeError(w, http.StatusBadRequest, "timeline id is generated automatically; pass name and optional size instead")
 		return
 	}
-	info, err := project.CreateTimeline(p.Root, body.ID, body.Title, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
+	info, err := project.CreateTimeline(p.Root, body.Name, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -165,7 +190,7 @@ func handleProjectTimelineDuplicate(w http.ResponseWriter, r *http.Request) {
 		Project string `json:"project"`
 		From    string `json:"from"`
 		To      string `json:"to"`
-		Title   string `json:"title"`
+		Name    string `json:"name"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
@@ -174,11 +199,15 @@ func handleProjectTimelineDuplicate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if strings.TrimSpace(body.From) == "" || strings.TrimSpace(body.To) == "" {
-		writeError(w, http.StatusBadRequest, "from and to are required")
+	if strings.TrimSpace(body.To) != "" {
+		writeError(w, http.StatusBadRequest, "timeline id is generated automatically; pass from (id or unique name) and optional name")
 		return
 	}
-	info, err := project.DuplicateTimeline(p.Root, body.From, body.To, body.Title)
+	if strings.TrimSpace(body.From) == "" {
+		writeError(w, http.StatusBadRequest, "from is required (timeline id or unique name)")
+		return
+	}
+	info, err := project.DuplicateTimeline(p.Root, body.From, body.Name)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -190,7 +219,7 @@ func handleProjectTimelineRename(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Project string `json:"project"`
 		ID      string `json:"id"`
-		Title   string `json:"title"`
+		Name    string `json:"name"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
@@ -203,7 +232,7 @@ func handleProjectTimelineRename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
-	info, err := project.RenameTimeline(p.Root, body.ID, body.Title)
+	info, err := project.RenameTimeline(p.Root, body.ID, body.Name)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -235,10 +264,11 @@ func handleProjectTimelineRemove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
-func handleProjectDefault(w http.ResponseWriter, r *http.Request) {
+func handleProjectTimelineMove(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Project string `json:"project"`
 		ID      string `json:"id"`
+		To      *int   `json:"to"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
@@ -251,7 +281,11 @@ func handleProjectDefault(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "id is required")
 		return
 	}
-	info, err := project.SetDefault(p.Root, body.ID)
+	if body.To == nil {
+		writeError(w, http.StatusBadRequest, "to is required (0-based position; 0 makes it the default)")
+		return
+	}
+	info, err := project.MoveTimeline(p.Root, body.ID, *body.To)
 	if err != nil {
 		writeProjectError(w, err)
 		return

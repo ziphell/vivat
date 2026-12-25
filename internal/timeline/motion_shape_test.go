@@ -305,8 +305,11 @@ func TestMotionAndShapeSnapshot(t *testing.T) {
 }
 
 func TestProjectRootMotionTemplates(t *testing.T) {
-	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"main","timelines":[{"id":"main","title":"Main","path":"main/index.tlml.html"}]}`), 0o644); err != nil {
+	root := filepath.Join(t.TempDir(), "proj")
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "vivat.project.json"), []byte(`{"kind":"vivat.project","schemaVersion":1,"name":"P","defaultTimeline":"proj","timelines":[{"id":"proj","title":"P","path":"proj/index.tlml.html"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	writeComp := func(dir, version string) {
@@ -322,7 +325,7 @@ func TestProjectRootMotionTemplates(t *testing.T) {
 		}
 	}
 	writeComp(filepath.Join(root, "templates", "brand", "lower-card"), "1")
-	cut := filepath.Join(root, "main")
+	cut := filepath.Join(root, "proj")
 	if err := os.MkdirAll(cut, 0o755); err != nil {
 		t.Fatal(err)
 	}

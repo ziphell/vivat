@@ -81,22 +81,43 @@ func resolveTimelineTargetArg(args map[string]any) (string, string) {
 	}
 	if path == "" && (projectRoot != "" || timelineID != "") {
 		if projectRoot == "" || timelineID == "" {
-			return "", "project and timeline must be given together (project folder + timeline id)"
+			return "", "project and timeline must be given together (project name/id + timeline id)"
 		}
 		p, perr := project.ResolveStoredProject(projectRoot)
 		if perr != nil {
 			return "", perr.Error()
 		}
-		ref, rerr := p.Timeline(timelineID)
+		ref, rerr := p.TimelineByName(timelineID)
 		if rerr != nil {
 			return "", rerr.Error()
 		}
 		path = ref.SourcePath
 	}
 	if path == "" {
-		return "", "path is required (timeline directory or index.tlml.html), or project + timeline"
+		return "", "path is required (a timeline path, project/timeline, a unique timeline id/name or project name, or project + timeline)"
 	}
-	return path, ""
+	if _, _, serr := timeline.ResolveSource(path); serr == nil {
+		return path, ""
+	}
+	if looksLikeTimelinePath(path) {
+		return path, ""
+	}
+	target, terr := project.ResolveTimelineSpec(path)
+	if terr != nil {
+		if errors.Is(terr, project.ErrNotFound) {
+			// Let the handler report the path/flag problem itself when it isn't a store reference.
+			return path, ""
+		}
+		return "", terr.Error()
+	}
+	return target.SourcePath(), ""
+}
+
+// looksLikeTimelinePath reports whether an argument should be treated as a filesystem path rather
+// than a project-store reference.
+func looksLikeTimelinePath(arg string) bool {
+	return strings.HasPrefix(arg, ".") || strings.HasPrefix(arg, "/") || strings.HasPrefix(arg, `\`) ||
+		(len(arg) >= 2 && arg[1] == ':') || strings.Contains(arg, `\`)
 }
 
 func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any, bool) {
@@ -166,9 +187,6 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		return timelineText(map[string]any{"ok": true, "count": len(list), "components": list}, false)
 	}
 	if action == "create" || action == "new" || action == "init" {
-		if argString(args, "project") != "" || argString(args, "timeline") != "" {
-			return timelineText(map[string]any{"ok": false, "error": "action=create takes path; use vivat_project action=timeline_create with project + id to add a timeline to a project"}, true)
-		}
 		return timelineCreateMCP(args)
 	}
 	path, perr := resolveTimelineTargetArg(args)

@@ -19,7 +19,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-// projectExport renders one or more timelines named by id/title (or --all) in
+// projectExport renders one or more timelines named by id/name (or --all) in
 // a vivat project. It shares the same export flags and background job queue as
 // `vivat timeline export`; when several timelines or presets are selected
 // --out is a directory and files are named <timeline-id>[-<preset>].<ext>.
@@ -323,7 +323,7 @@ func projectExport(e *env, args []string) int {
 					return fail(jerr.Error())
 				}
 				job["timelineId"] = ref.Entry.ID
-				job["timelineTitle"] = ref.Entry.Title
+				job["timelineTitle"] = ref.Entry.Name
 				job["timelinePath"] = ref.SourcePath
 				jobs = append(jobs, job)
 			}
@@ -406,7 +406,7 @@ func projectExport(e *env, args []string) int {
 			if xerr != nil {
 				_ = os.Remove(tmpPath)
 				failures = append(failures, map[string]any{
-					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "preset": preset.ID,
+					"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "preset": preset.ID,
 					"error": xerr.Error(),
 				})
 				continue
@@ -421,7 +421,7 @@ func projectExport(e *env, args []string) int {
 				return fail(aerr.Error())
 			}
 			entry := map[string]any{
-				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Title, "timelinePath": ref.SourcePath,
+				"timelineId": ref.Entry.ID, "timelineTitle": ref.Entry.Name, "timelinePath": ref.SourcePath,
 				"preset": preset.ID, "container": res.Container, "mime": res.Mime,
 				"bytes": res.Bytes, "chunks": res.Chunks, "duration": res.Duration,
 				"width": res.Width, "height": res.Height, "fps": res.FPS,

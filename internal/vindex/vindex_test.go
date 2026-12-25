@@ -1,0 +1,259 @@
+package vindex
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/protocol"
+)
+
+// mockEmbedder returns deterministic unit vectors: keywords select a basis
+// dimension (猫→0, 车→1, 天气→2, 狗→3); images get the last dimension.
+type mockEmbedder struct{ calls int }
+
+func (m *mockEmbedder) fn(_ context.Context, job embed.Job, opts embed.Options) (*embed.Result, error) {
+	m.calls++
+	dim := opts.Dim
+	vec := func(text string) []float32 {
+		v := make([]float32, dim)
+		for i, k := range []string{"猫", "车", "天气", "狗"} {
+			if strings.Contains(text, k) {
+				v[i] = 1
+			}
+		}
+		var s float32
+		for _, x := range v {
+			s += x * x
+		}
+		if s == 0 {
+			v[dim-1] = 1
+			return v
+		}
+		for i := range v {
+			v[i] /= sqrt32(s)
+		}
+		return v
+	}
+	res := &embed.Result{Engine: "local", Model: embed.DefaultModel, Dim: dim}
+	for _, t := range job.Texts {
+		res.Vectors = append(res.Vectors, vec(t))
+	}
+	for range job.Images {
+		v := make([]float32, dim)
+		v[dim-1] = 1
+		res.Vectors = append(res.Vectors, v)
+	}
+	return res, nil
+}
+
+func sqrt32(x float32) float32 {
+	if x <= 0 {
+		return 1
+	}
+	z := x
+	for i := 0; i < 20; i++ {
+		z = 0.5 * (z + x/z)
+	}
+	return z
+}
+
+func seedLibrary(t *testing.T, home string) map[string]assets.Asset {
+	t.Helper()
+	store := assets.NewStore(home)
+	out := map[string]assets.Asset{}
+	put := func(key string, data []byte, mime string, src assets.Source) {
+		t.Helper()
+		a, err := store.PutBytes(data, mime, src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out[key] = a
+	}
+	put("photo", []byte("img-upload-photo"), "image/png", assets.Source{Kind: "upload", Name: "photo.png"})
+	put("cat", []byte("img-gen-cat"), "image/png", assets.Source{Kind: "generate", Model: "seedream", JobID: "job_p1", Prompt: "一只可爱的猫咪在窗边晒太阳"})
+	put("car", []byte("汽车保养记录：更换机油和轮胎"), "text/plain", assets.Source{Kind: "upload", Name: "car-notes.txt"})
+
+	// transcription job with two timed segments + its text asset (should be indexed from the job segments, not chunked as a text asset).
+	tr := protocol.TranscriptionResult{
+		Language: "zh",
+		Segments: []protocol.TranscriptionSegment{
+			{StartMs: 0, EndMs: 1200, Text: "今天的天气很好"},
+			{StartMs: 1200, EndMs: 2400, Text: "我们去散步吧"},
+		},
+	}
+	raw, _ := json.Marshal(map[string]any{"status": "succeeded", "text": "今天的天气很好\n我们去散步吧", "transcription": tr})
+	if err := jobs.NewStore(home).Save(jobs.Job{
+		ID: "job_t1", Kind: "generate", Capability: "transcription", Status: jobs.StatusSucceeded,
+		Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small", Result: raw,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	put("transcriptText", []byte("今天的天气很好\n我们去散步吧"), "text/plain", assets.Source{Kind: "generate", JobID: "job_t1", Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small"})
+	return out
+}
+
+func TestSyncIncrementalAndSearch(t *testing.T) {
+	home := t.TempDir()
+	ids := seedLibrary(t, home)
+	m := &mockEmbedder{}
+	ctx := context.Background()
+
+	// First sync: 2 images + 1 prompt + 1 text chunk + 2 transcript segments.
+	ix, stats, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil {
+		t.Fatalf("Sync 1: %v", err)
+	}
+	if stats.Desired != 6 || stats.Added != 6 || stats.EmbeddedTexts != 4 || stats.EmbeddedImages != 2 || stats.Records != 6 {
+		t.Fatalf("stats1 = %+v", stats)
+	}
+	if len(ix.Records) != 6 {
+		t.Fatalf("index records = %d, want 6", len(ix.Records))
+	}
+	info, err := Inspect(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Exists || info.Records != 6 || info.Dim != 128 || info.Model != embed.DefaultModel {
+		t.Fatalf("inspect = %+v", info)
+	}
+	wantKinds := map[string]int{KindImage: 2, KindPrompt: 1, KindText: 1, KindTranscript: 2}
+	for k, n := range wantKinds {
+		if info.Kinds[k] != n {
+			t.Fatalf("kinds = %v, want %v", info.Kinds, wantKinds)
+		}
+	}
+	firstCalls := m.calls
+
+	// Second sync with no library change: no embedding calls, everything skipped.
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil {
+		t.Fatalf("Sync 2: %v", err)
+	}
+	if m.calls != firstCalls || stats.Added != 0 || stats.Skipped != 6 || stats.EmbeddedTexts != 0 || stats.EmbeddedImages != 0 {
+		t.Fatalf("stats2 = %+v calls=%d→%d", stats, firstCalls, m.calls)
+	}
+
+	// Add a new text asset: only that record is embedded.
+	store := assets.NewStore(home)
+	dog, err := store.PutBytes([]byte("狗的饲养方法：每天遛狗两次"), "text/plain", assets.Source{Kind: "upload", Name: "dog.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil {
+		t.Fatalf("Sync 3: %v", err)
+	}
+	if stats.Desired != 7 || stats.Added != 1 || stats.EmbeddedTexts != 1 || stats.Removed != 0 {
+		t.Fatalf("stats3 = %+v", stats)
+	}
+
+	// Delete the car notes asset: its record is pruned without embedding.
+	if err := store.Delete(ids["car"].ID); err != nil {
+		t.Fatal(err)
+	}
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil {
+		t.Fatalf("Sync 4: %v", err)
+	}
+	if stats.Desired != 6 || stats.Removed != 1 || stats.Records != 6 || stats.EmbeddedTexts != 0 {
+		t.Fatalf("stats4 = %+v", stats)
+	}
+	_ = dog
+
+	// Search: "猫咪" → prompt record of the generated cat image.
+	hits, err := Search(ctx, home, m.fn, "可爱的猫咪", SearchOptions{Limit: 5})
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(hits) == 0 {
+		t.Fatal("no hits")
+	}
+	top := hits[0]
+	if top.Kind != KindPrompt || top.JobID != "job_p1" || top.AssetID != ids["cat"].ID || !strings.Contains(top.Text, "猫咪") {
+		t.Fatalf("cat hit = %+v", top)
+	}
+	if top.Asset == nil || top.Asset.ID != ids["cat"].ID {
+		t.Fatalf("hit asset not enriched: %+v", top.Asset)
+	}
+	if top.Rank != 1 || top.Score < 0.99 {
+		t.Fatalf("rank/score = %d %v", top.Rank, top.Score)
+	}
+
+	// Transcript search: "天气" → first segment with atSec 0, kind filter works.
+	hits, err = Search(ctx, home, m.fn, "今天天气如何", SearchOptions{Limit: 3, Kinds: []string{KindTranscript}})
+	if err != nil {
+		t.Fatalf("Search transcript: %v", err)
+	}
+	if len(hits) == 0 || hits[0].Kind != KindTranscript || hits[0].AtSec != 0 || hits[0].JobID != "job_t1" || hits[0].Text != "今天的天气很好" {
+		t.Fatalf("transcript hits = %+v", hits)
+	}
+	for _, h := range hits {
+		if h.Kind != KindTranscript {
+			t.Fatalf("kind filter leaked: %+v", h)
+		}
+	}
+
+	// Limit respected.
+	hits, _ = Search(ctx, home, m.fn, "宠物", SearchOptions{Limit: 2})
+	if len(hits) != 2 {
+		t.Fatalf("limit 2 returned %d hits", len(hits))
+	}
+
+	// Force re-embeds everything.
+	before := m.calls
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128, Force: true})
+	if err != nil {
+		t.Fatalf("Sync force: %v", err)
+	}
+	if stats.EmbeddedTexts+stats.EmbeddedImages != 6 || m.calls == before {
+		t.Fatalf("force stats = %+v calls %d→%d", stats, before, m.calls)
+	}
+
+	// Kinds filter: adding a new image + new text with Kinds=[text] embeds only the text.
+	if _, err := store.PutBytes([]byte("img-new-pic"), "image/png", assets.Source{Kind: "upload", Name: "new.png"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PutBytes([]byte("新车提车注意事项"), "text/plain", assets.Source{Kind: "upload", Name: "newcar.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128, Kinds: []string{KindText}})
+	if err != nil {
+		t.Fatalf("Sync kinds: %v", err)
+	}
+	if stats.EmbeddedTexts != 1 || stats.EmbeddedImages != 0 {
+		t.Fatalf("kinds stats = %+v", stats)
+	}
+}
+
+func TestSyncRebuildsOnDimChange(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	m := &mockEmbedder{}
+	if _, _, err := Sync(context.Background(), home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	_, stats, err := Sync(context.Background(), home, m.fn, SyncOptions{Dim: 256})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Dim != 256 || stats.Added != 6 || stats.Skipped != 0 {
+		t.Fatalf("rebuild stats = %+v", stats)
+	}
+	info, _ := Inspect(home)
+	if info.Dim != 256 || info.Records != 6 {
+		t.Fatalf("inspect after rebuild = %+v", info)
+	}
+}
+
+func TestSearchEmptyIndex(t *testing.T) {
+	home := t.TempDir()
+	m := &mockEmbedder{}
+	if _, err := Search(context.Background(), home, m.fn, "猫", SearchOptions{}); err == nil || !strings.Contains(err.Error(), "vivat embed index") {
+		t.Fatalf("empty index error = %v", err)
+	}
+}

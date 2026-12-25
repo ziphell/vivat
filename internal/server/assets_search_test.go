@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -86,5 +87,26 @@ func TestAssetsAPISearchCategoryPaging(t *testing.T) {
 	}
 	if code, _ := get("/api/assets?offset=-1"); code != http.StatusBadRequest {
 		t.Fatalf("offset=-1 code=%d, want 400", code)
+	}
+}
+
+func TestAssetsAPISemanticSearchErrors(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	srv := New()
+	get := func(url string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, url, nil)
+		req.Host = "127.0.0.1:11616"
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+	// Missing query -> 400.
+	if rec := get("/api/assets/search"); rec.Code != http.StatusBadRequest {
+		t.Fatalf("search without q: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+	// No index built -> 409 with the build hint (no embedding call happens).
+	rec := get("/api/assets/search?q=cat")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "vivat embed index") {
+		t.Fatalf("search without index: code=%d body=%s", rec.Code, rec.Body.String())
 	}
 }

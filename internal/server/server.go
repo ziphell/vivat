@@ -27,6 +27,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
+	"github.com/vivat-ai/vivat/internal/vindex"
 	"github.com/vivat-ai/vivat/internal/webui"
 )
 
@@ -75,6 +76,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/models", s.handleModels)
 	m.HandleFunc("/api/tools", s.handleTools)
 	m.HandleFunc("/api/assets", handleAssets)
+	m.HandleFunc("/api/assets/search", handleAssetSearch)
 	m.HandleFunc("/api/assets/", s.handleAssetPath)
 	m.HandleFunc("/api/tasks", handleTasks)
 	m.HandleFunc("/api/tasks/", s.handleTaskPath)
@@ -316,6 +318,53 @@ func handleAssets(w http.ResponseWriter, r *http.Request) {
 		"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind,
 		"categories": res.Categories, "assets": res.Assets,
 	})
+}
+
+// handleAssetSearch answers GET /api/assets/search?q=&limit=&kind= with
+// semantic hits from the local vector index (built by `vivat embed index`).
+func handleAssetSearch(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "use GET")
+		return
+	}
+	q := r.URL.Query()
+	query := strings.TrimSpace(q.Get("q"))
+	if query == "" {
+		query = strings.TrimSpace(q.Get("query"))
+	}
+	if query == "" {
+		writeError(w, http.StatusBadRequest, "q is required")
+		return
+	}
+	limit := 10
+	if v := strings.TrimSpace(q.Get("limit")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "limit must be a positive integer")
+			return
+		}
+		if n > 50 {
+			n = 50
+		}
+		limit = n
+	}
+	var kinds []string
+	for _, k := range strings.Split(q.Get("kind"), ",") {
+		if k = strings.TrimSpace(k); k != "" {
+			kinds = append(kinds, k)
+		}
+	}
+	hits, err := vindex.Search(r.Context(), config.Home(), vindex.Embed, query, vindex.SearchOptions{Limit: limit, Kinds: kinds})
+	if err != nil {
+		msg := err.Error()
+		status := http.StatusInternalServerError
+		if strings.Contains(msg, "vivat embed index") || strings.Contains(msg, "search query") {
+			status = http.StatusConflict
+		}
+		writeError(w, status, msg)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"query": query, "count": len(hits), "hits": hits})
 }
 
 func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {

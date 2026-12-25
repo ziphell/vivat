@@ -9,6 +9,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
+	"github.com/vivat-ai/vivat/internal/vindex"
 )
 
 const embedUsage = `usage:
@@ -19,6 +20,10 @@ const embedUsage = `usage:
   vivat embed query <text...> [--dim N] [--json]       Embed search-query text(s) (query prefix)
   vivat embed text <text...> [--dim N] [--json]        Embed corpus/document text(s) (document prefix)
   vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
+  vivat embed index [--force] [--kinds image,prompt,text,transcript] [--dim N] [--json]
+                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets and transcription segments (incremental; --force re-embeds all)
+  vivat embed search <query...> [--limit N] [--kind image|prompt|text|transcript|all] [--json]
+                                                       Semantic asset search over the index (same as vivat asset search)
   vivat embed help
 
 The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot run on the WASM EP).
@@ -40,6 +45,10 @@ func cmdEmbed(e *env, args []string) int {
 		return embedTextCmd(e, args[1:], strings.HasPrefix(strings.ToLower(strings.TrimSpace(args[0])), "q"))
 	case "image", "img":
 		return embedImageCmd(e, args[1:])
+	case "index", "sync":
+		return embedIndexCmd(e, args[1:])
+	case "search", "find":
+		return cmdAssetSearch(e, args[1:])
 	case "help", "-h", "--help":
 		fmt.Fprintln(e.out, embedUsage)
 		return ExitOK
@@ -111,12 +120,14 @@ func embedStatus(e *env, args []string) int {
 	models := embed.Status(home)
 	runtimeOK := embed.RuntimeInstalled(home)
 	if asJSON {
+		idx, _ := vindex.Inspect(home)
 		_ = writeJSON(e.out, "vivat.cli-embed-status@1", map[string]any{
 			"models": models, "dir": embed.Dir(home), "runtimeInstalled": runtimeOK, "runtimeDir": embed.RuntimeDir(home),
-			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && runtimeOK,
+			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && runtimeOK, "index": idx,
 		})
 		return ExitOK
 	}
+	idx, _ := vindex.Inspect(home)
 	fmt.Fprintf(e.out, "local embedding models (%s)  runtime=%v\n", embed.Dir(home), runtimeOK)
 	for _, m := range models {
 		state := "not installed"
@@ -130,6 +141,11 @@ func embedStatus(e *env, args []string) int {
 		if !m.Installed {
 			fmt.Fprintf(e.out, "                           missing: %s — run `vivat embed install`\n", strings.Join(embed.MissingFiles(home, m.ID), ", "))
 		}
+	}
+	if idx.Exists {
+		fmt.Fprintf(e.out, "asset index: %d records (dim %d, model %s) at %s\n", idx.Records, idx.Dim, idx.Model, idx.Path)
+	} else {
+		fmt.Fprintf(e.out, "asset index: not built — run `vivat embed index`\n")
 	}
 	return ExitOK
 }
@@ -232,6 +248,110 @@ func runEmbedCLI(e *env, job embed.Job, opts embed.Options, asJSON bool) int {
 			parts[j] = fmt.Sprintf("%.4f", x)
 		}
 		fmt.Fprintf(e.out, "vector[%d]: [%s]\n", i, strings.Join(parts, ", "))
+	}
+	return ExitOK
+}
+
+func splitKindsList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.ToLower(strings.TrimSpace(p)); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// embedIndexCmd builds or syncs the semantic asset index.
+func embedIndexCmd(e *env, args []string) int {
+	fs := newFlagSet("embed index")
+	force := fs.Bool("force", false, "re-embed every record (ignore existing vectors)")
+	kinds := fs.String("kinds", "", "comma-separated record kinds to embed this run: image,prompt,text,transcript (default: all)")
+	dim := fs.Int("dim", 0, "MRL truncation dim for a new/rebuild index: 768|512|256|128 (default 256)")
+	timeout := fs.Duration("timeout", 0, "per-embedding-batch timeout (default 5m)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil || len(rest) > 0 {
+		fmt.Fprintln(e.err, "usage: vivat embed index [--force] [--kinds image,prompt,text,transcript] [--dim N] [--json]")
+		return ExitUsage
+	}
+	home := config.Home()
+	opts := vindex.SyncOptions{Force: *force, Kinds: splitKindsList(*kinds), Dim: *dim, Timeout: *timeout}
+	if !*asJSON {
+		opts.Progress = func(stage string, done, total int) {
+			fmt.Fprintf(e.out, "\rembedding %s %d/%d", stage, done, total)
+		}
+	}
+	_, stats, serr := vindex.Sync(context.Background(), home, vindex.Embed, opts)
+	if !*asJSON {
+		fmt.Fprintln(e.out)
+	}
+	if serr != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-embed-index@1", map[string]any{"ok": false, "error": serr.Error()})
+		} else {
+			fmt.Fprintln(e.err, serr)
+		}
+		return ExitError
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-embed-index@1", map[string]any{
+			"ok": true, "model": stats.Model, "dim": stats.Dim, "index": vindex.IndexPath(home),
+			"records": stats.Records, "desired": stats.Desired, "added": stats.Added, "updated": stats.Updated,
+			"removed": stats.Removed, "skipped": stats.Skipped,
+			"embeddedTexts": stats.EmbeddedTexts, "embeddedImages": stats.EmbeddedImages, "durationMs": stats.DurationMs,
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "asset index %s: %d records (dim %d, model %s) — added %d, updated %d, removed %d, skipped %d, embedded %d texts + %d images in %dms\n",
+		vindex.IndexPath(home), stats.Records, stats.Dim, stats.Model, stats.Added, stats.Updated, stats.Removed, stats.Skipped,
+		stats.EmbeddedTexts, stats.EmbeddedImages, stats.DurationMs)
+	return ExitOK
+}
+
+// cmdAssetSearch is `vivat asset search <query...>` / `vivat embed search`.
+func cmdAssetSearch(e *env, args []string) int {
+	fs := newFlagSet("asset search")
+	limit := fs.Int("limit", 10, "max hits (default 10)")
+	kind := fs.String("kind", "", "record kind filter: image|prompt|text|transcript|all (comma-separated)")
+	timeout := fs.Duration("timeout", 0, "query embedding timeout (default 5m)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil || len(rest) == 0 {
+		fmt.Fprintln(e.err, "usage: vivat asset search <query...> [--limit N] [--kind image|prompt|text|transcript] [--json]")
+		return ExitUsage
+	}
+	query := strings.Join(rest, " ")
+	hits, serr := vindex.Search(context.Background(), config.Home(), vindex.Embed, query, vindex.SearchOptions{
+		Limit: *limit, Kinds: splitKindsList(*kind), Timeout: *timeout,
+	})
+	if serr != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-search@1", map[string]any{"ok": false, "query": query, "error": serr.Error()})
+		} else {
+			fmt.Fprintln(e.err, serr)
+		}
+		return ExitError
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-asset-search@1", map[string]any{"ok": true, "query": query, "count": len(hits), "hits": hits})
+		return ExitOK
+	}
+	if len(hits) == 0 {
+		fmt.Fprintln(e.out, "no matching assets")
+		return ExitOK
+	}
+	for _, h := range hits {
+		at := ""
+		if h.AtSec > 0 {
+			at = fmt.Sprintf(" @%.1fs", h.AtSec)
+		}
+		asset := h.AssetID
+		if asset == "" {
+			asset = "-"
+		}
+		snippet := strings.ReplaceAll(h.Text, "\n", " ")
+		fmt.Fprintf(e.out, "%2d. %.3f  %-10s %s%s  %s\n", h.Rank, h.Score, h.Kind, asset, at, snippet)
 	}
 	return ExitOK
 }

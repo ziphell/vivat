@@ -559,7 +559,7 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id>")
+		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | search <query...> [--limit N] [--kind image|prompt|text|transcript] [--json] | show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id>")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
@@ -653,6 +653,8 @@ func cmdAsset(e *env, args []string) int {
 			fmt.Fprintf(e.out, "path: %s\n", blobPath)
 		}
 		return ExitOK
+	case "search", "find":
+		return cmdAssetSearch(e, args[1:])
 	case "url", "link":
 		return cmdAssetURL(e, args[1:])
 	case "add", "import":

@@ -1,0 +1,401 @@
+// Package vindex builds and queries vivat's local semantic asset index.
+//
+// Sync scans the local asset library and job records (images, prompts, text
+// assets, transcription segments), embeds whatever is new with the built-in
+// EmbeddingGemma 2 engine and writes one flat vector index file
+// ($VIVAT_HOME/vectors/assets.idx). Search embeds a query text with the same
+// model and returns the top dot-product hits (vectors are L2-normalized).
+package vindex
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
+	"github.com/vivat-ai/vivat/internal/vector"
+)
+
+// Indexed record kinds.
+const (
+	KindImage      = "image"
+	KindPrompt     = "prompt"
+	KindText       = "text"
+	KindTranscript = "transcript"
+)
+
+// AllKinds lists the record kinds Sync produces, in display order.
+var AllKinds = []string{KindImage, KindPrompt, KindText, KindTranscript}
+
+// IndexPath is the asset index file under home.
+func IndexPath(home string) string { return filepath.Join(home, "vectors", "assets.idx") }
+
+// EmbedFunc runs one embedding job. Sync and Search take it as a parameter so
+// tests can use deterministic fakes.
+type EmbedFunc func(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, error)
+
+// Embed runs an embedding job through the warm render daemon when available,
+// otherwise through a throwaway in-process render host.
+func Embed(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, error) {
+	if res, handled, err := renderhost.TryEmbed(ctx, job, opts); handled {
+		return res, err
+	}
+	host, err := render.New()
+	if err != nil {
+		return nil, fmt.Errorf("local embedding needs the system Chromium render host: %w", err)
+	}
+	defer host.Close()
+	return embed.RunLocal(ctx, host, job, opts)
+}
+
+// SyncOptions controls one index sync.
+type SyncOptions struct {
+	// Kinds limits which missing records get embedded this run (empty = all).
+	// Records of other kinds stay in the index (or stay missing until allowed).
+	Kinds []string
+	// Force re-embeds every desired record.
+	Force bool
+	// Dim is the MRL truncation dimension (0 = 256). A different dimension
+	// (or model) than the existing index rebuilds it from scratch.
+	Dim         int
+	Timeout     time.Duration
+	BatchTexts  int
+	BatchImages int
+	Progress    func(stage string, done, total int)
+}
+
+// SyncStats summarizes one sync run.
+type SyncStats struct {
+	Model          string   `json:"model"`
+	Dim            int      `json:"dim"`
+	Records        int      `json:"records"`
+	Desired        int      `json:"desired"`
+	Added          int      `json:"added"`
+	Updated        int      `json:"updated"`
+	Removed        int      `json:"removed"`
+	Skipped        int      `json:"skipped"`
+	EmbeddedTexts  int      `json:"embeddedTexts"`
+	EmbeddedImages int      `json:"embeddedImages"`
+	Kinds          []string `json:"kinds,omitempty"`
+	DurationMs     int      `json:"durationMs"`
+}
+
+type item struct {
+	id        string
+	kind      string
+	assetID   string
+	jobID     string
+	atSec     float64
+	snippet   string
+	textInput string // non-empty for text-based records
+	imagePath string // non-empty for image records
+}
+
+// Collect lists every record the current library should have in the index.
+func Collect(home string) ([]item, error) {
+	store := assets.NewStore(home)
+	assetList, err := store.List()
+	if err != nil {
+		return nil, err
+	}
+	jobList, err := jobs.NewStore(home).List()
+	if err != nil {
+		return nil, err
+	}
+	jobByID := make(map[string]jobs.Job, len(jobList))
+	for _, j := range jobList {
+		jobByID[j.ID] = j
+	}
+	seenPrompt := map[string]bool{}
+	var items []item
+	for _, a := range assetList {
+		if a.MediaType == "image" {
+			if p, perr := store.BlobPath(a.ID); perr == nil {
+				label := strings.TrimSpace(a.Source.Prompt)
+				if label == "" {
+					label = strings.TrimSpace(a.Source.Name)
+				}
+				items = append(items, item{
+					id: "asset:" + a.ID + ":image", kind: KindImage, assetID: a.ID, jobID: a.Source.JobID,
+					snippet: snippet(label), imagePath: p,
+				})
+			}
+		}
+		if pr := strings.TrimSpace(a.Source.Prompt); pr != "" {
+			id := "asset:" + a.ID + ":prompt"
+			if a.Source.JobID != "" {
+				id = "job:" + a.Source.JobID + ":prompt"
+			}
+			if !seenPrompt[id] {
+				seenPrompt[id] = true
+				title := strings.TrimSpace(a.Source.Model)
+				if title == "" {
+					title = a.Source.Provider
+				}
+				items = append(items, item{
+					id: id, kind: KindPrompt, assetID: a.ID, jobID: a.Source.JobID,
+					snippet: snippet(pr), textInput: embed.DocText(title, pr),
+				})
+			}
+		}
+		if a.MediaType == "text" {
+			// Transcription outputs are indexed from the job's timed segments.
+			if jid := a.Source.JobID; jid != "" {
+				if j, ok := jobByID[jid]; ok && transcriptionOf(j) != nil {
+					continue
+				}
+			}
+			data, rerr := store.Read(a.ID)
+			if rerr != nil {
+				continue
+			}
+			content := strings.TrimSpace(string(data))
+			if content == "" {
+				continue
+			}
+			title := strings.TrimSpace(a.Source.Name)
+			if title == "" {
+				title = strings.TrimSpace(a.Source.Model)
+			}
+			for i, chunk := range chunkRunes(content, 480, 60) {
+				items = append(items, item{
+					id: fmt.Sprintf("asset:%s:text:%d", a.ID, i), kind: KindText, assetID: a.ID, jobID: a.Source.JobID,
+					snippet: snippet(chunk), textInput: embed.DocText(title, chunk),
+				})
+			}
+		}
+	}
+	for _, j := range jobList {
+		tr := transcriptionOf(j)
+		if tr == nil {
+			continue
+		}
+		assetID := ""
+		if len(j.Assets) > 0 {
+			assetID = j.Assets[0]
+		}
+		for i, seg := range tr.Segments {
+			txt := strings.TrimSpace(seg.Text)
+			if txt == "" {
+				continue
+			}
+			items = append(items, item{
+				id: fmt.Sprintf("job:%s:seg:%d", j.ID, i), kind: KindTranscript, assetID: assetID, jobID: j.ID,
+				atSec: float64(seg.StartMs) / 1000, snippet: snippet(txt), textInput: embed.DocText("transcript", txt),
+			})
+		}
+	}
+	return items, nil
+}
+
+func transcriptionOf(j jobs.Job) *protocol.TranscriptionResult {
+	if j.Capability != string(protocol.CapabilityTranscription) || len(j.Result) == 0 {
+		return nil
+	}
+	var res struct {
+		Transcription *protocol.TranscriptionResult `json:"transcription"`
+	}
+	if json.Unmarshal(j.Result, &res) != nil {
+		return nil
+	}
+	return res.Transcription
+}
+
+// chunkRunes splits s into rune chunks of at most size with overlap runes.
+func chunkRunes(s string, size, overlap int) []string {
+	if size <= 0 {
+		size = 480
+	}
+	if overlap < 0 || overlap >= size {
+		overlap = 0
+	}
+	runes := []rune(s)
+	if len(runes) <= size {
+		if t := strings.TrimSpace(s); t != "" {
+			return []string{t}
+		}
+		return nil
+	}
+	var out []string
+	step := size - overlap
+	for start := 0; start < len(runes); start += step {
+		end := start + size
+		if end > len(runes) {
+			end = len(runes)
+		}
+		if t := strings.TrimSpace(string(runes[start:end])); t != "" {
+			out = append(out, t)
+		}
+		if end == len(runes) {
+			break
+		}
+	}
+	return out
+}
+
+func snippet(s string) string {
+	s = strings.Join(strings.Fields(s), " ")
+	r := []rune(s)
+	if len(r) > 120 {
+		return string(r[:120]) + "…"
+	}
+	return s
+}
+
+// Sync brings the asset index up to date with the local library: it embeds
+// every desired record that is missing (or all of them with Force) and prunes
+// records whose source asset/job no longer exists.
+func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions) (*vector.Index, *SyncStats, error) {
+	t0 := time.Now()
+	dim, err := embed.NormalizeDim(opts.Dim)
+	if err != nil {
+		return nil, nil, err
+	}
+	path := IndexPath(home)
+	ix, err := vector.Load(path, embed.DefaultModel, dim)
+	if err != nil {
+		return nil, nil, err
+	}
+	if opts.Force || ix.Header.Model != embed.DefaultModel || ix.Header.Dim != dim {
+		ix = vector.New(embed.DefaultModel, dim)
+	}
+	items, err := Collect(home)
+	if err != nil {
+		return nil, nil, err
+	}
+	allowed := map[string]bool{}
+	for _, k := range opts.Kinds {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k != "" && k != "all" {
+			allowed[k] = true
+		}
+	}
+	if allowed["all"] {
+		allowed = map[string]bool{}
+	}
+	existing := ix.IndexByID()
+	desired := make(map[string]bool, len(items))
+	var textItems, imageItems []item
+	skipped := 0
+	for _, it := range items {
+		desired[it.id] = true
+		if _, ok := existing[it.id]; ok && !opts.Force {
+			skipped++
+			continue
+		}
+		if len(allowed) > 0 && !allowed[it.kind] {
+			continue
+		}
+		if it.imagePath != "" {
+			imageItems = append(imageItems, it)
+		} else {
+			textItems = append(textItems, it)
+		}
+	}
+	stats := &SyncStats{Model: embed.DefaultModel, Dim: dim, Desired: len(items), Skipped: skipped}
+	for k := range allowed {
+		stats.Kinds = append(stats.Kinds, k)
+	}
+	batchTexts := opts.BatchTexts
+	if batchTexts <= 0 {
+		batchTexts = 32
+	}
+	batchImages := opts.BatchImages
+	if batchImages <= 0 {
+		batchImages = 16
+	}
+	embedOpts := embed.Options{Dim: dim, Timeout: opts.Timeout}
+	progress := func(stage string, done, total int) {
+		if opts.Progress != nil {
+			opts.Progress(stage, done, total)
+		}
+	}
+
+	// Text records in batches.
+	for start := 0; start < len(textItems); start += batchTexts {
+		end := start + batchTexts
+		if end > len(textItems) {
+			end = len(textItems)
+		}
+		batch := textItems[start:end]
+		inputs := make([]string, len(batch))
+		for i, it := range batch {
+			inputs[i] = it.textInput
+		}
+		res, eerr := embedFn(ctx, embed.Job{Texts: inputs}, embedOpts)
+		if eerr != nil {
+			return ix, stats, fmt.Errorf("embed texts: %w", eerr)
+		}
+		recs := make([]vector.Record, len(batch))
+		for i, it := range batch {
+			recs[i] = vector.Record{
+				ID: it.id, Kind: it.kind, AssetID: it.assetID, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				Vector: res.Vectors[i],
+			}
+		}
+		added, updated := ix.Upsert(recs)
+		stats.Added += added
+		stats.Updated += updated
+		stats.EmbeddedTexts += len(batch)
+		progress("texts", end, len(textItems))
+		if err := ix.Save(path); err != nil {
+			return ix, stats, err
+		}
+	}
+	// Image records in batches (RunLocal encodes images one by one inside a batch).
+	for start := 0; start < len(imageItems); start += batchImages {
+		end := start + batchImages
+		if end > len(imageItems) {
+			end = len(imageItems)
+		}
+		batch := imageItems[start:end]
+		paths := make([]string, len(batch))
+		for i, it := range batch {
+			paths[i] = it.imagePath
+		}
+		res, eerr := embedFn(ctx, embed.Job{Images: paths}, embedOpts)
+		if eerr != nil {
+			return ix, stats, fmt.Errorf("embed images: %w", eerr)
+		}
+		recs := make([]vector.Record, len(batch))
+		for i, it := range batch {
+			recs[i] = vector.Record{
+				ID: it.id, Kind: it.kind, AssetID: it.assetID, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				Vector: res.Vectors[i],
+			}
+		}
+		added, updated := ix.Upsert(recs)
+		stats.Added += added
+		stats.Updated += updated
+		stats.EmbeddedImages += len(batch)
+		progress("images", end, len(imageItems))
+		if err := ix.Save(path); err != nil {
+			return ix, stats, err
+		}
+	}
+	stats.Removed = ix.Prune(desired)
+	stats.Records = len(ix.Records)
+	stats.DurationMs = int(time.Since(t0) / time.Millisecond)
+	if err := ix.Save(path); err != nil {
+		return ix, stats, err
+	}
+	return ix, stats, nil
+}
+
+// PruneAll deletes the asset index file (if any).
+func PruneAll(home string) error {
+	err := os.Remove(IndexPath(home))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}

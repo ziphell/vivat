@@ -390,6 +390,10 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	store := assets.NewStore(config.Home())
+	if strings.HasSuffix(rest, "/frame") {
+		s.handleAssetFrame(w, r, strings.TrimSuffix(rest, "/frame"))
+		return
+	}
 	if strings.HasSuffix(rest, "/blob") {
 		id := strings.TrimSuffix(rest, "/blob")
 		asset, err := store.Get(id)

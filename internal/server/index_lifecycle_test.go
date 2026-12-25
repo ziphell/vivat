@@ -75,3 +75,41 @@ func TestAssetSearchRejectsBadImageReference(t *testing.T) {
 		t.Fatalf("bad image ref: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestAssetFrameEndpoint(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	srv := New()
+	home := config.Home()
+	store := assets.NewStore(home)
+	imgData := []byte("fake-png-bytes-for-frame-preview")
+	img, err := store.PutBytes(imgData, "image/png", assets.Source{Kind: "upload", Name: "pic.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/assets/"+img.ID+"/frame?at=1.5&max_edge=320", nil)
+	req.Host = "127.0.0.1:11616"
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/png" || rec.Body.String() != string(imgData) {
+		t.Fatalf("image frame endpoint: %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
+	}
+
+	txt, err := store.PutBytes([]byte("plain text"), "text/plain", assets.Source{Kind: "upload", Name: "note.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/assets/"+txt.ID+"/frame", nil)
+	req.Host = "127.0.0.1:11616"
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-media frame endpoint: %d %s", rec.Code, rec.Body.String())
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/assets/"+img.ID+"/frame?at=-1", nil)
+	req.Host = "127.0.0.1:11616"
+	rec = httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("negative at: %d %s", rec.Code, rec.Body.String())
+	}
+}

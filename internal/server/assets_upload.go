@@ -38,6 +38,16 @@ func tooLargeErr(w http.ResponseWriter, err error) bool {
 //
 // Both answer 201 with {"ok":true,"asset":…,"assets":[…],"count":N}; content is
 // content-addressed, so re-uploading the same bytes returns the same asset id.
+// maybeAutoIndexOnUpload syncs the embedding index after an upload only when
+// the user opted in with embed.autoIndex=true. Indexing is explicit by default.
+func maybeAutoIndexOnUpload() {
+	cfg, err := config.Load()
+	if err != nil || !cfg.Embed.AutoIndex {
+		return
+	}
+	startEmbedIndexJob(config.Home())
+}
+
 func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 	store := assets.NewStore(config.Home())
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes)
@@ -87,6 +97,7 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "no file part: send one or more files (multipart file field)")
 			return
 		}
+		maybeAutoIndexOnUpload()
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": len(stored), "asset": stored[0], "assets": stored,
 		})
@@ -136,6 +147,7 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, aerr.Error())
 			return
 		}
+		maybeAutoIndexOnUpload()
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": 1, "asset": asset, "assets": []assets.Asset{asset},
 		})

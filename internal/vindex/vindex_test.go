@@ -521,3 +521,35 @@ func TestSyncPreservesVideoFrameRecords(t *testing.T) {
 		t.Fatalf("frame record survived parent delete: %+v", info)
 	}
 }
+
+func TestIndexLockSerializesWriters(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	m := &mockEmbedder{}
+	lock, err := acquireIndexLock(context.Background(), home)
+	if err != nil {
+		t.Fatalf("acquire lock: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if _, _, serr := Sync(ctx, home, m.fn, SyncOptions{Dim: 128}); serr == nil {
+		t.Fatal("Sync should wait for the index lock and honor ctx cancellation")
+	}
+	releaseIndexLock(lock)
+	if _, _, serr := Sync(context.Background(), home, m.fn, SyncOptions{Dim: 128}); serr != nil {
+		t.Fatalf("Sync after unlock: %v", serr)
+	}
+
+	// PruneAsset uses a short wait and reports ErrIndexBusy while a sync holds the lock.
+	oldWait := indexLockWait
+	indexLockWait = 120 * time.Millisecond
+	defer func() { indexLockWait = oldWait }()
+	lock, err = acquireIndexLock(context.Background(), home)
+	if err != nil {
+		t.Fatalf("acquire lock 2: %v", err)
+	}
+	if _, perr := PruneAsset(home, "asset_whatever"); !errors.Is(perr, ErrIndexBusy) {
+		t.Fatalf("PruneAsset while locked = %v, want ErrIndexBusy", perr)
+	}
+	releaseIndexLock(lock)
+}

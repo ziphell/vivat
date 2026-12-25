@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
+	"github.com/vivat-ai/vivat/internal/vindex"
 )
 
 func cmdStatus(e *env, args []string) int {
@@ -100,10 +101,15 @@ func cmdStatus(e *env, args []string) int {
 	resources["timelines"] = timelinesN
 	resources["localModels"] = map[string]any{"asr": asrModels, "embed": embedModels, "cutout": cutoutModels}
 	resources["scratch"] = map[string]any{"dir": tmpRoot, "runs": scratchRuns, "bytes": dirSize(tmpRoot)}
+	indexInfo, _ := vindex.Inspect(home)
 	resources["caches"] = map[string]any{
 		"preparedEntries": countEntries(preparedDir, ".json"),
 		"preparedBytes":   dirSize(preparedDir),
 		"vectorsBytes":    dirSize(filepath.Join(home, "vectors")),
+		"index": map[string]any{
+			"exists": indexInfo.Exists, "records": indexInfo.Records,
+			"pending": indexInfo.Pending, "orphaned": indexInfo.Orphaned,
+		},
 	}
 	out["resources"] = resources
 	disabled := []string(nil)
@@ -149,8 +155,19 @@ func cmdStatus(e *env, args []string) int {
 	resView, _ := out["resources"].(map[string]any)
 	lm, _ := resView["localModels"].(map[string]any)
 	scr, _ := resView["scratch"].(map[string]any)
-	fmt.Fprintf(e.out, "resources:  %v project(s), %v timeline(s) · local models asr=%v embed=%v cutout=%v · scratch %v run(s)\n",
-		resView["projects"], resView["timelines"], lm["asr"], lm["embed"], lm["cutout"], scr["runs"])
+	indexDetail := ""
+	if caches, ok := resView["caches"].(map[string]any); ok {
+		if idx, ok := caches["index"].(map[string]any); ok {
+			if exists, _ := idx["exists"].(bool); exists {
+				indexDetail = fmt.Sprintf(" · index %v records", idx["records"])
+				if p, _ := idx["pending"].(int); p > 0 {
+					indexDetail += fmt.Sprintf(" (pending %d)", p)
+				}
+			}
+		}
+	}
+	fmt.Fprintf(e.out, "resources:  %v project(s), %v timeline(s) · local models asr=%v embed=%v cutout=%v · scratch %v run(s)%s\n",
+		resView["projects"], resView["timelines"], lm["asr"], lm["embed"], lm["cutout"], scr["runs"], indexDetail)
 	fmt.Fprintf(e.out, "mcp tools:  %d (mcp pack)\n", mcpTools)
 	if browserInfo.Found {
 		browserLine := browserInfo.Path

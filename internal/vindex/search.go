@@ -120,6 +120,17 @@ func PruneAsset(home, assetID string) (int, error) {
 		}
 		return 0, err
 	}
+	lock, lerr := acquireIndexLockShort(home)
+	if lerr != nil {
+		return 0, lerr
+	}
+	defer releaseIndexLock(lock)
+	if _, err := os.Stat(path); err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
 	ix, err := vector.Load(path, embed.DefaultModel, 256)
 	if err != nil {
 		return 0, err

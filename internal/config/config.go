@@ -33,6 +33,17 @@ type Config struct {
 	// Surfaces are named exposure presets: a narrowing view over the tool
 	// catalog, configured providers/models and policy (see ADR 0009).
 	Surfaces map[string]Surface `json:"surfaces,omitempty"`
+	// Embed configures the local semantic index (a resource cache). Indexing is
+	// explicit by default; Embed.AutoIndex is an opt-in for the HTTP server.
+	Embed EmbedConfig `json:"embed,omitempty"`
+}
+
+// EmbedConfig configures the local embedding index.
+type EmbedConfig struct {
+	// AutoIndex, when true, lets the HTTP server start an index sync after asset
+	// uploads. Off by default: installing the model, uploading, generating and
+	// asset add never index unless the user/agent asks.
+	AutoIndex bool `json:"autoIndex,omitempty"`
 }
 
 // CutoutConfig selects how `vivat image cutout` removes backgrounds. Engine is

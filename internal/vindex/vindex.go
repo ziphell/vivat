@@ -293,6 +293,11 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	if err != nil {
 		return nil, nil, err
 	}
+	lock, lerr := acquireIndexLock(ctx, home)
+	if lerr != nil {
+		return nil, nil, fmt.Errorf("lock vector index: %w", lerr)
+	}
+	defer releaseIndexLock(lock)
 	path := IndexPath(home)
 	ix, err := vector.Load(path, embed.DefaultModel, dim)
 	if err != nil {
@@ -553,6 +558,11 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 
 // PruneAll deletes the asset index file (if any).
 func PruneAll(home string) error {
+	lock, lerr := acquireIndexLockShort(home)
+	if lerr != nil {
+		return lerr
+	}
+	defer releaseIndexLock(lock)
 	err := os.Remove(IndexPath(home))
 	if os.IsNotExist(err) {
 		return nil

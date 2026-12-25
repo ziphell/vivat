@@ -562,7 +562,13 @@ export function LibraryPage({
                 {semHits.map((h) => (
                   <button key={h.id} type="button" className="tile" onClick={() => h.asset && setSelectedId(h.asset.id)} title={h.id}>
                     <div className="tile-media">
-                      {h.asset ? (
+                      {h.kind === 'frame' && h.assetId && typeof h.atSec === 'number' ? (
+                        <img
+                          src={'/api/assets/' + encodeURIComponent(h.assetId) + '/frame?at=' + h.atSec + '&max_edge=480'}
+                          alt=""
+                          loading="lazy"
+                        />
+                      ) : h.asset ? (
                         <TileMedia asset={h.asset} />
                       ) : (
                         <span className="tile-glyph">

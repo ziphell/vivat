@@ -8,11 +8,13 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/providercatalog"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/version"
+	"github.com/vivat-ai/vivat/internal/vindex"
 )
 
 // Check is one diagnostic result.
@@ -70,8 +72,35 @@ func RunChecks() []Check {
 	// Render daemon: report it and clean a stale sidecar (daemon gone).
 	rh := renderhost.Inspect(true)
 	checks = append(checks, Check{Name: "render-host", Status: "ok", Detail: rh.Detail})
+	checks = append(checks, embeddingCheck(home))
 
 	return checks
+}
+
+// embeddingCheck reports the local embedding model/runtime and the explicit
+// semantic index state (missing model is fine — the feature is opt-in).
+func embeddingCheck(home string) Check {
+	modelOK := embed.ModelInstalled(home, embed.DefaultModel)
+	runtimeOK := embed.RuntimeInstalled(home)
+	if !modelOK || !runtimeOK {
+		detail := "local embedding model not installed (optional; semantic search needs `vivat embed install`; indexing is never automatic)"
+		if modelOK && !runtimeOK {
+			detail = "embedding model installed but onnxruntime-web runtime missing — run `vivat embed install`"
+		}
+		return Check{Name: "embedding", Status: "ok", Detail: detail}
+	}
+	idx, err := vindex.Inspect(home)
+	if err != nil {
+		return Check{Name: "embedding", Status: "warn", Detail: "model+runtime installed; index unreadable: " + err.Error()}
+	}
+	if !idx.Exists {
+		return Check{Name: "embedding", Status: "ok", Detail: fmt.Sprintf("model+runtime installed; index not built yet (explicit: `vivat embed index`; %d item(s) waiting)", idx.Pending)}
+	}
+	detail := fmt.Sprintf("model+runtime installed; index %d records (dim %d)", idx.Records, idx.Dim)
+	if idx.Pending > 0 || idx.Orphaned > 0 {
+		detail += fmt.Sprintf(" — pending %d, orphaned %d; run `vivat embed index`", idx.Pending, idx.Orphaned)
+	}
+	return Check{Name: "embedding", Status: "ok", Detail: detail}
 }
 
 func browserCheck() Check {

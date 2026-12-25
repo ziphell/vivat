@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/config"
@@ -30,6 +31,7 @@ The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot ru
 The index is never built automatically: installing the model, uploading assets or generating never
 indexes — the user/agent starts embedding explicitly with 'vivat embed index', MCP vivat_asset
 action=index, POST /api/embed/index, or the WebUI "建立嵌入索引" button.
+Opt in to server-side auto-index after uploads with: vivat config set embed.autoIndex true (default off).
 Audio encoder is NOT part of this model (backup repo: ziphell/embeddinggemma-2-onnx-q4-audio).`
 
 func cmdEmbed(e *env, args []string) int {
@@ -114,7 +116,7 @@ func embedInstall(e *env, args []string) int {
 	fmt.Fprintf(e.out, "installed local embedding model %s (%d MiB, %s) at %s\n", spec.ID, spec.TotalBytes>>20, spec.License, dir)
 	fmt.Fprintf(e.out, "dims: %d native / %d default (MRL); context: %d tokens\n", spec.DimNative, spec.DimDefault, spec.MaxTokens)
 	fmt.Fprintf(e.out, "runtime: onnxruntime-web %s WebGPU at %s\n", embed.RuntimeVersion, embed.RuntimeDir(home))
-	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index) when you want semantic search")
+	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index, or opt in with `vivat config set embed.autoIndex true` for server uploads) when you want semantic search")
 	return ExitOK
 }
 
@@ -123,11 +125,16 @@ func embedStatus(e *env, args []string) int {
 	home := config.Home()
 	models := embed.Status(home)
 	runtimeOK := embed.RuntimeInstalled(home)
+	autoIndex := false
+	if cfg, cerr := config.Load(); cerr == nil {
+		autoIndex = cfg.Embed.AutoIndex
+	}
 	if asJSON {
 		idx, _ := vindex.Inspect(home)
 		_ = writeJSON(e.out, "vivat.cli-embed-status@1", map[string]any{
 			"models": models, "dir": embed.Dir(home), "runtimeInstalled": runtimeOK, "runtimeDir": embed.RuntimeDir(home),
 			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && runtimeOK, "index": idx,
+			"autoIndex": autoIndex,
 		})
 		return ExitOK
 	}
@@ -145,6 +152,11 @@ func embedStatus(e *env, args []string) int {
 		if !m.Installed {
 			fmt.Fprintf(e.out, "                           missing: %s — run `vivat embed install`\n", strings.Join(embed.MissingFiles(home, m.ID), ", "))
 		}
+	}
+	if autoIndex {
+		fmt.Fprintln(e.out, "auto-index: on (embed.autoIndex=true — server uploads start an index sync)")
+	} else {
+		fmt.Fprintln(e.out, "auto-index: off (explicit only — `vivat embed index`; opt in with `vivat config set embed.autoIndex true`)")
 	}
 	if idx.Exists {
 		extra := ""
@@ -175,7 +187,8 @@ func embedRemove(e *env, args []string) int {
 	if len(rest) == 1 {
 		modelID = strings.TrimSpace(rest[0])
 	}
-	if err := embed.RemoveModel(config.Home(), modelID); err != nil {
+	home := config.Home()
+	if err := embed.RemoveModel(home, modelID); err != nil {
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-embed-remove@1", map[string]any{"ok": false, "error": err.Error()})
 		} else {
@@ -183,11 +196,23 @@ func embedRemove(e *env, args []string) int {
 		}
 		return ExitError
 	}
+	indexPath := vindex.IndexPath(home)
+	indexKept := false
+	if _, sterr := os.Stat(indexPath); sterr == nil {
+		indexKept = true
+	}
 	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-embed-remove@1", map[string]any{"ok": true, "removed": modelID})
+		payload := map[string]any{"ok": true, "removed": modelID, "indexKept": indexPath}
+		if indexKept {
+			payload["note"] = "the existing vector index was left in place but needs the model to search — reinstall the model, or rebuild with `vivat embed index --force` after reinstalling"
+		}
+		_ = writeJSON(e.out, "vivat.cli-embed-remove@1", payload)
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "removed local embedding model %s\n", modelID)
+	if indexKept {
+		fmt.Fprintf(e.out, "note: existing vector index left at %s — semantic search needs the model; reinstall it or rebuild with `vivat embed index --force`\n", indexPath)
+	}
 	return ExitOK
 }
 

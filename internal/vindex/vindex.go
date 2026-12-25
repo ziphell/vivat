@@ -386,13 +386,16 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	for k := range allowed {
 		stats.Kinds = append(stats.Kinds, k)
 	}
+	// Local embedding loads the model (~3s) once per embed function call; the
+	// page then processes texts in its own 32-item chunks and images one at a
+	// time (memory-safe), so larger job batches amortize the model load.
 	batchTexts := opts.BatchTexts
 	if batchTexts <= 0 {
-		batchTexts = 32
+		batchTexts = 256
 	}
 	batchImages := opts.BatchImages
 	if batchImages <= 0 {
-		batchImages = 16
+		batchImages = 32
 	}
 	embedOpts := embed.Options{Dim: dim, Timeout: opts.Timeout}
 	progress := func(stage string, done, total int) {

@@ -82,7 +82,9 @@ the semantic asset index it feeds.
       `--video-sampling timeline|changes|auto` selects the sampler
       (`changes` = motion-only frames).
 - **Incremental sync**: `Collect` scans the library + jobs, `Sync` embeds only
-  missing records in batches (32 texts / 16 images), upserts each batch and saves,
+  missing records in job batches (256 texts / 32 images by default — the
+  embedding page loads the local model once per call (~3s), then chunks texts
+  internally in 32s and encodes images one at a time), upserts each batch and saves,
   prunes records whose source disappeared, and preserves existing video-sampled
   frame records while their parent video exists. `--force` re-embeds everything;
   a different `--dim`/model rebuilds the index.

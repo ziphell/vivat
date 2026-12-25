@@ -141,18 +141,11 @@ func IsCutHint(event MotionEvent) bool {
 	return event.HeuristicType == MotionHardCut || event.HeuristicType == MotionTransition
 }
 
-// MotionFollowUpSeconds is the seconds-based follow-up suggestion understand returns.
-type MotionFollowUpSeconds struct {
-	From   float64 `json:"from"`
-	To     float64 `json:"to"`
-	FPS    float64 `json:"fps"`
-	Frames int     `json:"frames"`
-}
-
 // CandidatesForUnderstand selects up to maxCandidates strongest candidate windows (returned in
-// time order) plus one seconds-based follow-up per candidate. It returns nil when nothing was
-// measured. Candidates remain unverified hints: the caller must check each window with frames.
-func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]MotionEvent, []MotionFollowUpSeconds) {
+// time order) plus one follow-up per candidate with the same ms-based MotionFollowUp shape as
+// SuggestedFollowUp (divide by 1000 for understand's from/to seconds). It returns nil when nothing
+// was measured. Candidates remain unverified hints: the caller must check each window with frames.
+func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]MotionEvent, []MotionFollowUp) {
 	if len(analysis.Peaks) == 0 {
 		return nil, nil
 	}
@@ -186,16 +179,11 @@ func CandidatesForUnderstand(analysis MotionAnalysis, maxCandidates int) ([]Moti
 		return ordered[i].index < ordered[j].index
 	})
 	candidates := make([]MotionEvent, 0, len(ordered))
-	followUps := make([]MotionFollowUpSeconds, 0, len(ordered))
+	followUps := make([]MotionFollowUp, 0, len(ordered))
 	for _, item := range ordered {
 		event := item.event
 		candidates = append(candidates, event)
-		followUps = append(followUps, MotionFollowUpSeconds{
-			From:   float64(event.SuggestedFollowUp.FromMs) / 1000,
-			To:     float64(event.SuggestedFollowUp.ToMs) / 1000,
-			FPS:    event.SuggestedFollowUp.FPS,
-			Frames: event.SuggestedFollowUp.Frames,
-		})
+		followUps = append(followUps, event.SuggestedFollowUp)
 	}
 	return candidates, followUps
 }

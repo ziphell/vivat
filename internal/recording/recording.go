@@ -301,6 +301,20 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 	return sampleFrameSet(ctx, opts, duration, start, end, endT, clampT, capture)
 }
 
+// spanFrameCount counts frames covering a half-open [start, end) span on a millisecond timebase.
+// The epsilon (in frame units) absorbs binary float error so an exact frame boundary — 1.000s at
+// 30fps = 30 frames — never gains an extra trailing frame.
+func spanFrameCount(spanMs int64, rate float64) int {
+	if spanMs <= 0 || rate <= 0 {
+		return 1
+	}
+	n := int(math.Ceil(float64(spanMs)*rate/1000 - 1e-6))
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
 func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, end, endT float64, clampT func(float64) float64, capture func(float64) (Frame, error)) ([]Frame, error) {
 	store := assets.NewStore(config.Home())
 	// Explicit timestamps (and --first/--last alone) are taken literally.
@@ -339,14 +353,21 @@ func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, en
 		return out, nil
 	}
 
-	window := end - start
+	// Measure the span on the millisecond timebase and count frames over a half-open [start, end)
+	// interval: a range like 5.6 - 4.6 must not let float error push an exact frame boundary over
+	// ceil and add an extra frame.
+	spanMs := int64(math.Round(end*1000)) - int64(math.Round(start*1000))
+	if spanMs < 0 {
+		spanMs = 0
+	}
+	window := float64(spanMs) / 1000
 	count := opts.Count
 	switch {
 	case opts.FPS > 0:
 		fpsClamped := math.Min(10, math.Max(0.1, opts.FPS))
-		count = int(math.Ceil(window * fpsClamped))
+		count = spanFrameCount(spanMs, fpsClamped)
 	case opts.Every > 0:
-		count = int(math.Ceil(window / opts.Every))
+		count = spanFrameCount(spanMs, 1/opts.Every)
 	case count <= 0:
 		count = 6
 	}

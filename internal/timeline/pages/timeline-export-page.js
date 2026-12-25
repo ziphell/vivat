@@ -36171,7 +36171,10 @@ self.onmessage = async function (event) {
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     const audioOnly = job.audioOnly === true || job.container === "mp3";
-    const duration = Math.max(job.duration ?? 0, job.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0), job.overlays.reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0), (job.audioOverlays ?? []).reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0));
+    // Same millisecond timebase as the timeline: range slicing (e.g. 5.6 - 4.6) must not leak
+    // binary float error into the output frame count.
+    const durationMs = Math.round(Math.max(job.duration ?? 0, job.clips.reduce((end, clip) => Math.max(end, clip.start + clip.duration), 0), job.overlays.reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0), (job.audioOverlays ?? []).reduce((end, overlay) => Math.max(end, overlay.start + overlay.duration), 0)) * 1000);
+    const duration = durationMs / 1000;
     if (duration <= 0) {
       bridge().finish("this cut has no duration");
       return;
@@ -36511,7 +36514,9 @@ self.onmessage = async function (event) {
           console.warn("[edit-export] audio priming could not be measured:", error);
         }
       }
-      const frames = audioOnly ? 0 : Math.max(1, Math.ceil(duration * job.fps));
+      // Half-open [0, duration): an exact frame boundary is n frames, never n + 1; the epsilon is
+      // in frame units and only absorbs floating-point error.
+      const frames = audioOnly ? 0 : Math.max(1, Math.ceil(durationMs * job.fps / 1000 - 1e-6));
       const writable = new WritableStream({
         write(chunk) {
           bridge().sendChunk(chunk.data, chunk.position);

@@ -31,41 +31,41 @@ type preparedFrame struct {
 // optional extracted audio file. Evidence media lives in the prepared cache
 // directory (threads/prepared/<key>.d), not in the asset library.
 type prepared struct {
-	Version          int                               `json:"version"`
-	Key              string                            `json:"key"`
-	Ref              string                            `json:"ref"`
-	Refs             []string                          `json:"refs,omitempty"`
-	AssetID          string                            `json:"assetId,omitempty"`
-	MediaType        string                            `json:"mediaType"`
-	Timeline         bool                              `json:"timeline,omitempty"`
-	HasPicture       bool                              `json:"hasPicture"`
-	HasAudio         bool                              `json:"hasAudio"`
-	DurationMs       int64                             `json:"durationMs"`
-	WindowFromMs     int64                             `json:"windowFromMs"`
-	WindowToMs       int64                             `json:"windowToMs"`
-	Route            string                            `json:"route"`
-	Frames           []preparedFrame                   `json:"frames,omitempty"`
-	FramesDropped    int                               `json:"framesDropped,omitempty"`
-	Transcript       string                            `json:"transcript,omitempty"`
-	TranscriptAsset  []string                          `json:"transcriptAssets,omitempty"`
-	TranscriptJobID  string                            `json:"transcriptJobId,omitempty"`
-	AudioAssetID     string                            `json:"audioAssetId,omitempty"` // legacy
-	AudioFile        string                            `json:"audioFile,omitempty"`
-	AudioMime        string                            `json:"audioMime,omitempty"`
-	AudioFromMs      int64                             `json:"audioFromMs,omitempty"`
-	AudioToMs        int64                             `json:"audioToMs,omitempty"`
-	AudioDurationMs  int64                             `json:"audioDurationMs,omitempty"`
-	VideoRef         string                            `json:"videoRef,omitempty"`
-	VideoFile        string                            `json:"videoFile,omitempty"`
-	VideoMuted       bool                              `json:"videoMuted,omitempty"`
-	VideoFPS         float64                           `json:"videoFps,omitempty"`
-	Instruction      string                            `json:"instruction"`
-	MotionFact       string                            `json:"motionFact,omitempty"`
-	SamplingNote     string                            `json:"samplingNote,omitempty"`
-	MotionCandidates []recording.MotionEvent           `json:"motionCandidates,omitempty"`
-	MotionFollowUps  []recording.MotionFollowUpSeconds `json:"motionFollowUps,omitempty"`
-	NeedsFollowUp    bool                              `json:"needsFollowUp,omitempty"`
-	CreatedAt        int64                             `json:"createdAt"`
+	Version          int                        `json:"version"`
+	Key              string                     `json:"key"`
+	Ref              string                     `json:"ref"`
+	Refs             []string                   `json:"refs,omitempty"`
+	AssetID          string                     `json:"assetId,omitempty"`
+	MediaType        string                     `json:"mediaType"`
+	Timeline         bool                       `json:"timeline,omitempty"`
+	HasPicture       bool                       `json:"hasPicture"`
+	HasAudio         bool                       `json:"hasAudio"`
+	DurationMs       int64                      `json:"durationMs"`
+	WindowFromMs     int64                      `json:"windowFromMs"`
+	WindowToMs       int64                      `json:"windowToMs"`
+	Route            string                     `json:"route"`
+	Frames           []preparedFrame            `json:"frames,omitempty"`
+	FramesDropped    int                        `json:"framesDropped,omitempty"`
+	Transcript       string                     `json:"transcript,omitempty"`
+	TranscriptAsset  []string                   `json:"transcriptAssets,omitempty"`
+	TranscriptJobID  string                     `json:"transcriptJobId,omitempty"`
+	AudioAssetID     string                     `json:"audioAssetId,omitempty"` // legacy
+	AudioFile        string                     `json:"audioFile,omitempty"`
+	AudioMime        string                     `json:"audioMime,omitempty"`
+	AudioFromMs      int64                      `json:"audioFromMs,omitempty"`
+	AudioToMs        int64                      `json:"audioToMs,omitempty"`
+	AudioDurationMs  int64                      `json:"audioDurationMs,omitempty"`
+	VideoRef         string                     `json:"videoRef,omitempty"`
+	VideoFile        string                     `json:"videoFile,omitempty"`
+	VideoMuted       bool                       `json:"videoMuted,omitempty"`
+	VideoFPS         float64                    `json:"videoFps,omitempty"`
+	Instruction      string                     `json:"instruction"`
+	MotionFact       string                     `json:"motionFact,omitempty"`
+	SamplingNote     string                     `json:"samplingNote,omitempty"`
+	MotionCandidates []recording.MotionEvent    `json:"motionCandidates,omitempty"`
+	MotionFollowUps  []recording.MotionFollowUp `json:"motionFollowUps,omitempty"`
+	NeedsFollowUp    bool                       `json:"needsFollowUp,omitempty"`
+	CreatedAt        int64                      `json:"createdAt"`
 }
 
 func preparedKey(signature any) string {

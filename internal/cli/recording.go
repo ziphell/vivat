@@ -25,7 +25,7 @@ func cmdRecording(e *env, args []string) int {
 	fs.Var(&times, "time", "frame timestamp in seconds (repeatable; frames)")
 	count := fs.Int("count", 0, "frames to sample when --every/--fps are not set (default 6)")
 	every := fs.Float64("every", 0, "one frame every N seconds (frames/sheet)")
-	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames 0.1-10; analyze 0.1-10, default 5 = 0.2s per sample)")
+	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames 0.1-10; analyze 0.1-10, default 5 = 0.2s per sample; analyze window includes both endpoints, e.g. 0-4s at 5fps = 21 samples)")
 	sampling := fs.String("sampling", "timeline", "frames sampling: timeline | changes | auto")
 	threshold := fs.Float64("threshold", 0, "with sampling=changes: pixel change ratio in (0,1] (default 0.01); with analyze: minimum event score (default 0.3)")
 	first := fs.Bool("first", false, "frames: the first frame only (with --last: both ends only)")

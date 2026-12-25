@@ -129,14 +129,14 @@ type Result struct {
 	// MotionCandidates are measured change windows that still need frame verification; FollowUps
 	// gives one understand call per candidate window (seconds, 10 fps, 12 frames). Preliminary is
 	// true whenever the answer is an unverified reading based on those candidates.
-	MotionCandidates []recording.MotionEvent           `json:"motionCandidates,omitempty"`
-	NeedsFollowUp    bool                              `json:"needsFollowUp,omitempty"`
-	Preliminary      bool                              `json:"preliminary,omitempty"`
-	FollowUps        []recording.MotionFollowUpSeconds `json:"followUps,omitempty"`
-	Job              *jobs.Job                         `json:"job,omitempty"`
-	TranscriptJob    *jobs.Job                         `json:"transcriptJob,omitempty"`
-	Usage            map[string]any                    `json:"usage,omitempty"`
-	Cached           bool                              `json:"cached,omitempty"`
+	MotionCandidates []recording.MotionEvent    `json:"motionCandidates,omitempty"`
+	NeedsFollowUp    bool                       `json:"needsFollowUp,omitempty"`
+	Preliminary      bool                       `json:"preliminary,omitempty"`
+	FollowUps        []recording.MotionFollowUp `json:"followUps,omitempty"`
+	Job              *jobs.Job                  `json:"job,omitempty"`
+	TranscriptJob    *jobs.Job                  `json:"transcriptJob,omitempty"`
+	Usage            map[string]any             `json:"usage,omitempty"`
+	Cached           bool                       `json:"cached,omitempty"`
 }
 
 // DefaultInstructions is the system prompt for the understanding model.
@@ -564,9 +564,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if durMs <= 0 {
 			return nil, fmt.Errorf("cannot determine duration of %s (probe: %s)", local.Path, probe.Message)
 		}
-		fromMs = int64(math.Max(0, opts.From) * 1000)
+		// Seconds accept decimals (e.g. 4.6); round to ms rather than truncating binary float error.
+		fromMs = int64(math.Round(math.Max(0, opts.From) * 1000))
 		if opts.To > 0 {
-			toMs = int64(opts.To * 1000)
+			toMs = int64(math.Round(opts.To * 1000))
 		} else {
 			toMs = durMs
 		}

@@ -207,6 +207,26 @@ func TestClassifyMotionLongSlowDriftIsNotCutCandidate(t *testing.T) {
 	}
 }
 
+func TestSpanFrameCountHalfOpenBoundaries(t *testing.T) {
+	cases := []struct {
+		spanMs int64
+		rate   float64
+		want   int
+	}{
+		{1000, 30, 30},
+		{1000, 29.97, 30},
+		{1020, 30, 31},
+		{500, 30, 15},
+		{1, 30, 1},
+		{0, 30, 1},
+	}
+	for _, tc := range cases {
+		if got := spanFrameCount(tc.spanMs, tc.rate); got != tc.want {
+			t.Errorf("spanFrameCount(%d, %g) = %d, want %d", tc.spanMs, tc.rate, got, tc.want)
+		}
+	}
+}
+
 func TestClassifyMotionHardCutFlashAndStill(t *testing.T) {
 	hard := ClassifyMotion(motionTestSeries([]motionTestEvent{
 		{fromMs: 7000 - motionTestDT, toMs: 7000, values: map[string]float64{"mad": 0.22, "hist": 0.45, "ssim": 0.4, "aligned": 0.9}},

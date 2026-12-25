@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -277,16 +278,31 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 	}
 }
 
-// copyFileTo copies a scratch/asset file to a user path (creating parent dirs).
+// copyFileTo streams a scratch/asset file to a user path (creating parent dirs)
+// so large videos do not need to fit in memory.
 func copyFileTo(srcPath, dstPath string) error {
-	data, err := os.ReadFile(srcPath)
+	src, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}
+	defer src.Close()
 	if dir := filepath.Dir(dstPath); dir != "" && dir != "." {
 		if merr := os.MkdirAll(dir, 0o755); merr != nil {
 			return merr
 		}
 	}
-	return os.WriteFile(dstPath, data, 0o644)
+	dst, err := os.Create(dstPath)
+	if err != nil {
+		return err
+	}
+	if _, cerr := io.Copy(dst, src); cerr != nil {
+		_ = dst.Close()
+		_ = os.Remove(dstPath)
+		return cerr
+	}
+	if cerr := dst.Close(); cerr != nil {
+		_ = os.Remove(dstPath)
+		return cerr
+	}
+	return nil
 }

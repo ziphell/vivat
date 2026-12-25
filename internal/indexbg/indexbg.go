@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/proc"
 )
 
@@ -35,6 +36,16 @@ func Enabled(home string) bool {
 func TriggerIfEnabled(home string) bool {
 	if !Enabled(home) {
 		return false
+	}
+	// Single-flight: if an index task is already running (possibly spawned by an
+	// earlier gen/asset add), let it pick up the new assets on a later sync
+	// rather than piling up helper processes.
+	if list, lerr := jobs.NewStore(home).List(); lerr == nil {
+		for _, j := range list {
+			if j.Kind == "index" && j.Status == jobs.StatusRunning {
+				return false
+			}
+		}
 	}
 	exe, err := Executable()
 	if err != nil || exe == "" {

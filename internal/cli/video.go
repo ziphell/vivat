@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,13 +22,14 @@ const videoUsage = `usage: vivat video <action> <media> [flags]
 actions:
   probe <media>                                        Inspect a video (metadata, duration, dimensions)
   trim <media> --from S --to S                         Cut a time range (lossless packet copy by default; --reencode for exact WebCodecs encode)
-  split <media> --at S[,S...]                          Cut at time points into multiple video assets (lossless by default)
+  split <media> --at S[,S...]                          Cut at time points into multiple videos (lossless by default)
   compress <media> [--width W --height H --fps N] [--bitrate KBPS] [--quality low|medium|high|very-high] [--container mp4|webm]
   crop <media> --x X --y Y --w W --h H [--width W --height H]  Crop a pixel rectangle
   mute <media> [--container mp4|webm]                  Remove the audio track losslessly (no video re-encode)
-  extract_audio <media> [--from S --to S]              Extract the soundtrack as an MP3 asset
+  extract_audio <media> [--from S --to S]              Extract the soundtrack as MP3
 
-common flags: --out <file|dir> (also write output to this path) --timeout 30m --json`
+common flags: --out <file|dir> (write files there only) --save (store output as library asset) --timeout 30m --json
+(outputs default to scratch files under $VIVAT_HOME/tmp; not added to the asset library)`
 
 func normalizeVideoAction(raw string) string {
 	a := strings.ToLower(strings.TrimSpace(raw))
@@ -78,16 +80,30 @@ func writeVideoOut(srcPath, outPath string) error {
 	if strings.TrimSpace(outPath) == "" {
 		return nil
 	}
-	data, err := os.ReadFile(srcPath)
+	src, err := os.Open(srcPath)
 	if err != nil {
 		return err
 	}
+	defer src.Close()
 	if dir := filepath.Dir(outPath); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
+		if merr := os.MkdirAll(dir, 0o755); merr != nil {
+			return merr
 		}
 	}
-	return os.WriteFile(outPath, data, 0o644)
+	dst, err := os.Create(outPath)
+	if err != nil {
+		return err
+	}
+	if _, cerr := io.Copy(dst, src); cerr != nil {
+		_ = dst.Close()
+		_ = os.Remove(outPath)
+		return cerr
+	}
+	if cerr := dst.Close(); cerr != nil {
+		_ = os.Remove(outPath)
+		return cerr
+	}
+	return nil
 }
 
 func cmdVideo(e *env, args []string) int {

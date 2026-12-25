@@ -453,6 +453,53 @@ func TestRunJobCancelStopsSync(t *testing.T) {
 	if lerr != nil || job.Status != jobs.StatusCanceled {
 		t.Fatalf("job after cancel = %+v (%v)", job, lerr)
 	}
+	var canceledResult map[string]any
+	if err := json.Unmarshal(job.Result, &canceledResult); err != nil || canceledResult["partial"] != true || canceledResult["canceled"] != true {
+		t.Fatalf("canceled job should keep partial stats in Result: %s", job.Result)
+	}
+}
+
+func TestRunJobCancelInterruptsInFlightBatch(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	jobID := jobs.NewID()
+	started := make(chan struct{})
+	calls := 0
+	fn := func(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, error) {
+		calls++
+		close(started)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	go func() {
+		<-started
+		_, _ = jobs.NewStore(home).Update(jobID, func(j *jobs.Job) error {
+			now := time.Now().UTC()
+			j.Status = jobs.StatusCanceled
+			j.FinishedAt = &now
+			return nil
+		})
+	}()
+	began := time.Now()
+	_, id, err := RunJob(context.Background(), home, fn, SyncOptions{JobID: jobID, Dim: 128})
+	elapsed := time.Since(began)
+	if !errors.Is(err, jobs.ErrJobCanceled) {
+		t.Fatalf("RunJob err = %v, want ErrJobCanceled", err)
+	}
+	if id != jobID || calls != 1 {
+		t.Fatalf("id=%s calls=%d, want %s / 1 in-flight batch", id, calls, jobID)
+	}
+	if elapsed > 3*time.Second {
+		t.Fatalf("cancel of an in-flight batch took too long: %v", elapsed)
+	}
+	job, lerr := jobs.NewStore(home).Load(jobID)
+	if lerr != nil || job.Status != jobs.StatusCanceled || job.Stage != "canceled" {
+		t.Fatalf("job after in-flight cancel = %+v (%v)", job, lerr)
+	}
+	var partialResult map[string]any
+	if err := json.Unmarshal(job.Result, &partialResult); err != nil || partialResult["partial"] != true {
+		t.Fatalf("canceled job should record partial stats: %s", job.Result)
+	}
 }
 
 func TestCollectSkipsEvidenceOnlyTranscriptionJobs(t *testing.T) {

@@ -223,6 +223,9 @@ func TimelineFrames(ctx context.Context, host *render.Host, sourcePath string, o
 	}
 	frameSeq := 0
 	capture := func(at float64) (Frame, error) {
+		if cerr := ctx.Err(); cerr != nil {
+			return Frame{}, cerr
+		}
 		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
 			DocumentPath: sourcePath, Doc: doc, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
 		})

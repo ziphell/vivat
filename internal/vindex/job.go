@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/embed"
@@ -39,7 +40,35 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	canceled := false
+	// Cooperative cancellation, but not only at batch boundaries: `vivat task
+	// cancel` / the WebUI marks the job record canceled, so a light watcher
+	// polls it and cancels the sync context (stops frame sampling and lets an
+	// in-flight embed request observe ctx cancellation instead of waiting for
+	// the whole batch to finish).
+	var canceled atomic.Bool
+	watchCtx, stopWatch := context.WithCancel(context.Background())
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		t := time.NewTicker(500 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-watchCtx.Done():
+				return
+			case <-t.C:
+				if j, lerr := store.Load(job.ID); lerr == nil && j.Status == jobs.StatusCanceled {
+					canceled.Store(true)
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		stopWatch()
+		<-watchDone
+	}()
 	userProgress := opts.Progress
 	total := 0
 	opts.Progress = func(stage string, done, tot int) {
@@ -64,9 +93,8 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 			return nil
 		})
 		if errors.Is(uerr, jobs.ErrJobCanceled) {
-			// `vivat task cancel` / the WebUI marked the record canceled: stop
-			// the sync cooperatively between embedding batches.
-			canceled = true
+			// `vivat task cancel` / the WebUI marked the record canceled.
+			canceled.Store(true)
 			cancel()
 		}
 		if userProgress != nil {
@@ -76,7 +104,8 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 
 	_, stats, err := Sync(runCtx, home, embedFn, opts)
 	now := time.Now().UTC()
-	if canceled {
+	if canceled.Load() {
+		recordCanceledStats(store, job.ID, stats, now)
 		return stats, job.ID, jobs.ErrJobCanceled
 	}
 	if err != nil {
@@ -113,4 +142,24 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 		return nil
 	})
 	return stats, job.ID, nil
+}
+
+// recordCanceledStats preserves how much the canceled sync already committed in
+// the canceled task record (the status itself stays canceled).
+func recordCanceledStats(store *jobs.Store, jobID string, stats *SyncStats, now time.Time) {
+	if stats == nil {
+		stats = &SyncStats{Model: embed.DefaultModel}
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"status": jobs.StatusCanceled, "canceled": true, "partial": true,
+		"model": stats.Model, "dim": stats.Dim, "records": stats.Records, "desired": stats.Desired,
+		"added": stats.Added, "updated": stats.Updated, "removed": stats.Removed, "skipped": stats.Skipped,
+		"embeddedTexts": stats.EmbeddedTexts, "embeddedImages": stats.EmbeddedImages, "durationMs": stats.DurationMs,
+	})
+	_, _ = store.Update(jobID, func(j *jobs.Job) error {
+		j.Result = payload
+		j.Stage = "canceled"
+		j.UpdatedAt = now
+		return nil
+	})
 }

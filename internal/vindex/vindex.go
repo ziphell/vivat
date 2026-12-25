@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/vector"
@@ -28,13 +30,14 @@ import (
 // Indexed record kinds.
 const (
 	KindImage      = "image"
+	KindFrame      = "frame" // a frame sampled from a video (Parent = video asset id, AtSec)
 	KindPrompt     = "prompt"
 	KindText       = "text"
 	KindTranscript = "transcript"
 )
 
 // AllKinds lists the record kinds Sync produces, in display order.
-var AllKinds = []string{KindImage, KindPrompt, KindText, KindTranscript}
+var AllKinds = []string{KindImage, KindFrame, KindPrompt, KindText, KindTranscript}
 
 // IndexPath is the asset index file under home.
 func IndexPath(home string) string { return filepath.Join(home, "vectors", "assets.idx") }
@@ -73,6 +76,12 @@ type SyncOptions struct {
 	Progress    func(stage string, done, total int)
 	// JobID optionally pre-assigns the task id used by RunJob.
 	JobID string
+	// Videos, when set, samples frames from video assets without frame records
+	// yet (written to a scratch directory — never added to the asset library)
+	// and indexes them as "frame" records tied to the video asset + timestamp.
+	Videos       bool
+	VideoFrames  int // frames per video (default 8)
+	VideoMaxEdge int // max frame edge in px (default 768)
 }
 
 // SyncStats summarizes one sync run.
@@ -95,6 +104,7 @@ type item struct {
 	id        string
 	kind      string
 	assetID   string
+	parent    string
 	jobID     string
 	atSec     float64
 	snippet   string
@@ -122,14 +132,33 @@ func Collect(home string) ([]item, error) {
 	for _, a := range assetList {
 		if a.MediaType == "image" {
 			if p, perr := store.BlobPath(a.ID); perr == nil {
-				label := strings.TrimSpace(a.Source.Prompt)
-				if label == "" {
-					label = strings.TrimSpace(a.Source.Name)
+				if a.Source.Kind == "recording" && (a.Source.AtSec > 0 || a.Source.Parent != "") {
+					// An explicitly saved frame from `recording frames --save`: a frame
+					// record tied to its source video + timestamp, not a plain image.
+					parent := a.Source.Parent
+					ms := int(math.Round(a.Source.AtSec * 1000))
+					id := "asset:" + a.ID + ":frame"
+					if parent != "" {
+						id = fmt.Sprintf("frame:%s:%d", parent, ms)
+					}
+					label := strings.TrimSpace(a.Source.Name)
+					if label == "" {
+						label = "frame"
+					}
+					items = append(items, item{
+						id: id, kind: KindFrame, assetID: a.ID, parent: parent, atSec: a.Source.AtSec,
+						snippet: snippet(fmt.Sprintf("%s @%.1fs", label, a.Source.AtSec)), imagePath: p,
+					})
+				} else {
+					label := strings.TrimSpace(a.Source.Prompt)
+					if label == "" {
+						label = strings.TrimSpace(a.Source.Name)
+					}
+					items = append(items, item{
+						id: "asset:" + a.ID + ":image", kind: KindImage, assetID: a.ID, jobID: a.Source.JobID,
+						snippet: snippet(label), imagePath: p,
+					})
 				}
-				items = append(items, item{
-					id: "asset:" + a.ID + ":image", kind: KindImage, assetID: a.ID, jobID: a.Source.JobID,
-					snippet: snippet(label), imagePath: p,
-				})
 			}
 		}
 		if pr := strings.TrimSpace(a.Source.Prompt); pr != "" {
@@ -270,10 +299,22 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	if opts.Force || ix.Header.Model != embed.DefaultModel || ix.Header.Dim != dim {
 		ix = vector.New(embed.DefaultModel, dim)
 	}
+	var extraItems []item
+	if opts.Videos {
+		vi, cleanup, verr := sampleVideoFrames(ctx, home, ix, opts.Force, opts.VideoFrames, opts.VideoMaxEdge)
+		if verr != nil {
+			return ix, &SyncStats{Model: embed.DefaultModel, Dim: dim}, verr
+		}
+		if cleanup != nil {
+			defer cleanup()
+		}
+		extraItems = vi
+	}
 	items, err := Collect(home)
 	if err != nil {
 		return nil, nil, err
 	}
+	items = append(items, extraItems...)
 	allowed := map[string]bool{}
 	for _, k := range opts.Kinds {
 		k = strings.ToLower(strings.TrimSpace(k))
@@ -343,7 +384,7 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		recs := make([]vector.Record, len(batch))
 		for i, it := range batch {
 			recs[i] = vector.Record{
-				ID: it.id, Kind: it.kind, AssetID: it.assetID, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
 				Vector: res.Vectors[i],
 			}
 		}
@@ -375,7 +416,7 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		recs := make([]vector.Record, len(batch))
 		for i, it := range batch {
 			recs[i] = vector.Record{
-				ID: it.id, Kind: it.kind, AssetID: it.assetID, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
 				Vector: res.Vectors[i],
 			}
 		}
@@ -396,6 +437,98 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		return ix, stats, err
 	}
 	return ix, stats, nil
+}
+
+// sampleVideoFrames samples frames from video assets that have no frame
+// record in the index yet (or all videos when force is set). Frames go to a
+// scratch directory under $VIVAT_HOME/tmp (recording.Frames NoSave) — they are
+// never added to the asset library — and become "frame" records pointing at
+// the video asset + timestamp. The returned cleanup removes the scratch files
+// once embedding is done.
+func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force bool, count, maxEdge int) ([]item, func(), error) {
+	store := assets.NewStore(home)
+	list, err := store.List()
+	if err != nil {
+		return nil, nil, err
+	}
+	have := map[string]bool{}
+	for id := range ix.IndexByID() {
+		if strings.HasPrefix(id, "frame:") {
+			rest := strings.TrimPrefix(id, "frame:")
+			if i := strings.LastIndex(rest, ":"); i > 0 {
+				have[rest[:i]] = true
+			}
+		}
+	}
+	var todo []assets.Asset
+	for _, a := range list {
+		if a.MediaType != "video" {
+			continue
+		}
+		if !force && have[a.ID] {
+			continue
+		}
+		todo = append(todo, a)
+	}
+	if len(todo) == 0 {
+		return nil, nil, nil
+	}
+	if count <= 0 {
+		count = 8
+	}
+	if maxEdge <= 0 {
+		maxEdge = 768
+	}
+	root := filepath.Join(home, "tmp")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, nil, err
+	}
+	scratch, err := os.MkdirTemp(root, "vindex-frames-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(scratch) }
+	host, err := render.New()
+	if err != nil {
+		cleanup()
+		return nil, nil, fmt.Errorf("video frame indexing needs the system Chromium render host: %w", err)
+	}
+	defer host.Close()
+	var out []item
+	for _, v := range todo {
+		if cerr := ctx.Err(); cerr != nil {
+			cleanup()
+			return nil, nil, cerr
+		}
+		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, recording.FramesOptions{
+			Count: count, Sampling: recording.SamplingTimeline, MaxEdge: maxEdge, IncludeEnds: true,
+			NoSave: true, OutDir: filepath.Join(scratch, v.ID),
+		})
+		if ferr != nil {
+			cleanup()
+			return nil, nil, fmt.Errorf("sample frames from video %s: %w", v.ID, ferr)
+		}
+		label := strings.TrimSpace(v.Source.Name)
+		if label == "" {
+			label = strings.TrimSpace(v.Source.Prompt)
+		}
+		if label == "" {
+			label = v.ID
+		}
+		seen := map[int]bool{}
+		for _, fr := range frames {
+			ms := int(math.Round(fr.At * 1000))
+			if seen[ms] {
+				continue
+			}
+			seen[ms] = true
+			out = append(out, item{
+				id: fmt.Sprintf("frame:%s:%d", v.ID, ms), kind: KindFrame, assetID: v.ID, parent: v.ID,
+				atSec: fr.At, snippet: snippet(fmt.Sprintf("%s @%.1fs", label, fr.At)), imagePath: fr.Path,
+			})
+		}
+	}
+	return out, cleanup, nil
 }
 
 // PruneAll deletes the asset index file (if any).

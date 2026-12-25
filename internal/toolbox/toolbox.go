@@ -158,7 +158,7 @@ func builtinCatalog() []Tool {
 			Title: "Inspect source recordings / media",
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
-				"action=frames samples frames as stored image assets: sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
+				"action=frames samples frames into a scratch directory (files only, NOT added to the asset library; save=true stores them as image assets with provenance instead): sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
 				"action=analyze measures picture change locally (no model) and returns JSON cuts (hard_cut / transition) and other peaks (fast_camera_move / flash) with scores, confidence, sub-scores and windows — numeric evidence to weigh with frames, not an authoritative verdict; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); " +
 				"action=sheet renders a contact sheet PNG asset; action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
@@ -174,6 +174,7 @@ func builtinCatalog() []Tool {
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
 				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
 				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
+				"save":            boolProp("for frames: store the frames in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
 				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio: range start seconds"},
 				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio: range end seconds (0 = to the end)"},
 				"max_edge":        intProp("for frames: cap the longest edge"),
@@ -271,7 +272,7 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_asset",
 			Pack:        "assets",
 			Title:       "Inspect, search and import assets",
-			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index (query text -> hits with kind image|prompt|text|transcript, score, assetId, snippet, atSec; empty index error says to run action=index); action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
+			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index (query text -> hits with kind image|frame|prompt|text|transcript, score, assetId, parent, snippet, atSec; empty index error says to run action=index); action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
 			InputSchema: schema(object{
 				"action": map[string]any{"type": "string", "enum": []string{"add", "list", "search", "index", "show", "url"}, "description": "add (import local files), list, search (semantic query over the local embedding index), index (build/sync the index), show, or url (materialize to object storage and return a fetchable URL)"},
 				"id":     str("asset id, e.g. asset_ab12cd34ef56 (show / url)"),
@@ -280,9 +281,10 @@ func builtinCatalog() []Tool {
 				"mime":   str("for add: MIME type override (default: sniffed / from extension)"),
 				"query":  str("for search: natural-language query text"),
 				"limit":  map[string]any{"type": "number", "description": "for search: max hits (default 10, max 50)"},
-				"kind":   str("for search: comma-separated record kinds: image|prompt|text|transcript|all"),
+				"kind":   str("for search: comma-separated record kinds: image|frame|prompt|text|transcript|all"),
 				"kinds":  str("for index: comma-separated record kinds to embed (default all)"),
 				"force":  boolProp("for index: re-embed every record"),
+				"videos": boolProp("for index: also sample frames from video assets (scratch files, never added to the library) as frame records carrying the video asset + timestamp"),
 			}, "action"),
 		},
 		{

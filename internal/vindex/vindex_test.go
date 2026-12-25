@@ -10,6 +10,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
+	"github.com/vivat-ai/vivat/internal/vector"
 )
 
 // mockEmbedder returns deterministic unit vectors: keywords select a basis
@@ -255,5 +256,66 @@ func TestSearchEmptyIndex(t *testing.T) {
 	m := &mockEmbedder{}
 	if _, err := Search(context.Background(), home, m.fn, "猫", SearchOptions{}); err == nil || !strings.Contains(err.Error(), "vivat embed index") {
 		t.Fatalf("empty index error = %v", err)
+	}
+}
+
+func TestFrameRecordsFromSavedRecordingFrames(t *testing.T) {
+	home := t.TempDir()
+	store := assets.NewStore(home)
+	frame, err := store.PutBytes([]byte("img-frame-12s"), "image/jpeg", assets.Source{
+		Kind: "recording", Name: "clip.mp4", Parent: "asset_video0001", AtSec: 12.5,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, err := store.PutBytes([]byte("img-plain"), "image/png", assets.Source{Kind: "recording", Name: "shot.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := Collect(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got *item
+	for i := range items {
+		if items[i].kind == KindImage && items[i].assetID == frame.ID {
+			t.Fatalf("saved recording frame must not be indexed as a plain image: %+v", items[i])
+		}
+		if items[i].kind == KindFrame {
+			got = &items[i]
+		}
+	}
+	if got == nil || got.id != "frame:asset_video0001:12500" || got.parent != "asset_video0001" || got.atSec != 12.5 || !strings.Contains(got.snippet, "clip.mp4 @12.5s") {
+		t.Fatalf("frame item = %+v", got)
+	}
+	m := &mockEmbedder{}
+	if _, _, err := Sync(context.Background(), home, m.fn, SyncOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Inspect(home)
+	if err != nil || info.Kinds[KindFrame] != 1 || info.Kinds[KindImage] != 1 {
+		t.Fatalf("inspect = %+v (%v)", info, err)
+	}
+	hits, err := Search(context.Background(), home, m.fn, "zzz", SearchOptions{Kinds: []string{KindFrame}})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("frame search = %+v (%v)", hits, err)
+	}
+	h := hits[0]
+	if h.Parent != "asset_video0001" || h.AssetID != frame.ID || h.AtSec != 12.5 || h.Asset == nil || h.Asset.ID != frame.ID {
+		t.Fatalf("frame hit = %+v", h)
+	}
+	imgHits, err := Search(context.Background(), home, m.fn, "zzz", SearchOptions{Kinds: []string{KindImage}})
+	if err != nil || len(imgHits) != 1 || imgHits[0].AssetID != plain.ID {
+		t.Fatalf("image search = %+v (%v)", imgHits, err)
+	}
+}
+
+func TestSampleVideoFramesNoVideos(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	ix := vector.New(embed.DefaultModel, 256)
+	items, cleanup, err := sampleVideoFrames(context.Background(), home, ix, false, 0, 0)
+	if err != nil || len(items) != 0 || cleanup != nil {
+		t.Fatalf("no-video sample = %d %v %v", len(items), cleanup != nil, err)
 	}
 }

@@ -281,6 +281,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			host = h
 			defer host.Close()
 		}
+		save := argBool(args, "save")
 		frames, err := recording.Frames(ctx, host, ref, recording.FramesOptions{
 			Times:       argFloatSlice(args, "times"),
 			Count:       argInt(args, "count"),
@@ -295,11 +296,17 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			MaxEdge:     argInt(args, "max_edge"),
 			Timeout:     timeoutSecondsFrom(args, 60),
 			IncludeEnds: argBool(args, "include_ends"),
+			NoSave:      !save,
 		})
 		if err != nil {
 			return fail(err)
 		}
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": true, "action": "frames", "media": ref, "count": len(frames), "frames": frames}), false
+		payload := map[string]any{"ok": true, "action": "frames", "media": ref, "count": len(frames), "frames": frames, "saved": save}
+		if !save {
+			payload["scratch"] = true
+			payload["note"] = "frames are scratch files (not in the asset library); re-run with save=true to store them as assets"
+		}
+		return jsonPayload("vivat.mcp-recording@1", payload), false
 	case "analyze":
 		host, herr := withHost()
 		if herr != nil {

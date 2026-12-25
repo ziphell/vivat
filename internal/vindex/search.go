@@ -28,6 +28,7 @@ type Hit struct {
 	Kind    string        `json:"kind"`
 	ID      string        `json:"id"`
 	AssetID string        `json:"assetId,omitempty"`
+	Parent  string        `json:"parent,omitempty"`
 	JobID   string        `json:"jobId,omitempty"`
 	AtSec   float64       `json:"atSec,omitempty"`
 	Text    string        `json:"text,omitempty"`
@@ -117,7 +118,7 @@ func Search(ctx context.Context, home string, embedFn EmbedFunc, query string, o
 	store := assets.NewStore(home)
 	out := make([]Hit, 0, len(raw))
 	for i, h := range raw {
-		hit := Hit{Rank: i + 1, Score: h.Score, Kind: h.Kind, ID: h.ID, AssetID: h.AssetID, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
+		hit := Hit{Rank: i + 1, Score: h.Score, Kind: h.Kind, ID: h.ID, AssetID: h.AssetID, Parent: h.Parent, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
 		if h.AssetID != "" {
 			if a, aerr := store.Get(h.AssetID); aerr == nil {
 				aa := a

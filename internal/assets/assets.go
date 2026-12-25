@@ -33,6 +33,10 @@ type Source struct {
 	// few thousand runes). It makes asset keyword search and embedding of
 	// prompt text possible without reading the job record.
 	Prompt string `json:"prompt,omitempty"`
+	// Parent is the source asset id for derived assets (a frame extracted from
+	// a video, a sheet, …) and AtSec the timestamp within that source.
+	Parent string  `json:"parent,omitempty"`
+	AtSec  float64 `json:"atSec,omitempty"`
 }
 
 // Asset is one stored media object.

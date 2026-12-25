@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -36,7 +37,8 @@ func cmdRecording(e *env, args []string) int {
 	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
 	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
-	outPath := fs.String("out", "", "mute: also write the muted video to this path (it is stored as an asset either way)")
+	outPath := fs.String("out", "", "frames: write frame files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); mute: also write the muted video to this path (it is stored as an asset either way)")
+	saveFrames := fs.Bool("save", false, "frames: store each frame in the asset library (default: scratch files only, not added to the library)")
 	container := fs.String("container", "", "mute: output container mp4 | webm (default: keep the source container family)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args[1:])
@@ -104,10 +106,15 @@ func cmdRecording(e *env, args []string) int {
 				parsedTimes = append(parsedTimes, v)
 			}
 		}
+		outDir := ""
+		if !*saveFrames {
+			outDir = *outPath
+		}
 		framesOpts := recording.FramesOptions{
 			Times: parsedTimes, Count: *count, Every: *every, FPS: *fps,
 			Sampling: *sampling, Threshold: *threshold, First: *first, Last: *last,
 			Start: *start, End: *end, MaxEdge: *maxEdge,
+			NoSave: !*saveFrames, OutDir: outDir,
 		}
 		var frames []recording.Frame
 		var ferr error
@@ -131,10 +138,24 @@ func cmdRecording(e *env, args []string) int {
 			return fail(ferr)
 		}
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-recording-frames@1", map[string]any{"ok": true, "media": ref, "count": len(frames), "frames": frames})
+			payload := map[string]any{"ok": true, "media": ref, "count": len(frames), "frames": frames, "saved": *saveFrames}
+			if !*saveFrames {
+				payload["scratch"] = true
+				if len(frames) > 0 {
+					payload["dir"] = filepath.Dir(frames[0].Path)
+				}
+			}
+			_ = writeJSON(e.out, "vivat.cli-recording-frames@1", payload)
 		} else {
 			for _, fr := range frames {
-				fmt.Fprintf(e.out, "%.2fs  %s  %dx%d  %s\n", fr.At, fr.Asset.ID, fr.Width, fr.Height, fr.Path)
+				if fr.Asset.ID != "" {
+					fmt.Fprintf(e.out, "%.2fs  %s  %dx%d  %s\n", fr.At, fr.Asset.ID, fr.Width, fr.Height, fr.Path)
+				} else {
+					fmt.Fprintf(e.out, "%.2fs  %dx%d  %s\n", fr.At, fr.Width, fr.Height, fr.Path)
+				}
+			}
+			if !*saveFrames && len(frames) > 0 {
+				fmt.Fprintf(e.out, "scratch: %s (not in the asset library; pass --save to store frames as assets, or `vivat asset add <file>`)\n", filepath.Dir(frames[0].Path))
 			}
 		}
 		return ExitOK

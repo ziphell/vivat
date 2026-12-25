@@ -51,8 +51,8 @@ vivat models list --json                       # configured models: id=<provider
 vivat voices list --family tts-3.0 --search 中文   # preset Doubao voice ids (aliases: 2.0, 3.0, seed-audio-1.5; --json)
 
 vivat recording probe ./ref.mp4 --json                # metadata only (recording = programmatic inspection/analysis, independent of understand)
-vivat recording frames ./ref.mp4 --sampling changes --threshold 0.03 --from 2s --to 8s --json   # movement-only frames
-vivat recording frames ./ref.mp4 --first --last --json               # exact first+last frames
+vivat recording frames ./ref.mp4 --sampling changes --threshold 0.03 --from 2s --to 8s --json   # movement-only frames (scratch files, NOT added to the asset library; --out <dir> picks the dir, --save stores them as assets)
+vivat recording frames ./ref.mp4 --first --last --json               # exact first+last frames (scratch; --save → asset library with video parent + timestamp)
 vivat video trim ./ref.mp4 --from 2 --to 6 --out cut.mp4 --json      # single-file media transforms (recording = read/analyse, video = mutate): trim|split|compress|crop|mute|extract-audio
 vivat video compress ./ref.mp4 --width 720 --bitrate 2500 --quality medium --out small.mp4 --json
 vivat video split ./ref.mp4 --at 5,12 --out ./segments --json        # lossless packet-copy remux by default (add --reencode for exact WebCodecs encode)

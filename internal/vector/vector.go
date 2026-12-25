@@ -37,13 +37,15 @@ type Header struct {
 
 // Record is one indexed item: metadata for filtering/display plus its vector.
 type Record struct {
-	ID      string    `json:"id"`
-	Kind    string    `json:"kind"` // image | prompt | text | transcript | frame
-	AssetID string    `json:"assetId,omitempty"`
-	JobID   string    `json:"jobId,omitempty"`
-	AtSec   float64   `json:"atSec,omitempty"`
-	Text    string    `json:"text,omitempty"` // short snippet for search results
-	Vector  []float32 `json:"-"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"` // image | frame | prompt | text | transcript
+	AssetID string `json:"assetId,omitempty"`
+	// Parent is the source asset id for derived records (frame -> the video asset).
+	Parent string    `json:"parent,omitempty"`
+	JobID  string    `json:"jobId,omitempty"`
+	AtSec  float64   `json:"atSec,omitempty"`
+	Text   string    `json:"text,omitempty"` // short snippet for search results
+	Vector []float32 `json:"-"`
 }
 
 // Hit is one search result.

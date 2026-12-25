@@ -4,14 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -174,5 +178,38 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 	ap, err := ProbeMedia("asset:" + audio.Asset.ID)
 	if err != nil || ap.MediaType != "audio" {
 		t.Fatalf("probe audio asset = %+v (%v)", ap, err)
+	}
+}
+
+func TestImageFramesScratchMode(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	img := filepath.Join(dir, "shot.png")
+	writePNG(t, img, 32, 24)
+	frames, err := Frames(context.Background(), nil, img, FramesOptions{NoSave: true})
+	if err != nil || len(frames) != 1 {
+		t.Fatalf("scratch image frames = %+v (%v)", frames, err)
+	}
+	fr := frames[0]
+	if fr.Asset.ID != "" || fr.Path != img || fr.Width != 32 || fr.Height != 24 {
+		t.Fatalf("scratch frame = %+v", fr)
+	}
+	raw, _ := json.Marshal(fr)
+	if strings.Contains(string(raw), `"asset"`) || !strings.Contains(string(raw), `"path"`) {
+		t.Fatalf("scratch frame json should omit asset: %s", raw)
+	}
+	// nothing was added to the asset library
+	list, err := assets.NewStore(config.Home()).List()
+	if err != nil || len(list) != 0 {
+		t.Fatalf("scratch frames must not create assets: %d (%v)", len(list), err)
+	}
+	// --save (default) still stores the asset
+	saved, err := Frames(context.Background(), nil, img, FramesOptions{})
+	if err != nil || len(saved) != 1 || saved[0].Asset.ID == "" {
+		t.Fatalf("saved frame = %+v (%v)", saved, err)
+	}
+	raw, _ = json.Marshal(saved[0])
+	if !strings.Contains(string(raw), `"asset"`) {
+		t.Fatalf("saved frame json should include asset: %s", raw)
 	}
 }

@@ -8,6 +8,7 @@ package recording
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -74,7 +75,8 @@ func ProbeMedia(ref string) (*Probe, error) {
 	return out, nil
 }
 
-// Frame is one extracted frame stored as an asset.
+// Frame is one extracted frame: stored as an asset by default, or written to
+// a scratch file when FramesOptions.NoSave is set (Asset is empty then).
 type Frame struct {
 	At     float64      `json:"at"`
 	Asset  assets.Asset `json:"asset"`
@@ -82,6 +84,36 @@ type Frame struct {
 	Width  int          `json:"width,omitempty"`
 	Height int          `json:"height,omitempty"`
 	Mime   string       `json:"mime,omitempty"`
+}
+
+// MarshalJSON omits the asset object for scratch frames (NoSave).
+func (f Frame) MarshalJSON() ([]byte, error) {
+	type frameJSON struct {
+		At     float64       `json:"at"`
+		Asset  *assets.Asset `json:"asset,omitempty"`
+		Path   string        `json:"path"`
+		Width  int           `json:"width,omitempty"`
+		Height int           `json:"height,omitempty"`
+		Mime   string        `json:"mime,omitempty"`
+	}
+	out := frameJSON{At: f.At, Path: f.Path, Width: f.Width, Height: f.Height, Mime: f.Mime}
+	if f.Asset.ID != "" {
+		a := f.Asset
+		out.Asset = &a
+	}
+	return json.Marshal(out)
+}
+
+func frameFileExt(mime string) string {
+	switch {
+	case strings.Contains(mime, "png"):
+		return ".png"
+	case strings.Contains(mime, "webp"):
+		return ".webp"
+	case strings.Contains(mime, "jpeg"), strings.Contains(mime, "jpg"):
+		return ".jpg"
+	}
+	return ".bin"
 }
 
 // Sampling strategies for Frames.
@@ -110,6 +142,11 @@ type FramesOptions struct {
 	IncludeEnds bool    // always include the first and last frame of the window
 	MaxEdge     int     // cap longest edge
 	Timeout     time.Duration
+	// NoSave writes frames as image files into OutDir instead of storing them
+	// in the asset library (scratch / 草稿 mode). OutDir empty picks a fresh
+	// directory under $VIVAT_HOME/tmp (removed by `vivat storage gc`).
+	NoSave bool
+	OutDir string
 }
 
 // Frames extracts frames via the Chromium render host. Images return a single
@@ -124,6 +161,13 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		info, ierr := imageops.Inspect(local.Path)
 		if ierr != nil {
 			return nil, ierr
+		}
+		if opts.NoSave {
+			out := Frame{At: 0, Path: local.Path, Width: info.Width, Height: info.Height, Mime: info.Mime}
+			if local.Asset != nil {
+				out.Asset = *local.Asset
+			}
+			return []Frame{out}, nil
 		}
 		asset := local.Asset
 		if asset == nil {
@@ -205,6 +249,27 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		}
 		return math.Round(t*1000) / 1000
 	}
+	if opts.NoSave {
+		dir := strings.TrimSpace(opts.OutDir)
+		if dir == "" {
+			root := filepath.Join(config.Home(), "tmp")
+			if err := os.MkdirAll(root, 0o700); err != nil {
+				return nil, err
+			}
+			d, derr := os.MkdirTemp(root, "frames-")
+			if derr != nil {
+				return nil, derr
+			}
+			dir = d
+		} else if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+		if abs, aerr := filepath.Abs(dir); aerr == nil {
+			dir = abs
+		}
+		opts.OutDir = dir
+	}
+	frameSeq := 0
 	capture := func(at float64) (Frame, error) {
 		res, serr := timeline.Snapshot(ctx, host, timeline.SnapshotOptions{
 			Doc: doc, DocumentPath: local.Path, At: at, MaxEdge: opts.MaxEdge, Timeout: perTimeout,
@@ -212,7 +277,29 @@ func Frames(ctx context.Context, host *render.Host, ref string, opts FramesOptio
 		if serr != nil {
 			return Frame{}, fmt.Errorf("frame at %.2fs: %w", at, serr)
 		}
-		asset, perr := store.PutBytes(res.Image, res.Mime, assets.Source{Kind: "recording", Name: filepath.Base(local.Path)})
+		atR := math.Round(at*1000) / 1000
+		if opts.NoSave {
+			name := fmt.Sprintf("frame-%04d_%.3fs%s", frameSeq, atR, frameFileExt(res.Mime))
+			frameSeq++
+			dst := filepath.Join(opts.OutDir, name)
+			if werr := os.WriteFile(dst, res.Image, 0o644); werr != nil {
+				return Frame{}, werr
+			}
+			return Frame{At: atR, Path: dst, Width: res.Width, Height: res.Height, Mime: res.Mime}, nil
+		}
+		srcName := filepath.Base(local.Path)
+		if local.Asset != nil {
+			if n := strings.TrimSpace(local.Asset.Source.Name); n != "" {
+				srcName = n
+			} else if pr := strings.TrimSpace(local.Asset.Source.Prompt); pr != "" {
+				srcName = pr
+			} else if local.AssetID != "" {
+				srcName = local.AssetID
+			}
+		}
+		asset, perr := store.PutBytes(res.Image, res.Mime, assets.Source{
+			Kind: "recording", Name: srcName, Parent: local.AssetID, AtSec: atR,
+		})
 		if perr != nil {
 			return Frame{}, perr
 		}

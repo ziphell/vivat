@@ -20,9 +20,9 @@ const embedUsage = `usage:
   vivat embed query <text...> [--dim N] [--json]       Embed search-query text(s) (query prefix)
   vivat embed text <text...> [--dim N] [--json]        Embed corpus/document text(s) (document prefix)
   vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
-  vivat embed index [--force] [--kinds image,prompt,text,transcript] [--dim N] [--json]
-                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets and transcription segments (incremental; --force re-embeds all)
-  vivat embed search <query...> [--limit N] [--kind image|prompt|text|transcript|all] [--json]
+  vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos] [--dim N] [--json]
+                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp
+  vivat embed search <query...> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--json]
                                                        Semantic asset search over the index (same as vivat asset search)
   vivat embed help
 
@@ -266,17 +266,21 @@ func splitKindsList(s string) []string {
 func embedIndexCmd(e *env, args []string) int {
 	fs := newFlagSet("embed index")
 	force := fs.Bool("force", false, "re-embed every record (ignore existing vectors)")
-	kinds := fs.String("kinds", "", "comma-separated record kinds to embed this run: image,prompt,text,transcript (default: all)")
+	kinds := fs.String("kinds", "", "comma-separated record kinds to embed this run: image,frame,prompt,text,transcript (default: all)")
 	dim := fs.Int("dim", 0, "MRL truncation dim for a new/rebuild index: 768|512|256|128 (default 256)")
 	timeout := fs.Duration("timeout", 0, "per-embedding-batch timeout (default 5m)")
+	videos := fs.Bool("videos", false, "also sample frames from video assets lacking frame records (scratch files, never added to the library) as frame records carrying the video asset + timestamp")
+	videoFrames := fs.Int("video-frames", 8, "with --videos: frames sampled per video (default 8)")
+	videoMaxEdge := fs.Int("video-max-edge", 768, "with --videos: max frame edge in px (default 768)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil || len(rest) > 0 {
-		fmt.Fprintln(e.err, "usage: vivat embed index [--force] [--kinds image,prompt,text,transcript] [--dim N] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos [--video-frames N] [--video-max-edge N]] [--dim N] [--json]")
 		return ExitUsage
 	}
 	home := config.Home()
-	opts := vindex.SyncOptions{Force: *force, Kinds: splitKindsList(*kinds), Dim: *dim, Timeout: *timeout}
+	opts := vindex.SyncOptions{Force: *force, Kinds: splitKindsList(*kinds), Dim: *dim, Timeout: *timeout,
+		Videos: *videos, VideoFrames: *videoFrames, VideoMaxEdge: *videoMaxEdge}
 	if !*asJSON {
 		opts.Progress = func(stage string, done, total int) {
 			fmt.Fprintf(e.out, "\rembedding %s %d/%d", stage, done, total)

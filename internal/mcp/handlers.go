@@ -756,7 +756,7 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": true, "action": "search", "query": q, "count": len(hits), "hits": hits}), false
 	case "index":
-		opts := vindex.SyncOptions{Force: argBool(args, "force")}
+		opts := vindex.SyncOptions{Force: argBool(args, "force"), Videos: argBool(args, "videos")}
 		for _, k := range strings.Split(argString(args, "kinds"), ",") {
 			if k = strings.TrimSpace(k); k != "" {
 				opts.Kinds = append(opts.Kinds, k)

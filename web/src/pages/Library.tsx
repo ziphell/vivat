@@ -30,6 +30,14 @@ const FILTERS: { id: string; label: string }[] = [
 
 const PAGE_SIZE = 48;
 
+const HIT_KIND: Record<string, string> = {
+  image: '图像',
+  frame: '视频帧',
+  prompt: '提示词',
+  text: '文本',
+  transcript: '转写',
+};
+
 const CAP_LABEL: Record<string, string> = {
   image: '图像',
   video: '视频',
@@ -464,11 +472,11 @@ export function LibraryPage({
                     </div>
                     <div className="tile-caption">
                       <span className="tile-name">
-                        {Math.round(h.score * 100)}% · {h.kind}
+                        {Math.round(h.score * 100)}% · {tr(HIT_KIND[h.kind] || h.kind)}
                       </span>
                       <span className="tile-meta">
                         {(h.text || (h.asset ? assetLabel(h.asset, tr) : h.id)).slice(0, 80)}
-                        {h.atSec ? ` · @${h.atSec.toFixed(1)}s` : ''}
+                        {h.atSec && !(h.text || '').includes('@') ? ` · @${h.atSec.toFixed(1)}s` : ''}
                       </span>
                     </div>
                   </button>

@@ -27,6 +27,9 @@ const embedUsage = `usage:
   vivat embed help
 
 The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot run on the WASM EP).
+The index is never built automatically: installing the model, uploading assets or generating never
+indexes — the user/agent starts embedding explicitly with 'vivat embed index', MCP vivat_asset
+action=index, POST /api/embed/index, or the WebUI "建立嵌入索引" button.
 Audio encoder is NOT part of this model (backup repo: ziphell/embeddinggemma-2-onnx-q4-audio).`
 
 func cmdEmbed(e *env, args []string) int {
@@ -111,6 +114,7 @@ func embedInstall(e *env, args []string) int {
 	fmt.Fprintf(e.out, "installed local embedding model %s (%d MiB, %s) at %s\n", spec.ID, spec.TotalBytes>>20, spec.License, dir)
 	fmt.Fprintf(e.out, "dims: %d native / %d default (MRL); context: %d tokens\n", spec.DimNative, spec.DimDefault, spec.MaxTokens)
 	fmt.Fprintf(e.out, "runtime: onnxruntime-web %s WebGPU at %s\n", embed.RuntimeVersion, embed.RuntimeDir(home))
+	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index) when you want semantic search")
 	return ExitOK
 }
 

@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **嵌入索引默认不自动建立（显式开启）**：`POST /api/assets` 上传（multipart 与 JSON path 两条路径）不再自动 `startEmbedIndexJob`；`vivat embed install` 只下载模型/运行时，不建索引；生成/asset add 同样不索引。索引只由用户/agent 显式触发：`vivat embed index [--videos]`、MCP `vivat_asset action=index`、`POST /api/embed/index`，以及 WebUI Library 工具栏新增的「建立嵌入索引 / 更新嵌入索引 (n) / 建立索引中…」按钮（`GET /api/embed/index` 显示 available/running/records，模型未安装时 409 提示 `vivat embed install`，建立中轮询任务状态）。`vivat embed install`/`embed --help` 明确说明默认不索引；toolbox `vivat_asset`、`vivat skill`（Semantic index is explicit）、ADR 0012 规则 6 同步。新增服务端测试：上传不产生 index 任务、`/api/embed/index` GET/POST 显式行为。
+
 - **任务 / 资源 / 资产三维度模型（ADR 0013）**：显式区分三个维度，人和 agent 使用同一套词汇与管理入口：**任务 task** = 一次执行记录（`job_…`/`exp-…`，`vivat task list|show|wait|resume|cancel|prune`；只含状态/进度/费用/输入输出引用，**不拥有文件**，清理任务不影响资产）；**资源 resource** = 可复用的输入/环境/中间物（项目与时间线、draft.json 草稿、本地模型/运行时、provider/插件/配置、草稿 `$VIVAT_HOME/tmp`、缓存 prepared/vectors/threads、用户本地文件），由各自命令/路径管理，不进 Library；**资产 asset** = 明确保留的作品与引用（`asset_<id>`/`asset:<id>`，Library/语义索引/可上传，只能通过显式创作/导入/`--save` 进入）。`vivat status --json` 新增 `resources` 汇总（projects/timelines、本地模型安装数、scratch 运行数与大小、prepared/vectors 缓存）；`vivat storage status` 增加 `local.dimensions` 分组（assets/tasks/resources）并把文本输出按三维度分行；CLI 帮助新增 Dimensions 说明并修正 image/video/task/asset 描述；`vivat skill` 增加三维度规则；新增 `docs/decisions/0013-tasks-resources-assets.md`。
 
 - **派生工具的产物也不再自动进资产库：默认草稿 / `--out` 文件，`--save` 才入库**：在上一条基础上继续收紧入口。

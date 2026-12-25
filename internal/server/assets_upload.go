@@ -87,7 +87,6 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "no file part: send one or more files (multipart file field)")
 			return
 		}
-		startEmbedIndexJob(config.Home())
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": len(stored), "asset": stored[0], "assets": stored,
 		})
@@ -137,7 +136,6 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, aerr.Error())
 			return
 		}
-		startEmbedIndexJob(config.Home())
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": 1, "asset": asset, "assets": []assets.Asset{asset},
 		})

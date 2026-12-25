@@ -48,10 +48,14 @@ vivat keeps four distinct places for files. Only the first is the asset library
    server snapshot/storyboard requests (inline `dataUrl`) and check renders do
    not create assets; MCP preview results link to scratch files and say they are
    not in the library unless `save=true`.
-6. **The semantic index follows the library.** `vindex` indexes library assets
-   (images, prompts, text, transcripts, saved frames) plus opt-in video frame
-   records sampled into scratch and deleted after embedding (`embed index
-   --videos`); scratch files are never indexed.
+6. **The semantic index follows the library and is explicit.** `vindex`
+   indexes library assets (images, prompts, text, transcripts, saved frames)
+   plus opt-in video frame records sampled into scratch and deleted after
+   embedding (`embed index --videos`); scratch files are never indexed.
+   Indexing never runs automatically — installing the embedding model,
+   uploading, generating or `asset add` does not start it; the user/agent starts
+   it with `vivat embed index`, MCP `vivat_asset action=index`,
+   `POST /api/embed/index` or the WebUI button.
 
 ## Consequences
 

@@ -21,6 +21,10 @@ var embedIndexRun struct {
 // startEmbedIndexJob kicks an async asset index sync unless one is already
 // running or the embedding model/runtime is not installed. It returns the job
 // id when started ("" when skipped or already running).
+//
+// Indexing is explicit: uploading assets, generating, or installing the
+// embedding model never calls this — the user/agent starts indexing through
+// POST /api/embed/index, `vivat embed index`, or MCP vivat_asset action=index.
 func startEmbedIndexJob(home string) string {
 	if !embed.ModelInstalled(home, embed.DefaultModel) || !embed.RuntimeInstalled(home) {
 		return ""
@@ -49,7 +53,8 @@ func startEmbedIndexJob(home string) string {
 // handleEmbedIndex answers /api/embed/index:
 //
 //	GET  {available, running, jobId, index:{exists,model,dim,records,kinds,updatedAt,path}}
-//	POST starts an async index sync job (tracked in GET /api/tasks) → 202 {ok,jobId}
+//	POST explicitly starts an async index sync job (tracked in GET /api/tasks) → 202 {ok,jobId}
+//	     (nothing starts this automatically; uploads and generation never index)
 func handleEmbedIndex(w http.ResponseWriter, r *http.Request) {
 	home := config.Home()
 	available := embed.ModelInstalled(home, embed.DefaultModel) && embed.RuntimeInstalled(home)

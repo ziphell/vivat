@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { api, assetRef, assetURL, fmtBytes, get, type Asset, type Job } from '../api';
+import { api, assetRef, assetURL, fmtBytes, get, post, type Asset, type Job } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { relTime, shortDuration } from '../ui/format';
@@ -7,6 +7,13 @@ import { useI18n } from '../ui/i18n';
 import { Icon, mediaIcon } from '../ui/icons';
 
 type View = 'works' | 'tasks';
+
+type EmbedIndexInfo = {
+  available: boolean;
+  running: boolean;
+  jobId?: string;
+  index?: { exists?: boolean; records?: number; model?: string; dim?: number; updatedAt?: string };
+};
 
 type SemanticHit = {
   id: string;
@@ -171,6 +178,8 @@ export function LibraryPage({
   const [semLoading, setSemLoading] = useState(false);
   const [semError, setSemError] = useState('');
   const [tasks, setTasks] = useState<Job[]>([]);
+  const [idxInfo, setIdxInfo] = useState<EmbedIndexInfo | null>(null);
+  const [idxBusy, setIdxBusy] = useState(false);
   const [uploading, setUploading] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -186,6 +195,43 @@ export function LibraryPage({
       .then((r) => setTasks(r.tasks || []))
       .catch(() => {});
   }, []);
+
+  // Embedding index status (explicit: nothing is indexed until the user/agent asks).
+  const loadEmbedIndex = useCallback(() => {
+    get('/api/embed/index')
+      .then((r) => setIdxInfo(r as EmbedIndexInfo))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (view === 'works') loadEmbedIndex();
+  }, [view, reloadTick, loadEmbedIndex]);
+
+  const startEmbedIndex = async () => {
+    setIdxBusy(true);
+    try {
+      const r = await post('/api/embed/index', {});
+      push(tr('已开始建立嵌入索引（任务 {id}）', { id: String((r as any)?.jobId || '') }), 'ok');
+      loadTasksOnce();
+      const timer = window.setInterval(() => {
+        get('/api/embed/index')
+          .then((info) => {
+            const st = info as EmbedIndexInfo;
+            setIdxInfo(st);
+            if (!st?.running) {
+              window.clearInterval(timer);
+              setIdxBusy(false);
+              setReloadTick((n) => n + 1);
+              push(tr('嵌入索引已更新'), 'ok');
+            }
+          })
+          .catch(() => {});
+      }, 1500);
+    } catch (e) {
+      setIdxBusy(false);
+      push(errorText(e), 'err');
+    }
+  };
 
   const loadTasks = useCallback(() => {
     get('/api/tasks')
@@ -433,6 +479,22 @@ export function LibraryPage({
             </div>
             <span className="spacer" />
             <div className="chips" style={{ marginRight: 8 }}>
+              <button
+                type="button"
+                onClick={() => void startEmbedIndex()}
+                disabled={idxBusy || !!idxInfo?.running}
+                title={
+                  idxInfo && !idxInfo.available
+                    ? tr('需要本地嵌入模型：vivat embed install')
+                    : tr('建立或更新本地嵌入索引（不自动运行，按需开启；消耗 GPU/CPU）')
+                }
+              >
+                {idxBusy || idxInfo?.running
+                  ? tr('建立索引中…')
+                  : idxInfo?.index?.exists
+                    ? tr('更新嵌入索引 {n}', { n: idxInfo.index.records ?? 0 })
+                    : tr('建立嵌入索引')}
+              </button>
               <button type="button" className={semantic ? 'active' : ''} onClick={() => setSemantic((v) => !v)} title={tr('按语义搜索（本地嵌入索引）')}>
                 {tr('语义')}
               </button>

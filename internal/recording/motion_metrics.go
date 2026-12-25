@@ -16,6 +16,7 @@ import (
 type motionFeatures struct {
 	gray       []byte
 	brightness float64
+	rgb        [3]uint8
 	hist       []float64
 	luma       []float64
 }
@@ -52,14 +53,25 @@ func motionFeaturesOf(img image.Image, gw, gh int) (*motionFeatures, error) {
 	total := w * h
 	gray := make([]byte, total)
 	var brightSum int64
+	var redSum, greenSum, blueSum int64
 	for i, p := 0, 0; i < total; i, p = i+1, p+4 {
-		g := int((int(pixels[p])*77 + int(pixels[p+1])*150 + int(pixels[p+2])*29) >> 8)
+		rp, gp, bp := int(pixels[p]), int(pixels[p+1]), int(pixels[p+2])
+		g := (rp*77 + gp*150 + bp*29) >> 8
 		gray[i] = byte(g)
 		brightSum += int64(g)
+		redSum += int64(rp)
+		greenSum += int64(gp)
+		blueSum += int64(bp)
 	}
 	brightness := 0.0
+	rgb := [3]uint8{}
 	if total > 0 {
 		brightness = float64(brightSum) / (255 * float64(total))
+		rgb = [3]uint8{
+			uint8(math.Round(float64(redSum) / float64(total))),
+			uint8(math.Round(float64(greenSum) / float64(total))),
+			uint8(math.Round(float64(blueSum) / float64(total))),
+		}
 	}
 
 	hist := make([]float64, 128)
@@ -141,7 +153,7 @@ func motionFeaturesOf(img image.Image, gw, gh int) (*motionFeatures, error) {
 			luma[i] /= counts[i]
 		}
 	}
-	return &motionFeatures{gray: gray, brightness: brightness, hist: hist, luma: luma}, nil
+	return &motionFeatures{gray: gray, brightness: brightness, rgb: rgb, hist: hist, luma: luma}, nil
 }
 
 func motionMad(a, b []byte) float64 {
@@ -314,7 +326,7 @@ func (a *motionAccumulator) add(tMs int64, frame image.Image) error {
 	if err != nil {
 		return err
 	}
-	a.samples = append(a.samples, MotionSample{TMs: tMs, Brightness: roundTo(feature.brightness, 4)})
+	a.samples = append(a.samples, MotionSample{TMs: tMs, Brightness: roundTo(feature.brightness, 4), RGB: feature.rgb})
 	if a.hasPrev {
 		a.steps = append(a.steps, MotionStep{
 			FromMs:  a.prevMs,

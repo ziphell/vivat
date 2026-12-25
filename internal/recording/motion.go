@@ -17,6 +17,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/mediaref"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // motionPageBundle is the page script that decodes a recording in Chromium and
@@ -195,5 +196,49 @@ func Analyze(ctx context.Context, host *render.Host, ref string, opts MotionOpti
 		return nil, errors.New("motion analysis returned no measurements")
 	}
 	analysis := ClassifyMotion(*answer.Motion)
+	if probe.HasAudio {
+		fromMs := int64(math.Round(start * 1000))
+		toMs := int64(math.Round(end * 1000))
+		analysis.AudioEnergyTimeline = audioEnergyTimeline(ctx, host, local.Path, fromMs, toMs)
+	}
 	return &analysis, nil
+}
+
+// audioTimelineMaxPoints matches the Craft side: at most this many RMS points on the envelope.
+const audioTimelineMaxPoints = 120
+
+// audioEnergyTimeline returns the audio RMS envelope over [fromMs, toMs), aligned to the
+// recording clock, best-effort: an unreadable or silent track leaves the slice empty. Decoding
+// uses the same Chromium WebAudio path beats uses; no external tool is involved.
+func audioEnergyTimeline(ctx context.Context, host *render.Host, path string, fromMs, toMs int64) []MotionAudioPoint {
+	windowSec := float64(toMs-fromMs) / 1000
+	if windowSec <= 0 {
+		return []MotionAudioPoint{}
+	}
+	bucket := windowSec / audioTimelineMaxPoints
+	if bucket < 0.1 {
+		bucket = 0.1
+	}
+	levels, err := timeline.AudioLevels(ctx, host, path, bucket)
+	if err != nil || levels == nil || !levels.OK || len(levels.RMS) == 0 {
+		return []MotionAudioPoint{}
+	}
+	bucketSeconds := levels.BucketSeconds
+	if bucketSeconds <= 0 {
+		bucketSeconds = bucket
+	}
+	stepMs := bucketSeconds * 1000
+	out := make([]MotionAudioPoint, 0, audioTimelineMaxPoints)
+	for i, rms := range levels.RMS {
+		t := int64(math.Round(float64(i) * stepMs))
+		if t < fromMs {
+			continue
+		}
+		if t >= toMs || len(out) >= audioTimelineMaxPoints {
+			break
+		}
+		rms = math.Min(1, math.Max(0, rms))
+		out = append(out, MotionAudioPoint{TMs: t, RMS: roundTo(rms, 4)})
+	}
+	return out
 }

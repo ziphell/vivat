@@ -20,6 +20,8 @@ const (
 type MotionSample struct {
 	TMs        int64   `json:"tMs"`
 	Brightness float64 `json:"brightness"`
+	// RGB is the mean frame colour, 0..255 — compact colour signal for the timeline.
+	RGB [3]uint8 `json:"rgb"`
 }
 
 // MotionStep measures how much the picture changed between two consecutive samples.
@@ -124,16 +126,132 @@ type MotionEvent struct {
 	Confidence float64 `json:"confidence"`
 }
 
+// MotionColorPoint is a coarse colour signal over time (barcode data, not a picture).
+type MotionColorPoint struct {
+	TMs        int64   `json:"tMs"`
+	R          uint8   `json:"r"`
+	G          uint8   `json:"g"`
+	B          uint8   `json:"b"`
+	Brightness float64 `json:"brightness"`
+}
+
+// MotionChangePoint is a coarse picture-change curve over time.
+type MotionChangePoint struct {
+	TMs     int64   `json:"tMs"`
+	Score   float64 `json:"score"`
+	Mad     float64 `json:"mad"`
+	Hist    float64 `json:"hist"`
+	SSim    float64 `json:"ssim"`
+	Aligned float64 `json:"aligned"`
+}
+
+// MotionAudioPoint is one point on the audio RMS envelope aligned to the recording clock.
+type MotionAudioPoint struct {
+	TMs int64   `json:"tMs"`
+	RMS float64 `json:"rms"`
+}
+
 // MotionAnalysis is the classified picture-change result.
 type MotionAnalysis struct {
-	DurationMs   int64         `json:"durationMs"`
-	SampleFPS    float64       `json:"sampleFps"`
-	Samples      int           `json:"samples"`
-	Threshold    float64       `json:"threshold"`
-	Note         string        `json:"note"`
-	Peaks        []MotionEvent `json:"peaks"`
-	HintCuts     []MotionEvent `json:"hintCuts"`
-	SamplingNote string        `json:"samplingNote,omitempty"`
+	DurationMs          int64               `json:"durationMs"`
+	SampleFPS           float64             `json:"sampleFps"`
+	Samples             int                 `json:"samples"`
+	Threshold           float64             `json:"threshold"`
+	Note                string              `json:"note"`
+	Peaks               []MotionEvent       `json:"peaks"`
+	HintCuts            []MotionEvent       `json:"hintCuts"`
+	ColorTimeline       []MotionColorPoint  `json:"colorTimeline"`
+	ChangeTimeline      []MotionChangePoint `json:"changeTimeline"`
+	AudioEnergyTimeline []MotionAudioPoint  `json:"audioEnergyTimeline"`
+	SamplingNote        string              `json:"samplingNote,omitempty"`
+}
+
+const timelineMaxPoints = 60
+
+func buildColorTimeline(samples []MotionSample) []MotionColorPoint {
+	if len(samples) == 0 {
+		return []MotionColorPoint{}
+	}
+	buckets := timelineMaxPoints
+	if len(samples) < buckets {
+		buckets = len(samples)
+	}
+	out := make([]MotionColorPoint, 0, buckets)
+	for bucket := 0; bucket < buckets; bucket++ {
+		from := bucket * len(samples) / buckets
+		to := (bucket + 1) * len(samples) / buckets
+		if to <= from {
+			to = from + 1
+		}
+		var tSum, rSum, gSum, bSum int64
+		var brightness float64
+		count := 0
+		for i := from; i < to && i < len(samples); i++ {
+			sample := samples[i]
+			rgb := sample.RGB
+			if rgb[0] == 0 && rgb[1] == 0 && rgb[2] == 0 && sample.Brightness > 0 {
+				gray := uint8(math.Round(sample.Brightness * 255))
+				rgb = [3]uint8{gray, gray, gray}
+			}
+			tSum += sample.TMs
+			rSum += int64(rgb[0])
+			gSum += int64(rgb[1])
+			bSum += int64(rgb[2])
+			brightness += sample.Brightness
+			count++
+		}
+		if count == 0 {
+			continue
+		}
+		out = append(out, MotionColorPoint{
+			TMs:        tSum / int64(count),
+			R:          uint8(math.Round(float64(rSum) / float64(count))),
+			G:          uint8(math.Round(float64(gSum) / float64(count))),
+			B:          uint8(math.Round(float64(bSum) / float64(count))),
+			Brightness: roundTo(brightness/float64(count), 3),
+		})
+	}
+	return out
+}
+
+func buildChangeTimeline(steps []MotionStep) []MotionChangePoint {
+	if len(steps) == 0 {
+		return []MotionChangePoint{}
+	}
+	scores := make([]float64, len(steps))
+	for i, step := range steps {
+		scores[i] = stepScore(step)
+	}
+	buckets := timelineMaxPoints
+	if len(steps) < buckets {
+		buckets = len(steps)
+	}
+	out := make([]MotionChangePoint, 0, buckets)
+	for bucket := 0; bucket < buckets; bucket++ {
+		from := bucket * len(steps) / buckets
+		to := (bucket + 1) * len(steps) / buckets
+		if to <= from {
+			to = from + 1
+		}
+		best := from
+		bestScore := scores[from]
+		for i := from + 1; i < to && i < len(steps); i++ {
+			if scores[i] > bestScore {
+				best = i
+				bestScore = scores[i]
+			}
+		}
+		step := steps[best]
+		out = append(out, MotionChangePoint{
+			TMs:     (step.FromMs + step.ToMs) / 2,
+			Score:   roundTo(bestScore, 3),
+			Mad:     roundTo(step.Mad, 3),
+			Hist:    roundTo(step.Hist, 3),
+			SSim:    roundTo(step.SSim, 3),
+			Aligned: roundTo(step.Aligned, 3),
+		})
+	}
+	return out
 }
 
 // IsCutHint reports whether the event's heuristic label suggests a cut/transition — a hint only.
@@ -593,13 +711,16 @@ func ClassifyMotion(raw RawMotionAnalysis) MotionAnalysis {
 		}
 	}
 	analysis := MotionAnalysis{
-		DurationMs: raw.DurationMs,
-		SampleFPS:  raw.SampleFPS,
-		Samples:    len(raw.Samples),
-		Threshold:  threshold,
-		Note:       MotionCandidateNote,
-		Peaks:      peaks,
-		HintCuts:   hintCuts,
+		DurationMs:          raw.DurationMs,
+		SampleFPS:           raw.SampleFPS,
+		Samples:             len(raw.Samples),
+		Threshold:           threshold,
+		Note:                MotionCandidateNote,
+		Peaks:               peaks,
+		HintCuts:            hintCuts,
+		ColorTimeline:       buildColorTimeline(raw.Samples),
+		ChangeTimeline:      buildChangeTimeline(steps),
+		AudioEnergyTimeline: []MotionAudioPoint{},
 	}
 	if raw.Truncated {
 		analysis.SamplingNote = fmt.Sprintf("sampled at %.1f fps instead of the requested %.1f fps because the sample ceiling was reached",

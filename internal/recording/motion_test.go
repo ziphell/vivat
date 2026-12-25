@@ -311,6 +311,39 @@ func TestAnalyzeVideoFindsTheCut(t *testing.T) {
 	if cut.TMs < 600 || cut.TMs > 1400 {
 		t.Fatalf("cut time = %d", cut.TMs)
 	}
+	if len(analysis.ColorTimeline) == 0 || len(analysis.ColorTimeline) > timelineMaxPoints {
+		t.Fatalf("colorTimeline = %d points", len(analysis.ColorTimeline))
+	}
+	if len(analysis.ChangeTimeline) == 0 || len(analysis.ChangeTimeline) > timelineMaxPoints {
+		t.Fatalf("changeTimeline = %d points", len(analysis.ChangeTimeline))
+	}
+	if len(analysis.AudioEnergyTimeline) != 0 {
+		t.Fatalf("audioEnergyTimeline = %+v (test video has no audio track)", analysis.AudioEnergyTimeline)
+	}
+}
+
+func TestBuildTimelinesFromSamples(t *testing.T) {
+	raw := motionTestSeries(nil, nil)
+	for i := range raw.Samples {
+		raw.Samples[i].RGB = [3]uint8{uint8(i % 256), 40, 80}
+	}
+	color := buildColorTimeline(raw.Samples)
+	if len(color) == 0 || len(color) > timelineMaxPoints {
+		t.Fatalf("color timeline points = %d", len(color))
+	}
+	if color[0].G != 40 || color[0].B != 80 {
+		t.Fatalf("first color point = %+v", color[0])
+	}
+	if color[0].TMs > color[len(color)-1].TMs {
+		t.Fatalf("color timeline not ordered: first %d last %d", color[0].TMs, color[len(color)-1].TMs)
+	}
+	change := buildChangeTimeline(raw.Steps)
+	if len(change) == 0 || len(change) > timelineMaxPoints {
+		t.Fatalf("change timeline points = %d", len(change))
+	}
+	if len(buildColorTimeline(nil)) != 0 || len(buildChangeTimeline(nil)) != 0 {
+		t.Fatalf("empty input should build empty timelines")
+	}
 }
 
 func writeColorPNG(t *testing.T, path string, w, h int, c color.RGBA) {

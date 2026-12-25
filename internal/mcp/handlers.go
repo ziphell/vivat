@@ -15,9 +15,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/doctor"
+	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
@@ -771,7 +774,12 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 				kinds = append(kinds, k)
 			}
 		}
-		opts := vindex.SearchOptions{Limit: limit, Kinds: kinds}
+		minScore := argFloat(args, "min_score", 0)
+		if minScore < 0 || minScore > 1 {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "min_score must be between 0 and 1"}), true
+		}
+		hybrid := argBool(args, "hybrid")
+		opts := vindex.SearchOptions{Limit: limit, Kinds: kinds, MinScore: float32(minScore), Hybrid: hybrid}
 		var hits []vindex.Hit
 		var serr error
 		if imageRef != "" {
@@ -786,9 +794,17 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		if imageRef != "" {
 			payload["image"] = imageRef
 		}
+		if hybrid {
+			payload["hybrid"] = true
+		}
+		if minScore > 0 {
+			payload["minScore"] = minScore
+		}
 		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "index":
-		opts := vindex.SyncOptions{Force: argBool(args, "force"), Videos: argBool(args, "videos")}
+		videoRefs := argStringList(args, "video_refs")
+		opts := vindex.SyncOptions{Force: argBool(args, "force"), Videos: argBool(args, "videos") || len(videoRefs) > 0,
+			VideoRefs: videoRefs, VideoSampling: argString(args, "video_sampling")}
 		for _, k := range strings.Split(argString(args, "kinds"), ",") {
 			if k = strings.TrimSpace(k); k != "" {
 				opts.Kinds = append(opts.Kinds, k)
@@ -864,10 +880,27 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 			allowPatterns = s.Models.Allow
 		}
 	}
+	home := config.Home()
 	entries := modelview.Describe(cfg, modelview.Options{
-		Allow: allowPatterns, Capability: argString(args, "capability"), Model: argString(args, "model"), Action: argString(args, "action"), Home: config.Home(),
+		Allow: allowPatterns, Capability: argString(args, "capability"), Model: argString(args, "model"), Action: argString(args, "action"), Home: home,
 	})
-	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries}), false
+	localModels := map[string]any{}
+	asrList := make([]map[string]any, 0)
+	for _, m := range asr.Status(home) {
+		asrList = append(asrList, map[string]any{"id": m.ID, "installed": m.Installed, "bytes": m.Size})
+	}
+	embedList := make([]map[string]any, 0)
+	for _, m := range embed.Status(home) {
+		embedList = append(embedList, map[string]any{"id": m.ID, "installed": m.Installed, "bytes": m.Size})
+	}
+	cutoutList := make([]map[string]any, 0)
+	for _, m := range matting.Status(home) {
+		cutoutList = append(cutoutList, map[string]any{"id": m.ID, "installed": m.Installed})
+	}
+	localModels["asr"] = asrList
+	localModels["embed"] = embedList
+	localModels["cutout"] = cutoutList
+	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries, "localModels": localModels}), false
 }
 
 func handleDoctor(_ context.Context, _ map[string]any) (string, bool) {

@@ -358,6 +358,18 @@ func handleAssetSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	opts := vindex.SearchOptions{Limit: limit, Kinds: kinds}
+	if raw := strings.TrimSpace(q.Get("min_score")); raw != "" {
+		v, perr := strconv.ParseFloat(raw, 64)
+		if perr != nil || v < 0 || v > 1 {
+			writeError(w, http.StatusBadRequest, "min_score must be between 0 and 1")
+			return
+		}
+		opts.MinScore = float32(v)
+	}
+	switch strings.ToLower(strings.TrimSpace(q.Get("hybrid"))) {
+	case "1", "true", "yes", "on":
+		opts.Hybrid = true
+	}
 	var hits []vindex.Hit
 	var err error
 	if imageRef != "" && query == "" {
@@ -379,6 +391,12 @@ func handleAssetSearch(w http.ResponseWriter, r *http.Request) {
 	payload := map[string]any{"query": query, "count": len(hits), "hits": hits}
 	if imageRef != "" {
 		payload["image"] = imageRef
+	}
+	if opts.Hybrid {
+		payload["hybrid"] = true
+	}
+	if opts.MinScore > 0 {
+		payload["minScore"] = opts.MinScore
 	}
 	writeJSON(w, http.StatusOK, payload)
 }

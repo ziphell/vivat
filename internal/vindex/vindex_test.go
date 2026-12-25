@@ -321,7 +321,7 @@ func TestSampleVideoFramesNoVideos(t *testing.T) {
 	home := t.TempDir()
 	seedLibrary(t, home)
 	ix := vector.New(embed.DefaultModel, 256)
-	items, cleanup, err := sampleVideoFrames(context.Background(), home, ix, false, 0, 0)
+	items, cleanup, err := sampleVideoFrames(context.Background(), home, ix, false, 0, 0, nil, "")
 	if err != nil || len(items) != 0 || cleanup != nil {
 		t.Fatalf("no-video sample = %d %v %v", len(items), cleanup != nil, err)
 	}
@@ -552,4 +552,121 @@ func TestIndexLockSerializesWriters(t *testing.T) {
 		t.Fatalf("PruneAsset while locked = %v, want ErrIndexBusy", perr)
 	}
 	releaseIndexLock(lock)
+}
+
+func TestSearchHybridAndMinScore(t *testing.T) {
+	home := t.TempDir()
+	ids := seedLibrary(t, home)
+	m := &mockEmbedder{}
+	ctx := context.Background()
+	if _, _, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	// A not-yet-indexed asset that only keyword search can find.
+	store := assets.NewStore(home)
+	extra, err := store.PutBytes([]byte("苹果香蕉牛奶购物清单"), "text/plain", assets.Source{Kind: "upload", Name: "苹果香蕉清单.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Pure vector search cannot return the unindexed asset.
+	vecHits, err := Search(ctx, home, m.fn, "苹果香蕉", SearchOptions{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range vecHits {
+		if h.AssetID == extra.ID {
+			t.Fatalf("vector-only search returned unindexed asset: %+v", h)
+		}
+	}
+	// Hybrid fuses keyword hits in, marked Keyword.
+	hy, err := Search(ctx, home, m.fn, "苹果香蕉", SearchOptions{Limit: 5, Hybrid: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for i, h := range hy {
+		if h.Rank != i+1 {
+			t.Fatalf("rank not contiguous: %+v", hy)
+		}
+		if h.AssetID == extra.ID {
+			found = true
+			if !h.Keyword || h.Asset == nil || h.Asset.ID != extra.ID {
+				t.Fatalf("keyword-only hit = %+v", h)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("hybrid search missing keyword-only asset: %+v", hy)
+	}
+
+	// A keyword-matching vector hit is boosted and marked Keyword.
+	catHy, err := Search(ctx, home, m.fn, "可爱的猫咪", SearchOptions{Limit: 5, Hybrid: true})
+	if err != nil || len(catHy) == 0 {
+		t.Fatalf("hybrid cat search = %v (%v)", catHy, err)
+	}
+	top := catHy[0]
+	if top.AssetID != ids["cat"].ID || !top.Keyword || top.Score < 0.99 {
+		t.Fatalf("hybrid cat top = %+v", top)
+	}
+
+	// min_score filters weak hits.
+	filtered, err := Search(ctx, home, m.fn, "可爱的猫咪", SearchOptions{Limit: 5, MinScore: 0.9})
+	if err != nil || len(filtered) == 0 {
+		t.Fatalf("min score search = %v (%v)", filtered, err)
+	}
+	for _, h := range filtered {
+		if h.Score < 0.9 {
+			t.Fatalf("min_score leaked weak hit: %+v", h)
+		}
+		if h.AssetID != ids["cat"].ID {
+			t.Fatalf("unexpected hit above threshold: %+v", h)
+		}
+	}
+	// Hybrid respects kind filters for keyword-only matches.
+	hyText, err := Search(ctx, home, m.fn, "苹果香蕉", SearchOptions{Limit: 5, Hybrid: true, Kinds: []string{KindImage}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hyText {
+		if h.Kind != KindImage {
+			t.Fatalf("hybrid kind filter leaked: %+v", h)
+		}
+	}
+}
+
+func TestIndexFileCacheInvalidatesOnChange(t *testing.T) {
+	home := t.TempDir()
+	ids := seedLibrary(t, home)
+	m := &mockEmbedder{}
+	if _, _, err := Sync(context.Background(), home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	path := IndexPath(home)
+	ix1, err := loadIndexCached(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix2, err := loadIndexCached(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ix1 != ix2 {
+		t.Fatal("unchanged index file should reuse the cached Index")
+	}
+	time.Sleep(20 * time.Millisecond)
+	removed, err := PruneAsset(home, ids["car"].ID)
+	if err != nil || removed != 1 {
+		t.Fatalf("PruneAsset = %d (%v)", removed, err)
+	}
+	ix3, err := loadIndexCached(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ix3 == ix1 {
+		t.Fatal("changed index file must reload instead of using stale cache")
+	}
+	if len(ix3.Records) != len(ix1.Records)-1 {
+		t.Fatalf("records after prune = %d, before %d", len(ix3.Records), len(ix1.Records))
+	}
 }

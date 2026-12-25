@@ -56,6 +56,13 @@ func TestEmbedIndexAndSearchEmptyLibraryCLI(t *testing.T) {
 	if code, _, errs := runCLI("asset", "search"); code != ExitUsage || !strings.Contains(errs, "usage") {
 		t.Fatalf("asset search without query: code=%d errs=%q", code, errs)
 	}
+	// Out-of-range min-score / mixing text with --image are usage errors.
+	if code, _, _ := runCLI("asset", "search", "x", "--min-score", "2"); code != ExitUsage {
+		t.Fatalf("asset search --min-score 2: code=%d", code)
+	}
+	if code, _, _ := runCLI("asset", "search", "x", "--image", "asset:a"); code != ExitUsage {
+		t.Fatalf("asset search with query and --image: code=%d", code)
+	}
 }
 
 func TestEmbedStatusIncludesIndexInfo(t *testing.T) {

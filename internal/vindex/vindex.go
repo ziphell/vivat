@@ -82,6 +82,13 @@ type SyncOptions struct {
 	Videos       bool
 	VideoFrames  int // frames per video (default 8)
 	VideoMaxEdge int // max frame edge in px (default 768)
+	// VideoRefs limits --videos sampling to these videos (asset id or source
+	// name; repeatable). Explicit refs are re-sampled even when frame records
+	// already exist. Empty = every video without frame records.
+	VideoRefs []string
+	// VideoSampling selects the frame sampler for --videos: timeline (default)
+	// | changes (motion-only frames) | auto.
+	VideoSampling string
 }
 
 // SyncStats summarizes one sync run.
@@ -307,8 +314,11 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		ix = vector.New(embed.DefaultModel, dim)
 	}
 	var extraItems []item
-	if opts.Videos {
-		vi, cleanup, verr := sampleVideoFrames(ctx, home, ix, opts.Force, opts.VideoFrames, opts.VideoMaxEdge)
+	if opts.Videos || len(opts.VideoRefs) > 0 {
+		if !opts.Videos && len(opts.VideoRefs) > 0 {
+			opts.Videos = true
+		}
+		vi, cleanup, verr := sampleVideoFrames(ctx, home, ix, opts.Force, opts.VideoFrames, opts.VideoMaxEdge, opts.VideoRefs, opts.VideoSampling)
 		if verr != nil {
 			return ix, &SyncStats{Model: embed.DefaultModel, Dim: dim}, verr
 		}
@@ -470,7 +480,7 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 // never added to the asset library — and become "frame" records pointing at
 // the video asset + timestamp. The returned cleanup removes the scratch files
 // once embedding is done.
-func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force bool, count, maxEdge int) ([]item, func(), error) {
+func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force bool, count, maxEdge int, videoRefs []string, sampling string) ([]item, func(), error) {
 	store := assets.NewStore(home)
 	list, err := store.List()
 	if err != nil {
@@ -485,18 +495,51 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 			}
 		}
 	}
+	wanted := map[string]bool{}
+	for _, raw := range videoRefs {
+		ref := strings.TrimSpace(raw)
+		if ref == "" {
+			continue
+		}
+		id := strings.TrimPrefix(ref, "asset:")
+		matched := false
+		for _, a := range list {
+			if a.MediaType != "video" {
+				continue
+			}
+			name := strings.TrimSpace(a.Source.Name)
+			if a.ID == id || (name != "" && (strings.EqualFold(name, ref) || strings.EqualFold(name, filepath.Base(ref)))) {
+				wanted[a.ID] = true
+				matched = true
+			}
+		}
+		if !matched {
+			return nil, nil, fmt.Errorf("video %q not found in the library", raw)
+		}
+	}
 	var todo []assets.Asset
 	for _, a := range list {
 		if a.MediaType != "video" {
 			continue
 		}
-		if !force && have[a.ID] {
+		if len(wanted) > 0 {
+			if !wanted[a.ID] {
+				continue
+			}
+		} else if !force && have[a.ID] {
 			continue
 		}
 		todo = append(todo, a)
 	}
 	if len(todo) == 0 {
 		return nil, nil, nil
+	}
+	sampleMode := strings.ToLower(strings.TrimSpace(sampling))
+	if sampleMode == "" {
+		sampleMode = recording.SamplingTimeline
+	}
+	if sampleMode != recording.SamplingTimeline && sampleMode != recording.SamplingChanges && sampleMode != recording.SamplingAuto {
+		return nil, nil, fmt.Errorf("unknown video sampling %q (timeline | changes | auto)", sampling)
 	}
 	if count <= 0 {
 		count = 8
@@ -526,7 +569,7 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 			return nil, nil, cerr
 		}
 		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, recording.FramesOptions{
-			Count: count, Sampling: recording.SamplingTimeline, MaxEdge: maxEdge, IncludeEnds: true,
+			Count: count, Sampling: sampleMode, MaxEdge: maxEdge, IncludeEnds: true,
 			OutDir: filepath.Join(scratch, v.ID),
 		})
 		if ferr != nil {

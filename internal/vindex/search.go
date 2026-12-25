@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -20,6 +21,13 @@ type SearchOptions struct {
 	Limit   int
 	Kinds   []string
 	Timeout time.Duration
+	// MinScore drops hits scored below this similarity (0..1; 0 = keep all).
+	MinScore float32
+	// Hybrid also runs the library's keyword search and fuses it with the
+	// vector hits: keyword-matching vector hits get a small boost, and
+	// keyword-only matches are appended as Keyword hits (AssetID + Asset set).
+	// Only applies to text queries (Search), not image queries.
+	Hybrid bool
 }
 
 // Hit is one semantic search result, enriched with the backing asset record
@@ -34,6 +42,7 @@ type Hit struct {
 	JobID   string        `json:"jobId,omitempty"`
 	AtSec   float64       `json:"atSec,omitempty"`
 	Text    string        `json:"text,omitempty"`
+	Keyword bool          `json:"keyword,omitempty"` // matched by keyword search (hybrid mode)
 	Asset   *assets.Asset `json:"asset,omitempty"`
 }
 
@@ -67,7 +76,7 @@ func Inspect(home string) (Info, error) {
 		}
 		return out, err
 	}
-	ix, err := vector.Load(path, embed.DefaultModel, 256)
+	ix, err := loadIndexCached(path)
 	if err != nil {
 		return out, err
 	}
@@ -161,7 +170,7 @@ func Search(ctx context.Context, home string, embedFn EmbedFunc, query string, o
 	if q == "" {
 		return nil, errors.New("search query is required")
 	}
-	return searchJob(ctx, home, embedFn, embed.Job{Texts: []string{embed.QueryText(q)}}, opts)
+	return searchJob(ctx, home, embedFn, embed.Job{Texts: []string{embed.QueryText(q)}}, q, opts)
 }
 
 // ErrBadReference marks an invalid or missing image reference passed to
@@ -205,10 +214,10 @@ func SearchByImage(ctx context.Context, home string, embedFn EmbedFunc, imageRef
 		}
 		path = local.Path
 	}
-	return searchJob(ctx, home, embedFn, embed.Job{Images: []string{path}}, opts)
+	return searchJob(ctx, home, embedFn, embed.Job{Images: []string{path}}, "", opts)
 }
 
-func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Job, opts SearchOptions) ([]Hit, error) {
+func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Job, rawQuery string, opts SearchOptions) ([]Hit, error) {
 	path := IndexPath(home)
 	if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
@@ -216,7 +225,7 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 		}
 		return nil, err
 	}
-	ix, err := vector.Load(path, embed.DefaultModel, 256)
+	ix, err := loadIndexCached(path)
 	if err != nil {
 		return nil, err
 	}
@@ -244,11 +253,32 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 	if res == nil || len(res.Vectors) != 1 || len(res.Vectors[0]) != ix.Header.Dim {
 		return nil, fmt.Errorf("embedding the query returned an unexpected vector shape")
 	}
-	raw := ix.Search(res.Vectors[0], limit, kinds)
 	store := assets.NewStore(home)
+	// Fetch extra candidates so ghost-hit filtering, min_score and hybrid
+	// fusion still leave up to `limit` results when possible.
+	fetch := limit * 3
+	if fetch < limit+8 {
+		fetch = limit + 8
+	}
+	if fetch > 300 {
+		fetch = 300
+	}
+	raw := ix.Search(res.Vectors[0], fetch, kinds)
+	hybrid := opts.Hybrid && strings.TrimSpace(rawQuery) != ""
+	var kwRank map[string]int
+	var kwAssets []assets.Asset
+	if hybrid {
+		if kres, kerr := store.Search(assets.ListOptions{Query: rawQuery, Limit: 100}); kerr == nil {
+			kwRank = make(map[string]int, len(kres.Assets))
+			kwAssets = kres.Assets
+			for i, a := range kres.Assets {
+				kwRank[a.ID] = i
+			}
+		}
+	}
 	out := make([]Hit, 0, len(raw))
 	for _, h := range raw {
-		hit := Hit{Rank: len(out) + 1, Score: h.Score, Kind: h.Kind, ID: h.ID, AssetID: h.AssetID, Parent: h.Parent, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
+		hit := Hit{Score: h.Score, Kind: h.Kind, ID: h.ID, AssetID: h.AssetID, Parent: h.Parent, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
 		if h.AssetID != "" {
 			a, aerr := store.Get(h.AssetID)
 			if aerr != nil {
@@ -259,7 +289,74 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 			aa := a
 			hit.Asset = &aa
 		}
+		if hybrid && kwRank != nil {
+			matched := false
+			if hit.AssetID != "" {
+				_, matched = kwRank[hit.AssetID]
+			}
+			if !matched && hit.Parent != "" {
+				_, matched = kwRank[hit.Parent]
+			}
+			if matched {
+				boosted := hit.Score + 0.15
+				if boosted > 1 {
+					boosted = 1
+				}
+				hit.Score = boosted
+				hit.Keyword = true
+			}
+		}
+		if opts.MinScore > 0 && hit.Score < opts.MinScore {
+			continue
+		}
 		out = append(out, hit)
+	}
+	if hybrid && kwRank != nil {
+		seen := make(map[string]bool, len(out))
+		for _, h := range out {
+			if h.AssetID != "" {
+				seen[h.AssetID] = true
+			}
+		}
+		for rank, a := range kwAssets {
+			if seen[a.ID] {
+				continue
+			}
+			kind := "text"
+			switch a.MediaType {
+			case "image":
+				kind = KindImage
+			case "video":
+				kind = "video"
+			case "audio":
+				kind = "audio"
+			}
+			if len(kinds) > 0 && !kinds[kind] {
+				continue
+			}
+			score := float32(0.55 - 0.01*float64(rank))
+			if score < 0.25 {
+				score = 0.25
+			}
+			if opts.MinScore > 0 && score < opts.MinScore {
+				continue
+			}
+			aa := a
+			out = append(out, Hit{Score: score, Kind: kind, ID: "keyword:" + a.ID, AssetID: a.ID, Keyword: true, Asset: &aa})
+			seen[a.ID] = true
+		}
+		sort.SliceStable(out, func(i, j int) bool {
+			if out[i].Score != out[j].Score {
+				return out[i].Score > out[j].Score
+			}
+			return out[i].ID < out[j].ID
+		})
+	}
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	for i := range out {
+		out[i].Rank = i + 1
 	}
 	return out, nil
 }

@@ -23,8 +23,18 @@ type SemanticHit = {
   jobId?: string;
   atSec?: number;
   text?: string;
+  keyword?: boolean;
   asset?: Asset;
 };
+
+const SEM_KINDS: { id: string; label: string }[] = [
+  { id: 'all', label: '全部' },
+  { id: 'image', label: '图像' },
+  { id: 'frame', label: '视频帧' },
+  { id: 'prompt', label: '提示词' },
+  { id: 'text', label: '文本' },
+  { id: 'transcript', label: '转写' },
+];
 
 const FILTERS: { id: string; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -43,6 +53,8 @@ const HIT_KIND: Record<string, string> = {
   prompt: '提示词',
   text: '文本',
   transcript: '转写',
+  video: '视频',
+  audio: '音频',
 };
 
 const CAP_LABEL: Record<string, string> = {
@@ -174,7 +186,9 @@ export function LibraryPage({
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [semantic, setSemantic] = useState(false);
+  const [semKind, setSemKind] = useState('all');
   const [similarTo, setSimilarTo] = useState('');
+  const [seekAt, setSeekAt] = useState<number | undefined>(undefined);
   const [semHits, setSemHits] = useState<SemanticHit[]>([]);
   const [semLoading, setSemLoading] = useState(false);
   const [semError, setSemError] = useState('');
@@ -297,9 +311,10 @@ export function LibraryPage({
     let cancel = false;
     setSemLoading(true);
     setSemError('');
+    const kindParam = semKind && semKind !== 'all' ? '&kind=' + encodeURIComponent(semKind) : '';
     const url = imageMode
-      ? '/api/assets/search?image=' + encodeURIComponent(similarTo) + '&limit=48'
-      : '/api/assets/search?q=' + encodeURIComponent(debouncedSearch) + '&limit=48';
+      ? '/api/assets/search?image=' + encodeURIComponent(similarTo) + '&limit=48' + kindParam
+      : '/api/assets/search?q=' + encodeURIComponent(debouncedSearch) + '&limit=48' + kindParam;
     get(url)
       .then((r) => {
         if (cancel) return;
@@ -315,7 +330,11 @@ export function LibraryPage({
     return () => {
       cancel = true;
     };
-  }, [view, semantic, debouncedSearch, similarTo, reloadTick]);
+  }, [view, semantic, debouncedSearch, similarTo, semKind, reloadTick]);
+
+  useEffect(() => {
+    if (!selectedId) setSeekAt(undefined);
+  }, [selectedId]);
 
   // The selected asset may be opened from a task thumbnail and not be on the
   // current page: fall back to a direct lookup.
@@ -477,12 +496,18 @@ export function LibraryPage({
         <>
           <div className="library-tools">
             <div className="chips">
-              {FILTERS.map((f) => (
-                <button key={f.id} type="button" className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
-                  {tr(f.label)}
-                  {counts[f.id] ? ` ${counts[f.id]}` : ''}
-                </button>
-              ))}
+              {semantic
+                ? SEM_KINDS.map((f) => (
+                    <button key={f.id} type="button" className={semKind === f.id ? 'active' : ''} onClick={() => setSemKind(f.id)}>
+                      {tr(f.label)}
+                    </button>
+                  ))
+                : FILTERS.map((f) => (
+                    <button key={f.id} type="button" className={filter === f.id ? 'active' : ''} onClick={() => setFilter(f.id)}>
+                      {tr(f.label)}
+                      {counts[f.id] ? ` ${counts[f.id]}` : ''}
+                    </button>
+                  ))}
             </div>
             <span className="spacer" />
             <div className="chips" style={{ marginRight: 8 }}>
@@ -560,7 +585,21 @@ export function LibraryPage({
             ) : (
               <div className="gallery">
                 {semHits.map((h) => (
-                  <button key={h.id} type="button" className="tile" onClick={() => h.asset && setSelectedId(h.asset.id)} title={h.id}>
+                  <button
+                    key={h.id}
+                    type="button"
+                    className="tile"
+                    onClick={() => {
+                      if (h.kind === 'frame' && h.assetId && typeof h.atSec === 'number') {
+                        setSeekAt(h.atSec);
+                        setSelectedId(h.assetId);
+                        return;
+                      }
+                      setSeekAt(undefined);
+                      if (h.asset) setSelectedId(h.asset.id);
+                    }}
+                    title={h.id}
+                  >
                     <div className="tile-media">
                       {h.kind === 'frame' && h.assetId && typeof h.atSec === 'number' ? (
                         <img
@@ -579,6 +618,7 @@ export function LibraryPage({
                     <div className="tile-caption">
                       <span className="tile-name">
                         {Math.round(h.score * 100)}% · {tr(HIT_KIND[h.kind] || h.kind)}
+                        {h.keyword ? ' · ' + tr('关键词') : ''}
                       </span>
                       <span className="tile-meta">
                         {(h.text || (h.asset ? assetLabel(h.asset, tr) : h.id)).slice(0, 80)}
@@ -700,7 +740,7 @@ export function LibraryPage({
               </button>
             </header>
             <div className="drawer-body">
-              <MediaPreview asset={selected} />
+              <MediaPreview asset={selected} startAt={seekAt} />
               <div className="drawer-actions">
                 {selected.mediaType !== 'other' && (
                   <button type="button" className="primary sm" onClick={() => useAsRef(selected)}>

@@ -21,10 +21,10 @@ const embedUsage = `usage:
   vivat embed query <text...> [--dim N] [--json]       Embed search-query text(s) (query prefix)
   vivat embed text <text...> [--dim N] [--json]        Embed corpus/document text(s) (document prefix)
   vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
-  vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos] [--dim N] [--json]
-                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp
-  vivat embed search <query...> | --image <ref> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--json]
-                                                       Semantic asset search over the index (same as vivat asset search); --image searches by a reference image (以图搜图)
+  vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos] [--video <asset|name>]... [--video-sampling timeline|changes|auto] [--dim N] [--json]
+                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp; --video limits/forces sampling to those videos (implies --videos); --video-sampling changes picks motion-only frames
+  vivat embed search <query...> | --image <ref> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json]
+                                                       Semantic asset search over the index (same as vivat asset search); --image searches by a reference image (以图搜图); --min-score drops weak hits; --hybrid fuses keyword search with vector hits
   vivat embed help
 
 The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot run on the WASM EP).
@@ -310,6 +310,9 @@ func embedIndexCmd(e *env, args []string) int {
 	dim := fs.Int("dim", 0, "MRL truncation dim for a new/rebuild index: 768|512|256|128 (default 256)")
 	timeout := fs.Duration("timeout", 0, "per-embedding-batch timeout (default 5m)")
 	videos := fs.Bool("videos", false, "also sample frames from video assets lacking frame records (scratch files, never added to the library) as frame records carrying the video asset + timestamp")
+	var videoSel stringList
+	fs.Var(&videoSel, "video", "with --videos: only sample these videos (asset id or source name; repeatable; implies --videos and re-samples even if frame records exist)")
+	videoSampling := fs.String("video-sampling", "timeline", "with --videos: frame sampler timeline | changes (motion-only frames) | auto")
 	videoFrames := fs.Int("video-frames", 8, "with --videos: frames sampled per video (default 8)")
 	videoMaxEdge := fs.Int("video-max-edge", 768, "with --videos: max frame edge in px (default 768)")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -320,7 +323,8 @@ func embedIndexCmd(e *env, args []string) int {
 	}
 	home := config.Home()
 	opts := vindex.SyncOptions{Force: *force, Kinds: splitKindsList(*kinds), Dim: *dim, Timeout: *timeout,
-		Videos: *videos, VideoFrames: *videoFrames, VideoMaxEdge: *videoMaxEdge}
+		Videos: *videos || len(videoSel) > 0, VideoFrames: *videoFrames, VideoMaxEdge: *videoMaxEdge,
+		VideoRefs: videoSel, VideoSampling: *videoSampling}
 	if !*asJSON {
 		opts.Progress = func(stage string, done, total int) {
 			fmt.Fprintf(e.out, "\rembedding %s %d/%d", stage, done, total)
@@ -359,16 +363,19 @@ func cmdAssetSearch(e *env, args []string) int {
 	limit := fs.Int("limit", 10, "max hits (default 10)")
 	kind := fs.String("kind", "", "record kind filter: image|frame|prompt|text|transcript|all (comma-separated)")
 	image := fs.String("image", "", "search by a reference image (asset:<id> or local path) instead of text — nearest assets first (以图搜图)")
+	minScore := fs.Float64("min-score", 0, "drop hits with similarity below this value (0-1)")
+	hybrid := fs.Bool("hybrid", false, "fuse keyword search with vector hits (keyword boosts + keyword-only matches)")
 	timeout := fs.Duration("timeout", 0, "query embedding timeout (default 5m)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	imageRef := strings.TrimSpace(*image)
-	if err != nil || (len(rest) == 0 && imageRef == "") || (len(rest) > 0 && imageRef != "") {
-		fmt.Fprintln(e.err, "usage: vivat asset search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript] [--json]")
+	if err != nil || (len(rest) == 0 && imageRef == "") || (len(rest) > 0 && imageRef != "") || *minScore < 0 || *minScore > 1 {
+		fmt.Fprintln(e.err, "usage: vivat asset search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript] [--min-score 0-1] [--hybrid] [--json]")
 		return ExitUsage
 	}
 	query := strings.Join(rest, " ")
-	searchOpts := vindex.SearchOptions{Limit: *limit, Kinds: splitKindsList(*kind), Timeout: *timeout}
+	searchOpts := vindex.SearchOptions{Limit: *limit, Kinds: splitKindsList(*kind), Timeout: *timeout,
+		MinScore: float32(*minScore), Hybrid: *hybrid}
 	var hits []vindex.Hit
 	var serr error
 	if imageRef != "" {
@@ -392,6 +399,12 @@ func cmdAssetSearch(e *env, args []string) int {
 		payload := map[string]any{"ok": true, "query": query, "count": len(hits), "hits": hits}
 		if imageRef != "" {
 			payload["image"] = imageRef
+		}
+		if *hybrid {
+			payload["hybrid"] = true
+		}
+		if *minScore > 0 {
+			payload["minScore"] = *minScore
 		}
 		_ = writeJSON(e.out, "vivat.cli-asset-search@1", payload)
 		return ExitOK

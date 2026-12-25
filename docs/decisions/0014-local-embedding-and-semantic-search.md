@@ -73,8 +73,11 @@ the semantic asset index it feeds.
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
       `"<name> @12.5s"`. Default sampling is **3 frames per second of video,
       capped at 24 frames per video** (short clips get denser 3 fps coverage;
-      long clips get 24 frames spread across the full duration) at max edge
-      768px; `--video-frames N` (MCP `video_frames`) fixes the count instead.
+      long clips get 24 frames spread across the full duration, minimum 2
+      frames so first + tail are kept even on very short clips) at max edge
+      768px; the tail frame lands at `duration - 0.05s` (same near-end clamp
+      family as `recording analyze`, which seeks at most to `duration - 0.04s`).
+      `--video-frames N` (MCP `video_frames`) fixes the count instead.
       `--video <asset|name>` narrows/re-samples selected videos;
       `--video-sampling timeline|changes|auto` selects the sampler
       (`changes` = motion-only frames).

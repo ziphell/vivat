@@ -181,6 +181,22 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 	}
 }
 
+func TestShortClipFirstLastAndTail(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	capture := func(at float64) (Frame, error) { return Frame{At: at}, nil }
+	clamp := func(v float64) float64 { return v }
+	// --first --last on a clip shorter than 0.5s must keep both ends.
+	frames, err := sampleFrameSet(context.Background(), FramesOptions{First: true, Last: true}, 0.4, 0, 0.4, 0.35, clamp, capture)
+	if err != nil || len(frames) != 2 || frames[0].At != 0 || frames[1].At != 0.35 {
+		t.Fatalf("first/last short clip = %+v (%v)", frames, err)
+	}
+	// IncludeEnds must not accept a frame near the end (but >5ms away) as the tail.
+	frames, err = ensureEnds(context.Background(), []Frame{{At: 0.2}}, capture, 0, 0.35, 2, clamp)
+	if err != nil || len(frames) != 2 || frames[0].At != 0 || frames[1].At != 0.35 {
+		t.Fatalf("ensureEnds short clip = %+v (%v)", frames, err)
+	}
+}
+
 func TestImageFramesScratchMode(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	dir := t.TempDir()

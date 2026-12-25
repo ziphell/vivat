@@ -1,6 +1,8 @@
 ## Unreleased
 
-- **视频索引抽帧默认密度**：`embed index --videos` 默认每个视频按约 3 fps 抽帧、上限 24 帧（`videoFrameBudget`: `ceil(duration*3)` 截到 1..24；短视频更密、长视频用 24 帧均匀覆盖全片；`--video-frames N` / MCP `video_frames` 仍可指定固定帧数），帧最长边仍默认 768px；旧索引中已有帧记录的视频仍默认跳过，可用 `--video` 重采样或 `--force` 重建。
+- **视频索引抽帧默认密度**：`embed index --videos` 默认每个视频按约 3 fps 抽帧、上限 24 帧（`videoFrameBudget`: `ceil(duration*3)` 截到 2..24，短视频至少首帧+尾帧；短视频更密、长视频用 24 帧均匀覆盖全片；`--video-frames N` / MCP `video_frames` 仍可指定固定帧数），帧最长边仍默认 768px；尾帧落在 `duration - 0.05s`；旧索引中已有帧记录的视频仍默认跳过，可用 `--video` 重采样或 `--force` 重建。
+
+- **帧采样尾帧修正**：`recording.Frames` 的 `--first --last` 去重容差从 0.5s 收紧到 1ms（<0.5s 短视频不再丢尾帧），`IncludeEnds` 的首尾判定容差从 0.5s 收紧到 5ms（`changes`/`auto` 模式短片段也会补上真正的尾帧）。
 
 ## 0.1.13 (2026-12-25)
 

@@ -488,8 +488,9 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 // get 24 frames spread across their full duration by the timeline sampler).
 func videoFrameBudget(durationSec float64) int {
 	n := int(math.Ceil(durationSec * videoIndexFPS))
-	if n < 1 {
-		n = 1
+	if n < 2 {
+		// Keep both the first and the tail frame even for very short clips.
+		n = 2
 	}
 	if n > videoIndexMaxFrames {
 		n = videoIndexMaxFrames

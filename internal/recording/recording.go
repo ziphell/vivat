@@ -346,7 +346,7 @@ func sampleFrameSet(ctx context.Context, opts FramesOptions, duration, start, en
 			times = append(times, endT)
 		}
 		out := make([]Frame, 0, len(times))
-		for _, t := range dedupeTimes(times, 0.5) {
+		for _, t := range dedupeTimes(times, 0.001) {
 			fr, cerr := capture(clampT(t))
 			if cerr != nil {
 				return out, cerr
@@ -503,11 +503,14 @@ func ensureEnds(ctx context.Context, frames []Frame, capture func(float64) (Fram
 	_ = ctx
 	if count >= 2 {
 		hasFirst, hasLast := false, false
+		// Timestamps are rounded to milliseconds; treat only frames within a
+		// few ms of an end as that end (a 0.5s tolerance used to treat a frame
+		// near the middle of a short clip as the tail and skipped the tail frame).
 		for _, f := range frames {
-			if math.Abs(f.At-start) < 0.5 {
+			if math.Abs(f.At-start) < 0.005 {
 				hasFirst = true
 			}
-			if math.Abs(f.At-endT) < 0.5 {
+			if math.Abs(f.At-endT) < 0.005 {
 				hasLast = true
 			}
 		}

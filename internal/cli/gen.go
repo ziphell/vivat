@@ -22,6 +22,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/vindex"
 )
 
 func capabilityForGenKind(kind string) (protocol.Capability, bool) {
@@ -560,7 +561,7 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | search <query...> [--limit N] [--kind image|prompt|text|transcript] [--json] | show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id>")
+		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json] | show|get <id> [--out <path>] | delete <id> | add <file> [--mime <type>] | url <id>")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
@@ -658,6 +659,33 @@ func cmdAsset(e *env, args []string) int {
 		return cmdAssetSearch(e, args[1:])
 	case "url", "link":
 		return cmdAssetURL(e, args[1:])
+	case "delete", "rm", "remove":
+		rest, asJSON := splitJSON(args[1:])
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat asset delete <id> [--json]")
+			return ExitUsage
+		}
+		id := strings.TrimPrefix(strings.TrimSpace(rest[0]), "asset:")
+		if err := store.Delete(id); err != nil {
+			if asJSON {
+				_ = writeJSON(e.out, "vivat.cli-asset-delete@1", map[string]any{"ok": false, "error": err.Error()})
+			} else {
+				fmt.Fprintln(e.err, err)
+			}
+			return ExitError
+		}
+		removedRecords := 0
+		if n, perr := vindex.PruneAsset(config.Home(), id); perr == nil {
+			removedRecords = n
+		} else if !asJSON {
+			fmt.Fprintln(e.err, "note: vector index not pruned:", perr)
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-delete@1", map[string]any{"ok": true, "removed": id, "indexRecordsRemoved": removedRecords})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "removed asset %s (index records removed: %d)\n", id, removedRecords)
+		return ExitOK
 	case "add", "import":
 		fs := newFlagSet("asset add")
 		mimeFlag := fs.String("mime", "", "MIME type override (default: sniffed or from the file extension)")

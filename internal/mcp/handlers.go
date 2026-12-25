@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/doctor"
 	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
@@ -568,30 +569,36 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 	case "add":
 		return handleAssetAdd(args)
 	case "list":
-		list, err := store.List()
-		if err != nil {
-			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
-		}
-		if kind := strings.ToLower(strings.TrimSpace(argString(args, "kind"))); kind != "" && kind != "all" {
-			filtered := list[:0]
-			for _, job := range list {
+		kind := strings.ToLower(strings.TrimSpace(argString(args, "kind")))
+		var list []jobs.Job
+		if kind == "" || kind == "all" || kind == "generate" || kind == "index" {
+			jobsList, err := store.List()
+			if err != nil {
+				return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
+			}
+			for _, job := range jobsList {
 				switch kind {
 				case "generate":
-					if job.Kind == "generate" {
-						filtered = append(filtered, job)
+					if job.Kind != "generate" {
+						continue
 					}
 				case "index":
-					if job.Kind == "index" {
-						filtered = append(filtered, job)
+					if job.Kind != "index" {
+						continue
 					}
-				case "export":
-					// export jobs live in exportjob.AsTasks, not this store
-				default:
-					// unknown kind: leave list empty
 				}
+				list = append(list, job)
 			}
-			list = filtered
 		}
+		if kind == "" || kind == "all" || kind == "export" {
+			list = append(list, exportjob.AsTasks()...)
+		}
+		sort.SliceStable(list, func(i, j int) bool {
+			if list[i].CreatedAt.Equal(list[j].CreatedAt) {
+				return list[i].ID > list[j].ID
+			}
+			return list[i].CreatedAt.After(list[j].CreatedAt)
+		})
 		if sinceRaw := strings.TrimSpace(argString(args, "since")); sinceRaw != "" {
 			since, serr := parseTaskSince(sinceRaw)
 			if serr != nil {
@@ -646,6 +653,9 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		job, err := store.Load(id)
 		if err != nil {
+			if rec, eerr := exportjob.Get(id); eerr == nil {
+				return jsonPayload("vivat.mcp-task@1", map[string]any{"task": exportjob.TaskFromRecord(rec), "export": rec}), false
+			}
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
 		}
 		fields := map[string]any{"task": job}
@@ -657,6 +667,9 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		id := argString(args, "id")
 		if id == "" {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "id is required for action resume"}), true
+		}
+		if _, eerr := exportjob.Get(id); eerr == nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": "export tasks cannot be resumed; start a new export with vivat_timeline action=export or vivat_project action=export"}), true
 		}
 		cfg, cerr := surface.LoadCtx(ctx)
 		if cerr != nil {
@@ -690,6 +703,12 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		deadline := time.Now().Add(time.Duration(timeoutSec * float64(time.Second)))
 		for {
 			job, lerr := store.Load(id)
+			if lerr != nil {
+				if rec, eerr := exportjob.Get(id); eerr == nil {
+					job = exportjob.TaskFromRecord(rec)
+					lerr = nil
+				}
+			}
 			if lerr != nil {
 				return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": false, "error": lerr.Error()}), true
 			}
@@ -730,6 +749,9 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		job, xerr := gen.Cancel(ctx, cfg, id)
 		if xerr != nil {
+			if rec, eerr := exportjob.Cancel(id); eerr == nil {
+				return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": true, "task": exportjob.TaskFromRecord(rec)}), false
+			}
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": xerr.Error()}), true
 		}
 		return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": true, "task": job}), false
@@ -833,6 +855,21 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			payload["path"] = p
 		}
 		return jsonPayload("vivat.mcp-asset@1", payload), false
+	case "delete", "rm", "remove":
+		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
+		if id == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id is required for action delete"}), true
+		}
+		if derr := store.Delete(id); derr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": derr.Error()}), true
+		}
+		payload := map[string]any{"ok": true, "action": "delete", "removed": id}
+		if n, perr := vindex.PruneAsset(config.Home(), id); perr == nil {
+			payload["indexRecordsRemoved"] = n
+		} else {
+			payload["indexError"] = perr.Error()
+		}
+		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "url":
 		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
 		if id == "" {
@@ -864,7 +901,7 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			"objectTtl": ttlText, "provider": up.Setting.Provider, "bucket": up.Setting.Bucket, "pathPrefix": up.Setting.PathPrefix,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|search|index|show|url)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|search|index|show|delete|url)", argString(args, "action"))}), true
 	}
 }
 

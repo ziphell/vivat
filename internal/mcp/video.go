@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/recording"
@@ -70,6 +72,7 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "media": ref, "error": err.Error()}), true
 	}
 	save := argBool(args, "save")
+	outPath := strings.TrimSpace(argString(args, "out"))
 	renderOpts := videoops.RenderOptions{
 		Container:   argString(args, "container"),
 		Width:       argInt(args, "width"),
@@ -101,6 +104,18 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 		return payload
 	}
 	withHost := func() (*render.Host, error) { return render.Shared() }
+	applyOut := func(payload map[string]any, srcPath string) error {
+		if outPath == "" {
+			return nil
+		}
+		if err := copyFileTo(srcPath, outPath); err != nil {
+			return err
+		}
+		payload["out"] = outPath
+		payload["path"] = outPath
+		payload["scratch"] = false
+		return nil
+	}
 	switch action {
 	case "probe":
 		p, err := recording.ProbeMedia(ref)
@@ -126,6 +141,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if oerr := applyOut(payload, res.Path); oerr != nil {
+			return fail(oerr)
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -142,6 +160,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if oerr := applyOut(payload, res.Path); oerr != nil {
+			return fail(oerr)
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -161,6 +182,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if oerr := applyOut(payload, res.Path); oerr != nil {
+			return fail(oerr)
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -178,6 +202,26 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if outPath != "" {
+			if oerr := os.MkdirAll(outPath, 0o755); oerr != nil {
+				return fail(oerr)
+			}
+			outs := make([]string, 0, len(res.Segments))
+			for _, seg := range res.Segments {
+				ext := seg.Container
+				if ext == "" {
+					ext = "mp4"
+				}
+				dst := filepath.Join(outPath, fmt.Sprintf("segment-%02d.%s", seg.Index, ext))
+				if cerr := copyFileTo(seg.Path, dst); cerr != nil {
+					return fail(cerr)
+				}
+				outs = append(outs, dst)
+			}
+			payload["out"] = outPath
+			payload["outFiles"] = outs
+			payload["scratch"] = false
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -196,6 +240,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if oerr := applyOut(payload, res.Path); oerr != nil {
+			return fail(oerr)
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -214,6 +261,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			return fail(err)
 		}
 		payload := mark(structFields(res))
+		if oerr := applyOut(payload, res.Path); oerr != nil {
+			return fail(oerr)
+		}
 		payload["ok"] = true
 		payload["action"] = action
 		payload["media"] = ref
@@ -225,4 +275,18 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 			"error": fmt.Sprintf("unknown action %q (probe|trim|split|compress|crop|mute|extract_audio)", action),
 		}), true
 	}
+}
+
+// copyFileTo copies a scratch/asset file to a user path (creating parent dirs).
+func copyFileTo(srcPath, dstPath string) error {
+	data, err := os.ReadFile(srcPath)
+	if err != nil {
+		return err
+	}
+	if dir := filepath.Dir(dstPath); dir != "" && dir != "." {
+		if merr := os.MkdirAll(dir, 0o755); merr != nil {
+			return merr
+		}
+	}
+	return os.WriteFile(dstPath, data, 0o644)
 }

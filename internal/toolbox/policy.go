@@ -54,8 +54,11 @@ var toolPolicies = map[string]Policy{
 	"vivat_understand": {Kind: KindSpend},
 	"vivat_ask":        {Kind: KindSpend},
 	"vivat_doctor":     {Kind: KindRead},
-	"vivat_models":     {Kind: KindRead},
-	"vivat_voices":     {Kind: KindRead},
+	"vivat_models": {
+		Kind:        KindRead,
+		ActionKinds: map[string]Kind{"install": KindWrite, "remove": KindWrite},
+	},
+	"vivat_voices": {Kind: KindRead},
 	"vivat_recording": {
 		Kind:        KindLocal,
 		ActionKinds: map[string]Kind{"probe": KindRead, "beats": KindRead},
@@ -70,7 +73,7 @@ var toolPolicies = map[string]Policy{
 	},
 	"vivat_asset": {
 		Kind:        KindRead,
-		ActionKinds: map[string]Kind{"add": KindLocal, "url": KindLocal, "index": KindLocal},
+		ActionKinds: map[string]Kind{"add": KindLocal, "url": KindLocal, "index": KindLocal, "delete": KindWrite, "rm": KindWrite, "remove": KindWrite},
 	},
 	"vivat_task": {
 		Kind:        KindRead,

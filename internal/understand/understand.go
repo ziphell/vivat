@@ -127,9 +127,11 @@ type Result struct {
 	ExtractedAudio   *recording.AudioResult `json:"extractedAudio,omitempty"`
 	Warnings         []string               `json:"warnings,omitempty"`
 	// MotionCandidates are measured change windows that still need frame verification; FollowUps
-	// gives one understand call per candidate window (seconds, 10 fps, 12 frames).
+	// gives one understand call per candidate window (seconds, 10 fps, 12 frames). Preliminary is
+	// true whenever the answer is an unverified reading based on those candidates.
 	MotionCandidates []recording.MotionEvent           `json:"motionCandidates,omitempty"`
 	NeedsFollowUp    bool                              `json:"needsFollowUp,omitempty"`
+	Preliminary      bool                              `json:"preliminary,omitempty"`
 	FollowUps        []recording.MotionFollowUpSeconds `json:"followUps,omitempty"`
 	Job              *jobs.Job                         `json:"job,omitempty"`
 	TranscriptJob    *jobs.Job                         `json:"transcriptJob,omitempty"`
@@ -143,7 +145,12 @@ const DefaultInstructions = "You are vivat's media understanding workflow. Answe
 	"Treat those measurements as numeric evidence, not verdicts: combine them with the frames to judge cuts, transitions or camera movement. " +
 	"When change windows are present, address every strong window (score >= 0.60 or hist >= 0.30) or list it as needs verification; " +
 	"never answer \"no cuts\" or give a final cut count without checking each strong window. " +
+	"When any listed window remains unverified, begin your answer with \"初步判断（未核验 / Preliminary, unverified）\" " +
+	"and present any cut count as preliminary, not final. " +
 	"Use timestamps from the evidence when they matter; do not invent details the evidence does not support, and state uncertainty explicitly."
+
+// PreliminaryPrefix marks an answer that still rests on unverified candidate windows.
+const PreliminaryPrefix = "初步判断（未核验 / Preliminary, unverified）：\n\n"
 
 // DefaultReplicationTask is the prompt used when Options.Prompt is empty on a
 // fresh call.
@@ -1221,7 +1228,8 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
 		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
 		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
-		MotionCandidates: p.MotionCandidates, NeedsFollowUp: p.NeedsFollowUp, FollowUps: p.MotionFollowUps,
+		MotionCandidates: p.MotionCandidates, NeedsFollowUp: p.NeedsFollowUp, Preliminary: p.NeedsFollowUp,
+		FollowUps: p.MotionFollowUps,
 	}
 	if len(p.Refs) > 1 {
 		res.Refs = append([]string{}, p.Refs...)
@@ -1312,6 +1320,12 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 	}
 	if verr != nil {
 		return res, verr
+	}
+	if p.NeedsFollowUp {
+		trimmed := strings.TrimSpace(res.Text)
+		if trimmed != "" && !strings.HasPrefix(trimmed, "初步判断") && !strings.HasPrefix(strings.ToLower(trimmed), "preliminary") {
+			res.Text = PreliminaryPrefix + res.Text
+		}
 	}
 	res.Facts = factsLine(p, modelID)
 	return res, nil

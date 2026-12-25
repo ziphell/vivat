@@ -559,7 +559,7 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 		beats:  &recording.BeatsResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Analysis: timeline.BeatAnalysis{BPM: 120}},
 		analysis: &recording.MotionAnalysis{
 			DurationMs: 2000, SampleFPS: 6, Samples: 12, Threshold: 0.3, Note: recording.MotionCandidateNote,
-			CandidateCuts: []recording.MotionEvent{{TMs: 1000, PeakMs: 1000, Type: recording.MotionHardCut, CutCandidate: true, NeedsVerification: true}},
+			HintCuts: []recording.MotionEvent{{TMs: 1000, PeakMs: 1000, HeuristicType: recording.MotionHardCut, HintOnly: true, NeedsVerification: true}},
 		},
 		mute: &recording.MuteResult{Asset: assets.Asset{ID: "asset_mute1"}, Path: "C:/x/m.mp4", Mime: "video/mp4", Container: "mp4", Bytes: 2048, Width: 640, Height: 360, Duration: 2},
 	}
@@ -603,7 +603,7 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 		t.Fatalf("TryRecordingBeats handled=%v err=%v beats=%+v", handled, err, beats)
 	}
 	analysis, handled, err := TryRecordingAnalyze(context.Background(), "video.mp4", recording.MotionOptions{FPS: 6})
-	if err != nil || !handled || analysis == nil || len(analysis.CandidateCuts) != 1 || analysis.CandidateCuts[0].Type != recording.MotionHardCut {
+	if err != nil || !handled || analysis == nil || len(analysis.HintCuts) != 1 || analysis.HintCuts[0].HeuristicType != recording.MotionHardCut {
 		t.Fatalf("TryRecordingAnalyze handled=%v err=%v analysis=%+v", handled, err, analysis)
 	}
 	if ops.extra.lastOpRef != mustAbs(t, "video.mp4") {

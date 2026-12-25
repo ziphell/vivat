@@ -1272,11 +1272,11 @@ func timelineAnalyze(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-timeline-analyze@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "analyze: %s %.2fs (%dx%d) — %d samples @ %.2f fps, %d cut candidate(s), %d peak(s); verify with frames\n",
-		res.Name, float64(res.DurationMs)/1000, res.Picture.Width, res.Picture.Height, res.Samples, res.SampleFPS, len(res.CandidateCuts), len(res.Peaks))
+	fmt.Fprintf(e.out, "analyze: %s %.2fs (%dx%d) — %d samples @ %.2f fps, %d cut hint(s), %d peak(s); hints only, verify with frames\n",
+		res.Name, float64(res.DurationMs)/1000, res.Picture.Width, res.Picture.Height, res.Samples, res.SampleFPS, len(res.HintCuts), len(res.Peaks))
 	for _, ev := range res.Peaks {
 		fmt.Fprintf(e.out, "  %.2fs %s score %.2f confidence %.2f%s\n",
-			float64(ev.PeakMs)/1000, ev.Type, ev.Score, ev.Confidence, map[bool]string{true: " (cut candidate)", false: ""}[ev.CutCandidate])
+			float64(ev.PeakMs)/1000, ev.HeuristicType, ev.Score, ev.Confidence, map[bool]string{true: " (cut hint)", false: ""}[recording.IsCutHint(ev)])
 	}
 	if res.Note != "" {
 		fmt.Fprintln(e.out, "  note:", res.Note)

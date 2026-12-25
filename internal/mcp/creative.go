@@ -240,6 +240,9 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 		if res.NeedsFollowUp {
 			payload["needsFollowUp"] = true
 		}
+		if res.Preliminary {
+			payload["preliminary"] = true
+		}
 		if len(res.FollowUps) > 0 {
 			payload["followUps"] = res.FollowUps
 		}

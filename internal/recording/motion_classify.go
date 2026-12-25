@@ -53,9 +53,9 @@ const (
 )
 
 // MotionCandidateNote is the top-level wording: every reported window is a measured candidate,
-// never a final cut verdict.
-const MotionCandidateNote = "candidates are measured change windows, not final cut verdicts; verify each window with frames " +
-	"(e.g. understand from/to at 8-10 fps) before concluding"
+// never a final cut verdict; heuristic labels are guesses only.
+const MotionCandidateNote = "candidates are measured change windows, not final cut verdicts; heuristicType/hintOnly are guesses only; " +
+	"verify each window with frames (e.g. understand from/to at 8-10 fps) before concluding"
 
 // How a caller re-inspects one candidate window: peak ±0.5s at 10 fps, at most 12 frames.
 const (
@@ -102,32 +102,43 @@ type MotionSubScores struct {
 	Aligned float64 `json:"aligned"`
 }
 
-// MotionEvent is one detected moment of picture change — a candidate window, not a verdict.
+// MotionEvent is one measured change candidate — a window to verify, not a verdict.
 type MotionEvent struct {
-	// TMs is the anchor for ordering/planning — the strongest step's midpoint, ms.
+	// TMs is the anchor for ordering/planning — the strongest step's midpoint, ms. First-class field.
 	TMs int64 `json:"tMs"`
-	// PeakMs locates the strongest step; WindowMs is the stretch to verify.
-	PeakMs            int64           `json:"peakMs"`
-	Type              string          `json:"type"`
-	CutCandidate      bool            `json:"cutCandidate"`
-	NeedsVerification bool            `json:"needsVerification"`
-	Score             float64         `json:"score"`
-	Confidence        float64         `json:"confidence"`
+	// PeakMs locates the strongest step; WindowMs is the stretch to verify. First-class field.
+	PeakMs int64 `json:"peakMs"`
+	// Score is the first-class measured strength, 0..1.
+	Score float64 `json:"score"`
+	// NeedsVerification is always true: check the frames around WindowMs before judging. First-class field.
+	NeedsVerification bool `json:"needsVerification"`
+	// SuggestedFollowUp is a ready-to-use follow-up window. First-class field.
+	SuggestedFollowUp MotionFollowUp  `json:"suggestedFollowUp"`
 	SubScores         MotionSubScores `json:"subScores"`
 	WindowMs          [2]int64        `json:"windowMs"`
-	SuggestedFollowUp MotionFollowUp  `json:"suggestedFollowUp"`
+	// HeuristicType is a hint only (hard_cut / transition / fast_camera_move / flash) and can be wrong.
+	HeuristicType string `json:"heuristicType"`
+	// HintOnly is always true: HeuristicType is not a verdict.
+	HintOnly bool `json:"hintOnly"`
+	// Confidence is heuristic confidence in HeuristicType — not a cut probability.
+	Confidence float64 `json:"confidence"`
 }
 
 // MotionAnalysis is the classified picture-change result.
 type MotionAnalysis struct {
-	DurationMs    int64         `json:"durationMs"`
-	SampleFPS     float64       `json:"sampleFps"`
-	Samples       int           `json:"samples"`
-	Threshold     float64       `json:"threshold"`
-	Note          string        `json:"note"`
-	Peaks         []MotionEvent `json:"peaks"`
-	CandidateCuts []MotionEvent `json:"candidateCuts"`
-	SamplingNote  string        `json:"samplingNote,omitempty"`
+	DurationMs   int64         `json:"durationMs"`
+	SampleFPS    float64       `json:"sampleFps"`
+	Samples      int           `json:"samples"`
+	Threshold    float64       `json:"threshold"`
+	Note         string        `json:"note"`
+	Peaks        []MotionEvent `json:"peaks"`
+	HintCuts     []MotionEvent `json:"hintCuts"`
+	SamplingNote string        `json:"samplingNote,omitempty"`
+}
+
+// IsCutHint reports whether the event's heuristic label suggests a cut/transition — a hint only.
+func IsCutHint(event MotionEvent) bool {
+	return event.HeuristicType == MotionHardCut || event.HeuristicType == MotionTransition
 }
 
 // MotionFollowUpSeconds is the seconds-based follow-up suggestion understand returns.
@@ -437,24 +448,23 @@ func classifyRun(raw RawMotionAnalysis, run motionRunFacts) (MotionEvent, bool) 
 			return MotionEvent{}, false
 		}
 	}
-	cutCandidate := kind == MotionHardCut || kind == MotionTransition
 	// Both locating and ordering use the strongest step rather than the middle of a long run, so a
 	// cut inside a 1s run is not reported at the run's midpoint. WindowMs stays for verification.
 	peakMs := (run.peakStep.FromMs + run.peakStep.ToMs) / 2
 	return MotionEvent{
 		TMs:               peakMs,
 		PeakMs:            peakMs,
-		Type:              kind,
-		CutCandidate:      cutCandidate,
-		NeedsVerification: true,
 		Score:             roundTo(run.peakScore, 3),
-		Confidence:        eventConfidence(kind, run, raw),
+		NeedsVerification: true,
+		SuggestedFollowUp: followUpFor(peakMs, raw.DurationMs),
 		SubScores: MotionSubScores{
 			Mad: roundTo(run.peakStep.Mad, 3), Hist: roundTo(run.peakStep.Hist, 3),
 			SSim: roundTo(run.peakStep.SSim, 3), Aligned: roundTo(run.peakStep.Aligned, 3),
 		},
-		WindowMs:          [2]int64{run.startMs, run.endMs},
-		SuggestedFollowUp: followUpFor(peakMs, raw.DurationMs),
+		WindowMs:      [2]int64{run.startMs, run.endMs},
+		HeuristicType: kind,
+		HintOnly:      true,
+		Confidence:    eventConfidence(kind, run, raw),
 	}, true
 }
 
@@ -588,20 +598,20 @@ func ClassifyMotion(raw RawMotionAnalysis) MotionAnalysis {
 		}
 	}
 	sort.SliceStable(peaks, func(i, j int) bool { return peaks[i].TMs < peaks[j].TMs })
-	candidateCuts := make([]MotionEvent, 0)
+	hintCuts := make([]MotionEvent, 0)
 	for _, event := range peaks {
-		if event.CutCandidate {
-			candidateCuts = append(candidateCuts, event)
+		if IsCutHint(event) {
+			hintCuts = append(hintCuts, event)
 		}
 	}
 	analysis := MotionAnalysis{
-		DurationMs:    raw.DurationMs,
-		SampleFPS:     raw.SampleFPS,
-		Samples:       len(raw.Samples),
-		Threshold:     threshold,
-		Note:          MotionCandidateNote,
-		Peaks:         peaks,
-		CandidateCuts: candidateCuts,
+		DurationMs: raw.DurationMs,
+		SampleFPS:  raw.SampleFPS,
+		Samples:    len(raw.Samples),
+		Threshold:  threshold,
+		Note:       MotionCandidateNote,
+		Peaks:      peaks,
+		HintCuts:   hintCuts,
 	}
 	if raw.Truncated {
 		analysis.SamplingNote = fmt.Sprintf("sampled at %.1f fps instead of the requested %.1f fps because the sample ceiling was reached",
@@ -778,8 +788,9 @@ func DescribeMotionMeasurementsForPrompt(analysis MotionAnalysis) string {
 		lines = append(lines, "Verification rule: for every window listed above with score >= 0.60 or hist >= 0.30, you must either "+
 			"classify it from the frames around it (cut, transition, or camera movement) or list it under "+
 			"\"needs verification\"; never answer \"no cuts\" or give a final cut count without addressing each such "+
-			"window individually. When you cannot settle one from these frames, say so and leave it for a "+
-			"follow-up call on that window with from/to.")
+			"window individually. When any listed window remains unverified, begin your answer with "+
+			"\"初步判断（未核验 / Preliminary, unverified）\" and present any cut count as preliminary, not final; "+
+			"when you cannot settle one from these frames, say so and leave it for a follow-up call on that window with from/to.")
 	}
 	if analysis.SamplingNote != "" {
 		lines = append(lines, "Note: "+analysis.SamplingNote+".")
@@ -848,11 +859,11 @@ func DescribeMotionForPrompt(analysis MotionAnalysis) string {
 			limit = 20
 		}
 		for _, event := range analysis.Peaks[:limit] {
-			kind := event.Type + ", motion candidate"
-			if event.CutCandidate {
-				kind = event.Type + ", cut candidate"
+			kind := event.HeuristicType + ", heuristic motion/flash hint"
+			if IsCutHint(event) {
+				kind = event.HeuristicType + ", heuristic cut hint"
 			}
-			fmt.Fprintf(&b, "\n- %s: %s, score %.2f, confidence %.2f, window %s–%s; mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
+			fmt.Fprintf(&b, "\n- %s: %s (hint only, not a verdict), score %.2f, confidence %.2f, window %s–%s; mad %.2f, hist %.2f, ssim %.2f, aligned %.2f",
 				motionSeconds(event.TMs), kind, event.Score, event.Confidence,
 				motionSeconds(event.WindowMs[0]), motionSeconds(event.WindowMs[1]),
 				event.SubScores.Mad, event.SubScores.Hist, event.SubScores.SSim, event.SubScores.Aligned)
@@ -861,14 +872,14 @@ func DescribeMotionForPrompt(analysis MotionAnalysis) string {
 			fmt.Fprintf(&b, "\n- %d weaker candidates omitted.", len(analysis.Peaks)-20)
 		}
 	}
-	cutTimes := make([]string, 0, len(analysis.CandidateCuts))
-	for _, cut := range analysis.CandidateCuts {
+	cutTimes := make([]string, 0, len(analysis.HintCuts))
+	for _, cut := range analysis.HintCuts {
 		cutTimes = append(cutTimes, motionSeconds(cut.TMs))
 	}
 	if len(cutTimes) == 0 {
 		cutTimes = append(cutTimes, "none")
 	}
-	fmt.Fprintf(&b, "\nCut candidates to verify with frames: %s. %s.", strings.Join(cutTimes, ", "), MotionCandidateNote)
+	fmt.Fprintf(&b, "\nCut-like hints to verify with frames: %s. %s.", strings.Join(cutTimes, ", "), MotionCandidateNote)
 	if analysis.SamplingNote != "" {
 		fmt.Fprintf(&b, "\nNote: %s.", analysis.SamplingNote)
 	}
@@ -877,17 +888,17 @@ func DescribeMotionForPrompt(analysis MotionAnalysis) string {
 
 // SummarizeMotionFacts is the one-line factual summary for the footer.
 func SummarizeMotionFacts(analysis MotionAnalysis) string {
-	parts := make([]string, 0, len(analysis.CandidateCuts)+len(analysis.Peaks))
-	for _, cut := range analysis.CandidateCuts {
-		parts = append(parts, fmt.Sprintf("%s candidate at %s (verify with frames)", cut.Type, motionSeconds(cut.TMs)))
+	parts := make([]string, 0, len(analysis.HintCuts)+len(analysis.Peaks))
+	for _, cut := range analysis.HintCuts {
+		parts = append(parts, fmt.Sprintf("%s hint at %s (verify with frames)", cut.HeuristicType, motionSeconds(cut.TMs)))
 	}
 	motionCount := 0
 	for _, peak := range analysis.Peaks {
-		if peak.CutCandidate {
+		if IsCutHint(peak) {
 			continue
 		}
 		if motionCount < 4 {
-			parts = append(parts, fmt.Sprintf("%s candidate at %s", peak.Type, motionSeconds(peak.TMs)))
+			parts = append(parts, fmt.Sprintf("%s hint at %s", peak.HeuristicType, motionSeconds(peak.TMs)))
 		}
 		motionCount++
 	}

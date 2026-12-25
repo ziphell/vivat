@@ -79,14 +79,14 @@ func TestClassifyMotionOneTransitionAndFastMoveNotCut(t *testing.T) {
 	if !strings.Contains(analysis.Note, "not final cut verdicts") {
 		t.Fatalf("note = %q", analysis.Note)
 	}
-	if len(analysis.CandidateCuts) != 1 {
-		t.Fatalf("candidateCuts = %+v", analysis.CandidateCuts)
+	if len(analysis.HintCuts) != 1 {
+		t.Fatalf("hintCuts = %+v", analysis.HintCuts)
 	}
-	cut := analysis.CandidateCuts[0]
-	if cut.Type != MotionTransition {
-		t.Fatalf("cut candidate type = %s (%+v)", cut.Type, cut)
+	cut := analysis.HintCuts[0]
+	if cut.HeuristicType != MotionTransition {
+		t.Fatalf("cut candidate type = %s (%+v)", cut.HeuristicType, cut)
 	}
-	if !cut.CutCandidate || !cut.NeedsVerification {
+	if !cut.HintOnly || !cut.NeedsVerification {
 		t.Fatalf("cut candidate flags = %+v", cut)
 	}
 	if cut.TMs != cut.PeakMs || cut.PeakMs < cut.WindowMs[0] || cut.PeakMs > cut.WindowMs[1] {
@@ -104,14 +104,14 @@ func TestClassifyMotionOneTransitionAndFastMoveNotCut(t *testing.T) {
 	}
 	var motion *MotionEvent
 	for i := range analysis.Peaks {
-		if analysis.Peaks[i].Type == MotionFastCameraMove {
+		if analysis.Peaks[i].HeuristicType == MotionFastCameraMove {
 			motion = &analysis.Peaks[i]
 		}
 	}
 	if motion == nil {
 		t.Fatalf("peaks = %+v", analysis.Peaks)
 	}
-	if motion.CutCandidate || !motion.NeedsVerification || motion.TMs < 11700 || motion.TMs > 12300 {
+	if IsCutHint(*motion) || !motion.HintOnly || !motion.NeedsVerification || motion.TMs < 11700 || motion.TMs > 12300 {
 		t.Fatalf("motion = %+v", *motion)
 	}
 	if len(analysis.Peaks) != 2 {
@@ -121,12 +121,16 @@ func TestClassifyMotionOneTransitionAndFastMoveNotCut(t *testing.T) {
 	if len(candidates) != 2 || len(followUps) != 2 || followUps[0].FPS != 10 || followUps[0].Frames != 12 {
 		t.Fatalf("candidates=%+v followUps=%+v", candidates, followUps)
 	}
+	if !candidates[0].HintOnly {
+		t.Fatalf("candidate should be hintOnly: %+v", candidates[0])
+	}
 	prompt := DescribeMotionForPrompt(analysis)
-	if !strings.Contains(prompt, "transition, cut candidate") || !strings.Contains(prompt, "fast_camera_move, motion candidate") {
+	if !strings.Contains(prompt, "transition, heuristic cut hint") || !strings.Contains(prompt, "fast_camera_move, heuristic motion/flash hint") ||
+		!strings.Contains(prompt, "hint only, not a verdict") {
 		t.Fatalf("prompt = %s", prompt)
 	}
 	facts := SummarizeMotionFacts(analysis)
-	if !strings.Contains(facts, "transition candidate at") || !strings.Contains(facts, "verify with frames") {
+	if !strings.Contains(facts, "transition hint at") || !strings.Contains(facts, "verify with frames") {
 		t.Fatalf("facts = %s", facts)
 	}
 }
@@ -141,11 +145,11 @@ func TestClassifyMotionContinuousMotionDoesNotBecomeGiantTransition(t *testing.T
 	}, nil)
 
 	analysis := ClassifyMotion(raw)
-	if len(analysis.CandidateCuts) != 1 {
-		t.Fatalf("candidateCuts = %+v", analysis.CandidateCuts)
+	if len(analysis.HintCuts) != 1 {
+		t.Fatalf("hintCuts = %+v", analysis.HintCuts)
 	}
-	cut := analysis.CandidateCuts[0]
-	if cut.Type != MotionTransition || cut.TMs < 4900 || cut.TMs > 5600 {
+	cut := analysis.HintCuts[0]
+	if cut.HeuristicType != MotionTransition || cut.TMs < 4900 || cut.TMs > 5600 {
 		t.Fatalf("cut candidate = %+v", cut)
 	}
 	if cut.WindowMs[1]-cut.WindowMs[0] > 1500 {
@@ -153,11 +157,11 @@ func TestClassifyMotionContinuousMotionDoesNotBecomeGiantTransition(t *testing.T
 	}
 	var motion *MotionEvent
 	for i := range analysis.Peaks {
-		if analysis.Peaks[i].Type == MotionFastCameraMove {
+		if analysis.Peaks[i].HeuristicType == MotionFastCameraMove {
 			motion = &analysis.Peaks[i]
 		}
 	}
-	if motion == nil || motion.CutCandidate || motion.TMs < 11700 || motion.TMs > 12300 {
+	if motion == nil || IsCutHint(*motion) || motion.TMs < 11700 || motion.TMs > 12300 {
 		t.Fatalf("motion peaks = %+v", analysis.Peaks)
 	}
 }
@@ -168,16 +172,16 @@ func TestClassifyMotionReportedDoorwaySignatureStaysMotion(t *testing.T) {
 		{fromMs: 11_700, toMs: 12_367, values: map[string]float64{"mad": 0.195, "hist": 0.502, "ssim": 0.249, "aligned": 0.612}},
 	}, nil)
 	analysis := ClassifyMotion(raw)
-	if len(analysis.CandidateCuts) != 0 {
-		t.Fatalf("candidateCuts = %+v", analysis.CandidateCuts)
+	if len(analysis.HintCuts) != 0 {
+		t.Fatalf("hintCuts = %+v", analysis.HintCuts)
 	}
 	var motion *MotionEvent
 	for i := range analysis.Peaks {
-		if analysis.Peaks[i].Type == MotionFastCameraMove {
+		if analysis.Peaks[i].HeuristicType == MotionFastCameraMove {
 			motion = &analysis.Peaks[i]
 		}
 	}
-	if motion == nil || motion.CutCandidate {
+	if motion == nil || IsCutHint(*motion) {
 		t.Fatalf("peaks = %+v", analysis.Peaks)
 	}
 }
@@ -189,12 +193,12 @@ func TestClassifyMotionLongSlowDriftIsNotCutCandidate(t *testing.T) {
 		{fromMs: 2_400, toMs: 3_900, values: map[string]float64{"mad": 0.12, "hist": 0.046, "ssim": 0.4, "aligned": 0.85}},
 	}, nil)
 	analysis := ClassifyMotion(raw)
-	if len(analysis.CandidateCuts) != 0 {
-		t.Fatalf("candidateCuts = %+v", analysis.CandidateCuts)
+	if len(analysis.HintCuts) != 0 {
+		t.Fatalf("hintCuts = %+v", analysis.HintCuts)
 	}
 	foundMotion := false
 	for _, peak := range analysis.Peaks {
-		if peak.Type == MotionFastCameraMove {
+		if peak.HeuristicType == MotionFastCameraMove {
 			foundMotion = true
 		}
 	}
@@ -207,11 +211,11 @@ func TestClassifyMotionHardCutFlashAndStill(t *testing.T) {
 	hard := ClassifyMotion(motionTestSeries([]motionTestEvent{
 		{fromMs: 7000 - motionTestDT, toMs: 7000, values: map[string]float64{"mad": 0.22, "hist": 0.45, "ssim": 0.4, "aligned": 0.9}},
 	}, nil))
-	if len(hard.CandidateCuts) != 1 || hard.CandidateCuts[0].Type != MotionHardCut {
-		t.Fatalf("hard cut candidate = %+v", hard.CandidateCuts)
+	if len(hard.HintCuts) != 1 || hard.HintCuts[0].HeuristicType != MotionHardCut {
+		t.Fatalf("hard cut candidate = %+v", hard.HintCuts)
 	}
-	if hard.CandidateCuts[0].WindowMs[1]-hard.CandidateCuts[0].WindowMs[0] != motionTestDT {
-		t.Fatalf("hard cut window = %v", hard.CandidateCuts[0].WindowMs)
+	if hard.HintCuts[0].WindowMs[1]-hard.HintCuts[0].WindowMs[0] != motionTestDT {
+		t.Fatalf("hard cut window = %v", hard.HintCuts[0].WindowMs)
 	}
 
 	flash := ClassifyMotion(motionTestSeries([]motionTestEvent{
@@ -222,12 +226,12 @@ func TestClassifyMotionHardCutFlashAndStill(t *testing.T) {
 		}
 		return 0.4
 	}))
-	if len(flash.CandidateCuts) != 0 || len(flash.Peaks) != 1 || flash.Peaks[0].Type != MotionFlash {
+	if len(flash.HintCuts) != 0 || len(flash.Peaks) != 1 || flash.Peaks[0].HeuristicType != MotionFlash {
 		t.Fatalf("flash = %+v", flash)
 	}
 
 	still := ClassifyMotion(motionTestSeries(nil, nil))
-	if len(still.Peaks) != 0 || len(still.CandidateCuts) != 0 {
+	if len(still.Peaks) != 0 || len(still.HintCuts) != 0 {
 		t.Fatalf("still = %+v", still)
 	}
 	if !strings.Contains(DescribeMotionForPrompt(still), "No strong motion/change candidates detected.") {
@@ -277,11 +281,11 @@ func TestAnalyzeVideoFindsTheCut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("analyze: %v", err)
 	}
-	if len(analysis.CandidateCuts) != 1 {
-		t.Fatalf("candidateCuts = %+v (peaks %+v)", analysis.CandidateCuts, analysis.Peaks)
+	if len(analysis.HintCuts) != 1 {
+		t.Fatalf("hintCuts = %+v (peaks %+v)", analysis.HintCuts, analysis.Peaks)
 	}
-	cut := analysis.CandidateCuts[0]
-	if cut.Type != MotionHardCut {
+	cut := analysis.HintCuts[0]
+	if cut.HeuristicType != MotionHardCut {
 		t.Fatalf("cut candidate = %+v", cut)
 	}
 	if cut.TMs < 600 || cut.TMs > 1400 {
@@ -316,10 +320,10 @@ func TestPlanFrameTimesEvidenceFirst(t *testing.T) {
 	if times[0] != 0 || times[len(times)-1] != 30_667 {
 		t.Fatalf("ends = %v", times)
 	}
-	cutMs := analysis.CandidateCuts[0].TMs
+	cutMs := analysis.HintCuts[0].TMs
 	var motionMs int64
 	for _, peak := range analysis.Peaks {
-		if !peak.CutCandidate {
+		if !IsCutHint(peak) {
 			motionMs = peak.TMs
 		}
 	}

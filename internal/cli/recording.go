@@ -185,23 +185,26 @@ func cmdRecording(e *env, args []string) int {
 				"ok": true, "action": "analyze", "media": ref, "analysis": analysis,
 			})
 		} else {
-			fmt.Fprintf(e.out, "%.1fs · %d samples · %.1f fps — candidates to verify with frames\n", float64(analysis.DurationMs)/1000, analysis.Samples, analysis.SampleFPS)
-			for _, cut := range analysis.CandidateCuts {
+			fmt.Fprintf(e.out, "%.1fs · %d samples · %.1f fps — candidate windows to verify with frames (hints only, not verdicts)\n", float64(analysis.DurationMs)/1000, analysis.Samples, analysis.SampleFPS)
+			for _, cut := range analysis.HintCuts {
 				fmt.Fprintf(e.out, "cut?  peak=%.2fs  %-9s score=%.2f confidence=%.2f window=%.2f–%.2fs  followUp=%.2f–%.2fs @%gfps\n",
-					float64(cut.PeakMs)/1000, cut.Type, cut.Score, cut.Confidence,
+					float64(cut.PeakMs)/1000, cut.HeuristicType, cut.Score, cut.Confidence,
 					float64(cut.WindowMs[0])/1000, float64(cut.WindowMs[1])/1000,
 					float64(cut.SuggestedFollowUp.FromMs)/1000, float64(cut.SuggestedFollowUp.ToMs)/1000, cut.SuggestedFollowUp.FPS)
 			}
 			for _, peak := range analysis.Peaks {
-				if peak.CutCandidate {
+				if recording.IsCutHint(peak) {
 					continue
 				}
 				fmt.Fprintf(e.out, "motion peak=%.2fs  %-15s score=%.2f confidence=%.2f window=%.2f–%.2fs  followUp=%.2f–%.2fs @%gfps\n",
-					float64(peak.PeakMs)/1000, peak.Type, peak.Score, peak.Confidence,
+					float64(peak.PeakMs)/1000, peak.HeuristicType, peak.Score, peak.Confidence,
 					float64(peak.WindowMs[0])/1000, float64(peak.WindowMs[1])/1000,
 					float64(peak.SuggestedFollowUp.FromMs)/1000, float64(peak.SuggestedFollowUp.ToMs)/1000, peak.SuggestedFollowUp.FPS)
 			}
-			if len(analysis.CandidateCuts) == 0 && len(analysis.Peaks) == 0 {
+			if len(analysis.HintCuts) == 0 && len(analysis.Peaks) == 0 {
+				fmt.Fprintln(e.out, "no strong change candidates")
+			}
+			if len(analysis.HintCuts) == 0 && len(analysis.Peaks) == 0 {
 				fmt.Fprintln(e.out, "no strong change candidates")
 			}
 			if analysis.Note != "" {

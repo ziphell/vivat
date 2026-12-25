@@ -30,9 +30,11 @@ type ModelSpec struct {
 	Bytes       int64  `json:"bytes"`
 	SHA256      string `json:"sha256"`
 	URL         string `json:"url"`
-	InputSize   int    `json:"inputSize"`
-	License     string `json:"license"`
-	Quality     string `json:"quality,omitempty"` // fast | high
+	// Fallback is the dl.vivat-ai.com mirror URL, tried after HF + mirrors.
+	Fallback  string `json:"-"`
+	InputSize int    `json:"inputSize"`
+	License   string `json:"license"`
+	Quality   string `json:"quality,omitempty"` // fast | high
 }
 
 // Models is the local matting model registry (permissively licensed, MIT):
@@ -47,6 +49,7 @@ var Models = []ModelSpec{
 		Bytes:       47956127,
 		SHA256:      "e16b1f061113b25548dbacd12ed4b2e92c6256e93b3bb8ea43786db9051547bf",
 		URL:         "https://huggingface.co/ziphell/birefnet-lite-512-mix/resolve/main/onnx/model_mix_matmul4_convint8.onnx",
+		Fallback:    "https://dl.vivat-ai.com/models/birefnet-lite-512-mix/model_mix_matmul4_convint8.onnx",
 		InputSize:   512,
 		License:     "MIT",
 		Quality:     "high",
@@ -56,22 +59,25 @@ var Models = []ModelSpec{
 // RuntimeFile is one browser runtime file (onnxruntime-web WASM-only build)
 // downloaded on first install and cached under $VIVAT_HOME/models/matting/ort.
 type RuntimeFile struct {
-	Name   string
-	Bytes  int64
-	SHA256 string
-	URL    string
+	Name     string
+	Bytes    int64
+	SHA256   string
+	URL      string
+	Fallback string // dl.vivat-ai.com mirror, tried last
 }
 
 const RuntimeVersion = "1.31.1"
 
 const runtimeCDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + RuntimeVersion + "/dist/"
+const runtimeDl = "https://dl.vivat-ai.com/runtime/onnxruntime-web-" + RuntimeVersion + "/"
 
 // RuntimeFiles is the minimal onnxruntime-web WASM-only asset set (~15 MB):
-// the wasm-only loader plus the shared SIMD/threaded WASM module.
+// the wasm-only loader plus the shared SIMD/threaded WASM module. Each file
+// is fetched from jsDelivr first and dl.vivat-ai.com (R2) last.
 var RuntimeFiles = []RuntimeFile{
-	{Name: "ort.wasm.min.js", Bytes: 53796, SHA256: "b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443", URL: runtimeCDN + "ort.wasm.min.js"},
-	{Name: "ort-wasm-simd-threaded.mjs", Bytes: 24738, SHA256: "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3", URL: runtimeCDN + "ort-wasm-simd-threaded.mjs"},
-	{Name: "ort-wasm-simd-threaded.wasm", Bytes: 14848852, SHA256: "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d", URL: runtimeCDN + "ort-wasm-simd-threaded.wasm"},
+	{Name: "ort.wasm.min.js", Bytes: 53796, SHA256: "b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443", URL: runtimeCDN + "ort.wasm.min.js", Fallback: runtimeDl + "ort.wasm.min.js"},
+	{Name: "ort-wasm-simd-threaded.mjs", Bytes: 24738, SHA256: "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3", URL: runtimeCDN + "ort-wasm-simd-threaded.mjs", Fallback: runtimeDl + "ort-wasm-simd-threaded.mjs"},
+	{Name: "ort-wasm-simd-threaded.wasm", Bytes: 14848852, SHA256: "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d", URL: runtimeCDN + "ort-wasm-simd-threaded.wasm", Fallback: runtimeDl + "ort-wasm-simd-threaded.wasm"},
 }
 
 // Dir is the local matting model directory ($VIVAT_HOME/models/matting).
@@ -169,7 +175,7 @@ func InstallRuntime(ctx context.Context, home string, progress ProgressFunc) err
 		if st, err := os.Stat(dest); err == nil && !st.IsDir() && st.Size() == rf.Bytes {
 			continue
 		}
-		if err := downloadFileURLs(ctx, candidateURLs(rf.URL), dest, rf.SHA256, rf.Bytes, func(done, total int64) {
+		if err := downloadFileURLs(ctx, candidateURLs(rf.URL, rf.Fallback), dest, rf.SHA256, rf.Bytes, func(done, total int64) {
 			if progress != nil {
 				progress("runtime/"+rf.Name, done, total)
 			}
@@ -197,7 +203,7 @@ func InstallModel(ctx context.Context, home, id string, progress ProgressFunc) (
 	if st, err := os.Stat(dest); err == nil && !st.IsDir() && st.Size() == spec.Bytes {
 		return spec, nil
 	}
-	if err := downloadFileURLs(ctx, candidateURLs(spec.URL), dest, spec.SHA256, spec.Bytes, func(done, total int64) {
+	if err := downloadFileURLs(ctx, candidateURLs(spec.URL, spec.Fallback), dest, spec.SHA256, spec.Bytes, func(done, total int64) {
 		if progress != nil {
 			progress(spec.ID, done, total)
 		}
@@ -225,11 +231,24 @@ func RemoveModel(home, id string) error {
 var defaultHFMirrors = []string{"https://huggingface.co", "https://hf-mirror.com", "https://aifasthub.com"}
 
 // candidateURLs expands a Hugging Face download URL into the direct host plus
-// built-in mirrors. Non-Hugging-Face URLs are returned unchanged.
-func candidateURLs(raw string) []string {
+// built-in mirrors, then appends the dl.vivat-ai.com fallback (tried last).
+// Non-Hugging-Face URLs are returned unchanged plus the fallback when set.
+func candidateURLs(raw, fallback string) []string {
+	addFallback := func(out []string) []string {
+		fb := strings.TrimSpace(fallback)
+		if fb != "" {
+			for _, x := range out {
+				if x == fb {
+					return out
+				}
+			}
+			out = append(out, fb)
+		}
+		return out
+	}
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !strings.EqualFold(u.Host, "huggingface.co") {
-		return []string{raw}
+		return addFallback([]string{raw})
 	}
 	bases := make([]string, 0, len(defaultHFMirrors)+1)
 	if ep := strings.TrimSpace(os.Getenv("HF_ENDPOINT")); ep != "" {
@@ -266,9 +285,9 @@ func candidateURLs(raw string) []string {
 		out = append(out, cp.String())
 	}
 	if len(out) == 0 {
-		return []string{raw}
+		out = []string{raw}
 	}
-	return out
+	return addFallback(out)
 }
 
 var downloadHTTPClient = &http.Client{

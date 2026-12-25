@@ -103,7 +103,7 @@ func TestDefaultModelIsMixOnly(t *testing.T) {
 func TestCandidateURLsHuggingFaceMirrors(t *testing.T) {
 	t.Setenv("HF_ENDPOINT", "")
 	raw := "https://huggingface.co/ziphell/birefnet-lite-512-mix/resolve/main/onnx/model_mix_matmul4_convint8.onnx"
-	got := candidateURLs(raw)
+	got := candidateURLs(raw, "")
 	if len(got) != 3 {
 		t.Fatalf("candidateURLs = %v, want 3", got)
 	}
@@ -115,7 +115,7 @@ func TestCandidateURLsHuggingFaceMirrors(t *testing.T) {
 	}
 	// HF_ENDPOINT (with or without scheme) is tried first and de-duplicated.
 	t.Setenv("HF_ENDPOINT", "hf-mirror.com")
-	got = candidateURLs(raw)
+	got = candidateURLs(raw, "")
 	if len(got) != 3 || !strings.HasPrefix(got[0], "https://hf-mirror.com/") {
 		t.Fatalf("HF_ENDPOINT candidates = %v", got)
 	}
@@ -124,8 +124,16 @@ func TestCandidateURLsHuggingFaceMirrors(t *testing.T) {
 	}
 	// Non-HuggingFace URLs are unchanged.
 	plain := "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"
-	if got := candidateURLs(plain); len(got) != 1 || got[0] != plain {
+	if got := candidateURLs(plain, ""); len(got) != 1 || got[0] != plain {
 		t.Fatalf("plain candidateURLs = %v", got)
+	}
+	// dl.vivat-ai.com fallback is appended last for both runtime and model URLs.
+	fb := "https://dl.vivat-ai.com/runtime/onnxruntime-web@1.31.1/dist/ort.wasm.min.js"
+	if got := candidateURLs(plain, fb); len(got) != 2 || got[0] != plain || got[1] != fb {
+		t.Fatalf("plain+fallback candidateURLs = %v", got)
+	}
+	if got := candidateURLs(raw, "https://dl.vivat-ai.com/models/x"); len(got) != 4 || got[len(got)-1] != "https://dl.vivat-ai.com/models/x" {
+		t.Fatalf("HF+fallback candidateURLs = %v", got)
 	}
 }
 

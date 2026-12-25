@@ -67,23 +67,26 @@ var Models = []ModelSpec{
 
 // RuntimeFile is one browser runtime file (onnxruntime-web WASM-only build).
 type RuntimeFile struct {
-	Name   string
-	Bytes  int64
-	SHA256 string
-	URL    string
+	Name     string
+	Bytes    int64
+	SHA256   string
+	URL      string
+	Fallback string // dl.vivat-ai.com mirror, tried last
 }
 
 // RuntimeVersion is the onnxruntime-web version used by the local engines.
 const RuntimeVersion = "1.31.1"
 
 const runtimeCDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + RuntimeVersion + "/dist/"
+const runtimeDl = "https://dl.vivat-ai.com/runtime/onnxruntime-web-" + RuntimeVersion + "/"
 
 // RuntimeFiles is the minimal onnxruntime-web WASM-only asset set (~15 MB);
-// same files and hashes as the local cutout engine.
+// same files and hashes as the local cutout engine. Each file is fetched from
+// jsDelivr first and dl.vivat-ai.com (R2) last.
 var RuntimeFiles = []RuntimeFile{
-	{Name: "ort.wasm.min.js", Bytes: 53796, SHA256: "b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443", URL: runtimeCDN + "ort.wasm.min.js"},
-	{Name: "ort-wasm-simd-threaded.mjs", Bytes: 24738, SHA256: "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3", URL: runtimeCDN + "ort-wasm-simd-threaded.mjs"},
-	{Name: "ort-wasm-simd-threaded.wasm", Bytes: 14848852, SHA256: "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d", URL: runtimeCDN + "ort-wasm-simd-threaded.wasm"},
+	{Name: "ort.wasm.min.js", Bytes: 53796, SHA256: "b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443", URL: runtimeCDN + "ort.wasm.min.js", Fallback: runtimeDl + "ort.wasm.min.js"},
+	{Name: "ort-wasm-simd-threaded.mjs", Bytes: 24738, SHA256: "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3", URL: runtimeCDN + "ort-wasm-simd-threaded.mjs", Fallback: runtimeDl + "ort-wasm-simd-threaded.mjs"},
+	{Name: "ort-wasm-simd-threaded.wasm", Bytes: 14848852, SHA256: "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d", URL: runtimeCDN + "ort-wasm-simd-threaded.wasm", Fallback: runtimeDl + "ort-wasm-simd-threaded.wasm"},
 }
 
 // Dir is the local ASR model directory ($VIVAT_HOME/models/asr).
@@ -210,7 +213,7 @@ func InstallRuntime(ctx context.Context, home string, progress ProgressFunc) err
 		if fi, err := os.Stat(dest); err == nil && !fi.IsDir() && fi.Size() == rf.Bytes {
 			continue
 		}
-		if err := downloadFileURLs(ctx, candidateURLs(rf.URL, ""), dest, rf.SHA256, rf.Bytes, func(done, total int64) {
+		if err := downloadFileURLs(ctx, candidateURLs(rf.URL, rf.Fallback), dest, rf.SHA256, rf.Bytes, func(done, total int64) {
 			if progress != nil {
 				progress("runtime/"+rf.Name, done, total)
 			}

@@ -258,13 +258,14 @@ func builtinCatalog() []Tool {
 		{
 			Name:        "vivat_task",
 			Pack:        "tasks",
-			Title:       "Track generation jobs",
-			Description: "List generation jobs, show one job record (status running|succeeded|failed|canceled|interrupted, stage, remoteTaskId, provider/model, resulting asset ids, error) or block until a job finishes. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs) and `billing` (cost computed from the provider usage after success).",
+			Title:       "Track tasks (generation, transcription, export, index)",
+			Description: "Tasks are execution records (they own no files). List tasks (generation, transcription, embedding index, export via kind), show one record (status running|succeeded|failed|canceled|interrupted, stage, progress, remoteTaskId, provider/model, output asset ids, error) or block until a task finishes. Index tasks (kind=index) can be canceled; the index sync stops between batches. Export tasks live in the export-job store and appear in list with kind=export. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs) and `billing` (cost computed from the provider usage after success).",
 			InputSchema: schema(object{
 				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task) or cancel"},
 				"id":                    str("job id (show / wait / resume / cancel)"),
 				"limit":                 intProp("for list: page size (default 20, max 200)"),
 				"offset":                intProp("for list: number of newest tasks to skip (default 0)"),
+				"kind":                  str("for list: task kind filter — all (default) | generate | index"),
 				"since":                 str("for list: only tasks created at/after this time — RFC3339, YYYY-MM-DD, or a duration like 24h / 7d"),
 				"full":                  boolProp("for list: return complete job records instead of concise summaries"),
 				"timeout_seconds":       map[string]any{"type": "number", "description": "for wait / resume: timeout in seconds (default 1800 = 30m)"},
@@ -275,7 +276,7 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_asset",
 			Pack:        "assets",
 			Title:       "Inspect, search and import assets",
-			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index (query text -> hits with kind image|frame|prompt|text|transcript, score, assetId, parent, snippet, atSec; empty index error says to run action=index); action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); indexing is explicit and never automatic — installing the embedding model, uploading or generating assets does not start it; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
+			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index: query text (query) or a reference image (image: asset:<id>|path, 以图搜图 / find similar) -> hits with kind image|frame|prompt|text|transcript, score, assetId, parent, snippet, atSec; empty index error says to run action=index; action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); indexing is explicit and never automatic — installing the embedding model, uploading or generating assets does not start it; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
 			InputSchema: schema(object{
 				"action": map[string]any{"type": "string", "enum": []string{"add", "list", "search", "index", "show", "url"}, "description": "add (import local files), list, search (semantic query over the local embedding index), index (explicitly build/sync the embedding index — never automatic), show, or url (materialize to object storage and return a fetchable URL)"},
 				"id":     str("asset id, e.g. asset_ab12cd34ef56 (show / url)"),
@@ -283,6 +284,7 @@ func builtinCatalog() []Tool {
 				"paths":  arrOf("string", "for add: multiple local file paths to import"),
 				"mime":   str("for add: MIME type override (default: sniffed / from extension)"),
 				"query":  str("for search: natural-language query text"),
+				"image":  str("for search: reference image (asset:<id> or local path) to find similar assets instead of a text query (以图搜图)"),
 				"limit":  map[string]any{"type": "number", "description": "for search: max hits (default 10, max 50)"},
 				"kind":   str("for search: comma-separated record kinds: image|frame|prompt|text|transcript|all"),
 				"kinds":  str("for index: comma-separated record kinds to embed (default all)"),

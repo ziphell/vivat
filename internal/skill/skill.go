@@ -53,6 +53,8 @@ vivat plugin add my-provider.yingce-plugin     # installs to $VIVAT_HOME/plugins
 vivat models list --json                       # configured models: id=<provider>://<model> (provider/model fields too)
 vivat voices list --family tts-3.0 --search 中文   # preset Doubao voice ids (aliases: 2.0, 3.0, seed-audio-1.5; --json)
 
+vivat embed install|status|index [--videos] [--kind image,frame,prompt,text,transcript]   # local EmbeddingGemma 2; install downloads only — the embedding index is EXPLICIT (never auto-built by uploads/gen); index --videos samples video frames into scratch
+vivat asset search <query...> [--kind image|frame|prompt|text|transcript] [--limit N] [--json]   # semantic search over the explicit index (empty -> run vivat embed index); add --image <asset:<id>|path> for 以图搜图 (find similar)
 vivat recording probe ./ref.mp4 --json                # metadata only (recording = programmatic inspection/analysis, independent of understand)
 vivat recording frames ./ref.mp4 --sampling changes --threshold 0.03 --from 2s --to 8s --json   # movement-only frames (scratch files, NOT added to the asset library; --out <dir> picks the dir, --save stores them as assets)
 vivat recording frames ./ref.mp4 --first --last --json               # exact first+last frames (scratch; --save → asset library with video parent + timestamp)

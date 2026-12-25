@@ -3,6 +3,7 @@ package vindex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"time"
 
@@ -36,6 +37,9 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 	}
 	_ = store.Save(job)
 
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	canceled := false
 	userProgress := opts.Progress
 	total := 0
 	opts.Progress = func(stage string, done, tot int) {
@@ -49,20 +53,32 @@ func RunJob(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOption
 				frac = 1
 			}
 		}
-		_, _ = store.Update(job.ID, func(j *jobs.Job) error {
+		_, uerr := store.Update(job.ID, func(j *jobs.Job) error {
+			if j.Status == jobs.StatusCanceled {
+				return jobs.ErrJobCanceled
+			}
 			if stage != "" && stage != "start" {
 				j.Stage = stage
 			}
 			j.Progress = frac
 			return nil
 		})
+		if errors.Is(uerr, jobs.ErrJobCanceled) {
+			// `vivat task cancel` / the WebUI marked the record canceled: stop
+			// the sync cooperatively between embedding batches.
+			canceled = true
+			cancel()
+		}
 		if userProgress != nil {
 			userProgress(stage, done, tot)
 		}
 	}
 
-	_, stats, err := Sync(ctx, home, embedFn, opts)
+	_, stats, err := Sync(runCtx, home, embedFn, opts)
 	now := time.Now().UTC()
+	if canceled {
+		return stats, job.ID, jobs.ErrJobCanceled
+	}
 	if err != nil {
 		_, _ = store.Update(job.ID, func(j *jobs.Job) error {
 			j.Status = jobs.StatusFailed

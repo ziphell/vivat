@@ -9,7 +9,7 @@ func TestAssetSearchAndIndexActions(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 
 	// search without query -> error.
-	if text, isErr := callTool(t, []string{"core"}, "vivat_asset", map[string]any{"action": "search"}); !isErr || !strings.Contains(text, "query is required") {
+	if text, isErr := callTool(t, []string{"core"}, "vivat_asset", map[string]any{"action": "search"}); !isErr || !strings.Contains(text, "query or image is required") {
 		t.Fatalf("search without query: isErr=%v text=%s", isErr, text)
 	}
 	// search before any index -> error mentioning vivat embed index (no embedding call).

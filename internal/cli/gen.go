@@ -345,7 +345,7 @@ func parseExtra(values []string) (map[string]any, error) {
 
 func cmdTask(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export]|show <id>|wait <id>|resume <id>|cancel <id>|prune [--older-than 7d]")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index]|show <id>|wait <id>|resume <id>|cancel <id>|prune [--older-than 7d]")
 		return ExitUsage
 	}
 	if args[0] == "prune" {

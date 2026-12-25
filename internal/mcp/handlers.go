@@ -569,6 +569,26 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": err.Error()}), true
 		}
+		if kind := strings.ToLower(strings.TrimSpace(argString(args, "kind"))); kind != "" && kind != "all" {
+			filtered := list[:0]
+			for _, job := range list {
+				switch kind {
+				case "generate":
+					if job.Kind == "generate" {
+						filtered = append(filtered, job)
+					}
+				case "index":
+					if job.Kind == "index" {
+						filtered = append(filtered, job)
+					}
+				case "export":
+					// export jobs live in exportjob.AsTasks, not this store
+				default:
+					// unknown kind: leave list empty
+				}
+			}
+			list = filtered
+		}
 		if sinceRaw := strings.TrimSpace(argString(args, "since")); sinceRaw != "" {
 			since, serr := parseTaskSince(sinceRaw)
 			if serr != nil {
@@ -734,8 +754,9 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		if q == "" {
 			q = strings.TrimSpace(argString(args, "q"))
 		}
-		if q == "" {
-			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "query is required for action search"}), true
+		imageRef := strings.TrimSpace(argString(args, "image"))
+		if q == "" && imageRef == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "query or image is required for action search"}), true
 		}
 		limit := argInt(args, "limit")
 		if limit <= 0 {
@@ -750,11 +771,22 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 				kinds = append(kinds, k)
 			}
 		}
-		hits, serr := vindex.Search(ctx, config.Home(), vindex.Embed, q, vindex.SearchOptions{Limit: limit, Kinds: kinds})
+		opts := vindex.SearchOptions{Limit: limit, Kinds: kinds}
+		var hits []vindex.Hit
+		var serr error
+		if imageRef != "" {
+			hits, serr = vindex.SearchByImage(ctx, config.Home(), vindex.Embed, imageRef, opts)
+		} else {
+			hits, serr = vindex.Search(ctx, config.Home(), vindex.Embed, q, opts)
+		}
 		if serr != nil {
 			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": serr.Error()}), true
 		}
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": true, "action": "search", "query": q, "count": len(hits), "hits": hits}), false
+		payload := map[string]any{"ok": true, "action": "search", "query": q, "count": len(hits), "hits": hits}
+		if imageRef != "" {
+			payload["image"] = imageRef
+		}
+		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "index":
 		opts := vindex.SyncOptions{Force: argBool(args, "force"), Videos: argBool(args, "videos")}
 		for _, k := range strings.Split(argString(args, "kinds"), ",") {

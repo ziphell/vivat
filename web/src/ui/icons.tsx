@@ -4,6 +4,12 @@ import type { ReactNode, SVGProps } from 'react';
 const PATHS: Record<string, ReactNode> = {
   spark: <path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z" />,
   chat: <path d="M5 5.5h14a1 1 0 0 1 1 1v8.5a1 1 0 0 1-1 1h-7.5L7 19.5V16H5a1 1 0 0 1-1-1V6.5a1 1 0 0 1 1-1z" />,
+  search: (
+    <>
+      <circle cx="10.5" cy="10.5" r="5.5" />
+      <path d="M15 15l5 5" />
+    </>
+  ),
   list: (
     <>
       <path d="M8 6h12M8 12h12M8 18h12" />

@@ -4,6 +4,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -333,8 +334,9 @@ func handleAssetSearch(w http.ResponseWriter, r *http.Request) {
 	if query == "" {
 		query = strings.TrimSpace(q.Get("query"))
 	}
-	if query == "" {
-		writeError(w, http.StatusBadRequest, "q is required")
+	imageRef := strings.TrimSpace(q.Get("image"))
+	if query == "" && imageRef == "" {
+		writeError(w, http.StatusBadRequest, "q or image is required")
 		return
 	}
 	limit := 10
@@ -355,17 +357,30 @@ func handleAssetSearch(w http.ResponseWriter, r *http.Request) {
 			kinds = append(kinds, k)
 		}
 	}
-	hits, err := vindex.Search(r.Context(), config.Home(), vindex.Embed, query, vindex.SearchOptions{Limit: limit, Kinds: kinds})
+	opts := vindex.SearchOptions{Limit: limit, Kinds: kinds}
+	var hits []vindex.Hit
+	var err error
+	if imageRef != "" && query == "" {
+		hits, err = vindex.SearchByImage(r.Context(), config.Home(), vindex.Embed, imageRef, opts)
+	} else {
+		hits, err = vindex.Search(r.Context(), config.Home(), vindex.Embed, query, opts)
+	}
 	if err != nil {
 		msg := err.Error()
 		status := http.StatusInternalServerError
-		if strings.Contains(msg, "vivat embed index") || strings.Contains(msg, "search query") {
+		if errors.Is(err, vindex.ErrBadReference) {
+			status = http.StatusBadRequest
+		} else if strings.Contains(msg, "vivat embed index") || strings.Contains(msg, "search query") {
 			status = http.StatusConflict
 		}
 		writeError(w, status, msg)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"query": query, "count": len(hits), "hits": hits})
+	payload := map[string]any{"query": query, "count": len(hits), "hits": hits}
+	if imageRef != "" {
+		payload["image"] = imageRef
+	}
+	writeJSON(w, http.StatusOK, payload)
 }
 
 func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
@@ -441,7 +456,15 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": rest})
+		// Keep the semantic index consistent: drop records pointing at or
+		// derived from this asset (best effort; the asset is already gone).
+		payload := map[string]any{"ok": true, "removed": rest}
+		if pruned, perr := vindex.PruneAsset(config.Home(), rest); perr == nil {
+			payload["indexRecordsRemoved"] = pruned
+		} else {
+			payload["indexError"] = perr.Error()
+		}
+		writeJSON(w, http.StatusOK, payload)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}

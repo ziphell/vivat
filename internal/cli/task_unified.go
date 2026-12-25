@@ -13,17 +13,30 @@ import (
 	"github.com/vivat-ai/vivat/internal/pricing"
 )
 
-// unifiedTasks merges generation jobs (kind "generate") and background export
-// jobs (kind "export") into one newest-first list.
+// unifiedTasks merges generation/transcription jobs (kind "generate"),
+// embedding-index jobs (kind "index") and background export jobs ("export")
+// into one newest-first list.
 func unifiedTasks(store *jobs.Store, kind string) ([]jobs.Job, error) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	var out []jobs.Job
-	if kind == "" || kind == "all" || kind == "generate" {
+	if kind == "" || kind == "all" || kind == "generate" || kind == "index" {
 		list, err := store.List()
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, list...)
+		for _, j := range list {
+			switch kind {
+			case "generate":
+				if j.Kind != "generate" {
+					continue
+				}
+			case "index":
+				if j.Kind != "index" {
+					continue
+				}
+			}
+			out = append(out, j)
+		}
 	}
 	if kind == "" || kind == "all" || kind == "export" {
 		out = append(out, exportjob.AsTasks()...)
@@ -42,7 +55,7 @@ func printTaskLine(e *env, j jobs.Job) {
 	if j.Status == jobs.StatusRunning && j.Stage != "" {
 		stage = "  [" + j.Stage + "]"
 	}
-	if j.Kind == "export" && j.Status == jobs.StatusRunning && j.Progress > 0 {
+	if (j.Kind == "export" || j.Kind == "index") && j.Status == jobs.StatusRunning && j.Progress > 0 {
 		stage = fmt.Sprintf("  [%.0f%%]", j.Progress*100)
 	}
 	cost := ""
@@ -68,7 +81,7 @@ func printTaskLine(e *env, j jobs.Job) {
 
 func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	fs := newFlagSet("task list")
-	kind := fs.String("kind", "all", "task kind: all | generate | export")
+	kind := fs.String("kind", "all", "task kind: all | generate | export | index")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -76,9 +89,9 @@ func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	}
 	k := strings.ToLower(strings.TrimSpace(*kind))
 	switch k {
-	case "", "all", "generate", "export":
+	case "", "all", "generate", "export", "index":
 	default:
-		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--json]")
 		return ExitUsage
 	}
 	list, err := unifiedTasks(store, k)

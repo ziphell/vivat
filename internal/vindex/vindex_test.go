@@ -3,8 +3,11 @@ package vindex
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/embed"
@@ -88,13 +91,14 @@ func seedLibrary(t *testing.T, home string) map[string]assets.Asset {
 		},
 	}
 	raw, _ := json.Marshal(map[string]any{"status": "succeeded", "text": "今天的天气很好\n我们去散步吧", "transcription": tr})
+	put("transcriptText", []byte("今天的天气很好\n我们去散步吧"), "text/plain", assets.Source{Kind: "generate", JobID: "job_t1", Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small"})
 	if err := jobs.NewStore(home).Save(jobs.Job{
 		ID: "job_t1", Kind: "generate", Capability: "transcription", Status: jobs.StatusSucceeded,
 		Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small", Result: raw,
+		Assets: []string{out["transcriptText"].ID},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	put("transcriptText", []byte("今天的天气很好\n我们去散步吧"), "text/plain", assets.Source{Kind: "generate", JobID: "job_t1", Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small"})
 	return out
 }
 
@@ -121,6 +125,9 @@ func TestSyncIncrementalAndSearch(t *testing.T) {
 	}
 	if !info.Exists || info.Records != 6 || info.Dim != 128 || info.Model != embed.DefaultModel {
 		t.Fatalf("inspect = %+v", info)
+	}
+	if info.Pending != 0 || info.Orphaned != 0 {
+		t.Fatalf("fresh index should have no pending/orphaned records: %+v", info)
 	}
 	wantKinds := map[string]int{KindImage: 2, KindPrompt: 1, KindText: 1, KindTranscript: 2}
 	for k, n := range wantKinds {
@@ -317,5 +324,148 @@ func TestSampleVideoFramesNoVideos(t *testing.T) {
 	items, cleanup, err := sampleVideoFrames(context.Background(), home, ix, false, 0, 0)
 	if err != nil || len(items) != 0 || cleanup != nil {
 		t.Fatalf("no-video sample = %d %v %v", len(items), cleanup != nil, err)
+	}
+}
+
+func TestIndexStalenessAndPruneAsset(t *testing.T) {
+	home := t.TempDir()
+	ids := seedLibrary(t, home)
+	m := &mockEmbedder{}
+	ctx := context.Background()
+
+	// Before any sync: index missing, every desired item is pending.
+	info, err := Inspect(home)
+	if err != nil || info.Exists || info.Pending == 0 {
+		t.Fatalf("before index: %+v (%v)", info, err)
+	}
+	if _, _, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = Inspect(home)
+	if info.Pending != 0 || info.Orphaned != 0 {
+		t.Fatalf("fresh index: %+v", info)
+	}
+
+	// Adding an asset makes the index stale (pending > 0) without touching it.
+	store := assets.NewStore(home)
+	if _, err := store.PutBytes([]byte("新的笔记：去超市买牛奶"), "text/plain", assets.Source{Kind: "upload", Name: "memo.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = Inspect(home)
+	if info.Pending != 1 || info.Orphaned != 0 {
+		t.Fatalf("pending after add: %+v", info)
+	}
+
+	// Deleting an indexed asset outside PruneAsset leaves orphaned records, but
+	// Search must never return ghost hits whose asset is gone.
+	if err := store.Delete(ids["cat"].ID); err != nil {
+		t.Fatal(err)
+	}
+	info, _ = Inspect(home)
+	if info.Orphaned == 0 {
+		t.Fatalf("orphaned after delete: %+v", info)
+	}
+	hits, err := Search(ctx, home, m.fn, "可爱的猫咪", SearchOptions{Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range hits {
+		if h.AssetID == ids["cat"].ID {
+			t.Fatalf("ghost hit for deleted asset: %+v", h)
+		}
+	}
+
+	// PruneAsset drops the records pointing at an asset id (and its frames).
+	if err := store.Delete(ids["car"].ID); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := PruneAsset(home, ids["car"].ID)
+	if err != nil || removed != 1 {
+		t.Fatalf("PruneAsset = %d (%v)", removed, err)
+	}
+	ix, err := vector.Load(IndexPath(home), embed.DefaultModel, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range ix.Records {
+		if r.AssetID == ids["car"].ID || r.Parent == ids["car"].ID {
+			t.Fatalf("record survived PruneAsset: %+v", r)
+		}
+	}
+}
+
+func TestSearchByImage(t *testing.T) {
+	home := t.TempDir()
+	ids := seedLibrary(t, home)
+	m := &mockEmbedder{}
+	ctx := context.Background()
+	if _, _, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	// The mock embedder gives every image the same vector (last dimension), so
+	// an image query finds both image records and nothing else by kind filter.
+	hits, err := SearchByImage(ctx, home, m.fn, "asset:"+ids["cat"].ID, SearchOptions{Limit: 5, Kinds: []string{KindImage}})
+	if err != nil || len(hits) != 2 {
+		t.Fatalf("image search = %d hits (%v)", len(hits), err)
+	}
+	for i, h := range hits {
+		if h.Kind != KindImage || h.AssetID == "" || h.Asset == nil || h.Rank != i+1 {
+			t.Fatalf("image hit %d = %+v", i, h)
+		}
+	}
+	if _, err := SearchByImage(ctx, home, m.fn, filepath.Join(t.TempDir(), "missing.png"), SearchOptions{}); err == nil {
+		t.Fatal("missing image reference should fail")
+	}
+}
+
+func TestRunJobCancelStopsSync(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	jobID := jobs.NewID()
+	m := &mockEmbedder{}
+	calls := 0
+	fn := func(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, error) {
+		calls++
+		if calls == 1 {
+			if _, err := jobs.NewStore(home).Update(jobID, func(j *jobs.Job) error {
+				now := time.Now().UTC()
+				j.Status = jobs.StatusCanceled
+				j.FinishedAt = &now
+				return nil
+			}); err != nil {
+				t.Fatalf("cancel job: %v", err)
+			}
+		}
+		return m.fn(ctx, job, opts)
+	}
+	_, id, err := RunJob(context.Background(), home, fn, SyncOptions{JobID: jobID, BatchTexts: 1, Dim: 128})
+	if !errors.Is(err, jobs.ErrJobCanceled) {
+		t.Fatalf("RunJob err = %v, want ErrJobCanceled", err)
+	}
+	if id != jobID || calls != 1 {
+		t.Fatalf("id=%s calls=%d, want %s / 1 batch", id, calls, jobID)
+	}
+	job, lerr := jobs.NewStore(home).Load(jobID)
+	if lerr != nil || job.Status != jobs.StatusCanceled {
+		t.Fatalf("job after cancel = %+v (%v)", job, lerr)
+	}
+}
+
+func TestCollectSkipsEvidenceOnlyTranscriptionJobs(t *testing.T) {
+	home := t.TempDir()
+	tr := protocol.TranscriptionResult{Language: "zh", Segments: []protocol.TranscriptionSegment{{StartMs: 0, EndMs: 1000, Text: "内部证据"}}}
+	raw, _ := json.Marshal(map[string]any{"status": "succeeded", "transcription": tr})
+	if err := jobs.NewStore(home).Save(jobs.Job{
+		ID: "job_internal", Kind: "generate", Capability: "transcription", Status: jobs.StatusSucceeded,
+		Provider: "local", Model: "sensevoice-small", Result: raw,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	items, err := Collect(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("evidence-only transcription job must not be indexed: %+v", items)
 	}
 }

@@ -12,7 +12,7 @@ type EmbedIndexInfo = {
   available: boolean;
   running: boolean;
   jobId?: string;
-  index?: { exists?: boolean; records?: number; model?: string; dim?: number; updatedAt?: string };
+  index?: { exists?: boolean; records?: number; pending?: number; orphaned?: number; model?: string; dim?: number; updatedAt?: string };
 };
 
 type SemanticHit = {
@@ -174,6 +174,7 @@ export function LibraryPage({
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [semantic, setSemantic] = useState(false);
+  const [similarTo, setSimilarTo] = useState('');
   const [semHits, setSemHits] = useState<SemanticHit[]>([]);
   const [semLoading, setSemLoading] = useState(false);
   const [semError, setSemError] = useState('');
@@ -283,8 +284,11 @@ export function LibraryPage({
   }, [view, debouncedSearch, filter, offset, reloadTick]);
 
   // Semantic search mode: query /api/assets/search (local embedding index).
+  // With similarTo set (and no text query) the same endpoint runs an
+  // image-to-image search (?image=<assetId>) — 找相似.
   useEffect(() => {
-    if (view !== 'works' || !semantic || !debouncedSearch) {
+    const imageMode = !!similarTo && !debouncedSearch;
+    if (view !== 'works' || !semantic || (!debouncedSearch && !imageMode)) {
       setSemHits([]);
       setSemError('');
       setSemLoading(false);
@@ -293,7 +297,10 @@ export function LibraryPage({
     let cancel = false;
     setSemLoading(true);
     setSemError('');
-    get('/api/assets/search?q=' + encodeURIComponent(debouncedSearch) + '&limit=48')
+    const url = imageMode
+      ? '/api/assets/search?image=' + encodeURIComponent(similarTo) + '&limit=48'
+      : '/api/assets/search?q=' + encodeURIComponent(debouncedSearch) + '&limit=48';
+    get(url)
       .then((r) => {
         if (cancel) return;
         setSemHits((r.hits || []) as SemanticHit[]);
@@ -308,7 +315,7 @@ export function LibraryPage({
     return () => {
       cancel = true;
     };
-  }, [view, semantic, debouncedSearch, reloadTick]);
+  }, [view, semantic, debouncedSearch, similarTo, reloadTick]);
 
   // The selected asset may be opened from a task thumbnail and not be on the
   // current page: fall back to a direct lookup.
@@ -492,24 +499,49 @@ export function LibraryPage({
                 {idxBusy || idxInfo?.running
                   ? tr('建立索引中…')
                   : idxInfo?.index?.exists
-                    ? tr('更新嵌入索引 {n}', { n: idxInfo.index.records ?? 0 })
-                    : tr('建立嵌入索引')}
+                    ? (idxInfo.index.pending ?? 0) > 0
+                      ? tr('更新嵌入索引 {n}（待 {p}）', { n: idxInfo.index.records ?? 0, p: idxInfo.index.pending ?? 0 })
+                      : (idxInfo.index.orphaned ?? 0) > 0
+                        ? tr('更新嵌入索引 {n}（清理 {p}）', { n: idxInfo.index.records ?? 0, p: idxInfo.index.orphaned ?? 0 })
+                        : tr('更新嵌入索引 {n}', { n: idxInfo.index.records ?? 0 })
+                    : (idxInfo?.index?.pending ?? 0) > 0
+                      ? tr('建立嵌入索引 {n}', { n: idxInfo?.index?.pending ?? 0 })
+                      : tr('建立嵌入索引')}
               </button>
-              <button type="button" className={semantic ? 'active' : ''} onClick={() => setSemantic((v) => !v)} title={tr('按语义搜索（本地嵌入索引）')}>
+              <button
+                type="button"
+                className={semantic ? 'active' : ''}
+                onClick={() =>
+                  setSemantic((v) => {
+                    const next = !v;
+                    if (!next) setSimilarTo('');
+                    return next;
+                  })
+                }
+                title={tr('按语义搜索（本地嵌入索引）')}
+              >
                 {tr('语义')}
               </button>
+              {semantic && similarTo && (
+                <button type="button" className="active" onClick={() => setSimilarTo('')} title={tr('清除以图搜图')}>
+                  {tr('相似：{id} ×', { id: similarTo.length > 14 ? similarTo.slice(0, 14) + '…' : similarTo })}
+                </button>
+              )}
             </div>
             <input
               className="library-search"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (similarTo) setSimilarTo('');
+              }}
               placeholder={semantic ? tr('语义搜索 描述作品内容') : tr('搜索 名称 / 模型 / 类型 / 来源')}
               aria-label={tr('搜索作品')}
             />
           </div>
 
           {semantic ? (
-            !debouncedSearch ? (
+            !debouncedSearch && !similarTo ? (
               <div className="empty" style={{ minHeight: '30vh' }}>
                 <div className="empty-hint">{tr('输入描述，按语义查找作品（如：红色方块 海报）')}</div>
               </div>
@@ -667,6 +699,21 @@ export function LibraryPage({
                 {selected.mediaType !== 'other' && (
                   <button type="button" className="primary sm" onClick={() => useAsRef(selected)}>
                     {tr('用作参考')}
+                  </button>
+                )}
+                {selected.mediaType === 'image' && (
+                  <button
+                    type="button"
+                    className="sm"
+                    onClick={() => {
+                      setSimilarTo(selected.id);
+                      setSearch('');
+                      setSemantic(true);
+                      setSelectedId('');
+                    }}
+                    title={tr('以图搜图：在当前嵌入索引里找相似作品')}
+                  >
+                    <Icon name="search" size={13} /> {tr('找相似')}
                   </button>
                 )}
                 <a className="btn sm" href={assetURL(selected.id)} target="_blank" rel="noreferrer">

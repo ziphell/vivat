@@ -210,10 +210,12 @@ func Collect(home string) ([]item, error) {
 		if tr == nil {
 			continue
 		}
-		assetID := ""
-		if len(j.Assets) > 0 {
-			assetID = j.Assets[0]
+		if len(j.Assets) == 0 {
+			// Internal evidence transcription (understand/ask run gen with
+			// NoAssets): nothing in the library backs it, so it is not indexed.
+			continue
 		}
+		assetID := j.Assets[0]
 		for i, seg := range tr.Segments {
 			txt := strings.TrimSpace(seg.Text)
 			if txt == "" {
@@ -368,6 +370,9 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	overallDone := 0
 	progress("start", 0, totalToDo)
 	for start := 0; start < len(textItems); start += batchTexts {
+		if err := ctx.Err(); err != nil {
+			return ix, stats, err
+		}
 		end := start + batchTexts
 		if end > len(textItems) {
 			end = len(textItems)
@@ -400,6 +405,9 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	}
 	// Image records in batches (RunLocal encodes images one by one inside a batch).
 	for start := 0; start < len(imageItems); start += batchImages {
+		if err := ctx.Err(); err != nil {
+			return ix, stats, err
+		}
 		end := start + batchImages
 		if end > len(imageItems) {
 			end = len(imageItems)

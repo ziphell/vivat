@@ -22,8 +22,8 @@ const embedUsage = `usage:
   vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
   vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos] [--dim N] [--json]
                                                        Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp
-  vivat embed search <query...> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--json]
-                                                       Semantic asset search over the index (same as vivat asset search)
+  vivat embed search <query...> | --image <ref> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--json]
+                                                       Semantic asset search over the index (same as vivat asset search); --image searches by a reference image (以图搜图)
   vivat embed help
 
 The embedding model needs WebGPU in the render host (the q4 ONNX graph cannot run on the WASM EP).
@@ -147,9 +147,20 @@ func embedStatus(e *env, args []string) int {
 		}
 	}
 	if idx.Exists {
-		fmt.Fprintf(e.out, "asset index: %d records (dim %d, model %s) at %s\n", idx.Records, idx.Dim, idx.Model, idx.Path)
+		extra := ""
+		if idx.Pending > 0 {
+			extra += fmt.Sprintf(", pending %d", idx.Pending)
+		}
+		if idx.Orphaned > 0 {
+			extra += fmt.Sprintf(", orphaned %d", idx.Orphaned)
+		}
+		fmt.Fprintf(e.out, "asset index: %d records (dim %d, model %s%s) at %s\n", idx.Records, idx.Dim, idx.Model, extra, idx.Path)
 	} else {
-		fmt.Fprintf(e.out, "asset index: not built — run `vivat embed index`\n")
+		if idx.Pending > 0 {
+			fmt.Fprintf(e.out, "asset index: not built — %d item(s) waiting; run `vivat embed index`\n", idx.Pending)
+		} else {
+			fmt.Fprintf(e.out, "asset index: not built — run `vivat embed index`\n")
+		}
 	}
 	return ExitOK
 }
@@ -321,28 +332,43 @@ func embedIndexCmd(e *env, args []string) int {
 func cmdAssetSearch(e *env, args []string) int {
 	fs := newFlagSet("asset search")
 	limit := fs.Int("limit", 10, "max hits (default 10)")
-	kind := fs.String("kind", "", "record kind filter: image|prompt|text|transcript|all (comma-separated)")
+	kind := fs.String("kind", "", "record kind filter: image|frame|prompt|text|transcript|all (comma-separated)")
+	image := fs.String("image", "", "search by a reference image (asset:<id> or local path) instead of text — nearest assets first (以图搜图)")
 	timeout := fs.Duration("timeout", 0, "query embedding timeout (default 5m)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
-	if err != nil || len(rest) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset search <query...> [--limit N] [--kind image|prompt|text|transcript] [--json]")
+	imageRef := strings.TrimSpace(*image)
+	if err != nil || (len(rest) == 0 && imageRef == "") || (len(rest) > 0 && imageRef != "") {
+		fmt.Fprintln(e.err, "usage: vivat asset search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript] [--json]")
 		return ExitUsage
 	}
 	query := strings.Join(rest, " ")
-	hits, serr := vindex.Search(context.Background(), config.Home(), vindex.Embed, query, vindex.SearchOptions{
-		Limit: *limit, Kinds: splitKindsList(*kind), Timeout: *timeout,
-	})
+	searchOpts := vindex.SearchOptions{Limit: *limit, Kinds: splitKindsList(*kind), Timeout: *timeout}
+	var hits []vindex.Hit
+	var serr error
+	if imageRef != "" {
+		hits, serr = vindex.SearchByImage(context.Background(), config.Home(), vindex.Embed, imageRef, searchOpts)
+	} else {
+		hits, serr = vindex.Search(context.Background(), config.Home(), vindex.Embed, query, searchOpts)
+	}
 	if serr != nil {
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-asset-search@1", map[string]any{"ok": false, "query": query, "error": serr.Error()})
+			payload := map[string]any{"ok": false, "query": query, "error": serr.Error()}
+			if imageRef != "" {
+				payload["image"] = imageRef
+			}
+			_ = writeJSON(e.out, "vivat.cli-asset-search@1", payload)
 		} else {
 			fmt.Fprintln(e.err, serr)
 		}
 		return ExitError
 	}
 	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-asset-search@1", map[string]any{"ok": true, "query": query, "count": len(hits), "hits": hits})
+		payload := map[string]any{"ok": true, "query": query, "count": len(hits), "hits": hits}
+		if imageRef != "" {
+			payload["image"] = imageRef
+		}
+		_ = writeJSON(e.out, "vivat.cli-asset-search@1", payload)
 		return ExitOK
 	}
 	if len(hits) == 0 {

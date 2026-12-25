@@ -102,6 +102,7 @@ function PlayheadLine({
       onPointerDown={onPointerDown}
       title="Drag playhead"
     >
+      <div className="nle-playhead-head" />
       <div className="nle-playhead-bar" />
     </div>
   );

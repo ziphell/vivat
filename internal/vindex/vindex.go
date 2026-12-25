@@ -346,6 +346,18 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 			textItems = append(textItems, it)
 		}
 	}
+	// Preserve opt-in video frame records across normal syncs: they come from
+	// `embed index --videos` sampling (not Collect), so keep them while their
+	// parent video asset still exists. Saved-frame asset records are in items.
+	store := assets.NewStore(home)
+	for _, r := range ix.Records {
+		if desired[r.ID] || r.Kind != KindFrame || r.Parent == "" || r.AssetID != r.Parent {
+			continue
+		}
+		if a, aerr := store.Get(r.Parent); aerr == nil && a.MediaType == "video" {
+			desired[r.ID] = true
+		}
+	}
 	stats := &SyncStats{Model: embed.DefaultModel, Dim: dim, Desired: len(items), Skipped: skipped}
 	for k := range allowed {
 		stats.Kinds = append(stats.Kinds, k)

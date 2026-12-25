@@ -469,3 +469,55 @@ func TestCollectSkipsEvidenceOnlyTranscriptionJobs(t *testing.T) {
 		t.Fatalf("evidence-only transcription job must not be indexed: %+v", items)
 	}
 }
+
+func TestSyncPreservesVideoFrameRecords(t *testing.T) {
+	home := t.TempDir()
+	seedLibrary(t, home)
+	store := assets.NewStore(home)
+	video, err := store.PutBytes([]byte("video-bytes"), "video/mp4", assets.Source{Kind: "upload", Name: "clip.mp4"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &mockEmbedder{}
+	ctx := context.Background()
+	if _, _, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128}); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a record produced by `embed index --videos` (scratch frame,
+	// assetId == parent == the video asset).
+	ix, err := vector.Load(IndexPath(home), embed.DefaultModel, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := make([]float32, 128)
+	v[127] = 1
+	ix.Upsert([]vector.Record{{ID: "frame:" + video.ID + ":1500", Kind: KindFrame, AssetID: video.ID, Parent: video.ID, AtSec: 1.5, Text: "clip.mp4 @1.5s", Vector: v}})
+	if err := ix.Save(IndexPath(home)); err != nil {
+		t.Fatal(err)
+	}
+	info, _ := Inspect(home)
+	if info.Kinds[KindFrame] != 1 || info.Orphaned != 0 || info.Pending != 0 {
+		t.Fatalf("after frame upsert: %+v", info)
+	}
+	// A normal sync (without --videos) must keep the frame record.
+	_, stats, err := Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil || stats.Removed != 0 {
+		t.Fatalf("normal sync stats = %+v (%v)", stats, err)
+	}
+	info, _ = Inspect(home)
+	if info.Kinds[KindFrame] != 1 || info.Orphaned != 0 {
+		t.Fatalf("frame record dropped by normal sync: %+v", info)
+	}
+	// Deleting the parent video drops its frame records on the next sync.
+	if err := store.Delete(video.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, stats, err = Sync(ctx, home, m.fn, SyncOptions{Dim: 128})
+	if err != nil || stats.Removed != 1 {
+		t.Fatalf("sync after video delete = %+v (%v)", stats, err)
+	}
+	info, _ = Inspect(home)
+	if info.Kinds[KindFrame] != 0 {
+		t.Fatalf("frame record survived parent delete: %+v", info)
+	}
+}

@@ -90,9 +90,10 @@ func Inspect(home string) (Info, error) {
 			}
 		}
 		for _, r := range ix.Records {
-			// Video frame records (`frame:<videoId>:<ms>`) come from opt-in
-			// `embed index --videos` sampling and are not part of Collect.
-			if strings.HasPrefix(r.ID, "frame:") {
+			// Video frame records (`frame:<videoId>:<ms>`, assetId == parent ==
+			// the video asset) come from opt-in `embed index --videos` sampling
+			// and are not part of Collect; saved-frame asset records are.
+			if r.Kind == KindFrame && strings.HasPrefix(r.ID, "frame:") && r.Parent != "" && r.AssetID == r.Parent {
 				continue
 			}
 			if !desired[r.ID] {

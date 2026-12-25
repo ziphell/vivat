@@ -559,28 +559,66 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls|show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id> [--json]")
+		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | show|get <id> [--out <path>] | add <file> [--mime <type>] | url <id>")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
 	switch args[0] {
 	case "list", "ls":
-		_, asJSON := splitJSON(args[1:])
-		list, err := store.List()
+		fs := newFlagSet("asset ls")
+		query := fs.String("query", "", "keyword filter over id, mime, media type and source (kind/name/provider/model/jobId); whitespace-separated terms are ANDed")
+		fs.StringVar(query, "q", "", "alias of --query")
+		fs.StringVar(query, "search", "", "alias of --query")
+		mediaType := fs.String("type", "", "category filter: image|video|audio|text|other")
+		fs.StringVar(mediaType, "category", "", "alias of --type")
+		kind := fs.String("kind", "", "source kind filter: generate|upload|render|recording|cutout|...")
+		limit := fs.Int("limit", 0, "page size (0 = all)")
+		offset := fs.Int("offset", 0, "page offset")
+		asJSON := fs.Bool("json", false, "JSON output")
+		rest, perr := parseWithLeadingPositional(fs, args[1:])
+		if perr != nil {
+			fmt.Fprintln(e.err, perr)
+			return ExitUsage
+		}
+		if len(rest) > 0 {
+			fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json]")
+			return ExitUsage
+		}
+		mt := assets.NormalizeMediaType(*mediaType)
+		if !assets.ValidMediaType(mt) {
+			fmt.Fprintf(e.err, "unknown category %q (use image|video|audio|text|other)\n", strings.TrimSpace(*mediaType))
+			return ExitUsage
+		}
+		res, err := store.Search(assets.ListOptions{Query: *query, MediaType: mt, Kind: *kind, Limit: *limit, Offset: *offset})
 		if err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
-		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-asset-list@1", map[string]any{"count": len(list), "assets": list})
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-list@1", map[string]any{
+				"count": len(res.Assets), "total": res.Total, "offset": res.Offset, "limit": res.Limit,
+				"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind,
+				"categories": res.Categories, "assets": res.Assets,
+			})
 			return ExitOK
 		}
-		if len(list) == 0 {
-			fmt.Fprintln(e.out, "no assets")
+		filtered := res.Query != "" || res.MediaType != "" || res.Kind != "" || res.Limit > 0 || res.Offset > 0
+		if len(res.Assets) == 0 {
+			if filtered && res.Total == 0 {
+				fmt.Fprintln(e.out, "no matching assets")
+			} else if res.Total > 0 {
+				fmt.Fprintf(e.out, "no assets on this page (total %d, offset %d)\n", res.Total, res.Offset)
+			} else {
+				fmt.Fprintln(e.out, "no assets")
+			}
 			return ExitOK
 		}
-		for _, a := range list {
+		for _, a := range res.Assets {
 			fmt.Fprintf(e.out, "%-26s %-6s %-16s %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+		}
+		if filtered {
+			end := res.Offset + len(res.Assets)
+			fmt.Fprintf(e.out, "showing %d-%d of %d  categories: %s\n", res.Offset+1, end, res.Total, formatCategoryCounts(res.Categories))
 		}
 		return ExitOK
 	case "show":

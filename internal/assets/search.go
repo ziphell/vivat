@@ -1,0 +1,136 @@
+package assets
+
+import "strings"
+
+// ListOptions filters and paginates the asset library.
+//
+// Query is a case-insensitive keyword match over the asset's own metadata
+// (id, mime, mediaType, source kind/name/provider/protocol/model/jobId);
+// multiple whitespace-separated terms must all match (AND). MediaType and Kind
+// narrow by category ("" or "all" = any). Limit <= 0 returns every match after
+// Offset.
+type ListOptions struct {
+	Query     string
+	MediaType string
+	Kind      string
+	Limit     int
+	Offset    int
+}
+
+// ListResult is one page of assets plus the totals needed for paging and
+// category chips.
+type ListResult struct {
+	Assets []Asset `json:"assets"`
+	// Total is the number of assets matching Query+MediaType+Kind (before paging).
+	Total int `json:"total"`
+	// Categories counts assets per mediaType among those matching Query+Kind
+	// (the MediaType filter is not applied, so a UI can show its category tabs).
+	Categories map[string]int `json:"categories"`
+	// Query / MediaType / Kind echo the normalized filters.
+	Query     string `json:"query,omitempty"`
+	MediaType string `json:"mediaType,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Limit     int    `json:"limit,omitempty"`
+	Offset    int    `json:"offset"`
+	HasMore   bool   `json:"hasMore"`
+}
+
+// MediaTypes are the library's asset categories, in display order.
+var MediaTypes = []string{"image", "video", "audio", "text", "other"}
+
+// NormalizeMediaType lowercases a category filter ("" / "all" -> "").
+func NormalizeMediaType(v string) string {
+	t := strings.ToLower(strings.TrimSpace(v))
+	if t == "all" || t == "any" {
+		return ""
+	}
+	return t
+}
+
+// ValidMediaType reports whether t is one of MediaTypes (or "").
+func ValidMediaType(t string) bool {
+	if t == "" {
+		return true
+	}
+	for _, m := range MediaTypes {
+		if t == m {
+			return true
+		}
+	}
+	return false
+}
+
+// Search returns the assets matching opts.Query / opts.MediaType / opts.Kind,
+// newest first, paginated by opts.Limit/opts.Offset, with totals for paging.
+func (s *Store) Search(opts ListOptions) (ListResult, error) {
+	res := ListResult{
+		Categories: map[string]int{},
+		Query:      strings.TrimSpace(opts.Query),
+		MediaType:  NormalizeMediaType(opts.MediaType),
+		Kind:       strings.ToLower(strings.TrimSpace(opts.Kind)),
+		Limit:      opts.Limit,
+		Offset:     opts.Offset,
+	}
+	if res.Kind == "all" || res.Kind == "any" {
+		res.Kind = ""
+	}
+	if res.Offset < 0 {
+		res.Offset = 0
+	}
+	all, err := s.List()
+	if err != nil {
+		return res, err
+	}
+	terms := strings.Fields(strings.ToLower(res.Query))
+	matched := make([]Asset, 0, len(all))
+	for _, a := range all {
+		if res.Kind != "" && !strings.EqualFold(strings.TrimSpace(a.Source.Kind), res.Kind) {
+			continue
+		}
+		if !matchesTerms(a, terms) {
+			continue
+		}
+		res.Categories[a.MediaType]++
+		if res.MediaType != "" && !strings.EqualFold(a.MediaType, res.MediaType) {
+			continue
+		}
+		matched = append(matched, a)
+	}
+	res.Total = len(matched)
+	page := matched
+	if res.Offset >= len(matched) {
+		page = []Asset{}
+	} else {
+		page = matched[res.Offset:]
+	}
+	if res.Limit > 0 && len(page) > res.Limit {
+		page = page[:res.Limit]
+		res.HasMore = res.Offset+res.Limit < res.Total
+	}
+	if page == nil {
+		page = []Asset{}
+	}
+	res.Assets = page
+	return res, nil
+}
+
+func matchesTerms(a Asset, terms []string) bool {
+	if len(terms) == 0 {
+		return true
+	}
+	parts := []string{
+		a.ID, a.Mime, a.MediaType,
+		a.Source.Kind, a.Source.Name, a.Source.Provider, a.Source.Protocol, a.Source.Model, a.Source.JobID,
+	}
+	// File-extension keyword ("srt", "png", "mp4", …) derived from the MIME type.
+	if ext := strings.TrimPrefix(strings.ToLower(ExtForMime(a.Mime)), "."); ext != "" {
+		parts = append(parts, ext)
+	}
+	hay := strings.ToLower(strings.Join(parts, "\x00"))
+	for _, t := range terms {
+		if !strings.Contains(hay, t) {
+			return false
+		}
+	}
+	return true
+}

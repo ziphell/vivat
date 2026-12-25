@@ -221,7 +221,7 @@ Core commands:
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   asr install|status|remove   Built-in local ASR (SenseVoice-Small int8 + Silero VAD, runs in the render host): install/status/remove; once installed it is the default transcription model (cloud via models.defaults.transcription)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio
-  asset list|show|get|add|url   Inspect the local asset library, import a local file (asset add <file>), or materialize an asset to object storage on demand (asset url <id>)
+  asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <src>] [--limit N] [--offset N]  List/search the local asset library (keyword filter over id/mime/source metadata, category + paging); show|get|add|url as before
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)
   help                      Show this help

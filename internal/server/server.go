@@ -272,15 +272,50 @@ func handleAssets(w http.ResponseWriter, r *http.Request) {
 		handleAssetUpload(w, r)
 		return
 	}
-	list, err := assets.NewStore(config.Home()).List()
+	q := r.URL.Query()
+	pick := func(names ...string) string {
+		for _, n := range names {
+			if v := strings.TrimSpace(q.Get(n)); v != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	rawType := pick("type", "mediaType", "category")
+	mt := assets.NormalizeMediaType(rawType)
+	if !assets.ValidMediaType(mt) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown category %q (use image|video|audio|text|other)", rawType))
+		return
+	}
+	limit, offset := 0, 0
+	if v := pick("limit", "perPage", "pageSize"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "limit must be a non-negative integer")
+			return
+		}
+		limit = n
+	}
+	if v := pick("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "offset must be a non-negative integer")
+			return
+		}
+		offset = n
+	}
+	res, err := assets.NewStore(config.Home()).Search(assets.ListOptions{
+		Query: pick("q", "query", "search"), MediaType: mt, Kind: pick("kind"), Limit: limit, Offset: offset,
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if list == nil {
-		list = []assets.Asset{}
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "assets": list})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"count": len(res.Assets), "total": res.Total, "offset": res.Offset, "limit": res.Limit,
+		"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind,
+		"categories": res.Categories, "assets": res.Assets,
+	})
 }
 
 func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {

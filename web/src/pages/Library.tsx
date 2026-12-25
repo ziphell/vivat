@@ -14,7 +14,10 @@ const FILTERS: { id: string; label: string }[] = [
   { id: 'video', label: '视频' },
   { id: 'audio', label: '音频' },
   { id: 'text', label: '文本' },
+  { id: 'other', label: '其他' },
 ];
+
+const PAGE_SIZE = 48;
 
 const CAP_LABEL: Record<string, string> = {
   image: '图像',
@@ -133,6 +136,15 @@ export function LibraryPage({
   const { t: tr } = useI18n();
   const [filter, setFilter] = useState('all');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [pageAssets, setPageAssets] = useState<Asset[]>([]);
+  const [total, setTotal] = useState(0);
+  const [categories, setCategories] = useState<Record<string, number>>({});
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [pagingLoaded, setPagingLoaded] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [selectedId, setSelectedId] = useState('');
   const [tasks, setTasks] = useState<Job[]>([]);
   const [uploading, setUploading] = useState('');
@@ -164,27 +176,80 @@ export function LibraryPage({
     return () => window.clearInterval(timer);
   }, [view, loadTasks]);
 
-  const shown = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return assets.filter((a) => {
-      if (filter !== 'all' && a.mediaType !== filter) return false;
-      if (!q) return true;
-      return (
-        a.id.toLowerCase().includes(q) ||
-        (a.mime || '').toLowerCase().includes(q) ||
-        (a.source?.name || '').toLowerCase().includes(q) ||
-        (a.source?.model || '').toLowerCase().includes(q)
-      );
-    });
-  }, [assets, filter, search]);
+  // Server-side search/filter/pagination: the library can grow large, so the
+  // works view pages through /api/assets (q / type / limit / offset) instead
+  // of filtering the full list in the browser.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 220);
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  const selected = selectedId ? assets.find((a) => a.id === selectedId) || null : null;
+  useEffect(() => {
+    setOffset(0);
+  }, [debouncedSearch, filter]);
+
+  useEffect(() => {
+    if (view !== 'works') return;
+    let cancel = false;
+    const params = new URLSearchParams();
+    if (debouncedSearch) params.set('q', debouncedSearch);
+    if (filter !== 'all') params.set('type', filter);
+    params.set('limit', String(PAGE_SIZE));
+    params.set('offset', String(offset));
+    get('/api/assets?' + params.toString())
+      .then((r) => {
+        if (cancel) return;
+        const list = (r.assets || []) as Asset[];
+        setPageAssets(list);
+        setTotal(typeof r.total === 'number' ? r.total : list.length);
+        setCategories((r.categories || {}) as Record<string, number>);
+        setHasMore(!!r.hasMore);
+        setPagingLoaded(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancel = true;
+    };
+  }, [view, debouncedSearch, filter, offset, reloadTick]);
+
+  // The selected asset may be opened from a task thumbnail and not be on the
+  // current page: fall back to a direct lookup.
+  useEffect(() => {
+    if (!selectedId) {
+      setSelectedAsset(null);
+      return;
+    }
+    if (pageAssets.some((a) => a.id === selectedId) || assets.some((a) => a.id === selectedId)) return;
+    let cancel = false;
+    get('/api/assets/' + encodeURIComponent(selectedId))
+      .then((r) => {
+        if (!cancel && r.asset) setSelectedAsset(r.asset as Asset);
+      })
+      .catch(() => {});
+    return () => {
+      cancel = true;
+    };
+  }, [selectedId, pageAssets, assets]);
+
+  const selected = selectedId
+    ? (selectedAsset?.id === selectedId ? selectedAsset : null) ||
+      pageAssets.find((a) => a.id === selectedId) ||
+      assets.find((a) => a.id === selectedId) ||
+      null
+    : null;
 
   const counts = useMemo(() => {
-    const m: Record<string, number> = { all: assets.length };
-    for (const a of assets) m[a.mediaType] = (m[a.mediaType] || 0) + 1;
+    const m: Record<string, number> = {};
+    let all = 0;
+    for (const [k, n] of Object.entries(categories)) {
+      m[k] = (m[k] || 0) + n;
+      all += n;
+    }
+    m.all = all;
     return m;
-  }, [assets]);
+  }, [categories]);
+
+  const libraryEmpty = pagingLoaded && !debouncedSearch && Object.keys(categories).length === 0;
 
   const upload = async (files: FileList | File[] | null) => {
     if (!files) return;
@@ -206,6 +271,7 @@ export function LibraryPage({
     if (ok) {
       push(tr('已上传 {n} 个文件', { n: ok }), 'ok');
       refreshAssets();
+      setReloadTick((n) => n + 1);
     }
   };
 
@@ -223,6 +289,7 @@ export function LibraryPage({
       push(tr('已删除'), 'ok');
       if (selectedId === a.id) setSelectedId('');
       refreshAssets();
+      setReloadTick((n) => n + 1);
     } catch (e) {
       push(errorText(e), 'err');
     }
@@ -260,7 +327,13 @@ export function LibraryPage({
         <div>
           <h1 className="page-title">{tr('作品')}</h1>
           <div className="page-sub">
-            {assets.length ? tr('{n} 件作品', { n: assets.length }) : tr('还没有作品')}
+            {pagingLoaded
+              ? total
+                ? tr('{n} 件作品', { n: total })
+                : tr('还没有作品')
+              : assets.length
+                ? tr('{n} 件作品', { n: assets.length })
+                : tr('还没有作品')}
             {runningCount ? ` · ${tr('{n} 个任务进行中', { n: runningCount })}` : ''}
           </div>
         </div>
@@ -301,22 +374,22 @@ export function LibraryPage({
               ))}
             </div>
             <span className="spacer" />
-            <input className="library-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('搜索 模型 / 类型 / ID')} aria-label={tr('搜索作品')} />
+            <input className="library-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tr('搜索 名称 / 模型 / 类型 / 来源')} aria-label={tr('搜索作品')} />
           </div>
 
-          {assets.length === 0 ? (
+          {libraryEmpty ? (
             <div className="empty" style={{ minHeight: '46vh' }}>
               <Icon name="grid" size={26} />
               <div className="empty-title">{tr('这里还很安静')}</div>
               <div className="empty-hint">{tr('去「生成」做第一件作品；也可以把文件拖到这里，或点右上角上传。')}</div>
             </div>
-          ) : shown.length === 0 ? (
+          ) : pageAssets.length === 0 ? (
             <div className="empty" style={{ minHeight: '30vh' }}>
               <div className="empty-hint">{tr('没有符合条件的作品。')}</div>
             </div>
           ) : (
             <div className="gallery">
-              {shown.map((a) => (
+              {pageAssets.map((a) => (
                 <button key={a.id} type="button" className="tile" onClick={() => setSelectedId(a.id)} title={a.id}>
                   <div className="tile-media">
                     <TileMedia asset={a} />
@@ -329,6 +402,20 @@ export function LibraryPage({
                   </div>
                 </button>
               ))}
+            </div>
+          )}
+
+          {total > 0 && (
+            <div className="pager" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 16 }}>
+              <button type="button" className="sm" disabled={offset <= 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+                {tr('上一页')}
+              </button>
+              <span className="page-sub">
+                {tr('第 {from}-{to} 件，共 {n} 件', { from: offset + 1, to: Math.min(offset + pageAssets.length, total), n: total })}
+              </span>
+              <button type="button" className="sm" disabled={!hasMore} onClick={() => setOffset(offset + PAGE_SIZE)}>
+                {tr('下一页')}
+              </button>
             </div>
           )}
         </>

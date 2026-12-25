@@ -326,12 +326,30 @@ func TestVideoFrameBudget(t *testing.T) {
 		dur  float64
 		want int
 	}{
-		{0.1, 2}, {0.35, 2}, {1, 3}, {2.5, 8}, {7.9, 24}, {8, 24}, {8.1, 24}, {60, 24},
+		{0.1, 2}, {0.35, 2}, {1, 2}, {2.5, 4}, {5, 6}, {7.9, 9}, {8, 9}, {8.1, 10}, {24, 24}, {60, 24},
 	}
 	for _, c := range cases {
 		if got := videoFrameBudget(c.dur); got != c.want {
 			t.Errorf("videoFrameBudget(%.2f) = %d, want %d", c.dur, got, c.want)
 		}
+	}
+	times := videoSampleTimes(5)
+	want := []float64{0, 1, 2, 3, 4, 4.95}
+	if len(times) != len(want) {
+		t.Fatalf("videoSampleTimes(5) = %v, want %v", times, want)
+	}
+	for i := range want {
+		if times[i] != want[i] {
+			t.Fatalf("videoSampleTimes(5)[%d] = %v, want %v", i, times[i], want[i])
+		}
+	}
+	short := videoSampleTimes(0.5)
+	if len(short) != 2 || short[0] != 0 || short[1] != 0.45 {
+		t.Fatalf("videoSampleTimes(0.5) = %v, want [0 0.45]", short)
+	}
+	long := videoSampleTimes(60)
+	if len(long) != 24 || long[0] != 0 || long[23] != 59.95 {
+		t.Fatalf("videoSampleTimes(60) len=%d first=%v last=%v", len(long), long[0], long[len(long)-1])
 	}
 }
 

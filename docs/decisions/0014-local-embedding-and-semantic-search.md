@@ -71,12 +71,13 @@ the semantic asset index it feeds.
       extracted with `recording.Frames` (`NoSave`), embedded, then deleted —
       never library assets. Record ids are `frame:<videoAssetId>:<ms>`,
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
-      `"<name> @12.5s"`. Default sampling is **3 frames per second of video,
-      capped at 24 frames per video** (short clips get denser 3 fps coverage;
-      long clips get 24 frames spread across the full duration, minimum 2
-      frames so first + tail are kept even on very short clips) at max edge
-      768px; the tail frame lands at `duration - 0.05s` (same near-end clamp
-      family as `recording analyze`, which seeks at most to `duration - 0.04s`).
+      `"<name> @12.5s"`. Default sampling is **1 frame per second plus the
+      tail frame** (`videoSampleTimes`: 0s, 1s, 2s, … and `duration - 0.05s`),
+      capped at 24 frames per video: clips up to ~24s keep the literal 1s grid
+      plus tail; longer clips are thinned evenly to 24 while keeping first and
+      tail; very short clips get at least first + tail. Max edge is 768px; the
+      tail frame lands at `duration - 0.05s` (same near-end clamp family as
+      `recording analyze`, which seeks at most to `duration - 0.04s`).
       `--video-frames N` (MCP `video_frames`) fixes the count instead.
       `--video <asset|name>` narrows/re-samples selected videos;
       `--video-sampling timeline|changes|auto` selects the sampler

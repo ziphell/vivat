@@ -486,25 +486,49 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 	return ix, stats, nil
 }
 
-// videoFrameBudget is the default frame count for one video when indexing:
-// about 3 frames per second of video, capped at 24 frames (longer videos still
-// get 24 frames spread across their full duration by the timeline sampler).
-func videoFrameBudget(durationSec float64) int {
-	n := int(math.Ceil(durationSec * videoIndexFPS))
-	if n < 2 {
-		// Keep both the first and the tail frame even for very short clips.
-		n = 2
+// videoSampleTimes is the default frame timeline for indexing one video:
+// one sample per second (0s, 1s, 2s, …) plus the tail frame at duration-0.05s,
+// capped at 24 frames (longer videos keep first + tail and even spacing across
+// the full duration). The first frame and the tail frame are always present.
+func videoSampleTimes(durationSec float64) []float64 {
+	if durationSec <= 0 {
+		return nil
 	}
-	if n > videoIndexMaxFrames {
-		n = videoIndexMaxFrames
+	endT := durationSec - 0.05
+	if endT < 0 {
+		endT = 0
+	}
+	endT = math.Round(endT*1000) / 1000
+	times := make([]float64, 0, videoIndexMaxFrames+2)
+	for sec := 0.0; sec < endT-1e-6; sec += 1.0 {
+		times = append(times, math.Round(sec*1000)/1000)
+	}
+	if len(times) == 0 || endT-times[len(times)-1] > 0.001 {
+		times = append(times, endT)
+	}
+	if len(times) > videoIndexMaxFrames {
+		thinned := make([]float64, videoIndexMaxFrames)
+		last := len(times) - 1
+		for i := range thinned {
+			idx := int(math.Round(float64(i) * float64(last) / float64(videoIndexMaxFrames-1)))
+			thinned[i] = times[idx]
+		}
+		times = thinned
+	}
+	return times
+}
+
+// videoFrameBudget is the default count for sampler modes that take a frame
+// count (changes/auto): the size of the default 1 fps + tail timeline.
+func videoFrameBudget(durationSec float64) int {
+	n := len(videoSampleTimes(durationSec))
+	if n < 2 && durationSec > 0.05 {
+		n = 2
 	}
 	return n
 }
 
-const (
-	videoIndexFPS       = 3
-	videoIndexMaxFrames = 24
-)
+const videoIndexMaxFrames = 24
 
 // sampleVideoFrames samples frames from video assets that have no frame
 // record in the index yet (or all videos when force is set). Frames go to a
@@ -597,8 +621,13 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 			cleanup()
 			return nil, nil, cerr
 		}
-		perCount := count
-		if perCount <= 0 {
+		fopts := recording.FramesOptions{
+			Sampling: sampleMode, MaxEdge: maxEdge, IncludeEnds: true,
+			OutDir: filepath.Join(scratch, v.ID),
+		}
+		if count > 0 {
+			fopts.Count = count
+		} else {
 			probe, perr := recording.ProbeMedia("asset:" + v.ID)
 			duration := 0.0
 			if perr == nil && probe.Duration != nil {
@@ -608,12 +637,15 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 				cleanup()
 				return nil, nil, fmt.Errorf("sample frames from video %s: cannot determine duration (%v)", v.ID, perr)
 			}
-			perCount = videoFrameBudget(duration)
+			if sampleMode == recording.SamplingTimeline {
+				// Explicit timestamps give a literal 1 s grid plus the tail frame
+				// instead of evenly stretching a frame count over the duration.
+				fopts.Times = videoSampleTimes(duration)
+			} else {
+				fopts.Count = videoFrameBudget(duration)
+			}
 		}
-		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, recording.FramesOptions{
-			Count: perCount, Sampling: sampleMode, MaxEdge: maxEdge, IncludeEnds: true,
-			OutDir: filepath.Join(scratch, v.ID),
-		})
+		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, fopts)
 		if ferr != nil {
 			cleanup()
 			return nil, nil, fmt.Errorf("sample frames from video %s: %w", v.ID, ferr)

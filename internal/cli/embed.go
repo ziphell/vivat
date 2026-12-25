@@ -22,7 +22,7 @@ const embedUsage = `usage:
   vivat embed text <text...> [--dim N] [--json]        Embed corpus/document text(s) (document prefix)
   vivat embed image <ref...> [--dim N] [--json]        Embed image reference(s) (path or asset:<id>)
   vivat embed index [--force] [--kinds image,frame,prompt,text,transcript] [--videos] [--video <asset|name>]... [--video-sampling timeline|changes|auto] [--video-frames N] [--dim N] [--json]
-                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp (default 3 fps capped at 24 frames per video; --video-frames N sets a fixed count); --video limits/forces sampling to those videos (implies --videos); --video-sampling changes picks motion-only frames
+                                                       Build/sync the semantic asset index ($VIVAT_HOME/vectors/assets.idx): embeds new images, prompts, text assets, transcription segments and video frames (incremental; --force re-embeds all); --videos samples frames from video assets lacking frame records into a scratch dir (never added to the asset library) as frame records carrying the video asset + timestamp (default 1 fps + tail frame, capped at 24 frames per video; --video-frames N sets a fixed count); --video limits/forces sampling to those videos (implies --videos); --video-sampling changes picks motion-only frames
   vivat embed search <query...> | --image <ref> [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json]
                                                        Semantic asset search over the index (same as vivat asset search); --image searches by a reference image (以图搜图); --min-score drops weak hits; --hybrid fuses keyword search with vector hits
   vivat embed help
@@ -313,7 +313,7 @@ func embedIndexCmd(e *env, args []string) int {
 	var videoSel stringList
 	fs.Var(&videoSel, "video", "with --videos: only sample these videos (asset id or source name; repeatable; implies --videos and re-samples even if frame records exist)")
 	videoSampling := fs.String("video-sampling", "timeline", "with --videos: frame sampler timeline | changes (motion-only frames) | auto")
-	videoFrames := fs.Int("video-frames", 0, "with --videos: fixed frames sampled per video (default 0 = 3 fps capped at 24 frames)")
+	videoFrames := fs.Int("video-frames", 0, "with --videos: fixed frames sampled per video (default 0 = 1 fps + tail frame, capped at 24 frames)")
 	videoMaxEdge := fs.Int("video-max-edge", 768, "with --videos: max frame edge in px (default 768)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)

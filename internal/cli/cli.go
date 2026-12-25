@@ -218,19 +218,21 @@ Core commands:
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
-  models list [--json]      List models available on configured providers
+  models list [--json]      List models available on configured providers (local model status/actions via MCP vivat_models or asr|embed|cutout commands)
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
-  task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, export, index; --kind all|generate|export): status/stage/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it; prune removes finished task records older than --older-than (default 7d); tasks own no files
+  task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, transcription, export, index; --kind all|generate|export|index): status/stage/progress/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it (index syncs stop cooperatively); prune removes finished task records older than --older-than (default 7d); tasks own no files
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
   recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
   image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout); outputs are scratch files by default (--out writes a file only; --save stores library assets)
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   asr install|status|remove   Built-in local ASR (SenseVoice-Small int8 + Silero VAD, runs in the render host): install/status/remove; once installed it is the default transcription model (cloud via models.defaults.transcription)
-  embed install|status|remove   Built-in local embedding model (EmbeddingGemma 2 q4 text+vision, WebGPU in the render host): install/status/remove (reserved for the vector index/search pipeline)
+  embed install|status|remove   Built-in local embedding model (EmbeddingGemma 2 q4 text+vision, WebGPU in the render host): download/status/remove (installing never builds the index)
+  embed index [--videos] [--video <asset|name>] [--video-sampling timeline|changes|auto]   Explicitly build/sync the local semantic index (explicit by default; opt-in embed.autoIndex for auto syncs)
+  embed query|text|image|search   Embed text/image or run semantic search (alias of vivat asset search; --image for 以图搜图, --hybrid/--min-score)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms: trim/split (lossless packet copy by default), compress, crop, mute, extract-audio; outputs are scratch files by default (--out writes a file only; --save stores library assets)
-  asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <src>] [--limit N] [--offset N]  List/search the asset library — explicit works & references only (keyword filter over id/mime/source metadata, category + paging); show|get|add|url|search|index
+  asset ls|search|show|get|add|delete|url|index   Asset library — explicit works & references only: ls (keyword filter/paging), search (semantic: query or --image, --kind/--min-score/--hybrid), show/get, add, delete (also prunes vector records), url (materialize to object storage), index (explicit embedding index sync)
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)
   help                      Show this help

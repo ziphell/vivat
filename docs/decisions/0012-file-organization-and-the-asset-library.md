@@ -52,10 +52,15 @@ vivat keeps four distinct places for files. Only the first is the asset library
    indexes library assets (images, prompts, text, transcripts, saved frames)
    plus opt-in video frame records sampled into scratch and deleted after
    embedding (`embed index --videos`); scratch files are never indexed.
-   Indexing never runs automatically — installing the embedding model,
-   uploading, generating or `asset add` does not start it; the user/agent starts
-   it with `vivat embed index`, MCP `vivat_asset action=index`,
-   `POST /api/embed/index` or the WebUI button.
+   Indexing is explicit by default: installing the embedding model, uploading,
+   generating or `asset add` does not start it; the user/agent starts it with
+   `vivat embed index`, MCP `vivat_asset action=index`, `POST /api/embed/index`
+   or the WebUI button. Opting in with `config.embed.autoIndex=true` adds
+   automatic background syncs after HTTP uploads, CLI `gen` outputs and CLI
+   `asset add` (single-flight, default off). Index writers hold a cross-process
+   flock; deleting an asset prunes its vector records; pending/orphaned counts
+   are reported by `vivat embed status`, `vivat doctor`, `GET /api/embed/index`
+   and the WebUI button. See [0014](0014-local-embedding-and-semantic-search.md).
 
 ## Consequences
 

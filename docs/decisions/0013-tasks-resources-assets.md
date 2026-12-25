@@ -14,7 +14,7 @@ synonyms in CLI/WebUI/MCP/skill text.
 | --- | --- | --- | --- | --- | --- |
 | **Task (任务)** | *"What is happening / happened once?"* — one execution record | `job_<id>` (generate, transcription, index) · `exp-<id>` (export); shown by `vivat task …` | `$VIVAT_HOME/jobs`, `$VIVAT_HOME/export-jobs`, `/api/tasks` | Operational history: queued/running/succeeded/failed/canceled; prunable; **owns no files** | list · show · wait · resume · cancel · prune |
 | **Resource (资源)** | *"What reusable thing do I work with or need?"* — inputs, environments, intermediates | No single id space; typed refs/paths (see below) | Projects/timelines (`$VIVAT_HOME/projects`, timeline dirs); drafts (`draft.json` beside work); local models/runtimes (`$VIVAT_HOME/models`); config/providers/plugins/prices; scratch (`$VIVAT_HOME/tmp`, `$VIVAT_TMP`); caches (`threads/prepared`, `vectors`, `uploadcache`); user files | Each by its own rule: durable workspace, installed model, TTL scratch, evictable cache, user-managed file | Own commands / filesystem: `project`, `timeline`, `draft`, `models`, `asr`/`embed`/`cutout`, `config`/`provider`/`plugin`, `tmp`, `storage status|gc` |
-| **Asset (资产)** | *"What have I explicitly kept?"* — durable works and references in the Library | `asset_<id>` (reference as `asset:<id>`) | `$VIVAT_HOME/assets` (content-addressed blobs + meta); Library; semantic index; materialized object storage | Immutable, explicit, user-managed; searchable/uploadable; survives tasks and scratch GC | `vivat asset ls|show|search|add|get|url|index`, `vivat embed search` |
+| **Asset (资产)** | *"What have I explicitly kept?"* — durable works and references in the Library | `asset_<id>` (reference as `asset:<id>`) | `$VIVAT_HOME/assets` (content-addressed blobs + meta); Library; semantic index; materialized object storage | Immutable, explicit, user-managed; searchable/uploadable; deleting prunes vector records; survives tasks and scratch GC | `vivat asset ls|show|search|add|get|delete|url`, `vivat embed index|search` |
 
 ### What is not a task
 
@@ -65,9 +65,9 @@ synonyms in CLI/WebUI/MCP/skill text.
 
 | Surface | Task | Resource | Asset |
 | --- | --- | --- | --- |
-| CLI | `vivat task list/show/wait/resume/cancel/prune` | `vivat project/timeline/draft/models/asr/embed/cutout/config/storage/tmp` | `vivat asset ls/show/search/add/get/url`, `vivat embed index/search` |
+| CLI | `vivat task list/show/wait/resume/cancel/prune` | `vivat project/timeline/draft/models/asr/embed/cutout/config/storage/tmp` | `vivat asset ls/show/search/add/get/delete/url`, `vivat embed install/status/index/search` |
 | Overview | `vivat status` reports counts for all three; `vivat storage status` groups local usage as assets / tasks / resources; `vivat storage gc` cleans scratch & expired export-job records and never touches assets | | |
-| MCP | `vivat_task` | `vivat_project`, `vivat_timeline`, `vivat_models`, `vivat_voices`, `vivat_config`, `vivat_doctor`; tools taking `asset:<id>` / paths / `save` | `vivat_asset` |
+| MCP | `vivat_task` (generation/transcription/index/export) | `vivat_project`, `vivat_timeline`, `vivat_models` (incl. local model install/remove), `vivat_voices`, `vivat_config`, `vivat_doctor`; tools taking `asset:<id>` / paths / `save` | `vivat_asset` (add/list/search/index/show/delete/url) |
 | WebUI | top-level **任务 / Tasks** section (status, progress, cost, output refs) | top-level **项目 / Projects** (timelines), **设置** (providers, local models, tools, storage) | top-level **资产 / Assets** (works, search, upload, details) |
 | Skill | "a task is one execution record (`job_…`/`exp-…`)" | "a resource is reusable input/environment/intermediate" | "an asset is an explicit durable work/reference (`asset:<id>`)" |
 

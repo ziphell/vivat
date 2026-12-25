@@ -1,6 +1,6 @@
 # 0002 — The local asset library is the authority
 
-Status: accepted (2026-12-19)
+Status: accepted (2026-12-19); refined by [0012](0012-file-organization-and-the-asset-library.md) (the asset library is authoritative for **library assets**, not for every file a tool touches) and [0013](0013-tasks-resources-assets.md) (tasks / resources / assets dimensions)
 
 ## Decision
 

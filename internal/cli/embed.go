@@ -116,7 +116,7 @@ func embedInstall(e *env, args []string) int {
 	fmt.Fprintf(e.out, "installed local embedding model %s (%d MiB, %s) at %s\n", spec.ID, spec.TotalBytes>>20, spec.License, dir)
 	fmt.Fprintf(e.out, "dims: %d native / %d default (MRL); context: %d tokens\n", spec.DimNative, spec.DimDefault, spec.MaxTokens)
 	fmt.Fprintf(e.out, "runtime: onnxruntime-web %s WebGPU at %s\n", embed.RuntimeVersion, embed.RuntimeDir(home))
-	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index, or opt in with `vivat config set embed.autoIndex true` for server uploads) when you want semantic search")
+	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index) when you want semantic search; opt in to automatic syncs after HTTP uploads, CLI gen outputs and asset add with `vivat config set embed.autoIndex true`")
 	return ExitOK
 }
 
@@ -154,7 +154,7 @@ func embedStatus(e *env, args []string) int {
 		}
 	}
 	if autoIndex {
-		fmt.Fprintln(e.out, "auto-index: on (embed.autoIndex=true — server uploads start an index sync)")
+		fmt.Fprintln(e.out, "auto-index: on (embed.autoIndex=true — HTTP uploads, CLI gen outputs and asset add start an index sync)")
 	} else {
 		fmt.Fprintln(e.out, "auto-index: off (explicit only — `vivat embed index`; opt in with `vivat config set embed.autoIndex true`)")
 	}

@@ -91,11 +91,12 @@ func seedLibrary(t *testing.T, home string) map[string]assets.Asset {
 		},
 	}
 	raw, _ := json.Marshal(map[string]any{"status": "succeeded", "text": "今天的天气很好\n我们去散步吧", "transcription": tr})
+	put("audio", []byte("audio-source-bytes"), "audio/mpeg", assets.Source{Kind: "upload", Name: "talk.mp3"})
 	put("transcriptText", []byte("今天的天气很好\n我们去散步吧"), "text/plain", assets.Source{Kind: "generate", JobID: "job_t1", Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small"})
 	if err := jobs.NewStore(home).Save(jobs.Job{
 		ID: "job_t1", Kind: "generate", Capability: "transcription", Status: jobs.StatusSucceeded,
 		Provider: "local", Protocol: "local-sensevoice", Model: "sensevoice-small", Result: raw,
-		Assets: []string{out["transcriptText"].ID},
+		Assets: []string{out["transcriptText"].ID}, InputAssets: []string{out["audio"].ID},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -199,6 +200,9 @@ func TestSyncIncrementalAndSearch(t *testing.T) {
 	}
 	if len(hits) == 0 || hits[0].Kind != KindTranscript || hits[0].AtSec != 0 || hits[0].JobID != "job_t1" || hits[0].Text != "今天的天气很好" {
 		t.Fatalf("transcript hits = %+v", hits)
+	}
+	if hits[0].AssetID != ids["audio"].ID || hits[0].Asset == nil || hits[0].Asset.ID != ids["audio"].ID {
+		t.Fatalf("transcript hit should point at the source audio asset, got %+v", hits[0])
 	}
 	for _, h := range hits {
 		if h.Kind != KindTranscript {

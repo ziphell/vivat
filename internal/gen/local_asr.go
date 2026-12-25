@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/indexbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -220,6 +221,9 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 	}
 	finishJob(jobStore, job, jobs.StatusSucceeded, "", stored, nil)
 	out.Job = job
+	if !req.NoAssets && len(stored) > 0 {
+		indexbg.TriggerIfEnabled(config.Home())
+	}
 	return out, nil
 }
 

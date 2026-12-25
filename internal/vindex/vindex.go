@@ -223,6 +223,15 @@ func Collect(home string) ([]item, error) {
 			continue
 		}
 		assetID := j.Assets[0]
+		if len(j.InputAssets) > 0 {
+			// Attribute transcript segments to the source media asset when the
+			// transcription input was a library asset; job.Assets[0] is only the
+			// generated text/SRT output.
+			assetID = j.InputAssets[0]
+			if aerr := func() error { _, e := assets.NewStore(home).Get(assetID); return e }(); aerr != nil {
+				assetID = j.Assets[0]
+			}
+		}
 		for i, seg := range tr.Segments {
 			txt := strings.TrimSpace(seg.Text)
 			if txt == "" {

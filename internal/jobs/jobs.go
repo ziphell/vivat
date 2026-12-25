@@ -51,13 +51,17 @@ type Job struct {
 	PromptChars int     `json:"promptChars,omitempty"`
 	// Prompt keeps the generation prompt text (truncated) so it can be shown,
 	// searched and embedded later; PromptChars is the full length.
-	Prompt     string         `json:"prompt,omitempty"`
-	CreatedAt  time.Time      `json:"createdAt"`
-	UpdatedAt  time.Time      `json:"updatedAt"`
-	FinishedAt *time.Time     `json:"finishedAt,omitempty"`
-	Assets     []string       `json:"assets,omitempty"`
-	Usage      map[string]any `json:"usage,omitempty"`
-	Error      string         `json:"error,omitempty"`
+	Prompt     string     `json:"prompt,omitempty"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	Assets     []string   `json:"assets,omitempty"`
+	// InputAssets lists source media asset ids referenced by the request (e.g.
+	// a transcription's input audio/video), so results can be attributed to the
+	// source media instead of only the generated text/SRT outputs.
+	InputAssets []string       `json:"inputAssets,omitempty"`
+	Usage       map[string]any `json:"usage,omitempty"`
+	Error       string         `json:"error,omitempty"`
 	// PID is the process running the job (used to detect interrupted jobs).
 	PID int `json:"pid,omitempty"`
 	// Helper is true when the job runs in the detached helper process spawned

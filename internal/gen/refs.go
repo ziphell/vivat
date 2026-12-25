@@ -198,7 +198,7 @@ func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 	if ext := assets.ExtForMime(mimeType); ext != "" {
 		name += ext
 	}
-	meta := map[string]any{}
+	meta := map[string]any{protocol.MediaAssetIDKey: asset.ID}
 	if asset.Sha256 != "" {
 		meta[protocol.MediaContentSHA256Key] = asset.Sha256
 	} else {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { del, get, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
 import { JsonView } from '../components/JsonView';
 import { SchemaForm } from '../components/SchemaForm';
@@ -6,10 +6,11 @@ import { errorText, useToast } from '../components/Toast';
 import { Icon } from '../ui/icons';
 import { useI18n } from '../ui/i18n';
 
-type Section = 'providers' | 'tools' | 'usage' | 'service' | 'config';
+type Section = 'providers' | 'local' | 'tools' | 'usage' | 'service' | 'config';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'providers', label: '供应商' },
+  { id: 'local', label: '本地模型' },
   { id: 'tools', label: '工具' },
   { id: 'usage', label: '用量' },
   { id: 'service', label: '服务' },
@@ -762,6 +763,84 @@ function ConfigSection() {
 
 /* ── Page ──────────────────────────────────────────────────────────────── */
 
+type LocalModelInfo = { id: string; installed: boolean; bytes?: number };
+type LocalModelsMap = { asr?: LocalModelInfo[]; embed?: LocalModelInfo[]; cutout?: LocalModelInfo[] };
+
+const LOCAL_TARGETS: { target: 'asr' | 'embed' | 'cutout'; label: string; note: string }[] = [
+  { target: 'asr', label: '本地语音识别 (ASR)', note: 'SenseVoice-Small，本地转写默认模型' },
+  { target: 'embed', label: '本地嵌入模型 (Embedding)', note: 'EmbeddingGemma 2 q4；安装模型不会自动建立索引，索引仍需显式建立' },
+  { target: 'cutout', label: '本地抠图模型 (Cutout)', note: 'BiRefNet-lite 512 mix' },
+];
+
+/** Local model resources (ASR / embedding / cutout) — install/remove via vivat_models. */
+function LocalModelsSection() {
+  const { t } = useI18n();
+  const push = useToast();
+  const [models, setModels] = useState<LocalModelsMap | null>(null);
+  const [busy, setBusy] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const r = await toolCall('vivat_models', {});
+      const payload = r.data?.data ?? r.data ?? {};
+      setModels((payload.localModels || {}) as LocalModelsMap);
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  }, [push]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = async (action: 'install' | 'remove', target: string, id: string) => {
+    setBusy(target + ':' + id);
+    try {
+      const r = await toolCall('vivat_models', { action, target, id });
+      if (r.isError) push(r.text || r.error || t('失败'), 'err');
+      else push(action === 'install' ? t('已安装 {id}', { id }) : t('已移除 {id}', { id }), 'ok');
+      await load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="settings-section" style={{ maxWidth: 760 }}>
+      <h3>{t('本地模型（资源）')}</h3>
+      <p className="muted">
+        {t('本地模型是资源：安装/移除只影响本机模型文件，不会自动建索引或修改资产库；嵌入索引仍需在资产页显式建立。')}
+      </p>
+      {LOCAL_TARGETS.map(({ target, label, note }) => (
+        <div key={target} className="card" style={{ marginTop: 12 }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <strong>{t(label)}</strong>
+            <span className="muted">{t(note)}</span>
+          </div>
+          <div style={{ marginTop: 8 }}>
+            {(models?.[target] || []).length === 0 && <span className="muted">{t('没有已注册的模型')}</span>}
+            {(models?.[target] || []).map((m) => (
+              <div key={m.id} className="row" style={{ justifyContent: 'space-between', padding: '6px 0' }}>
+                <span className="mono">{m.id}</span>
+                <span className="row" style={{ gap: 8, alignItems: 'center' }}>
+                  <span className="muted">{m.installed ? t('已安装') : t('未安装')}{m.bytes ? ` · ${Math.round(m.bytes / 1048576)} MiB` : ''}</span>
+                  {m.installed ? (
+                    <button type="button" className="sm danger" disabled={!!busy} onClick={() => void act('remove', target, m.id)}>
+                      {busy === target + ':' + m.id ? t('处理中…') : t('移除')}
+                    </button>
+                  ) : (
+                    <button type="button" className="sm primary" disabled={!!busy} onClick={() => void act('install', target, m.id)}>
+                      {busy === target + ':' + m.id ? t('安装中…') : t('安装')}
+                    </button>
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function SettingsPage({
   assets,
   refreshAssets,
@@ -791,6 +870,7 @@ export function SettingsPage({
         ))}
       </div>
       {active === 'providers' && <ProvidersSection />}
+      {active === 'local' && <LocalModelsSection />}
       {active === 'tools' && <ToolsSection assets={assets} refreshAssets={refreshAssets} />}
       {active === 'usage' && <UsageSection />}
       {active === 'service' && <ServiceSection assets={assets} />}

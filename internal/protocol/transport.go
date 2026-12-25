@@ -26,6 +26,12 @@ const (
 // cache uses to reuse a provider-side media id for the same content.
 const MediaContentSHA256Key = "contentSha256"
 
+// MediaAssetIDKey is the MediaReference.Metadata key carrying the local asset
+// id when the reference came from the asset library (assigned by gen's
+// ResolveMediaRef so job records and the semantic index can attribute results
+// back to the source media asset).
+const MediaAssetIDKey = "assetId"
+
 // MediaTransportKey is the MediaReference.Metadata key carrying the resolved
 // transport for the current request ("inline" | "url" | "upload"). Hosts use
 // it to decide whether the native upload step applies to a reference.

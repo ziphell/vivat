@@ -40,9 +40,10 @@ type Config struct {
 
 // EmbedConfig configures the local embedding index.
 type EmbedConfig struct {
-	// AutoIndex, when true, lets the HTTP server start an index sync after asset
-	// uploads. Off by default: installing the model, uploading, generating and
-	// asset add never index unless the user/agent asks.
+	// AutoIndex, when true, lets the HTTP server (after uploads) and CLI
+	// gen/asset add start a background index sync. Off by default: installing
+	// the model, uploading, generating and asset add never index unless the
+	// user/agent opted in.
 	AutoIndex bool `json:"autoIndex,omitempty"`
 }
 

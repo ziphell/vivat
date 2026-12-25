@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/host"
+	"github.com/vivat-ai/vivat/internal/indexbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
@@ -479,6 +480,30 @@ func normalizeTranscriptFormat(capability protocol.Capability, raw string) (stri
 // Every real (non-dry-run) generation attempt is recorded as a job before any
 // provider call, including attempts that fail local preflight checks, so paid
 // upstream work is never started without a durable record.
+// collectInputAssets lists the local asset ids referenced as inputs (images,
+// videos, audios, subtitles) so the job record can attribute results to the
+// source media (transcript segments point at the source audio/video asset).
+func collectInputAssets(req Request) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(refs []protocol.MediaReference) {
+		for _, ref := range refs {
+			if ref.Metadata == nil {
+				continue
+			}
+			if id, _ := ref.Metadata[protocol.MediaAssetIDKey].(string); id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	add(req.Images)
+	add(req.Videos)
+	add(req.Audios)
+	add(req.Subtitles)
+	return out
+}
+
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
 	ApplyRequestDefaults(cfg, &req)
 	home := config.Home()
@@ -507,6 +532,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			Model:          req.Model,
 			PromptChars:    len([]rune(req.Prompt)),
 			Prompt:         truncatePrompt(req.Prompt),
+			InputAssets:    collectInputAssets(req),
 			CreatedAt:      time.Now().UTC(),
 			PID:            os.Getpid(),
 			Helper:         os.Getenv("VIVAT_GEN_HELPER") == "1",
@@ -1007,6 +1033,9 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	}
 	finish(jobs.StatusSucceeded, "", stored, outcome.Usage)
 	out.Job = job
+	if !req.NoAssets && out.Status == protocol.StatusSucceeded && len(stored) > 0 {
+		indexbg.TriggerIfEnabled(config.Home())
+	}
 	return out, nil
 }
 

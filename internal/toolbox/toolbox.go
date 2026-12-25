@@ -300,11 +300,13 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout models on this machine). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
+			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout models on this machine). action=install / action=remove manage a local model (target asr|embed|cutout, optional id; install downloads it — the embedding index is still never built automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
 			InputSchema: schema(object{
+				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|cutout)"),
+				"target":     str("for action=install/remove: local model kind — asr | embed | cutout"),
+				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / birefnet-lite)"),
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name or id (<provider>://<model>)"),
-				"action":     str("filter by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth)"),
 			}),
 		},
 		{

@@ -590,7 +590,7 @@ export function LibraryPage({
                     type="button"
                     className="tile"
                     onClick={() => {
-                      if (h.kind === 'frame' && h.assetId && typeof h.atSec === 'number') {
+                      if ((h.kind === 'frame' || h.kind === 'transcript') && h.assetId && typeof h.atSec === 'number') {
                         setSeekAt(h.atSec);
                         setSelectedId(h.assetId);
                         return;

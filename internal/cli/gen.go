@@ -17,6 +17,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/genbg"
+	"github.com/vivat-ai/vivat/internal/indexbg"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
@@ -690,6 +691,7 @@ func cmdAsset(e *env, args []string) int {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
+		indexbg.TriggerIfEnabled(config.Home())
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-asset-add@1", map[string]any{"ok": true, "asset": asset})
 			return ExitOK

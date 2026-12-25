@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **任务 / 资源 / 资产三维度模型（ADR 0013）**：显式区分三个维度，人和 agent 使用同一套词汇与管理入口：**任务 task** = 一次执行记录（`job_…`/`exp-…`，`vivat task list|show|wait|resume|cancel|prune`；只含状态/进度/费用/输入输出引用，**不拥有文件**，清理任务不影响资产）；**资源 resource** = 可复用的输入/环境/中间物（项目与时间线、draft.json 草稿、本地模型/运行时、provider/插件/配置、草稿 `$VIVAT_HOME/tmp`、缓存 prepared/vectors/threads、用户本地文件），由各自命令/路径管理，不进 Library；**资产 asset** = 明确保留的作品与引用（`asset_<id>`/`asset:<id>`，Library/语义索引/可上传，只能通过显式创作/导入/`--save` 进入）。`vivat status --json` 新增 `resources` 汇总（projects/timelines、本地模型安装数、scratch 运行数与大小、prepared/vectors 缓存）；`vivat storage status` 增加 `local.dimensions` 分组（assets/tasks/resources）并把文本输出按三维度分行；CLI 帮助新增 Dimensions 说明并修正 image/video/task/asset 描述；`vivat skill` 增加三维度规则；新增 `docs/decisions/0013-tasks-resources-assets.md`。
+
 - **派生工具的产物也不再自动进资产库：默认草稿 / `--out` 文件，`--save` 才入库**：在上一条基础上继续收紧入口。
   - `videoops`/`vivat video`（trim/split/compress/crop/mute/extract-audio）：新增 `Engine.Save`/`RenderOptions.Save`，默认把结果写到 `$VIVAT_HOME/tmp/video-*/` 草稿文件并返回 `path`（`scratch:true`、无 `asset`），`--out` 只写该文件，`--save`（MCP `save:true`）才存资产（`Result`/`RemuxResult` JSON 草稿时省略 `asset`）；`recording.Mute`/`MuteOptions`、`renderhost` mute/remux 同步透传 `Save`。
   - `imageops.Apply`（resize/thumbnail/crop/rotate/convert）与 `matting` 抠图（本地+在线，在线走 `gen.Request.NoAssets` + `OutputDir` 草稿下载再落最终目的地）：新增 `Save`/`OutPath`，默认草稿文件，`--out` 只写文件（CLI/MCP cutout 不再手动二次拷贝），`--save`/`save:true` 才入库；`vivat gen` 新增 `Result.Files`/`Request.OutputDir` 支持 `NoAssets` 时把下载媒体写入草稿目录。

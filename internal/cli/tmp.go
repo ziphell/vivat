@@ -125,15 +125,39 @@ func localStorageStats() map[string]any {
 			}
 		}
 	}
+	assetsCount := countEntries(filepath.Join(home, "assets", "meta"), ".json")
+	assetsBytes := dirSize(assetsDir)
+	jobsCount := countEntries(jobsDir, ".json")
+	exportCount := countEntries(exportDir, ".json")
+	exportBytes := dirSize(exportDir)
+	tmpBytes := dirSize(tmpRoot)
+	modelsBytes := dirSize(filepath.Join(home, "models"))
+	preparedDir := filepath.Join(home, "threads", "prepared")
+	preparedEntries := countEntries(preparedDir, ".json")
+	preparedBytes := dirSize(preparedDir)
+	vectorsBytes := dirSize(filepath.Join(home, "vectors"))
 	return map[string]any{
-		"assets":          countEntries(filepath.Join(home, "assets", "meta"), ".json"),
-		"assetsBytes":     dirSize(assetsDir),
-		"jobs":            countEntries(jobsDir, ".json"),
-		"exportJobs":      countEntries(exportDir, ".json"),
-		"exportJobsBytes": dirSize(exportDir),
+		"assets":          assetsCount,
+		"assetsBytes":     assetsBytes,
+		"jobs":            jobsCount,
+		"exportJobs":      exportCount,
+		"exportJobsBytes": exportBytes,
 		"tmpDir":          tmpRoot,
 		"tmpRuns":         runCount,
-		"tmpBytes":        dirSize(tmpRoot),
+		"tmpBytes":        tmpBytes,
+		"modelsBytes":     modelsBytes,
+		"preparedEntries": preparedEntries,
+		"preparedBytes":   preparedBytes,
+		"vectorsBytes":    vectorsBytes,
+		// The same numbers grouped by dimension (assets / tasks / resources).
+		"dimensions": map[string]any{
+			"assets": map[string]any{"count": assetsCount, "bytes": assetsBytes},
+			"tasks":  map[string]any{"jobs": jobsCount, "exportJobs": exportCount, "bytes": exportBytes},
+			"resources": map[string]any{
+				"modelsBytes": modelsBytes, "scratchRuns": runCount, "scratchBytes": tmpBytes,
+				"preparedEntries": preparedEntries, "preparedBytes": preparedBytes, "vectorsBytes": vectorsBytes,
+			},
+		},
 	}
 }
 

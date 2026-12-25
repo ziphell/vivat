@@ -9,14 +9,15 @@ import ProjectsPage from './project/ProjectsPage';
 import { Icon } from './ui/icons';
 import { useI18n } from './ui/i18n';
 
-type Tab = 'create' | 'agent' | 'library' | 'projects' | 'settings';
+type Tab = 'create' | 'agent' | 'library' | 'tasks' | 'projects' | 'settings';
 
 const NAV: { id: Tab; label: string; icon: string; hint: string }[] = [
   { id: 'create', label: '生成', icon: 'spark', hint: '生成图像、视频、音频与文本' },
   { id: 'agent', label: '对话', icon: 'chat', hint: '和媒体 Agent 一起工作' },
-  { id: 'library', label: '作品', icon: 'grid', hint: '作品库与任务记录' },
-  { id: 'projects', label: '项目', icon: 'film', hint: '项目时间线与剪辑' },
-  { id: 'settings', label: '设置', icon: 'sliders', hint: '供应商、工具与用量' },
+  { id: 'library', label: '资产', icon: 'grid', hint: '资产库：明确保留的作品与素材' },
+  { id: 'tasks', label: '任务', icon: 'list', hint: '任务记录：执行状态、进度与费用' },
+  { id: 'projects', label: '项目', icon: 'film', hint: '项目时间线与剪辑（可复用资源）' },
+  { id: 'settings', label: '设置', icon: 'sliders', hint: '供应商、本地模型、工具与存储（资源）' },
 ];
 
 const ALIAS: Record<string, [Tab, string | undefined]> = {
@@ -26,7 +27,8 @@ const ALIAS: Record<string, [Tab, string | undefined]> = {
   agent: ['agent', undefined],
   library: ['library', undefined],
   assets: ['library', undefined],
-  tasks: ['library', 'tasks'],
+  works: ['library', undefined],
+  tasks: ['tasks', undefined],
   projects: ['projects', undefined],
   timeline: ['projects', undefined],
   settings: ['settings', undefined],
@@ -183,13 +185,13 @@ export function App() {
               />
             )}
             {tab === 'agent' && <AgentPage />}
-            {tab === 'library' && (
+            {(tab === 'library' || tab === 'tasks') && (
               <LibraryPage
                 assets={assets}
                 refreshAssets={refreshAssets}
                 onUseRef={useRefFromAssets}
-                view={sub === 'tasks' ? 'tasks' : 'works'}
-                onView={(v) => go('library', v === 'tasks' ? 'tasks' : undefined)}
+                view={tab === 'tasks' || sub === 'tasks' ? 'tasks' : 'works'}
+                onView={(v) => go(v === 'tasks' ? 'tasks' : 'library')}
               />
             )}
             {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} />}

@@ -377,16 +377,22 @@ export function LibraryPage({
     <div className={`library-drop${dragging ? ' dragging' : ''}`} onDragEnter={onDragEnter} onDragOver={(e) => e.preventDefault()} onDragLeave={onDragLeave} onDrop={onDrop}>
       <div className="page-head">
         <div>
-          <h1 className="page-title">{tr('作品')}</h1>
+          <h1 className="page-title">{view === 'tasks' ? tr('任务') : tr('作品')}</h1>
           <div className="page-sub">
-            {pagingLoaded
-              ? total
-                ? tr('{n} 件作品', { n: total })
-                : tr('还没有作品')
-              : assets.length
-                ? tr('{n} 件作品', { n: assets.length })
-                : tr('还没有作品')}
-            {runningCount ? ` · ${tr('{n} 个任务进行中', { n: runningCount })}` : ''}
+            {view === 'tasks' ? (
+              tasks.length ? tr('{n} 条执行记录', { n: tasks.length }) : tr('还没有任务')
+            ) : (
+              <>
+                {pagingLoaded
+                  ? total
+                    ? tr('{n} 件作品', { n: total })
+                    : tr('还没有作品')
+                  : assets.length
+                    ? tr('{n} 件作品', { n: assets.length })
+                    : tr('还没有作品')}
+                {runningCount ? ` · ${tr('{n} 个任务进行中', { n: runningCount })}` : ''}
+              </>
+            )}
           </div>
         </div>
         <div className="page-actions">

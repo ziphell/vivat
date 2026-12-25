@@ -2,11 +2,18 @@ package cli
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 
+	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/llmthread"
+	"github.com/vivat-ai/vivat/internal/matting"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
@@ -53,6 +60,52 @@ func cmdStatus(e *env, args []string) int {
 	} else {
 		out["tasks"] = 0
 	}
+	// Resources: reusable inputs/environments/intermediates (projects, local
+	// models, scratch, caches) — never Library assets.
+	resources := map[string]any{}
+	projectsN, timelinesN := 0, 0
+	if list, _, perr := project.ListProjects(); perr == nil {
+		projectsN = len(list)
+		for _, p := range list {
+			timelinesN += len(p.Timelines)
+		}
+	}
+	asrModels, embedModels, cutoutModels := 0, 0, 0
+	for _, m := range asr.Status(home) {
+		if m.Installed {
+			asrModels++
+		}
+	}
+	for _, m := range embed.Status(home) {
+		if m.Installed {
+			embedModels++
+		}
+	}
+	for _, m := range matting.Status(home) {
+		if m.Installed {
+			cutoutModels++
+		}
+	}
+	tmpRoot := vivatTmpRoot()
+	scratchRuns := 0
+	if entries, rerr := os.ReadDir(tmpRoot); rerr == nil {
+		for _, entry := range entries {
+			if entry.IsDir() {
+				scratchRuns++
+			}
+		}
+	}
+	preparedDir := llmthread.PreparedDir()
+	resources["projects"] = projectsN
+	resources["timelines"] = timelinesN
+	resources["localModels"] = map[string]any{"asr": asrModels, "embed": embedModels, "cutout": cutoutModels}
+	resources["scratch"] = map[string]any{"dir": tmpRoot, "runs": scratchRuns, "bytes": dirSize(tmpRoot)}
+	resources["caches"] = map[string]any{
+		"preparedEntries": countEntries(preparedDir, ".json"),
+		"preparedBytes":   dirSize(preparedDir),
+		"vectorsBytes":    dirSize(filepath.Join(home, "vectors")),
+	}
+	out["resources"] = resources
 	disabled := []string(nil)
 	if cfg != nil {
 		disabled = cfg.Tools.Disabled
@@ -93,6 +146,11 @@ func cmdStatus(e *env, args []string) int {
 	fmt.Fprintf(e.out, "providers:  %d configured, %d models\n", providers, models)
 	fmt.Fprintf(e.out, "assets:     %v\n", out["assets"])
 	fmt.Fprintf(e.out, "tasks:      %v\n", out["tasks"])
+	resView, _ := out["resources"].(map[string]any)
+	lm, _ := resView["localModels"].(map[string]any)
+	scr, _ := resView["scratch"].(map[string]any)
+	fmt.Fprintf(e.out, "resources:  %v project(s), %v timeline(s) · local models asr=%v embed=%v cutout=%v · scratch %v run(s)\n",
+		resView["projects"], resView["timelines"], lm["asr"], lm["embed"], lm["cutout"], scr["runs"])
 	fmt.Fprintf(e.out, "mcp tools:  %d (mcp pack)\n", mcpTools)
 	if browserInfo.Found {
 		browserLine := browserInfo.Path

@@ -109,11 +109,15 @@ func storageStatus(e *env, args []string) int {
 }
 
 func printLocalStats(e *env, local map[string]any) {
-	fmt.Fprintf(e.out, "local: assets %v (%s) · jobs %v · export-jobs %v (%s) · tmp %v run(s) (%s) at %v\n",
-		local["assets"], humanBytes(toInt64(local["assetsBytes"])),
-		local["jobs"],
-		local["exportJobs"], humanBytes(toInt64(local["exportJobsBytes"])),
-		local["tmpRuns"], humanBytes(toInt64(local["tmpBytes"])), local["tmpDir"])
+	fmt.Fprintf(e.out, "assets (资产):     %v item(s) (%s)\n",
+		local["assets"], humanBytes(toInt64(local["assetsBytes"])))
+	fmt.Fprintf(e.out, "tasks (任务):      %v job(s) · %v export-job(s) (%s)\n",
+		local["jobs"], local["exportJobs"], humanBytes(toInt64(local["exportJobsBytes"])))
+	fmt.Fprintf(e.out, "resources (资源):  scratch %v run(s) (%s) at %v · models %s · prepared %v (%s) · vectors (%s)\n",
+		local["tmpRuns"], humanBytes(toInt64(local["tmpBytes"])), local["tmpDir"],
+		humanBytes(toInt64(local["modelsBytes"])),
+		local["preparedEntries"], humanBytes(toInt64(local["preparedBytes"])),
+		humanBytes(toInt64(local["vectorsBytes"])))
 }
 
 func toInt64(v any) int64 {

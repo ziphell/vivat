@@ -183,11 +183,17 @@ func printHelp(w io.Writer) {
 Usage:
   vivat <command> [flags]
 
+Dimensions:
+  assets     explicit, durable works & references in the library (asset_<id> · asset:<id>; vivat asset ...; listed, searchable, uploadable)
+  resources  reusable inputs/environments/intermediates: projects & timelines, drafts, local models/runtimes, provider config/plugins,
+             scratch ($VIVAT_HOME/tmp), caches (prepared evidence, vectors), your local files — never listed as Library works
+  tasks      execution records only (job_<id> / exp-<id>; vivat task ...): status, progress, cost, output refs — they own no files
+
 Core commands:
   version [--json]          Print version information
   update [--check]          Self-update from dl.vivat-ai.com (--channel stable|next, --json)
   doctor [--json]           Check the local environment and report problems
-  status [--json]           Summary of version, config, providers, assets, tasks
+  status [--json]           Summary of version, config, providers and the three dimensions (assets / tasks / resources)
   init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider
   config show|get|set|path  Inspect or edit the redacted local config
   skill print|install|list|show [name]|new <name>   Print/install the vivat SKILL.md for coding agents; list/show/new manage catalog skills ($VIVAT_HOME/skills + bundled)
@@ -207,7 +213,7 @@ Core commands:
   project create|list|show|timeline ...|export   Manage named vivat projects ($VIVAT_HOME/projects; address by name: --project <name>, project timeline <name> ..., project export <name> ...)
   timeline create|state|apply|snapshot|storyboard|export|bake|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export/bake, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, draft/OTIO
   motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
-  storage status|gc [--dry-run]   Local usage (assets/jobs/tmp/export-jobs) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records
+  storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
@@ -215,16 +221,16 @@ Core commands:
   models list [--json]      List models available on configured providers
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
-  task list|show|wait|resume|cancel|prune   Track generation and export tasks (--kind all|generate|export): status/stage/assets; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it; prune removes finished tasks older than --older-than (default 7d)
+  task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, export, index; --kind all|generate|export): status/stage/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it; prune removes finished task records older than --older-than (default 7d); tasks own no files
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
   recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
-  image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout; stored as assets)
+  image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout); outputs are scratch files by default (--out writes a file only; --save stores library assets)
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   asr install|status|remove   Built-in local ASR (SenseVoice-Small int8 + Silero VAD, runs in the render host): install/status/remove; once installed it is the default transcription model (cloud via models.defaults.transcription)
   embed install|status|remove   Built-in local embedding model (EmbeddingGemma 2 q4 text+vision, WebGPU in the render host): install/status/remove (reserved for the vector index/search pipeline)
-  video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms (stored as assets): trim/split (lossless packet copy by default), compress, crop, mute, extract-audio
-  asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <src>] [--limit N] [--offset N]  List/search the local asset library (keyword filter over id/mime/source metadata, category + paging); show|get|add|url as before
+  video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms: trim/split (lossless packet copy by default), compress, crop, mute, extract-audio; outputs are scratch files by default (--out writes a file only; --save stores library assets)
+  asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <src>] [--limit N] [--offset N]  List/search the asset library — explicit works & references only (keyword filter over id/mime/source metadata, category + paging); show|get|add|url|search|index
   price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)
   help                      Show this help

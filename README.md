@@ -14,17 +14,18 @@ Creators and coding agents work with a growing list of media providers — Volce
 
 vivat's position: **the CLI is the interface, and the local asset library is the authority.**
 
-- **One manifest per API.** `internal/manifests` holds 124 bundled protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code. Third-party agents can extend protocols at runtime: `vivat plugin init|validate|pack|add` creates a `.yingce-plugin` and installs it under `$VIVAT_HOME/plugins`, which is scanned on every command (no vivat upgrade needed).
+- **One manifest per API.** `internal/manifests` holds 126 bundled protocol manifests (a JSON description of endpoint, auth, request/response mapping and validation). `internal/protocol` executes any of them, so a new vendor is data, not code. Third-party agents can extend protocols at runtime: `vivat plugin init|validate|pack|add` creates a `.yingce-plugin` and installs it under `$VIVAT_HOME/plugins`, which is scanned on every command (no vivat upgrade needed).
 - **Local-first, BYOK.** Provider keys live in `~/.vivat/config.json`; there is no vivat account and no relay. Object storage (Aliyun OSS / Tencent COS / Qiniu / Volcengine TOS / S3) is optional — only used when a protocol needs a public URL or you call `vivat asset url`.
 - **Three dimensions: tasks, resources, assets (ADR 0013).** A *task* is one execution record (`job_…` / `exp-…`; status, progress, cost, output refs — owns no files). A *resource* is anything reusable: projects/timelines, drafts, local models/runtimes, provider config, scratch (`$VIVAT_HOME/tmp`), caches (prepared evidence, vectors), your files. An *asset* is an explicit, durable work in the local library (`asset_<id>` / `asset:<id>`) — only generation outputs, exports without `--out`, `asset add`/uploads and `--save` enter it. Inspection/transform outputs default to scratch files; `--out` writes a file only; local inputs are referenced in place.
 - **Agent-native.** Every command speaks `--json` with stable exit codes. `vivat mcp` serves a fixed tool catalog over stdio (packs/surfaces narrow it; `vivat tools ls` lists it); `vivat skill install` drops a SKILL.md into your agent.
-- **Understand → edit → deliver.** Probe, frames/contact sheets, ASR → text + SRT, audio and beat detection run locally. Edits are a text timeline (TLML) with revisioned op batches, rendering/snapshot/storyboard, subtitles, FCPXML and 剪映 drafts.
+- **Understand → edit → deliver.** Probe, frames/contact sheets, ASR → text + SRT, audio and beat detection run locally. Edits are a text timeline (TLML) with revisioned op batches, rendering/snapshot/storyboard, subtitles, audio effects and BS.1770 loudness normalization, chroma key/outline, transparent GIF/WebP/WebM exports, FCPXML and 剪映 drafts. On long timelines use `state` filters (`--track/--kind/--from/--to/--limit/--no-text`) and `read` / `grep` / `at` / `refs` for targeted lookups.
 - **Local semantic search (explicit).** `vivat embed install` downloads the local EmbeddingGemma 2 q4 model (text + vision, 301 MiB, WebGPU) — it never indexes anything by itself. The index is built only when asked: `vivat embed index [--videos]`, MCP `vivat_asset action=index`, `POST /api/embed/index`, or the WebUI 「建立嵌入索引」button; the button also shows pending/stale record counts (opt in to automatic syncs after HTTP uploads, CLI `gen` outputs and `asset add` with `vivat config set embed.autoIndex true`; default off). Deleting an asset prunes its vector records. `vivat asset search <query>` searches text→assets (`--kind`, `--min-score 0-1`, `--hybrid` fuses keyword matches), `vivat asset search --image <asset:<id>|path>` finds similar assets (以图搜图); results carry kind (`image|frame|prompt|text|transcript`), score, assetId/parent and atSec (video frame hits point at the video + timestamp; WebUI frame tiles show the frame and clicking seeks the video player to it). `vivat embed index --videos --video <asset|name> --video-sampling changes` narrows video frame sampling.
+- **Local OCR (PP-OCRv6).** `vivat ocr install` downloads the local PP-OCRv6 small detection+recognition ONNX models (~30 MiB, Apache-2.0, 50 languages including Japanese) and the onnxruntime-web WebGPU runtime; `vivat ocr <video|image|asset>` extracts hard subtitles / visible text in the render host (WebGPU, WASM fallback; images run as a single full-frame OCR pass and JPEG EXIF orientation is normalized with `imageOrientation: from-image`) with frame sampling (`--fps`, `--from/--to`, `--max-frames`), cue merging and `--min-score/--min-duration` filtering. Outputs are draft subtitle files under `$VIVAT_HOME/tmp` by default; `--out` writes a file only; `--save` stores the SRT as a subtitle asset (`Source.kind=ocr`, `Parent` = source video asset). OCR tasks are recorded as `capability=ocr` jobs; cues become indexed `transcript` records with `engine=ocr` and `atSec` (they coexist with ASR `engine=asr` transcripts for the same video, and hybrid keyword search scans timed-text snippets). Languages: 50 (Simplified/Traditional Chinese, English, Japanese + 46 Latin-script); Korean/Thai/Cyrillic/Arabic are not covered by PP-OCRv6. Only the small tier is shipped (tiny lacks Japanese and offers only ~20–30% faster inference; medium is too heavy for local video OCR).
 - **Local WebUI.** `vivat serve` embeds a quiet studio dashboard (生成 · 对话 · 资产 · 任务 · 项目 · 设置) over the same `/api/*` the CLI uses — prompt-first generation with quotes and budget, the built-in agent transcript, the asset library (作品) with search/upload/detail, a separate task list (任务: status/progress/cost/output refs), the project NLE, and settings for providers / tools / usage. Sources in `web/` (Vite + React + TS); the built bundle is embedded from `internal/webui/dist`.
 
-The name is Latin *vivat* — "may it live / long live". Design lineage: the protocol engine, storage backends, provider catalog and tool policy are adapted from **open-ai-canvas** (影策, MIT); the timeline grammar and browser render bundles come from **Craft Agents** (Apache-2.0); CLI/skill ergonomics follow **hypit** (Apache-2.0 with conditions). See [NOTICE](NOTICE) and [Provenance](#provenance).
+The name is Latin *vivat* — "may it live / long live".
 
-> **Status: `0.1.13`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline, SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, local ASR, local embedding + semantic asset search, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. The WebUI now includes an in-page Canvas NLE with an Agent side panel, and Projects group multiple timelines with shared media/fonts/templates. Deferred items (streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
+> **Status: `0.1.14`** — generation (image / video / audio / music / TTS / transcription / text, video dubbing), understanding, timeline (audio effects, loudness normalization, chroma key/outline, transparent GIF/WebP/WebM, navigation and state filters), SRT, runtime protocol plugins, pricing quotes/budget/usage, surfaces, local ASR, local PP-OCRv6 subtitle OCR, local embedding + semantic asset search, the built-in media agent (`vivat agent`), MCP and the React WebUI are in. The WebUI includes an in-page Canvas NLE with an Agent side panel, and Projects group multiple timelines with shared media/fonts/templates. Deferred items (streaming output, verifier, remaining creative-tool gaps) are tracked in [docs/decisions](docs/decisions).
 
 ```bash
 vivat provider add ark-main --protocol volcengine-ark-video --key $ARK_KEY --model seedream-5-lite
@@ -57,8 +58,8 @@ vivat task show job_<id> --json        # job.quote + job.billing: cost, mode, no
 vivat            CLI client (--json, stable exit codes)
 vivat serve      local daemon + embedded WebUI (assets / tasks / timeline / config);
                  prints a /?token=… URL — /api/* needs Authorization: Bearer <token> (--no-auth disables)
-vivat mcp        MCP server (tools per pack/surface: generate / understand / recording / image /
-                 asset / timeline / voices / models) + skill; `--surface <name>` binds a narrowing preset
+vivat mcp        MCP server (tools per pack/surface: generate / understand / ask / recording / image / video /
+                 ocr / asset / tasks / timeline / project / voices / models) + skill; `--surface <name>` narrows
 vivat agent      built-in media agent (one-shot or REPL over the same toolbox; sessions/memory/skills
                  under $VIVAT_HOME; approvals + --max-steps/--max-cost/--json; `--agent <id|file.json>`
                  picks a composable agent definition, default `default` / `editor` / `analyst`)
@@ -81,11 +82,12 @@ v1 is **local-first and single-user (BYOK)**: providers are direct API keys, ass
 | --- | --- |
 | Providers & protocols | `provider add/list/show/test/remove`, `protocol list/show`, `plugin init/validate/pack/add/list/remove/dir`, `models list`, `voices` |
 | Generate | `gen image\|video\|audio\|transcription\|text` (+ video dubbing via `--video-ref` / `--srt-ref`; `--background` returns a job id), `task list/show/wait/resume/cancel/prune` (`--kind all|generate|export|index`) |
-| Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/analyze/sheet/audio/beats` |
-| Local media | `image info/resize/thumbnail/crop/rotate/convert/cutout`, `video probe/trim/split/compress/crop/mute/extract-audio` (outputs default to scratch files: `--out` writes files only, `--save` stores library assets), local models `asr|embed|cutout install|status|remove` |
+| Understand | `understand <media>` (frames + ASR + vision analysis), `ask` (secondary text/vision model with threads), `recording probe/frames/analyze/sheet/audio/beats/loudness` |
+| Local OCR | `ocr <video\|image\|asset>` (local PP-OCRv6 hard-subtitle / visible-text OCR: draft SRT by default, `--out` file only, `--save` subtitle asset), `ocr install/status/remove` |
+| Local media | `image info/resize/thumbnail/crop/rotate/convert/cutout`, `video probe/trim/split/compress/crop/mute/extract-audio` (outputs default to scratch files: `--out` writes files only, `--save` stores library assets), local models `asr|embed|cutout|ocr install|status|remove` |
 | Assets & search | `asset ls/search/show/get/add/delete/url`, `embed install/status/remove`, `embed index/query/text/image/search`, `storage status/gc`, `draft`, `tmp` |
 | Cost audit | `price list/show/validate/add/remove/dir/test` (price packs in `$VIVAT_HOME/prices`) → `job.quote` / `job.billing` on tasks; `usage [--month]` cost report; `gen --max-cost` budget gate |
-| Projects & timelines | `project create <name>` / `project list` (named projects in `$VIVAT_HOME/projects`), `project show <name>`, `project rename <name> --name <new-name>`, `project timeline list/create/duplicate/rename/remove/move <name> …`, `project export <name> <timeline...> [--all]`; `timeline … [--project <name> --timeline <id>]`; timeline verbs `create/state/apply/snapshot/storyboard/export/srt/check/vocabulary/preview/probe/beats/templates/fonts/fcpxml/jianying/components/subtitles` |
+| Projects & timelines | `project create <name>` / `project list` (named projects in `$VIVAT_HOME/projects`), `project show <name>`, `project rename <name> --name <new-name>`, `project timeline list/create/duplicate/rename/remove/move <name> …`, `project export <name> <timeline...> [--all]`; `timeline … [--project <name> --timeline <id>]`; timeline verbs `create/state/read/grep/at/refs/apply/snapshot/storyboard/export/srt/check/vocabulary/preview/probe/beats/loudness/templates/fonts/fcpxml/jianying/components/subtitles` |
 | Agent surface | `mcp [--surface <name>]`, `surface list/show/resolve/set/rm`, `skill print/install/list/show/new`, `tools ls/size/packs` (+ `--surface`), `capabilities ls/show`, `agents ls/show/new/explain/rm` |
 | Built-in agent | `agent [prompt...] [--agent <id|file.json>]` (one-shot / REPL; composable definition → immutable tool/skill/model/limits/policy plan; approvals, budget, `--json` events, session composition record), `session list/show/tree/resume/fork/clone/rm`, `memory show/edit/append/clear` |
 | Operations | `doctor`, `status`, `init`, `config show/get/set/path`, `update`, `version` |
@@ -113,7 +115,7 @@ Notes: `vivat agent` records its text-step token usage on sessions (`vivat sessi
 
 ```bash
 # npm
-npm install -g vivat-cli          # stable (once published)
+npm install -g vivat-cli          # stable
 npm install -g vivat-cli@next     # prerelease (e.g. 0.1.0-dev.1)
 
 # one-line installers (binaries + update manifest served from dl.vivat-ai.com)
@@ -148,12 +150,13 @@ The landing page lives in [site/](site/README.md) (Cloudflare Worker static asse
 cmd/vivat/               CLI entry point
 internal/cli/            command dispatch, JSON envelopes, doctor, protocol inspection
 internal/config/         ~/.vivat/config.json (+ VIVAT_HOME)
-internal/manifests/      embedded protocol manifests (124 plugins)
+internal/manifests/      embedded protocol manifests (126 plugins)
 internal/protocol/       manifest-driven protocol engine (expression eval, adapter, validation, response mapping)
 internal/gen/ genbg/     generation pipeline (media refs, upload cache, background jobs, preflight)
 internal/assets/         content-addressed local asset library; materialize/ = OSS links; storage/ = backends
 internal/jobs/           job records (remote task ids, resume)
 internal/understand/ ask/ recording/ llmthread/   media understanding, threads, local probes (frames, ASR, beats)
+internal/ocr/            local PP-OCRv6 OCR models, runtime and subtitle/visible-text recognition
 internal/timeline/       TLML model, ops, rendering, export (MP4/WebM/MP3), SRT, FCPXML, 剪映, preview runtime
 internal/subtitles/      SRT parse/format
 internal/voices/         embedded Doubao TTS 2.0 / 3.0 voice catalogs
@@ -200,18 +203,13 @@ Architecture decisions are recorded in [docs/decisions/](docs/decisions/):
 - [0007 — CLI distribution and self-update via vivat-ai.com](docs/decisions/0007-cli-distribution-and-self-update.md)
 - [0008 — Pricing and cost audit](docs/decisions/0008-pricing-and-cost-audit.md)
 - [0009 — Surfaces](docs/decisions/0009-surfaces.md)
-- [0010 — Embedded media agent (CLI-first, Hermes/Pi/artemis-inspired, closed tool surface)](docs/decisions/0010-embedded-agent.md)
+- [0010 — Embedded media agent (CLI-first, closed tool surface)](docs/decisions/0010-embedded-agent.md)
 - [0011 — Agent composition control plane: capability catalog, agent specs, scoped skills](docs/decisions/0011-agent-composition.md)
 - [0012 — File organization: the asset library is explicit; scratch, cache and user files](docs/decisions/0012-file-organization-and-the-asset-library.md)
 - [0013 — Three dimensions: tasks, resources, assets](docs/decisions/0013-tasks-resources-assets.md)
 - [0014 — Local embedding (EmbeddingGemma 2) and semantic search](docs/decisions/0014-local-embedding-and-semantic-search.md)
-
-## Provenance
-
-The protocol engine, storage backends, provider catalog and tool policy are adapted from
-open-ai-canvas (影策, MIT); the timeline design and browser render bundles follow Craft
-Agents (Apache-2.0); the CLI/skill ergonomics follow hypit (Apache-2.0 with conditions).
-See [NOTICE](NOTICE) for the per-file attribution.
+- [0015 — Local video OCR (PP-OCRv6) and timed-text index coexistence](docs/decisions/0015-local-video-ocr.md)
+- [0039 — Timeline navigation and state filters (agent tool surface)](docs/decisions/0039-timeline-navigation-and-state-filters.md)
 
 ## License
 

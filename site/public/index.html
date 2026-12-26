@@ -186,7 +186,7 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
 <body>
 
 <div class="announce">
-  vivat 0.1 preview is out — <a href="#install">install the CLI</a> &nbsp;·&nbsp; <span class="mono">npm i -g vivat-cli@next</span>
+  vivat 0.1.14 is out — <a href="#install">install the CLI</a> &nbsp;·&nbsp; <span class="mono">npm i -g vivat-cli</span>
 </div>
 
 <header class="nav">
@@ -219,8 +219,8 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
         <a class="btn btn-ghost" href="https://github.com/ziphell/vivat" target="_blank" rel="noreferrer">View on GitHub ↗</a>
       </div>
       <div class="copy-cmd">
-        <code><span class="prompt">$</span> npm install -g vivat-cli@next</code>
-        <button type="button" data-copy="npm install -g vivat-cli@next">Copy</button>
+        <code><span class="prompt">$</span> npm install -g vivat-cli</code>
+        <button type="button" data-copy="npm install -g vivat-cli">Copy</button>
       </div>
       <p class="note">macOS · Linux · Windows — prebuilt binaries at <span class="mono">dl.vivat-ai.com</span></p>
 
@@ -243,8 +243,8 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
 
   <div class="stats">
     <div class="wrap stats-inner">
-      <div class="stat"><b>123</b><span>protocol manifests</span></div>
-      <div class="stat"><b>8</b><span>built-in MCP tools</span></div>
+      <div class="stat"><b>126</b><span>protocol manifests</span></div>
+      <div class="stat"><b>15</b><span>built-in MCP tools</span></div>
       <div class="stat"><b>1</b><span>static binary</span></div>
       <div class="stat"><b>$0</b><span>MIT licensed</span></div>
     </div>
@@ -261,7 +261,7 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
         <div class="card">
           <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/></svg></div>
           <h3>Manifest-driven protocols</h3>
-          <p>Each API — Ark, DashScope, Gemini, WaveSpeed, MiniMax, Seed Audio and more — is one JSON manifest. 123 bundled plugins, validated before anything reaches the network.</p>
+          <p>Each API — Ark, DashScope, Gemini, WaveSpeed, MiniMax, Seed Audio and more — is one JSON manifest. 126 bundled plugins, validated before anything reaches the network.</p>
         </div>
         <div class="card">
           <div class="ico"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8v13H3V8"/><path d="M1 3h22v5H1z"/><path d="M10 12h4"/></svg></div>
@@ -305,7 +305,7 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
             <tr><th></th><th class="us">vivat</th><th>Model playgrounds</th><th>DIY scripts</th><th>Closed editors</th></tr>
           </thead>
           <tbody>
-            <tr><td class="feat">One interface for many vendors</td><td class="us"><span class="yes">✓</span> 123 protocol manifests</td><td class="other">One vendor at a time</td><td class="other">One bespoke script per API</td><td class="other">Bundled model catalog</td></tr>
+            <tr><td class="feat">One interface for many vendors</td><td class="us"><span class="yes">✓</span> 126 protocol manifests</td><td class="other">One vendor at a time</td><td class="other">One bespoke script per API</td><td class="other">Bundled model catalog</td></tr>
             <tr><td class="feat">Asset management</td><td class="us"><span class="yes">✓</span> Content-addressed local library</td><td class="other">Ephemeral URLs</td><td class="other">Whatever you wired</td><td class="other">Cloud project folders</td></tr>
             <tr><td class="feat">Agent compatibility</td><td class="us"><span class="yes">✓</span> MCP server, SKILL.md, --json</td><td class="other">Web UI only</td><td class="other">Not agent-aware</td><td class="other">Limited or none</td></tr>
             <tr><td class="feat">Understanding media</td><td class="us"><span class="yes">✓</span> ASR, SRT, frames, beats</td><td class="other">No</td><td class="other">Separate tools</td><td class="other">Auto-captions only</td></tr>
@@ -334,7 +334,7 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
     --provider ark-main \
     --model seedance-1-5 \
     --prompt "slow dolly through a rain-soaked alley" \
-    --image assets/keyframe.png</pre>
+    --ref assets/keyframe.png</pre>
         </div>
         <div class="step">
           <span class="num">02 / Agent</span>
@@ -345,7 +345,7 @@ footer{background:var(--dark);color:var(--dark-muted);border-top:1px solid var(-
 
 <span class="c"># the agent now has</span>
 vivat_generate · vivat_asset · vivat_timeline
-vivat_voices · vivat_protocol · vivat_task …</pre>
+vivat_voices · vivat_ocr · vivat_project · vivat_task …</pre>
         </div>
         <div class="step">
           <span class="num">03 / Edit</span>
@@ -354,7 +354,7 @@ vivat_voices · vivat_protocol · vivat_task …</pre>
 <pre><span class="p">$</span> vivat timeline srt import ./cut subs.srt
 <span class="p">$</span> vivat timeline probe beats.mp3
 <span class="p">$</span> vivat timeline apply ./cut --ops @ops.json
-<span class="p">$</span> vivat timeline export ./cut --preset web-1080p</pre>
+<span class="p">$</span> vivat timeline export ./cut --preset vertical</pre>
         </div>
       </div>
     </div>
@@ -370,7 +370,7 @@ vivat_voices · vivat_protocol · vivat_task …</pre>
       <div class="install-grid">
         <div class="inst">
           <h3>npm</h3>
-<pre>npm install -g vivat-cli@next</pre>
+<pre>npm install -g vivat-cli</pre>
           <p>Uses the optional platform package <span class="mono">vivat-&lt;os&gt;-&lt;arch&gt;</span>; no postinstall download.</p>
         </div>
         <div class="inst">

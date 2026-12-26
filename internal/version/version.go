@@ -5,7 +5,7 @@ import "runtime"
 
 var (
 	// Version is the semantic version, e.g. "0.1.0" or "0.1.0-dev".
-	Version = "0.1.13"
+	Version = "0.1.14"
 	// Commit is the short git revision.
 	Commit = ""
 	// Date is the build timestamp (UTC, RFC3339).

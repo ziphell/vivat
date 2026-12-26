@@ -47,13 +47,13 @@ const (
 )
 
 type MediaReference struct {
-	ID        string         `json:"id,omitempty"`
-	URL       string         `json:"url,omitempty"`
-	DataURL   string         `json:"dataUrl,omitempty"`
-	Kind      string         `json:"kind,omitempty"`
-	Role      string         `json:"role,omitempty"`
-	MIMEType  string         `json:"mimeType,omitempty"`
-	Name      string         `json:"name,omitempty"`
+	ID       string `json:"id,omitempty"`
+	URL      string `json:"url,omitempty"`
+	DataURL  string `json:"dataUrl,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Role     string `json:"role,omitempty"`
+	MIMEType string `json:"mimeType,omitempty"`
+	Name     string `json:"name,omitempty"`
 	// Label is a short text caption placed immediately before this media in a chat request
 	// (e.g. "Frame 2 at 0.5s" so each sampled frame carries its own moment).
 	Label     string         `json:"label,omitempty"`

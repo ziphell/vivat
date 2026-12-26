@@ -1,4 +1,12 @@
-## Unreleased
+## 0.1.14 (2026-12-26)
+
+- **本地 PP-OCRv6 字幕/画面文字识别**：新增 `internal/ocr`（PP-OCRv6 small 检测+识别 ONNX 模型 ~30 MiB、50 语言含日文；onnxruntime-web WebGPU，WASM 回退）与 `vivat ocr <video|image|asset>`（`--mode subtitle|detailed`、`--fps`、`--from/--to`、`--max-frames`、`--min-score`、`--min-duration`、`--out`、`--save`）；默认输出草稿 SRT 到 `$VIVAT_HOME/tmp`，`--save` 存为字幕资产（`Source.kind=ocr`），任务记录 `capability=ocr`，时间化 cues 作为 `engine=ocr` transcript 与 ASR 共存并参与混合检索。CLI `ocr install/status/remove`、MCP `vivat_ocr` 与 `vivat_models target=ocr`。
+- **时间线音频、响度与效果**：新增 `timeline loudness` / `recording loudness`（ITU-R BS.1770-4 / EBU R128：integrated LUFS、true peak dBTP、loudness range LU）与 `timeline export --loudness <LUFS>`（整轨测量、标准化并 -1 dBFS 峰值限幅的两遍渲染）；音频效果预设 `set_audio_effect`（highpass/bass/mid/treble/compress/normalize/denoise/clear）、响度分析与导出结果 metadata；CLI/MCP/HTTP/WebUI 同步。
+- **抠像、描边与透明导出**：`set_effect` 支持 `key {color, similarity, softness, spill}` 色度键与 `outline {color, width}` 描边（TLML `<effect><key/><outline/></effect>` 往返）；`timeline snapshot --transparent [--format png|webp|jpeg]` 透明静帧；`timeline export --container gif|webp`（逐帧透明底，GIF 1-bit alpha / WebP 8-bit alpha，新增预设 `sticker` 512×512@15fps 与 `sticker-small` 240×240@12fps）与 `--container webm --transparent`（WebM VP9/VP8 alpha side data + 音轨）；CLI/MCP/project export/HTTP/WebUI 同步。
+- **时间线导航与 state 过滤**：`timeline state` 支持 `--track/--kind/--from/--to/--limit/--no-text`（回显 filter 与 `clipsTotal/overlaysTotal`）；新增 `timeline read <id>`（完整实体定义 + 同轨 prev/next）、`timeline grep <pattern>`（`--what clip|overlay|marker|track`、`--case-sensitive`、`--limit`）、`timeline at <seconds>`（时刻在播 clip/overlay 与 clip sourceAt）、`timeline refs <target>`（实体/资源/路径引用）；MCP `vivat_timeline` 动作 `read/grep/at/refs` 与 state 过滤、HTTP `/api/timeline/read|grep|at|refs`、toolbox schema/SKILL 同步；ADR `docs/decisions/0039-timeline-navigation-and-state-filters.md`。
+- **上游 HTTP Trace 记录与查询 API**：`vivat gen --trace` / `VIVAT_TRACE=1` 记录脱敏 JSONL（`$VIVAT_HOME/traces/<job>.jsonl`，媒体 data URL/base64 保留以便检视）；新增 `/api/traces`、`/api/traces/<jobId>`、`/api/traces/<jobId>/raw` 列表/详情/原文/删除接口，`/api/generate` 与 MCP `vivat_generate` 支持 `trace` 参数，任务记录保留 `trace` 路径与 `meta`；`recording analyze` 默认采样细化为 2 fps（`--max-samples` 可调）并保留媒体内容。
+- **修复**：`vivat timeline <subcommand>` 缺少目标参数时返回用法与退出码 2，不再越界 panic（新增 `TestTimelineMissingTargetDoesNotPanic`）。
+
 
 - **常驻暖嵌入页（5 分钟空闲 TTL）**：本地嵌入页改为 `/bootstrap` 加载一次模型后循环 `/job`→嵌入→`/result`；`embed.RunLocal` 每进程/每 render host 保留一个暖 Chromium page（`localWarmTTL = 5m`），同一 host 的连续嵌入 job（render daemon 中连续的语义搜索 query、索引多批、预览）复用已加载 WebGPU 模型，空闲超时后关闭 page/server，下次重新加载。E2E 实测：首个 job LoadMs≈3.0s / Total≈3.5s，紧接第二个 job ≈81ms（LoadMs=0），TTL 过期后重新加载 ≈3.1s，再下一个 ≈82ms。快照页仍按每个 `SnapshotTimes` 批次复用（页面 readCache 持有整段视频字节，不做跨 job 常驻以免内存累积）。
 

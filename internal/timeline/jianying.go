@@ -171,7 +171,7 @@ func jyTrackAudible(doc *Document, track *Track) bool {
 	return !anySolo || track.Solo
 }
 
-// jyResolveOverlayBox mirrors Craft's resolveOverlayBox: explicit box, preset box,
+// jyResolveOverlayBox mirrors the editor's resolveOverlayBox: explicit box, preset box,
 // then the kind's default; clamped to the composition.
 func jyResolveOverlayBox(ov Overlay) Box {
 	var box *Box
@@ -204,7 +204,7 @@ func jyResolveOverlayBox(ov Overlay) Box {
 	}
 }
 
-// jyResolveTextStyle mirrors Craft's resolveTextStyle: defaults, preset, overlay.
+// jyResolveTextStyle mirrors the editor's resolveTextStyle: defaults, preset, overlay.
 func jyResolveTextStyle(ov Overlay) map[string]any {
 	style := map[string]any{"fontSize": 48.0, "color": "#ffffff", "align": "center", "lineHeight": 1.3}
 	if ov.Preset != "" {
@@ -222,7 +222,7 @@ func jyResolveTextStyle(ov Overlay) map[string]any {
 	return style
 }
 
-// jyRenderItems is Craft's renderItemsOf: overlays from visible item tracks, with
+// jyRenderItems mirrors the editor's renderItemsOf: overlays from visible item tracks, with
 // the track style under the overlay style.
 func jyRenderItems(doc *Document) []Overlay {
 	out := make([]Overlay, 0)

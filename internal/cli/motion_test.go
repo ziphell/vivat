@@ -100,13 +100,13 @@ func TestMotionCLIScaffoldValidateInstallListRemove(t *testing.T) {
 	out.Reset()
 	errb.Reset()
 	code = run([]string{"motion", "guide"}, &out, &errb)
-	if code != ExitOK || !strings.Contains(out.String(), "window.CraftMotion.define") || !strings.Contains(out.String(), "Forbidden") || !strings.Contains(out.String(), "host.canvas") {
+	if code != ExitOK || !strings.Contains(out.String(), "window.VivatMotion.define") || !strings.Contains(out.String(), "Forbidden") || !strings.Contains(out.String(), "host.canvas") {
 		t.Fatalf("motion guide code=%d len=%d err=%s", code, out.Len(), errb.String())
 	}
 	out.Reset()
 	errb.Reset()
 	code = run([]string{"motion", "show", "builtin/bar-chart", "--source", "--json"}, &out, &errb)
-	if code != ExitOK || !strings.Contains(out.String(), `"code"`) || !strings.Contains(out.String(), "CraftMotion.define") {
+	if code != ExitOK || !strings.Contains(out.String(), `"code"`) || !strings.Contains(out.String(), "VivatMotion.define") {
 		t.Fatalf("motion show --source code=%d out=%s err=%s", code, out.String(), errb.String())
 	}
 }

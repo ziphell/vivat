@@ -1,6 +1,5 @@
 /**
- * The timeline's one clock — `AudioContext.currentTime`, ported from OpenReel's
- * `MasterTimelineClock`.
+ * The timeline's one clock — `AudioContext.currentTime`.
  *
  * A preview has two things that must agree: the picture under the playhead and the sound that is
  * already scheduled. Wall-clock RAF time and the audio context drift apart, so the audio clock is

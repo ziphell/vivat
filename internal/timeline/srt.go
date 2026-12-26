@@ -1,7 +1,6 @@
 package timeline
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -30,14 +29,7 @@ func ImportCues(doc *Document, cues []subtitles.Cue, opts ImportCuesOptions) (*D
 	if len(cues) == 0 {
 		return nil, nil, errors.New("no subtitle cues to import")
 	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return nil, nil, err
-	}
-	var next Document
-	if err := json.Unmarshal(raw, &next); err != nil {
-		return nil, nil, err
-	}
+	next := doc.clone()
 	notes := make([]string, 0, 4)
 	if opts.Replace {
 		removed := 0
@@ -123,7 +115,7 @@ func ImportCues(doc *Document, cues []subtitles.Cue, opts ImportCuesOptions) (*D
 	}
 	next.Revision++
 	notes = append(notes, fmt.Sprintf("imported %d cue(s) into caption track %d", len(added), trackIndex))
-	return &next, notes, nil
+	return next, notes, nil
 }
 
 // ExportCues collects the caption overlays of every caption track as

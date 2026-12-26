@@ -33,7 +33,7 @@ type BeatAnalyzeOptions struct {
 }
 
 // AnalyzeBeats finds onsets, a tempo and a beat grid from an RMS envelope
-// (ported from Craft's beats.ts, itself from OpenReel's detector).
+// (onset detector + tempo/beat-grid estimation).
 func AnalyzeBeats(levels []float64, opts BeatAnalyzeOptions) BeatAnalysis {
 	step := opts.BucketSeconds
 	count := len(levels)
@@ -263,7 +263,7 @@ func defaultF(v, def float64) float64 {
 	return v
 }
 
-// BeatTimes is the cheap beat detector (rises in level, no tempo) ported from beats.ts.
+// BeatTimes is the cheap beat detector (rises in level, no tempo; same algorithm as beats.ts).
 func BeatTimes(peaks []float64, bucketSeconds, minSpacing, sensitivity float64, window int, from, to float64) []float64 {
 	step := bucketSeconds
 	if !(step > 0) || len(peaks) < 3 {
@@ -432,7 +432,7 @@ type ArrangePlan struct {
 	Shortened int
 }
 
-// ArrangeOnCutPoints turns a beat grid into clips, ported from Craft's arrange.ts.
+// ArrangeOnCutPoints turns a beat grid into clips (same arrangement as the browser timeline's arrange.ts).
 func ArrangeOnCutPoints(opts ArrangeOptions) ArrangePlan {
 	plan := ArrangePlan{Clips: []ArrangedClip{}}
 	if len(opts.Sources) == 0 {
@@ -538,7 +538,7 @@ func ArrangeOnCutPoints(opts ArrangeOptions) ArrangePlan {
 
 // ------------------------------------------------------------------ ducking
 
-// DuckingPresets mirrors Craft's DUCKING_PRESETS (SourceTrackID is filled by the caller).
+// DuckingPresets mirrors the timeline engine's DUCKING_PRESETS (SourceTrackID is filled by the caller).
 var DuckingPresets = map[string]DuckingSettings{
 	"subtle":     {Threshold: -35, Reduction: 0.4, Attack: 0.15, Release: 0.5, HoldTime: 0.2},
 	"moderate":   {Threshold: -30, Reduction: 0.6, Attack: 0.1, Release: 0.3, HoldTime: 0.2},
@@ -546,7 +546,7 @@ var DuckingPresets = map[string]DuckingSettings{
 	"podcast":    {Threshold: -28, Reduction: 0.75, Attack: 0.08, Release: 0.4, HoldTime: 0.3},
 }
 
-// DuckingEnvelope turns trigger peaks into volume keyframes (ported from ducking.ts).
+// DuckingEnvelope turns trigger peaks into volume keyframes (same as ducking.ts).
 func DuckingEnvelope(peaks []float64, bucketSeconds, duration float64, settings DuckingSettings) []VolumePoint {
 	if len(peaks) == 0 || duration <= 0 || bucketSeconds <= 0 {
 		return nil

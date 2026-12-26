@@ -42,7 +42,7 @@ export interface TimelineDocState {
 /**
  * Owns the Go-authoritative document for one timeline path.
  *
- * Undo model mirrors Craft's NLE:
+ * Undo model mirrors the NLE:
  * - every local gesture/op pushes the previous Go Document onto the undo stack;
  * - an undo always pushes the document it replaced onto the redo stack, and a
  *   redo always pushes the document it replaced back onto undo — so a state
@@ -52,7 +52,7 @@ export interface TimelineDocState {
  *   While a pointer gesture / focused input draft / local apply is active the
  *   adoption waits and shows a notice instead of pulling the document away;
  * - undo/redo intentionally restore an older snapshot (allow stale), matching
- *   Craft's `allowStale` exception.
+ *   the `allowStale` exception.
  */
 export function useTimelineDoc(
   timelinePath: string,
@@ -107,7 +107,7 @@ export function useTimelineDoc(
           setError('');
           return;
         }
-        // Adopt the external edit as one undo step, exactly like Craft's NLE:
+        // Adopt the external edit as one undo step, exactly like the NLE model:
         // push the document the person held onto undo, drop the old redo branch,
         // and show the new file contents without writing the file again.
         setUndoStack((stack) => [...stack.slice(-49), previous.doc]);
@@ -261,7 +261,7 @@ export function useTimelineDoc(
     setBusy(true);
     setError('');
     try {
-      // Undo/redo deliberately restore an older snapshot (Craft's allowStale):
+      // Undo/redo deliberately restore an older snapshot (allowStale):
       // no expected_revision guard; the server bumps revision from the file.
       const restored = await post<TimelineRestoreResponse>('/api/timeline/restore', {
         path,

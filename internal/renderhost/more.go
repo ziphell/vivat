@@ -34,6 +34,16 @@ type audioLevelsReq struct {
 	BucketSeconds float64 `json:"bucketSeconds"`
 }
 
+type audioLoudnessReq struct {
+	Path string `json:"path"`
+}
+
+type recordingLoudnessReq struct {
+	Ref  string  `json:"ref"`
+	From float64 `json:"from,omitempty"`
+	To   float64 `json:"to,omitempty"`
+}
+
 type recordingFramesReq struct {
 	Ref     string                  `json:"ref"`
 	Options recording.FramesOptions `json:"options"`
@@ -89,6 +99,7 @@ type asrTranscribeReq struct {
 	Timeout  time.Duration `json:"timeout,omitempty"`
 	Model    string        `json:"model,omitempty"`
 }
+
 
 type embedReq struct {
 	Texts   []string      `json:"texts,omitempty"`
@@ -153,6 +164,11 @@ func TryAudioLevels(ctx context.Context, path string, bucketSeconds float64) (*t
 	return tryJSON[timeline.AudioLevelsResult](ctx, "audio_levels", audioLevelsReq{Path: absPath(path), BucketSeconds: bucketSeconds}, 2*time.Minute)
 }
 
+// TryAudioLoudness measures a source's BS.1770 loudness on the warm host (timeline loudness).
+func TryAudioLoudness(ctx context.Context, path string) (*timeline.AudioLevelsResult, bool, error) {
+	return tryJSON[timeline.AudioLevelsResult](ctx, "audio_loudness", audioLoudnessReq{Path: absPath(path)}, 2*time.Minute)
+}
+
 // TryRecordingFrames extracts frames on the warm host (recording frames).
 func TryRecordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, bool, error) {
 	timeout := opts.Timeout
@@ -203,6 +219,12 @@ func TryRecordingAudio(ctx context.Context, ref string, opts recording.AudioOpti
 // TryRecordingBeats analyses beats on the warm host (recording beats).
 func TryRecordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, bool, error) {
 	return tryJSON[recording.BeatsResult](ctx, "recording_beats", recordingBeatsReq{Ref: absRef(ref), BucketSeconds: bucketSeconds, Sensitivity: sensitivity}, 15*time.Minute)
+}
+
+// TryRecordingLoudness measures a recording's BS.1770 loudness on the warm host
+// (recording loudness); from/to are seconds, 0 meaning the ends.
+func TryRecordingLoudness(ctx context.Context, ref string, from, to float64) (*recording.LoudnessResult, bool, error) {
+	return tryJSON[recording.LoudnessResult](ctx, "recording_loudness", recordingLoudnessReq{Ref: absRef(ref), From: from, To: to}, 15*time.Minute)
 }
 
 // TryRecordingAnalyze measures picture change on the warm host (recording analyze).
@@ -290,7 +312,7 @@ type Status struct {
 }
 
 // Inspect reports the daemon's state. With cleanStale, a sidecar whose daemon
-// no longer answers is removed (like agent-browser's doctor).
+// no longer answers is removed.
 func Inspect(cleanStale bool) Status {
 	path := sidecarPath()
 	raw, err := os.ReadFile(path)

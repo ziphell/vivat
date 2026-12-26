@@ -58,7 +58,7 @@ func TestMotionPluginScaffoldInstallDiscoveryAndPreview(t *testing.T) {
 	}
 	sources := MotionSourcesFor("")
 	src, ok := sources[id].(map[string]any)
-	if !ok || !strings.Contains(src["code"].(string), "CraftMotion.define") {
+	if !ok || !strings.Contains(src["code"].(string), "VivatMotion.define") {
 		t.Fatalf("MotionSourcesFor missing code for %s: %+v", id, sources[id])
 	}
 	if _, ok := src["manifest"].(map[string]any)["contentParams"]; !ok {
@@ -89,7 +89,7 @@ func TestMotionPluginScaffoldInstallDiscoveryAndPreview(t *testing.T) {
 		if rec.Code != 200 || rec.Body.Len() == 0 {
 			t.Fatalf("preview %s = %d (%d bytes)", file, rec.Code, rec.Body.Len())
 		}
-		if file == "component.js" && !strings.Contains(rec.Body.String(), "CraftMotion.define") {
+		if file == "component.js" && !strings.Contains(rec.Body.String(), "VivatMotion.define") {
 			t.Fatalf("preview component.js body unexpected")
 		}
 	}
@@ -122,7 +122,7 @@ func TestMotionPluginInstallPackForceAndLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{"id":"acme/card","version":1,"three":false,"fontFamily":"noto-sans-sc","defaultDuration":3,"defaultBox":{"x":0,"y":0,"w":1,"h":1},"contentParams":[{"key":"title","type":"string","default":"Hi"}],"params":[{"key":"speed","type":"number","min":0.1,"max":2,"default":1}]}`
-	code := `window.CraftMotion.define({ async mount(host, params){ this.ctx = host.canvas.getContext('2d'); this.params = params; this.width=host.width; this.height=host.height }, renderFrame(time){ this.ctx.clearRect(0,0,this.width,this.height) }, dispose(){} })`
+	code := `window.VivatMotion.define({ async mount(host, params){ this.ctx = host.canvas.getContext('2d'); this.params = params; this.width=host.width; this.height=host.height }, renderFrame(time){ this.ctx.clearRect(0,0,this.width,this.height) }, dispose(){} })`
 	if err := os.WriteFile(filepath.Join(src, "component.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestMotionPluginInstallPackForceAndLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	badManifest := `{"id":"acme/bad","contentParams":[{"key":"a","type":"number","min":5,"max":1,"default":3},{"key":"mode","type":"enum","options":["a","b"],"default":"c"},{"key":"a","type":"string"}]}`
-	badCode := "window.CraftMotion.define({})\nconst n = Math.random()\nfetch('https://example.com')\nnew Date()\n"
+	badCode := "window.VivatMotion.define({})\nconst n = Math.random()\nfetch('https://example.com')\nnew Date()\n"
 	if err := os.WriteFile(filepath.Join(badDir, "component.json"), []byte(badManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestMotionManifestJSONRoundtripScaffold(t *testing.T) {
 		t.Fatalf("three scaffold issues = %+v", check.Issues)
 	}
 	code, _ := os.ReadFile(filepath.Join(dir, "component.js"))
-	if !strings.Contains(string(code), "WebGLRenderer") || !strings.Contains(string(code), "CraftMotion.define") {
+	if !strings.Contains(string(code), "WebGLRenderer") || !strings.Contains(string(code), "VivatMotion.define") {
 		t.Fatalf("three scaffold code unexpected")
 	}
 }

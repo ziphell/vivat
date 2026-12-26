@@ -224,7 +224,7 @@ func ProjectFontError(value string) string {
 	return fmt.Sprintf("fontFamily %q is not a project font id. Use one of: %s. System fonts, CSS family stacks and generic families are refused — a fallback could pick a commercial system font.", value, strings.Join(ids, ", "))
 }
 
-// ValidateTextStyle enforces the font policy on a text style, like Craft's checkTextStyle.
+// ValidateTextStyle enforces the font policy on a text style, like the editor's checkTextStyle.
 // It also canonicalises a recognised font id/alias into its project font id.
 func ValidateTextStyle(style map[string]any, where string) error {
 	if style == nil {

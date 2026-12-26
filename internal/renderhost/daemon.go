@@ -33,10 +33,12 @@ type renderOps interface {
 	storyboard(ctx context.Context, opts timeline.StoryboardOptions) (*timeline.StoryboardResult, error)
 	renderCheck(ctx context.Context, path string, opts timeline.RenderCheckOptions) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error)
 	audioLevels(ctx context.Context, path string, bucketSeconds float64) (*timeline.AudioLevelsResult, error)
+	audioLoudness(ctx context.Context, path string) (*timeline.AudioLevelsResult, error)
 	recordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, error)
 	recordingSheet(ctx context.Context, ref string, opts recording.SheetOptions) (*recording.SheetResult, error)
 	recordingAudio(ctx context.Context, ref string, opts recording.AudioOptions) (*recording.AudioResult, error)
 	recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error)
+	recordingLoudness(ctx context.Context, ref string, from, to float64) (*recording.LoudnessResult, error)
 	recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error)
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
@@ -66,6 +68,10 @@ func (o timelineOps) audioLevels(ctx context.Context, path string, bucketSeconds
 	return timeline.AudioLevels(ctx, o.host, path, bucketSeconds)
 }
 
+func (o timelineOps) audioLoudness(ctx context.Context, path string) (*timeline.AudioLevelsResult, error) {
+	return timeline.AudioLoudness(ctx, o.host, path, timeline.LoudnessOptions{})
+}
+
 func (o timelineOps) recordingFrames(ctx context.Context, ref string, opts recording.FramesOptions) ([]recording.Frame, error) {
 	return recording.Frames(ctx, o.host, ref, opts)
 }
@@ -80,6 +86,10 @@ func (o timelineOps) recordingAudio(ctx context.Context, ref string, opts record
 
 func (o timelineOps) recordingBeats(ctx context.Context, ref string, bucketSeconds, sensitivity float64) (*recording.BeatsResult, error) {
 	return recording.Beats(ctx, o.host, ref, bucketSeconds, sensitivity)
+}
+
+func (o timelineOps) recordingLoudness(ctx context.Context, ref string, from, to float64) (*recording.LoudnessResult, error) {
+	return recording.Loudness(ctx, o.host, ref, timeline.LoudnessOptions{From: from, To: to})
 }
 
 func (o timelineOps) recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error) {
@@ -113,6 +123,7 @@ func (o timelineOps) embed(ctx context.Context, req embedReq) (*embed.Result, er
 		Timeout: req.Timeout, Model: req.Model,
 	})
 }
+
 
 type daemon struct {
 	token  string
@@ -258,7 +269,7 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			meta.Export = &ExportMeta{
 				Mime: res.Mime, Container: res.Container, Bytes: res.Bytes, Chunks: res.Chunks,
 				Duration: res.Duration, Warnings: res.Warnings, Width: res.Width, Height: res.Height,
-				FPS: res.FPS, Bitrate: res.Bitrate, Quality: res.Quality,
+				FPS: res.FPS, Bitrate: res.Bitrate, Quality: res.Quality, Loudness: res.Loudness,
 			}
 			payload = res.Data
 		} else {
@@ -299,6 +310,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 		}
 		res, rerr := d.ops.audioLevels(ctx, req.Path, req.BucketSeconds)
 		setResult(&meta, res, rerr)
+	case "audio_loudness":
+		var req audioLoudnessReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.audioLoudness(ctx, req.Path)
+		setResult(&meta, res, rerr)
 	case "recording_frames":
 		var req recordingFramesReq
 		if err := json.Unmarshal(body, &req); err != nil {
@@ -338,6 +357,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.recordingBeats(ctx, req.Ref, req.BucketSeconds, req.Sensitivity)
+		setResult(&meta, res, rerr)
+	case "recording_loudness":
+		var req recordingLoudnessReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.recordingLoudness(ctx, req.Ref, req.From, req.To)
 		setResult(&meta, res, rerr)
 	case "recording_analyze":
 		var req recordingAnalyzeReq

@@ -121,7 +121,7 @@ func TestMotionSourcesCarryCatalogFontStack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(templateDir, "component.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(templateDir, "component.js"), []byte("CraftMotion.define({});"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(templateDir, "component.js"), []byte("VivatMotion.define({});"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -156,10 +156,12 @@ func TestMotionSourcesCarryCatalogFontStack(t *testing.T) {
 }
 
 func TestRenderPageBundlesCarryCatalogFontStack(t *testing.T) {
+	// The synced timeline pages resolve a motion manifest's catalog font id through timelineFontCss
+	// (fallbackFamily = timelineFontCss(fontId)) instead of the old message.fontFamilyStack field.
 	for name, bundle := range map[string][]byte{"snapshot": snapshotPageBundle, "export": exportPageBundle} {
 		page := string(bundle)
-		if !strings.Contains(page, "fontFamilyStack") {
-			t.Fatalf("%s page does not forward the catalog family stack", name)
+		if !strings.Contains(page, `"Smiley Sans"`) || !strings.Contains(page, "timelineFontCss") {
+			t.Fatalf("%s page does not carry the catalog family stack", name)
 		}
 		if strings.Contains(page, "PingFang") {
 			t.Fatalf("%s page still names the restricted PingFang family", name)

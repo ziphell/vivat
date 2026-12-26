@@ -181,7 +181,7 @@ func TestMotionSourcesAndCatalog(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(custom, "component.json"), []byte(`{"version":1,"three":false,"contentParams":[{"key":"title","type":"string","default":"Hello"}],"params":[{"key":"level","type":"number","min":0,"max":10,"default":1}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(custom, "component.js"), []byte("window.CraftMotion.define({mount(){},renderFrame(){},dispose(){}})\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(custom, "component.js"), []byte("window.VivatMotion.define({mount(){},renderFrame(){},dispose(){}})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	sources := MotionSourcesFor(dir)

@@ -60,7 +60,7 @@ func TestRunRenderCheck(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(badDir, "component.json"), []byte(`{"version":1,"contentParams":[],"params":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	componentJS := "window.CraftMotion.define({ mount(){}, renderFrame(){ throw new Error('boom') }, dispose(){} })"
+	componentJS := "window.VivatMotion.define({ mount(){}, renderFrame(){ throw new Error('boom') }, dispose(){} })"
 	if err := os.WriteFile(filepath.Join(badDir, "component.js"), []byte(componentJS), 0o644); err != nil {
 		t.Fatal(err)
 	}

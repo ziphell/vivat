@@ -227,3 +227,63 @@ type assetsView struct {
 	Mime      string `json:"mime"`
 	Size      int    `json:"size"`
 }
+
+func TestTimelineNavTool(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	doc := &timeline.Document{Width: 32, Height: 32, FPS: 30, Revision: 1, Tracks: []timeline.Track{
+		{ID: "v1", Kind: "video", Clips: []timeline.Clip{
+			{ID: "clip-1", Src: "asset:asset_a1", At: 0, For: 4},
+			{ID: "clip-2", Src: "intro.mp4", At: 4, For: 5, Transform: map[string]any{"x": 0.5}},
+		}},
+		{ID: "c1", Kind: "caption", Overlays: []timeline.Overlay{
+			{ID: "cap-1", Kind: "caption", Text: "倒计时开始了", At: 0, For: 2},
+		}},
+	}}
+	if err := os.WriteFile(filepath.Join(dir, timeline.DefaultSourceFile), []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tools, err := toolbox.Resolve([]string{"core"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := NewServer(tools)
+	call := func(args map[string]any) (string, bool) {
+		_, blocks, ok := callTimelineTool(t, server, "vivat_timeline", args)
+		if !ok || len(blocks) == 0 {
+			return "", false
+		}
+		text, _ := blocks[0]["text"].(string)
+		return text, true
+	}
+
+	// state filters: track + limit + no_text
+	text, ok := call(map[string]any{"action": "state", "path": dir, "track": "v1", "limit": 1, "no_text": true})
+	if !ok || !strings.Contains(text, `"track":"v1"`) || !strings.Contains(text, `"clipsTotal":2`) || !strings.Contains(text, `"clipsTruncated":true`) {
+		t.Fatalf("state filters = %s (ok=%v)", text, ok)
+	}
+	// read: full clip detail + prev
+	text, ok = call(map[string]any{"action": "read", "path": dir, "id": "clip-2"})
+	if !ok || !strings.Contains(text, `"transform":{"x":0.5}`) || !strings.Contains(text, `"prev":"clip-1"`) || !strings.Contains(text, `"kind":"clip"`) {
+		t.Fatalf("read = %s (ok=%v)", text, ok)
+	}
+	// grep: overlay text
+	text, ok = call(map[string]any{"action": "grep", "path": dir, "pattern": "倒计时"})
+	if !ok || !strings.Contains(text, `"id":"cap-1"`) || !strings.Contains(text, `"kind":"overlay"`) {
+		t.Fatalf("grep = %s (ok=%v)", text, ok)
+	}
+	// at: what plays at t=1
+	text, ok = call(map[string]any{"action": "at", "path": dir, "at": 1})
+	if !ok || !strings.Contains(text, `"id":"clip-1"`) || !strings.Contains(text, `"id":"cap-1"`) || !strings.Contains(text, `"remaining":3`) {
+		t.Fatalf("at = %s (ok=%v)", text, ok)
+	}
+	// refs: asset usage
+	text, ok = call(map[string]any{"action": "refs", "path": dir, "id": "asset_a1"})
+	if !ok || !strings.Contains(text, `"matched":"src"`) || !strings.Contains(text, `"id":"clip-1"`) {
+		t.Fatalf("refs = %s (ok=%v)", text, ok)
+	}
+	// unknown id is an error
+	if _, ok := call(map[string]any{"action": "read", "path": dir, "id": "nope"}); ok {
+		t.Fatal("read of unknown id should fail")
+	}
+}

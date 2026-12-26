@@ -1,5 +1,5 @@
-// Read-only adapter from vivat's Go Document JSON into the Craft EditDocument
-// shape the vendored canvas compositor / preview stage paints.
+// Read-only adapter from vivat's Go Document JSON into the EditDocument
+// shape the canvas compositor / preview stage paints.
 //
 // This is intentionally one-way: the browser never writes EditDocument or
 // TLML. Every mutation goes through Go ops/restore; after a write we rebuild

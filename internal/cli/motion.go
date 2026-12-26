@@ -43,7 +43,7 @@ components", preview, snapshot, storyboard and export. The builtin/ namespace is
 component.json fields: id, version, three (bool), fontFamily (safe catalog id, default
 noto-sans-sc), defaultDuration (seconds), defaultBox {x,y,w,h}, contentParams [{key,label,type,
 default,min,max,step,options}], params [...]. component.js registers the renderer with
-window.CraftMotion.define({ mount(host, params), renderFrame(time), dispose() }) and must be
+window.VivatMotion.define({ mount(host, params), renderFrame(time), dispose() }) and must be
 deterministic (no Date/performance/random/timers/fetch/eval).
 
 Rendering constraints: the component gets host.canvas (OffscreenCanvas), host.width/height,
@@ -88,7 +88,7 @@ number accepts min/max/step; enum requires options. contentParams and params key
 Unknown/out-of-range params are rejected by timeline check/apply; omitted params get manifest defaults.
 
 ## component.js contract
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     // called once per worker; host = { canvas (OffscreenCanvas), width, height, fontFamily, loadImage, videoFrame, resolveAsset, THREE? }
     // host.width/height are the DOCUMENT pixel size (not the overlay box).

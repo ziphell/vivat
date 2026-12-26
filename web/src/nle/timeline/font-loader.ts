@@ -13,7 +13,7 @@
  *
  * A missing font (no file and not installed) or a missing glyph in a project file is an error —
  * restricted families such as Microsoft YaHei / PingFang are refused before this module runs.
- * Project files are registered under a unique FontFace alias (`CraftTimelineFont-<id>`) so a
+ * Project files are registered under a unique FontFace alias (`VivatTimelineFont-<id>`) so a
  * locally installed font of the same name can never stand in for the file; `loadedFontFamilyCss`
  * refuses ids that were not loaded.
  */

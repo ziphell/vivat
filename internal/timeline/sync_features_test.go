@@ -105,6 +105,11 @@ func TestAudioEffectLowpassAndCompressorParams(t *testing.T) {
 	if merged["lowpass"] != 12000.0 || merged["threshold"] != -18.0 || merged["ratio"] != 6.0 || merged["attack"] != 0.01 || merged["release"] != 0.4 || merged["compress"] != true {
 		t.Fatalf("merged audio effect = %+v", merged)
 	}
+	// A low cut / high cut of 0 switches the filter off instead of failing the range check.
+	unfiltered := applyOps(t, doc, Op{"op": "set_audio_effect", "id": "a1", "highpass": 0, "lowpass": 0})
+	if af := unfiltered.Tracks[0].Clips[0].AudioEffect; af["highpass"] != nil || af["lowpass"] != nil {
+		t.Fatalf("zero highpass/lowpass should turn the filters off: %+v", af)
+	}
 	for _, bad := range []Op{
 		{"op": "set_audio_effect", "id": "a1", "lowpass": 100},
 		{"op": "set_audio_effect", "id": "a1", "threshold": 5},

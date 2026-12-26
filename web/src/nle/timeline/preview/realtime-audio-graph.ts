@@ -1,5 +1,5 @@
 /**
- * The preview's sound — OpenReel's `RealtimeAudioGraph`, over a timeline document.
+ * The preview's sound — a realtime audio graph over a timeline document.
  *
  * Nothing is played by a media element. Every sounding clip is decoded once into an `AudioBuffer`,
  * then a `AudioBufferSourceNode` is scheduled ahead of the clock, exactly like the exporter mixes
@@ -8,7 +8,7 @@
  * against the audio context's own clock, the picture (which reads that clock) and the sound cannot
  * drift.
  *
- * The shape is the one OpenReel ships:
+ * The shape:
  *
  * - a **0.2 s look-ahead**, topped up every 100 ms, so a clip that starts just after the current
  *   frame is already queued instead of arriving a tick late;

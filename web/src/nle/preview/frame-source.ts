@@ -1,5 +1,5 @@
 /**
- * Where the preview's frames come from — the hidden `<video>` pool OpenReel calls its video engine.
+ * Where the preview's frames come from — the hidden `<video>` pool (the video engine).
  *
  * The visible player is a canvas (see `stage.tsx`); nothing else in the panel shows a `<video>`.
  * Each source file gets one muted element parked off-screen, and the pool seeks it to the moment

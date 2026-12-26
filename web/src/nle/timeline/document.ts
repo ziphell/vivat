@@ -113,9 +113,9 @@ export interface EditClip {
   volume?: number
   /** This clip's sound is off; the picture stays. A detached audio clip is what is heard instead. */
   muted?: boolean
-  /** Seconds of fade at each end of the clip's sound — OpenReel's `fade: { fadeIn, fadeOut }`. */
+  /** Seconds of fade at each end of the clip's sound — `fade: { fadeIn, fadeOut }`. */
   fade?: { fadeIn: number; fadeOut: number }
-  /** Volume keyframes inside the clip (OpenReel's `automation.volume`), relative to its start. */
+  /** Volume keyframes inside the clip (`automation.volume`), relative to its start. */
   automation?: VolumePoint[]
   /** The settings a ducking envelope was baked from — MiniMax keeps these on the clip too. */
   ducking?: DuckingSettings
@@ -1765,7 +1765,7 @@ export const clipVolume = (clip: EditClip): number =>
 /**
  * The gain at a moment **inside** the clip: volume, mute, then the fade envelope.
  *
- * This is OpenReel's `fadeValueAtTime`: a linear ramp up over `fadeIn` seconds and down over the
+ * A linear ramp up over `fadeIn` seconds and down over the
  * last `fadeOut`, whichever is lower. The preview and the exporter both call this, so a fade is
  * heard the same way it is written.
  */

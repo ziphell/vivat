@@ -1,6 +1,6 @@
-// Package timeline implements vivat's cut documents — a trimmed subset of the
-// Craft Agents timeline model — and renders single frames through the Chromium
-// render host using Craft's canvas compositor bundle (Apache-2.0, see NOTICE).
+// Package timeline implements vivat's cut documents (a trimmed subset of the
+// browser timeline model) and renders single frames through the Chromium render
+// host using the embedded canvas compositor bundle.
 package timeline
 
 import (

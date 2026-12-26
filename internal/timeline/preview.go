@@ -12,7 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
-// Craft Agents' browser preview runtime (Apache-2.0, Copyright Craft Docs Ltd.; see NOTICE).
+// The timeline browser preview runtime bundle (the embedded timeline runtime).
 //
 //go:embed pages/timeline-runtime.js
 var timelineRuntimeJS []byte

@@ -2,7 +2,7 @@
 // Pass `video` (asset:<id>, plugin-relative file, or URL) and/or `image`; the frame is drawn
 // into a rounded card with a caption strip. `host.videoFrame(ref, time)` returns an ImageBitmap
 // of the video frame at the overlay's local time (or null when it cannot be decoded).
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width

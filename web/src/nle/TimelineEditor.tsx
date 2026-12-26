@@ -72,6 +72,8 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
   const [checkBusy, setCheckBusy] = useState(false);
   const [checkResult, setCheckResult] = useState<any>(null);
   const [checkOpen, setCheckOpen] = useState(false);
+  /** Clip id waiting for a click on the preview to sample its chroma key colour. */
+  const [keyPickClipId, setKeyPickClipId] = useState<string | null>(null);
   const pendingBoxesRef = useRef<Map<string, { x: number; y: number; w: number; h: number }>>(new Map());
 
   const playheadStore = useMemo(() => createPlayheadStore(initialSession?.playhead ?? 0), [timelinePath]);
@@ -489,6 +491,12 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                         onOverlayBox={handleOverlayBox}
                         onOverlayBoxEnd={handleOverlayBoxEnd}
                         onOverlayDragCancel={() => { pendingBoxesRef.current.clear(); }}
+                        pickingColor={keyPickClipId !== null}
+                        onPickColor={(hex) => {
+                          const target = keyPickClipId;
+                          setKeyPickClipId(null);
+                          if (target) void apply([{ op: 'set_effect', id: target, key: { color: hex } }], 'set chroma key');
+                        }}
                         snap
                       />
                     ) : (
@@ -505,6 +513,10 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                     selection={selection}
                     onApply={apply}
                     disabled={busy || !doc}
+                    pickingKeyColor={
+                      keyPickClipId !== null && selection?.kind === 'clip' && selection.id === keyPickClipId
+                    }
+                    onToggleKeyPick={(clipId) => setKeyPickClipId((current) => (current === clipId ? null : clipId))}
                   />
                 </div>
               </div>

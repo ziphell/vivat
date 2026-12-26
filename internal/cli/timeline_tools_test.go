@@ -292,3 +292,126 @@ func TestTimelineProbeAndBeatsCLI(t *testing.T) {
 		t.Fatalf("beats = %+v", beats)
 	}
 }
+
+// TestTimelineAndRecordingLoudnessCLI checks the BS.1770 measurement through both doors that
+// expose it (timeline loudness and recording loudness) on the same metronome WAV.
+func TestTimelineAndRecordingLoudnessCLI(t *testing.T) {
+	wav := filepath.Join(t.TempDir(), "beat.wav")
+	writeBeatWAV(t, wav)
+
+	var out, errb bytes.Buffer
+	code := run([]string{"timeline", "loudness", "--src", wav, "--json"}, &out, &errb)
+	if code == ExitCapability {
+		t.Skip("no Chromium for loudness:", errb.String())
+	}
+	if code != ExitOK {
+		t.Fatalf("timeline loudness: %d %s", code, errb.String())
+	}
+	var loud struct {
+		Format          string   `json:"format"`
+		Source          string   `json:"source"`
+		Duration        float64  `json:"duration"`
+		IntegratedLufs  *float64 `json:"integratedLufs"`
+		TruePeakDbtp    *float64 `json:"truePeakDbtp"`
+		SamplePeakDbfs  *float64 `json:"samplePeakDbfs"`
+		LoudnessRangeLu *float64 `json:"loudnessRangeLu"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &loud); err != nil || loud.Format != "vivat.cli-timeline-loudness@1" {
+		t.Fatalf("timeline loudness payload = %s (%v)", out.String(), err)
+	}
+	if loud.IntegratedLufs == nil || *loud.IntegratedLufs > -5 || *loud.IntegratedLufs < -40 {
+		t.Fatalf("integratedLufs = %v (payload %s)", loud.IntegratedLufs, out.String())
+	}
+	if loud.TruePeakDbtp == nil || *loud.TruePeakDbtp > 1.5 {
+		t.Fatalf("truePeakDbtp = %v (payload %s)", loud.TruePeakDbtp, out.String())
+	}
+	if loud.SamplePeakDbfs == nil || loud.Duration < 3.5 || loud.Duration > 4.5 {
+		t.Fatalf("loudness payload = %s", out.String())
+	}
+
+	// --target compares the measurement with a delivery target (±0.5 LU) and reports the verdict.
+	type targetPayload struct {
+		Target          float64  `json:"target"`
+		DeviationLu     *float64 `json:"deviationLu"`
+		WithinTolerance *bool    `json:"withinTolerance"`
+	}
+	onTarget := math.Round(*loud.IntegratedLufs*10) / 10
+	out.Reset()
+	errb.Reset()
+	code = run([]string{"timeline", "loudness", "--src", wav, "--target", strconv.FormatFloat(onTarget, 'f', -1, 64), "--json"}, &out, &errb)
+	if code != ExitOK {
+		t.Fatalf("timeline loudness --target: %d %s", code, errb.String())
+	}
+	var hit struct {
+		targetPayload
+		Format string `json:"format"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &hit); err != nil || hit.Format != "vivat.cli-timeline-loudness@1" {
+		t.Fatalf("timeline loudness --target payload = %s (%v)", out.String(), err)
+	}
+	if hit.Target != onTarget || hit.DeviationLu == nil || hit.WithinTolerance == nil || !*hit.WithinTolerance {
+		t.Fatalf("on-target verdict = %s", out.String())
+	}
+	offTarget := -40.0
+	if math.Abs(*loud.IntegratedLufs-offTarget) <= 1 {
+		offTarget = -5
+	}
+	out.Reset()
+	errb.Reset()
+	code = run([]string{"timeline", "loudness", "--src", wav, "--target", strconv.FormatFloat(offTarget, 'f', -1, 64), "--json"}, &out, &errb)
+	if code != ExitOK {
+		t.Fatalf("timeline loudness --target off: %d %s", code, errb.String())
+	}
+	var miss targetPayload
+	if err := json.Unmarshal(out.Bytes(), &miss); err != nil {
+		t.Fatalf("off-target payload = %s (%v)", out.String(), err)
+	}
+	wantDev := math.Round((*loud.IntegratedLufs-offTarget)*100) / 100
+	if miss.WithinTolerance == nil || *miss.WithinTolerance || miss.DeviationLu == nil || math.Abs(*miss.DeviationLu-wantDev) > 0.02 {
+		t.Fatalf("off-target verdict = %s (want deviation %.2f)", out.String(), wantDev)
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"timeline", "loudness", "--src", wav, "--target", "3"}, &out, &errb); code != ExitUsage {
+		t.Fatalf("out-of-range --target = %d %s", code, errb.String())
+	}
+
+	out.Reset()
+	errb.Reset()
+	code = run([]string{"recording", "loudness", wav, "--json"}, &out, &errb)
+	if code == ExitCapability {
+		t.Skip("no Chromium for recording loudness:", errb.String())
+	}
+	if code != ExitOK {
+		t.Fatalf("recording loudness: %d %s", code, errb.String())
+	}
+	var rec struct {
+		Format   string  `json:"format"`
+		Duration float64 `json:"duration"`
+		Loudness *struct {
+			IntegratedLufs *float64 `json:"integratedLufs"`
+			TruePeakDbtp   *float64 `json:"truePeakDbtp"`
+		} `json:"loudness"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &rec); err != nil || rec.Format != "vivat.cli-recording-loudness@1" || rec.Loudness == nil || rec.Loudness.IntegratedLufs == nil {
+		t.Fatalf("recording loudness payload = %s (%v)", out.String(), err)
+	}
+	if rec.Duration < 3.5 || rec.Duration > 4.5 {
+		t.Fatalf("recording loudness duration = %v", rec.Duration)
+	}
+
+	// A window (--from/--to) measures only the seconds asked for.
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"recording", "loudness", wav, "--from", "1", "--to", "2", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("recording loudness window: %d %s", code, errb.String())
+	}
+	var win struct {
+		Loudness *struct {
+			Duration float64 `json:"duration"`
+		} `json:"loudness"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &win); err != nil || win.Loudness == nil || math.Abs(win.Loudness.Duration-1) > 0.05 {
+		t.Fatalf("recording loudness window payload = %s (%v)", out.String(), err)
+	}
+}

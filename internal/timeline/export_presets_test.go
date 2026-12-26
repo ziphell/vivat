@@ -31,8 +31,24 @@ func TestExportSettingsPresets(t *testing.T) {
 	if _, ok := FindExportPreset("nope"); ok {
 		t.Fatal("unknown preset must not resolve")
 	}
-	if len(ExportPresets()) != 5 {
+	if len(ExportPresets()) != 7 {
 		t.Fatalf("presets = %d", len(ExportPresets()))
+	}
+	// Loudness target travels on resolved settings, clamped to a deliverable range.
+	if got := ResolveExportSettings(doc, ExportSettings{}).LoudnessTarget; got != 0 {
+		t.Fatalf("default loudness target = %v", got)
+	}
+	if got := ResolveExportSettings(doc, ExportSettings{LoudnessTarget: -14}).LoudnessTarget; got != -14 {
+		t.Fatalf("loudness target = %v", got)
+	}
+	if got := ResolveExportSettings(doc, ExportSettings{LoudnessTarget: 20}).LoudnessTarget; got != exportMaxLoudness {
+		t.Fatalf("high loudness target = %v", got)
+	}
+	if got := ResolveExportSettings(doc, ExportSettings{LoudnessTarget: -120}).LoudnessTarget; got != exportMinLoudness {
+		t.Fatalf("low loudness target = %v", got)
+	}
+	if got := ResolveExportSettings(doc, ExportSettings{LoudnessTarget: -14.26}).LoudnessTarget; got != -14.3 {
+		t.Fatalf("rounded loudness target = %v", got)
 	}
 }
 

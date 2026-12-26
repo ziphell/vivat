@@ -350,7 +350,7 @@ export function resolveProjectFontId(value: string | undefined | null): string {
 
 /** Unique FontFace family a loaded project font is registered under, so system fonts never match. */
 export function projectFontAlias(id: string): string {
-  return `CraftTimelineFont-${id}`
+  return `VivatTimelineFont-${id}`
 }
 
 /** Quote a family name for a canvas `font` string. */

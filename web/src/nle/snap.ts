@@ -1,4 +1,4 @@
-// Timeline snap arithmetic, aligned with Craft's snap.ts: every gesture snaps
+// Timeline snap arithmetic, aligned with the editor's snap.ts: every gesture snaps
 // to the nearest target within a pixel threshold (0, the playhead, and the
 // edges of other clips/overlays). Alt suspends snapping for one gesture.
 

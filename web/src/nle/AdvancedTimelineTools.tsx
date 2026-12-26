@@ -29,6 +29,8 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
 
   const [snapAt, setSnapAt] = useState('0');
   const [snapMaxEdge, setSnapMaxEdge] = useState('768');
+  const [snapTransparent, setSnapTransparent] = useState(false);
+  const [snapFormat, setSnapFormat] = useState('');
   const [snapRes, setSnapRes] = useState<any>(null);
 
   const [sbEvery, setSbEvery] = useState('1');
@@ -37,7 +39,9 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
 
   const [expContainer, setExpContainer] = useState('mp4');
   const [expQuality, setExpQuality] = useState('');
+  const [expLoudness, setExpLoudness] = useState('');
   const [expAudioOnly, setExpAudioOnly] = useState(false);
+  const [expTransparent, setExpTransparent] = useState(false);
   const [expRes, setExpRes] = useState<any>(null);
 
   useEffect(() => {
@@ -116,6 +120,8 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
         path: path.trim(),
         at: Number(snapAt) || 0,
         max_edge: Number(snapMaxEdge) || 0,
+        transparent: snapTransparent,
+        ...(snapFormat ? { format: snapFormat } : {}),
       });
       setSnapRes(r);
       push('snapshot rendered', 'ok');
@@ -138,7 +144,9 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
         path: path.trim(),
         container: expContainer,
         quality: expQuality,
+        ...(expLoudness ? { loudness_target: Number(expLoudness) } : {}),
         audio_only: expAudioOnly,
+        ...(expTransparent ? { transparent: true } : {}),
       });
       setExpRes(r);
       push('export finished', 'ok');
@@ -246,6 +254,18 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
           <div className="row top-align">
             <label className="field grow">at (s)<input type="number" value={snapAt} onChange={(e) => setSnapAt(e.target.value)} /></label>
             <label className="field grow">max_edge<input type="number" value={snapMaxEdge} onChange={(e) => setSnapMaxEdge(e.target.value)} /></label>
+            <label className="field" style={{ maxWidth: 120 }}>
+              <span className="lab">format</span>
+              <select value={snapFormat} onChange={(e) => setSnapFormat(e.target.value)}>
+                <option value="">auto</option>
+                <option value="jpeg">jpeg</option>
+                <option value="png">png</option>
+                <option value="webp">webp</option>
+              </select>
+            </label>
+            <label className="row gap-sm" style={{ marginTop: 18 }}>
+              <input type="checkbox" checked={snapTransparent} onChange={(e) => setSnapTransparent(e.target.checked)} /> transparent
+            </label>
           </div>
           {snapRes && assetCard(snapRes)}
           {snapRes && <details><summary>raw</summary><JsonView value={snapRes} /></details>}
@@ -269,14 +289,34 @@ export function AdvancedTimelineTools({ timelinePath }: { timelinePath?: string 
             <select value={expContainer} onChange={(e) => setExpContainer(e.target.value)}>
               <option value="mp4">mp4</option>
               <option value="webm">webm</option>
+              <option value="gif">gif (transparent sticker)</option>
+              <option value="webp">webp (transparent sticker, 8-bit alpha)</option>
             </select>
           </label>
           <label className="field grow">quality<input value={expQuality} onChange={(e) => setExpQuality(e.target.value)} placeholder="e.g. high" /></label>
+          <label className="field" style={{ maxWidth: 190 }}>
+            <span className="lab">loudness</span>
+            <select value={expLoudness} onChange={(e) => setExpLoudness(e.target.value)}>
+              <option value="">as mixed</option>
+              <option value="-14">-14 LUFS · short video</option>
+              <option value="-16">-16 LUFS · podcast</option>
+              <option value="-23">-23 LUFS · broadcast</option>
+            </select>
+          </label>
           <label className="row gap-sm" style={{ marginTop: 18 }}>
             <input type="checkbox" checked={expAudioOnly} onChange={(e) => setExpAudioOnly(e.target.checked)} /> audio only
           </label>
+          <label className="row gap-sm" style={{ marginTop: 18 }} title="keep alpha as WebM VP9/VP8 alpha (container webm only)">
+            <input type="checkbox" checked={expTransparent} onChange={(e) => setExpTransparent(e.target.checked)} /> transparent
+          </label>
         </div>
         {expRes && assetCard(expRes)}
+        {expRes?.loudness && (
+          <div className="muted" style={{ marginTop: 6 }}>
+            loudness target {expRes.loudness.target} LUFS · actual{' '}
+            {expRes.loudness.integratedLufs == null ? '—' : expRes.loudness.integratedLufs.toFixed(1)} LUFS
+          </div>
+        )}
         {expRes && <details><summary>raw</summary><JsonView value={expRes} /></details>}
       </div>
 

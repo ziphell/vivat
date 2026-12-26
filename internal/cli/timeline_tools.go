@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -304,6 +305,123 @@ func timelineBeats(e *env, args []string) int {
 			parts = append(parts, fmt.Sprintf("%.2fs", t))
 		}
 		fmt.Fprintln(e.out, "downbeats:", strings.Join(parts, " "))
+	}
+	return ExitOK
+}
+
+// describeLoudness is one line of measured loudness, shared by the timeline and
+// recording doors. Null fields read as "—"; a silent source says so in words.
+func describeLoudness(r *timeline.LoudnessReport) string {
+	if r == nil {
+		return "no loudness measurement"
+	}
+	if r.IntegratedLufs == nil {
+		return fmt.Sprintf("%.2fs · no measurable loudness (silence, or shorter than one 400 ms block)", r.Duration)
+	}
+	lu := func(v *float64) string {
+		if v == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%.1f LUFS", *v)
+	}
+	db := func(v *float64, unit string) string {
+		if v == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%.1f %s", *v, unit)
+	}
+	rang := "—"
+	if r.LoudnessRangeLu != nil {
+		rang = fmt.Sprintf("%.1f LU", *r.LoudnessRangeLu)
+	}
+	return fmt.Sprintf("%.2fs · integrated %s · true peak %s · sample peak %s · max momentary %s · max short-term %s · range %s",
+		r.Duration, lu(r.IntegratedLufs), db(r.TruePeakDbtp, "dBTP"), db(r.SamplePeakDbfs, "dBFS"),
+		lu(r.MaxMomentaryLufs), lu(r.MaxShortTermLufs), rang)
+}
+
+// timelineLoudness measures a source's loudness the way broadcast delivery does
+// (ITU-R BS.1770-4 / EBU R128): integrated LUFS, true peak dBTP and range.
+// describeLoudnessTarget is the one line comparing a measurement with a delivery target; the
+// tolerance (±0.5 LU) is the same one the exporter's correction pass aims for.
+func describeLoudnessTarget(target float64, measured *float64) (string, map[string]any) {
+	verdict := map[string]any{"target": target, "deviationLu": nil, "withinTolerance": false}
+	if measured == nil {
+		return fmt.Sprintf("Loudness target %v LUFS — nothing measurable to compare", trimFloatCLI(target)), verdict
+	}
+	deviation := math.Round((*measured-target)*100) / 100
+	within := math.Abs(deviation) <= 0.5
+	verdict["deviationLu"] = deviation
+	verdict["withinTolerance"] = within
+	if within {
+		return fmt.Sprintf("Loudness target %v LUFS — on target (%.1f LUFS, within ±0.5 LU)", trimFloatCLI(target), *measured), verdict
+	}
+	return fmt.Sprintf("Loudness target %v LUFS — off by %+.1f LU (%.1f LUFS)", trimFloatCLI(target), deviation, *measured), verdict
+}
+
+func timelineLoudness(e *env, args []string) int {
+	fs := newFlagSet("timeline loudness")
+	srcFlag := fs.String("src", "", "audio/video file to measure")
+	targetFlag := fs.Float64("target", 0, "compare with an integrated loudness target in LUFS (-40..-5): reports the deviation and whether it is within ±0.5 LU")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if *targetFlag != 0 && (math.IsNaN(*targetFlag) || *targetFlag < -40 || *targetFlag > -5) {
+		fmt.Fprintln(e.err, "--target is an integrated loudness target in LUFS, between -40 and -5 (e.g. -14)")
+		return ExitUsage
+	}
+	src := strings.TrimSpace(*srcFlag)
+	if src == "" && len(rest) == 1 {
+		src = strings.TrimSpace(rest[0])
+	}
+	if src == "" {
+		fmt.Fprintln(e.err, "usage: vivat timeline loudness --src <file> [--target <LUFS>] [--json]")
+		return ExitUsage
+	}
+	path := timeline.ResolveSrc("", src)
+	if abs, aerr := pathx.Abs(path); aerr == nil {
+		path = abs
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	levels, handled, lerr := renderhost.TryAudioLoudness(ctx, path)
+	if !handled {
+		host, herr := render.New()
+		if herr != nil {
+			fmt.Fprintln(e.err, "loudness needs the browser audio decoder:", herr)
+			return ExitCapability
+		}
+		defer host.Close()
+		levels, lerr = timeline.AudioLoudness(ctx, host, path, timeline.LoudnessOptions{})
+	}
+	if lerr != nil {
+		fmt.Fprintln(e.err, lerr)
+		return ExitError
+	}
+	if levels.Loudness == nil {
+		fmt.Fprintln(e.err, "the audio decoder returned no loudness measurement")
+		return ExitError
+	}
+	if *asJSON {
+		payload := map[string]any{}
+		data, _ := json.Marshal(levels.Loudness)
+		_ = json.Unmarshal(data, &payload)
+		payload["source"] = path
+		if *targetFlag != 0 {
+			_, verdict := describeLoudnessTarget(*targetFlag, levels.Loudness.IntegratedLufs)
+			for key, value := range verdict {
+				payload[key] = value
+			}
+		}
+		_ = writeJSON(e.out, "vivat.cli-timeline-loudness@1", payload)
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "%s — %s\n", path, describeLoudness(levels.Loudness))
+	if *targetFlag != 0 {
+		verdictLine, _ := describeLoudnessTarget(*targetFlag, levels.Loudness.IntegratedLufs)
+		fmt.Fprintln(e.out, verdictLine)
 	}
 	return ExitOK
 }

@@ -7,6 +7,8 @@ import {
   removeClipOp,
   removeOverlayOp,
   setClipAudioOp,
+  setClipAudioEffectOp,
+  clearClipAudioEffectOp,
   setClipFadeOp,
   setClipAudioTransitionOp,
   setClipOpacityOp,
@@ -21,6 +23,16 @@ import { TEXT_ANIMATIONS, TEXT_PRESETS } from './timeline/overlay.ts';
 import { useI18n } from '../ui/i18n';
 import { BLEND_MODES } from './timeline/blend.ts';
 import { EFFECT_PRESETS } from './timeline/effects.ts';
+import { CHROMA_KEY_DEFAULTS } from './timeline/keying.ts';
+import { OUTLINE_DEFAULTS, OUTLINE_MAX_WIDTH } from './timeline/outline.ts';
+import {
+  AUDIO_EFFECT_PRESETS,
+  AUDIO_EFFECT_PRESET_IDS,
+  audioEffectPresetOf,
+  resolveAudioEffect,
+  type AudioEffect,
+  type AudioEffectPreset,
+} from './timeline/audio-effects.ts';
 
 export interface InspectorProps {
   doc: GoDocument;
@@ -28,6 +40,9 @@ export interface InspectorProps {
   selection: NleSelection | null;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
   disabled?: boolean;
+  /** True while the preview waits for a click to sample the chroma key colour. */
+  pickingKeyColor?: boolean;
+  onToggleKeyPick?: (clipId: string) => void;
 }
 
 function NumberInput({
@@ -184,7 +199,18 @@ function mapNumber(obj: Record<string, any> | undefined, key: string, fallback =
   return Number.isFinite(n) ? n : fallback;
 }
 
-function ClipInspector({
+/** Preset labels: the three starts the NLE offers. */
+const SOUND_PRESET_LABELS: Record<AudioEffectPreset, string> = {
+  voice: 'Voice',
+  music: 'Music',
+  sfx: 'Sound FX',
+};
+
+/**
+ * Tone of the clip's own sound: low cut / high cut, three bands, compressor, even loudness and
+ * denoise — plus the one-tap presets. Same numbers and same WebAudio chain as preview and export.
+ */
+function SoundToneSection({
   clip,
   disabled,
   onApply,
@@ -192,6 +218,102 @@ function ClipInspector({
   clip: GoClip;
   disabled: boolean;
   onApply: (ops: Op[], label: string) => Promise<boolean>;
+}) {
+  const raw = clip.audioEffect as AudioEffect | undefined;
+  const values = resolveAudioEffect(raw);
+  const activePreset = audioEffectPresetOf(values);
+  const id = clip.id ?? '';
+  const apply = (patch: Record<string, unknown>) => {
+    const op = setClipAudioEffectOp(clip, patch);
+    if (op) void onApply([op], 'set sound');
+  };
+  const applyPreset = (preset: AudioEffectPreset | null) => {
+    if (!id) return;
+    const clear = clearClipAudioEffectOp(clip);
+    const ops: Op[] = clear ? [clear] : [];
+    if (preset) ops.push({ op: 'set_audio_effect', id, ...AUDIO_EFFECT_PRESETS[preset] });
+    if (ops.length > 0) void onApply(ops, 'set sound preset');
+  };
+  return (
+    <Section title="Sound">
+      <div className="nle-insp-tone-presets">
+        {AUDIO_EFFECT_PRESET_IDS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className={`sm${activePreset === preset ? ' active' : ''}`}
+            disabled={disabled}
+            onClick={() => applyPreset(preset)}
+          >
+            {SOUND_PRESET_LABELS[preset]}
+          </button>
+        ))}
+        <button type="button" className="sm ghost" disabled={disabled || !raw} onClick={() => applyPreset(null)}>
+          Reset
+        </button>
+      </div>
+      <Field label="low cut (Hz)">
+        <NumberInput value={values.highpass} step={10} min={0} max={500} disabled={disabled}
+          onCommit={(v) => apply({ highpass: v })} />
+      </Field>
+      <Field label="high cut (Hz)">
+        <NumberInput value={values.lowpass} step={100} min={0} max={20000} disabled={disabled}
+          onCommit={(v) => apply({ lowpass: v })} />
+      </Field>
+      <Field label="bass (dB)">
+        <NumberInput value={values.bass} step={0.5} min={-12} max={12} disabled={disabled}
+          onCommit={(v) => apply({ bass: v })} />
+      </Field>
+      <Field label="mid (dB)">
+        <NumberInput value={values.mid} step={0.5} min={-12} max={12} disabled={disabled}
+          onCommit={(v) => apply({ mid: v })} />
+      </Field>
+      <Field label="treble (dB)">
+        <NumberInput value={values.treble} step={0.5} min={-12} max={12} disabled={disabled}
+          onCommit={(v) => apply({ treble: v })} />
+      </Field>
+      <Check checked={values.compress} label="compress" disabled={disabled}
+        onChange={(v) => apply({ compress: v })} />
+      <Check checked={values.normalize} label="even loudness" disabled={disabled}
+        onChange={(v) => apply({ normalize: v })} />
+      <Check checked={values.denoise} label="denoise" disabled={disabled}
+        onChange={(v) => apply({ denoise: v })} />
+      {values.compress ? (
+        <>
+          <Field label="threshold (dB)">
+            <NumberInput value={values.threshold} step={1} min={-60} max={0} disabled={disabled}
+              onCommit={(v) => apply({ threshold: v })} />
+          </Field>
+          <Field label="ratio">
+            <NumberInput value={values.ratio} step={0.5} min={1} max={20} disabled={disabled}
+              onCommit={(v) => apply({ ratio: v })} />
+          </Field>
+          <Field label="attack (ms)">
+            <NumberInput value={Math.round(values.attack * 1000)} step={1} min={0} max={1000} disabled={disabled}
+              onCommit={(v) => apply({ attack: v / 1000 })} />
+          </Field>
+          <Field label="release (ms)">
+            <NumberInput value={Math.round(values.release * 1000)} step={10} min={0} max={2000} disabled={disabled}
+              onCommit={(v) => apply({ release: v / 1000 })} />
+          </Field>
+        </>
+      ) : null}
+    </Section>
+  );
+}
+
+function ClipInspector({
+  clip,
+  disabled,
+  onApply,
+  pickingKeyColor,
+  onToggleKeyPick,
+}: {
+  clip: GoClip;
+  disabled: boolean;
+  onApply: (ops: Op[], label: string) => Promise<boolean>;
+  pickingKeyColor?: boolean;
+  onToggleKeyPick?: (clipId: string) => void;
 }) {
   const { p } = useI18n();
   const id = clip.id ?? '';
@@ -296,6 +418,7 @@ function ClipInspector({
             onCommit={(v) => apply(setClipAudioTransitionOp(clip, v), 'set audio transition')} />
         </Field>
       </Section>
+      <SoundToneSection clip={clip} disabled={disabled} onApply={onApply} />
       <Section title="Effect">
         <Field label="preset">
           <select value={String(effect.preset ?? 'none')} disabled={disabled}
@@ -326,6 +449,9 @@ function ClipInspector({
             onCommit={(v) => apply({ op: 'set_effect', id, blur: v }, 'set effect')} />
         </Field>
       </Section>
+      <ChromaKeySection clip={clip} disabled={disabled} onApply={onApply}
+        pickingKeyColor={pickingKeyColor} onToggleKeyPick={onToggleKeyPick} />
+      <OutlineSection clip={clip} disabled={disabled} onApply={onApply} />
       <div className="nle-insp-danger">
         <button type="button" className="danger sm" disabled={disabled}
           onClick={() => apply(removeClipOp(clip), 'remove clip')}>
@@ -333,6 +459,157 @@ function ClipInspector({
         </button>
       </div>
     </>
+  );
+}
+
+function ChromaKeySection({
+  clip,
+  disabled,
+  onApply,
+  pickingKeyColor,
+  onToggleKeyPick,
+}: {
+  clip: GoClip;
+  disabled: boolean;
+  onApply: (ops: Op[], label: string) => Promise<boolean>;
+  pickingKeyColor?: boolean;
+  onToggleKeyPick?: (clipId: string) => void;
+}) {
+  const id = clip.id ?? '';
+  const apply = (op: Op | null, label: string) => {
+    if (op && id) void onApply([op], label);
+  };
+  const effect = clip.effect ?? {};
+  const rawKey = effect.key;
+  const keyColor = typeof rawKey?.color === 'string' ? rawKey.color : undefined;
+  const key = rawKey && keyColor
+    ? {
+        color: keyColor,
+        similarity: mapNumber(rawKey, 'similarity', CHROMA_KEY_DEFAULTS.similarity),
+        softness: mapNumber(rawKey, 'softness', CHROMA_KEY_DEFAULTS.softness),
+        spill: mapNumber(rawKey, 'spill', CHROMA_KEY_DEFAULTS.spill),
+      }
+    : null;
+  const setKey = (patch: Record<string, unknown>) =>
+    apply({ op: 'set_effect', id, key: patch }, 'set chroma key');
+  return (
+    <Section title="Chroma key">
+      {key ? (
+        <>
+          <div className="row gap-sm" style={{ flexWrap: 'wrap' }}>
+            <input
+              type="color"
+              aria-label="key colour"
+              value={key.color}
+              disabled={disabled}
+              onChange={(e) => setKey({ color: e.target.value })}
+            />
+            <button type="button" className="sm" disabled={disabled}
+              onClick={() => setKey({ color: '#00ff00' })}>
+              Green
+            </button>
+            <button type="button" className="sm" disabled={disabled}
+              onClick={() => setKey({ color: '#0000ff' })}>
+              Blue
+            </button>
+            {onToggleKeyPick ? (
+              <button
+                type="button"
+                className={`sm${pickingKeyColor ? ' active' : ''}`}
+                disabled={disabled}
+                onClick={() => onToggleKeyPick(id)}
+              >
+                {pickingKeyColor ? 'Cancel pick' : 'Pick from preview'}
+              </button>
+            ) : null}
+            <button type="button" className="sm ghost" disabled={disabled}
+              onClick={() => apply({ op: 'set_effect', id, clearKey: true }, 'clear chroma key')}>
+              Clear
+            </button>
+          </div>
+          <Field label="colour"><code>{key.color}</code></Field>
+          <Field label="similarity">
+            <NumberInput value={key.similarity} step={0.01} min={0} max={1} disabled={disabled}
+              onCommit={(v) => setKey({ similarity: v })} />
+          </Field>
+          <Field label="edge">
+            <NumberInput value={key.softness} step={0.01} min={0} max={1} disabled={disabled}
+              onCommit={(v) => setKey({ softness: v })} />
+          </Field>
+          <Field label="spill">
+            <NumberInput value={key.spill} step={0.01} min={0} max={1} disabled={disabled}
+              onCommit={(v) => setKey({ spill: v })} />
+          </Field>
+        </>
+      ) : (
+        <button type="button" className="sm" disabled={disabled}
+          onClick={() => apply({ op: 'set_effect', id, key: { ...CHROMA_KEY_DEFAULTS } }, 'set chroma key')}>
+          Enable chroma key
+        </button>
+      )}
+    </Section>
+  );
+}
+
+function OutlineSection({
+  clip,
+  disabled,
+  onApply,
+}: {
+  clip: GoClip;
+  disabled: boolean;
+  onApply: (ops: Op[], label: string) => Promise<boolean>;
+}) {
+  const id = clip.id ?? '';
+  const apply = (op: Op | null, label: string) => {
+    if (op && id) void onApply([op], label);
+  };
+  const effect = clip.effect ?? {};
+  const rawOutline = effect.outline;
+  const outlineColor = typeof rawOutline?.color === 'string' ? rawOutline.color : undefined;
+  const outline = rawOutline && outlineColor
+    ? { color: outlineColor, width: mapNumber(rawOutline, 'width', OUTLINE_DEFAULTS.width) }
+    : null;
+  const setOutline = (patch: Record<string, unknown>) =>
+    apply({ op: 'set_effect', id, outline: patch }, 'set outline');
+  return (
+    <Section title="Outline">
+      {outline ? (
+        <>
+          <div className="row gap-sm" style={{ flexWrap: 'wrap' }}>
+            <input
+              type="color"
+              aria-label="outline colour"
+              value={outline.color}
+              disabled={disabled}
+              onChange={(e) => setOutline({ color: e.target.value })}
+            />
+            <button type="button" className="sm" disabled={disabled}
+              onClick={() => setOutline({ color: '#ffffff' })}>
+              White
+            </button>
+            <button type="button" className="sm" disabled={disabled}
+              onClick={() => setOutline({ color: '#000000' })}>
+              Black
+            </button>
+            <button type="button" className="sm ghost" disabled={disabled}
+              onClick={() => apply({ op: 'set_effect', id, clearOutline: true }, 'clear outline')}>
+              Clear
+            </button>
+          </div>
+          <Field label="colour"><code>{outline.color}</code></Field>
+          <Field label="width (px)">
+            <NumberInput value={outline.width} step={1} min={1} max={OUTLINE_MAX_WIDTH} disabled={disabled}
+              onCommit={(v) => setOutline({ width: v })} />
+          </Field>
+        </>
+      ) : (
+        <button type="button" className="sm" disabled={disabled}
+          onClick={() => apply({ op: 'set_effect', id, outline: { ...OUTLINE_DEFAULTS } }, 'set outline')}>
+          Enable outline
+        </button>
+      )}
+    </Section>
   );
 }
 
@@ -675,7 +952,7 @@ function MasterAudioInspector({
   );
 }
 
-export function Inspector({ doc, selected, selection, onApply, disabled }: InspectorProps) {
+export function Inspector({ doc, selected, selection, onApply, disabled, pickingKeyColor, onToggleKeyPick }: InspectorProps) {
   const { t } = useI18n();
   const entity = selected ?? findSelected(doc, selection);
   return (
@@ -686,7 +963,8 @@ export function Inspector({ doc, selected, selection, onApply, disabled }: Inspe
         </div>
       )}
       {entity?.type === 'clip' && (
-        <ClipInspector clip={entity.clip} disabled={disabled === true} onApply={onApply} />
+        <ClipInspector clip={entity.clip} disabled={disabled === true} onApply={onApply}
+          pickingKeyColor={pickingKeyColor} onToggleKeyPick={onToggleKeyPick} />
       )}
       {entity?.type === 'overlay' && (
         <OverlayInspector overlay={entity.overlay} disabled={disabled === true} onApply={onApply} />

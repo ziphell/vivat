@@ -55,10 +55,9 @@
     throw Error('Dynamic require of "' + x + '" is not supported');
   });
 
-  // ../../apps/electron/src/main/edit-snapshot-page.ts
   var exports_edit_snapshot_page = {};
 
-  // ../../node_modules/mediabunny/dist/modules/src/misc.js
+  // node_modules/mediabunny/dist/modules/src/misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -823,7 +822,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/logging.js
+  // node_modules/mediabunny/dist/modules/src/logging.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -877,10 +876,10 @@
   }
   Logging._level = LogLevel.Info;
   Logging._emitterInstance = null;
-  // ../../node_modules/mediabunny/dist/modules/src/source.js
+  // node_modules/mediabunny/dist/modules/src/source.js
   var nodeAlias = (() => ({}));
 
-  // ../../node_modules/mediabunny/dist/modules/shared/bitstream.js
+  // node_modules/mediabunny/dist/modules/shared/bitstream.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -960,7 +959,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/shared/aac-misc.js
+  // node_modules/mediabunny/dist/modules/shared/aac-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -1060,7 +1059,7 @@
     };
   };
 
-  // ../../node_modules/mediabunny/dist/modules/shared/mp3-misc.js
+  // node_modules/mediabunny/dist/modules/shared/mp3-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -1325,7 +1324,7 @@
     return channel === 3 ? 1 : 2;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/shared/ac3-misc.js
+  // node_modules/mediabunny/dist/modules/shared/ac3-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -1336,7 +1335,7 @@
   var AC3_SAMPLE_RATES = [48000, 44100, 32000];
   var EAC3_REDUCED_SAMPLE_RATES = [24000, 22050, 16000];
 
-  // ../../node_modules/mediabunny/dist/modules/shared/truehd-misc.js
+  // node_modules/mediabunny/dist/modules/shared/truehd-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -1346,7 +1345,7 @@
    */
   var TRUEHD_MAJOR_SYNC_WORD = 4168249274;
 
-  // ../../node_modules/mediabunny/dist/modules/src/codec-data.js
+  // node_modules/mediabunny/dist/modules/src/codec-data.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -4032,7 +4031,7 @@
     return popcount(channelLayout) + popcount(channelLayout & DTS_CHANNEL_LAYOUT_PAIR_MASK);
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/sample.js
+  // node_modules/mediabunny/dist/modules/src/sample.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -5421,7 +5420,7 @@
   };
   var AUDIO_SAMPLE_FORMATS = new Set(["f32", "f32-planar", "s16", "s16-planar", "s32", "s32-planar", "u8", "u8-planar"]);
 
-  // ../../node_modules/mediabunny/dist/modules/src/custom-coder.js
+  // node_modules/mediabunny/dist/modules/src/custom-coder.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -5432,7 +5431,7 @@
   var customVideoDecoders = [];
   var customAudioDecoders = [];
 
-  // ../../node_modules/mediabunny/dist/modules/src/packet.js
+  // node_modules/mediabunny/dist/modules/src/packet.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -5576,7 +5575,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/metadata.js
+  // node_modules/mediabunny/dist/modules/src/metadata.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -5628,7 +5627,7 @@
     visuallyImpaired: false
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/reader.js
+  // node_modules/mediabunny/dist/modules/src/reader.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -5896,7 +5895,7 @@
     return lines;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js
+  // node_modules/mediabunny/dist/modules/src/isobmff/isobmff-reader.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -6015,7 +6014,7 @@
     }
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/codec.js
+  // node_modules/mediabunny/dist/modules/src/codec.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -6530,7 +6529,7 @@
   };
   var VALID_VIDEO_CODEC_STRING_PREFIXES = ["avc1", "avc3", "hev1", "hvc1", "vp8", "vp09", "av01", ...PRORES_FOURCCS];
 
-  // ../../node_modules/mediabunny/dist/modules/src/demuxer.js
+  // node_modules/mediabunny/dist/modules/src/demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -6546,7 +6545,7 @@
     dispose() {}
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js
+  // node_modules/mediabunny/dist/modules/src/isobmff/isobmff-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -6600,7 +6599,7 @@
   };
   var psshBoxesAreEqual = (a, b) => a.systemId === b.systemId && uint8ArraysAreEqual(a.data, b.data);
 
-  // ../../node_modules/mediabunny/dist/modules/src/aes.js
+  // node_modules/mediabunny/dist/modules/src/aes.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -6801,7 +6800,7 @@
     });
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/isobmff/isobmff-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -10056,7 +10055,7 @@
     return ranges;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/matroska/ebml.js
+  // node_modules/mediabunny/dist/modules/src/matroska/ebml.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -10413,7 +10412,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js
+  // node_modules/mediabunny/dist/modules/src/matroska/matroska-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -10431,7 +10430,7 @@
     return string;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/matroska/matroska-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -12648,7 +12647,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/id3.js
+  // node_modules/mediabunny/dist/modules/src/id3.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -13385,7 +13384,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js
+  // node_modules/mediabunny/dist/modules/src/mp3/mp3-reader.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -13418,7 +13417,7 @@
     return null;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/mp3/mp3-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -13749,7 +13748,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js
+  // node_modules/mediabunny/dist/modules/src/ogg/ogg-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -13808,7 +13807,7 @@
     return string;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js
+  // node_modules/mediabunny/dist/modules/src/ogg/ogg-reader.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -13883,7 +13882,7 @@
     return false;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/ogg/ogg-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -14610,7 +14609,7 @@
     return { page: previousPage, segmentIndex: previousPage.lacingValues.length - 1 };
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/wave/wave-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -15077,7 +15076,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/adts/adts-reader.js
+  // node_modules/mediabunny/dist/modules/src/adts/adts-reader.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -15145,7 +15144,7 @@
     };
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/adts/adts-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -15412,7 +15411,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/flac/flac-misc.js
+  // node_modules/mediabunny/dist/modules/src/flac/flac-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -15547,7 +15546,7 @@
     return crc;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/flac/flac-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -16014,7 +16013,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js
+  // node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -16048,7 +16047,7 @@
     return timestamp;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/mpeg-ts/mpeg-ts-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -17856,7 +17855,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/hls/hls-misc.js
+  // node_modules/mediabunny/dist/modules/src/hls/hls-misc.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -18011,7 +18010,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/segmented-input.js
+  // node_modules/mediabunny/dist/modules/src/segmented-input.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -18430,7 +18429,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js
+  // node_modules/mediabunny/dist/modules/src/hls/hls-segmented-input.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -19101,7 +19100,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js
+  // node_modules/mediabunny/dist/modules/src/hls/hls-demuxer.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -19804,7 +19803,7 @@
     return languageSubtag;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/input-format.js
+  // node_modules/mediabunny/dist/modules/src/input-format.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -20304,7 +20303,7 @@
     }
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/media-sink.js
+  // node_modules/mediabunny/dist/modules/src/media-sink.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -21580,7 +21579,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/input-track.js
+  // node_modules/mediabunny/dist/modules/src/input-track.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -22394,7 +22393,7 @@
     return best;
   };
 
-  // ../../node_modules/mediabunny/dist/modules/src/input.js
+  // node_modules/mediabunny/dist/modules/src/input.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -22669,7 +22668,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/source.js
+  // node_modules/mediabunny/dist/modules/src/source.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -23684,7 +23683,7 @@
     }
   }
 
-  // ../../node_modules/mediabunny/dist/modules/src/index.js
+  // node_modules/mediabunny/dist/modules/src/index.js
   /*!
    * Copyright (c) 2026-present, Vanilagy and contributors
    *
@@ -23699,7 +23698,272 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   }
   globalThis[MEDIABUNNY_LOADED_SYMBOL] = true;
 
-  // ../shared/src/timeline/motion-component.ts
+  // packages/shared/src/timeline/fonts.ts
+  var DEFAULT_SAFE_FONT_ID = "noto-sans-sc";
+  var DEFAULT_FONT_ID = DEFAULT_SAFE_FONT_ID;
+  var SAFE_FONTS = [
+    {
+      id: "noto-sans-sc",
+      label: "思源黑体",
+      family: "Noto Sans SC",
+      aliases: ["思源黑体", "Source Han Sans SC", "Noto Sans CJK SC"],
+      license: "OFL-1.1",
+      category: "sans"
+    },
+    {
+      id: "alibaba-puhuiti",
+      label: "阿里巴巴普惠体",
+      family: "Alibaba PuHuiTi 3.0",
+      aliases: [
+        "阿里巴巴普惠体",
+        "Alibaba PuHuiTi",
+        "Alibaba PuHuiTi 2.0",
+        "Alibaba PuHuiTi 3.0"
+      ],
+      license: "Alibaba PuHuiTi License (free commercial use)",
+      category: "sans"
+    },
+    {
+      id: "noto-serif-sc",
+      label: "思源宋体",
+      family: "Noto Serif SC",
+      aliases: ["思源宋体", "Source Han Serif SC", "Noto Serif CJK SC"],
+      license: "OFL-1.1",
+      category: "serif"
+    },
+    {
+      id: "smiley-sans",
+      label: "得意黑",
+      family: "Smiley Sans",
+      aliases: ["得意黑"],
+      license: "OFL-1.1",
+      category: "display"
+    },
+    {
+      id: "lxgw-wenkai",
+      label: "霞鹜文楷",
+      family: "LXGW WenKai",
+      aliases: ["霞鹜文楷"],
+      license: "OFL-1.1",
+      category: "serif"
+    },
+    {
+      id: "sarasa-gothic",
+      label: "更纱黑体",
+      family: "Sarasa Gothic SC",
+      aliases: ["更纱黑体", "Sarasa Gothic"],
+      license: "OFL-1.1",
+      category: "sans"
+    },
+    {
+      id: "zcool-kuaile",
+      label: "站酷快乐体",
+      family: "ZCOOL KuaiLe",
+      aliases: ["站酷快乐体"],
+      license: "OFL-1.1",
+      category: "display"
+    },
+    {
+      id: "zcool-qingke",
+      label: "站酷庆科黄油体",
+      family: "ZCOOL QingKe HuangYou",
+      aliases: ["站酷庆科黄油体"],
+      license: "OFL-1.1",
+      category: "display"
+    },
+    {
+      id: "zcool-xiaowei",
+      label: "站酷小薇",
+      family: "ZCOOL XiaoWei",
+      aliases: ["站酷小薇"],
+      license: "OFL-1.1",
+      category: "serif"
+    },
+    {
+      id: "ma-shan-zheng",
+      label: "马善政毛笔楷书",
+      family: "Ma Shan Zheng",
+      aliases: ["马善政毛笔楷书"],
+      license: "OFL-1.1",
+      category: "hand"
+    },
+    {
+      id: "zhi-mang-xing",
+      label: "志莽行书",
+      family: "Zhi Mang Xing",
+      aliases: ["志莽行书"],
+      license: "OFL-1.1",
+      category: "hand"
+    },
+    {
+      id: "long-cang",
+      label: "龙藏体",
+      family: "Long Cang",
+      aliases: ["龙藏体"],
+      license: "OFL-1.1",
+      category: "hand"
+    },
+    {
+      id: "jetbrains-mono",
+      label: "JetBrains Mono",
+      family: "JetBrains Mono",
+      aliases: ["JetBrains Mono", "JetBrainsMono"],
+      license: "OFL-1.1",
+      category: "mono"
+    },
+    {
+      id: "noto-sans-mono",
+      label: "Noto Sans Mono",
+      family: "Noto Sans Mono",
+      aliases: ["Noto Sans Mono"],
+      license: "OFL-1.1",
+      category: "mono"
+    }
+  ];
+  var normalizeFont = (value) => value.toLowerCase().replace(/^['"]|['"]$/g, "").replace(/[^a-z0-9\u3400-\u9fff]+/g, "");
+  var RESTRICTED_EXACT = new Set([
+    "微软雅黑",
+    "microsoftyahei",
+    "microsoftyaheiui",
+    "微软正黑体",
+    "microsoftjhenghei",
+    "microsoftjhengheiui",
+    "苹方",
+    "苹方简体",
+    "苹方繁体",
+    "pingfang",
+    "pingfangsc",
+    "pingfangtc",
+    "pingfanghk",
+    "pingfangui",
+    "冬青黑体",
+    "冬青黑体简体中文",
+    "hiraginosansgb",
+    "hiraginosans",
+    "华文黑体",
+    "华文细黑",
+    "华文宋体",
+    "华文楷体",
+    "华文仿宋",
+    "华文中宋",
+    "华文琥珀",
+    "华文彩云",
+    "华文新魏",
+    "华文行楷",
+    "华文隶书",
+    "stheiti",
+    "stxihei",
+    "stsong",
+    "stkaiti",
+    "stfangsong",
+    "stzhongsong",
+    "sthupo",
+    "stcaiyun",
+    "stxinwei",
+    "stxingkai",
+    "stliti",
+    "宋体",
+    "simsun",
+    "新宋体",
+    "nsimsun",
+    "黑体",
+    "simhei",
+    "楷体",
+    "simkai",
+    "kaiti",
+    "仿宋",
+    "simfang",
+    "fangsong",
+    "等线",
+    "dengxian",
+    "细明体",
+    "mingliu",
+    "新细明体",
+    "pmingliu",
+    "标楷体",
+    "dfkaisb",
+    "隶书",
+    "lisu",
+    "幼圆",
+    "youyuan",
+    "songtisc",
+    "songtihk",
+    "songtist",
+    "kaitisc",
+    "kaithk",
+    "heitisc",
+    "yuanti",
+    "yuantisc",
+    "sanfrancisco",
+    "sfpro",
+    "sfprodisplay",
+    "sfprotext",
+    "helveticaneue"
+  ].map(normalizeFont));
+  var RESTRICTED_CONTAINS = [
+    "微软雅黑",
+    "microsoftyahei",
+    "microsoftjhenghei",
+    "微软正黑体",
+    "苹方",
+    "pingfang",
+    "冬青黑体",
+    "hiragino",
+    "方正",
+    "fangzheng",
+    "汉仪",
+    "hanyi",
+    "造字工房",
+    "华康",
+    "huakang",
+    "文鼎",
+    "arphic",
+    "蒙纳",
+    "monotype",
+    "字魂",
+    "上首",
+    "锐字"
+  ].map(normalizeFont);
+  function safeFontOf(value) {
+    if (typeof value !== "string" || !value.trim())
+      return;
+    const wanted = normalizeFont(value.split(",")[0] ?? "");
+    if (!wanted)
+      return;
+    return SAFE_FONTS.find((font) => [font.id.replace(/-/g, ""), font.id, font.family, font.label, ...font.aliases].some((name) => normalizeFont(name) === wanted));
+  }
+  var PROJECT_FONT_IDS = SAFE_FONTS.map((font) => font.id);
+  function projectFontIdOf(value) {
+    return safeFontOf(value)?.id;
+  }
+  function projectFontError(value) {
+    return `fontFamily "${value}" is not a project font id. Use one of: ${PROJECT_FONT_IDS.join(", ")}. ` + "System fonts, CSS family stacks and generic families are refused — a fallback could pick a " + "commercial system font.";
+  }
+  function requireProjectFont(value) {
+    if (value === undefined || value === null || !value.trim())
+      return SAFE_FONTS[0];
+    const font = safeFontOf(value);
+    if (!font)
+      throw new Error(projectFontError(value));
+    return font;
+  }
+  function resolveProjectFontId(value) {
+    return requireProjectFont(value).id;
+  }
+  function projectFontAlias(id) {
+    return `VivatTimelineFont-${id}`;
+  }
+  function quoteFontFamily(family) {
+    return /\s/.test(family) ? `"${family}"` : family;
+  }
+  function timelineFontCss(value) {
+    if (!value || !value.trim())
+      return quoteFontFamily(SAFE_FONTS[0].family);
+    const font = safeFontOf(value);
+    return font ? quoteFontFamily(font.family) : value.trim();
+  }
+
+  // packages/shared/src/timeline/motion-component.ts
   var PARAM_TYPES = new Set([
     "string",
     "multiline",
@@ -23724,7 +23988,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     return result;
   }
 
-  // ../shared/src/timeline/blend.ts
+  // packages/shared/src/timeline/blend.ts
   var BLEND_MODES = {
     normal: { label: "正常" },
     multiply: { label: "正片叠底" },
@@ -23738,7 +24002,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   var NAMES = new Set(Object.keys(BLEND_MODES));
   var blendModeOperation = (mode) => !mode || mode === "normal" ? "source-over" : mode;
 
-  // ../shared/src/timeline/overlay.ts
+  // packages/shared/src/timeline/overlay.ts
   var TEXT_ANIMATIONS = {
     fade: { label: "淡入" },
     "slide-left": { label: "左滑入" },
@@ -23833,18 +24097,28 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     "ease-out": easeOut,
     "ease-in-out": (progress) => progress < 0.5 ? 4 * progress * progress * progress : 1 - Math.pow(-2 * progress + 2, 3) / 2,
     back: (progress) => {
-      if (progress <= 0) return 0;
-      if (progress >= 1) return 1;
+      if (progress <= 0)
+        return 0;
+      if (progress >= 1)
+        return 1;
       const c1 = 1.70158;
       const c3 = c1 + 1;
       return 1 + c3 * Math.pow(progress - 1, 3) + c1 * Math.pow(progress - 1, 2);
     }
   };
+  var ANIMATION_LOOPS = {
+    none: { label: "无" },
+    pulse: { label: "脉冲" },
+    float: { label: "漂浮" },
+    sway: { label: "摇摆" },
+    spin: { label: "旋转" }
+  };
   var SLIDE_DISTANCE = 0.2;
   function overlayKeyframeStateAt(overlay, local) {
     const identity = { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 };
     const list = overlay.keyframes;
-    if (!list || list.length === 0) return identity;
+    if (!list || list.length === 0)
+      return identity;
     const frames = [];
     let current = identity;
     for (const key of list) {
@@ -23857,11 +24131,13 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       };
       frames.push({ ...current, at: key.at, easing: key.easing ?? "linear" });
     }
-    if (local <= frames[0].at) return frames[0];
-    const last = frames[frames.length - 1];
-    if (local >= last.at) return last;
+    if (local <= frames[0].at)
+      return frames[0];
+    const last2 = frames[frames.length - 1];
+    if (local >= last2.at)
+      return last2;
     let index = 0;
-    for (let i = 0; i < frames.length - 1; i++) {
+    for (let i = 0;i < frames.length - 1; i++) {
       if (local >= frames[i].at && local < frames[i + 1].at) {
         index = i;
         break;
@@ -23884,9 +24160,17 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   function textAnimationAt(overlay, local) {
     const length = (overlay.text ?? "").length;
     const key = overlayKeyframeStateAt(overlay, local);
-    const idle = { opacity: key.opacity, offsetX: key.x, offsetY: key.y, scale: key.scale, rotate: key.rotate, visible: length };
+    const idle = {
+      opacity: key.opacity,
+      offsetX: key.x,
+      offsetY: key.y,
+      scale: key.scale,
+      rotate: key.rotate,
+      visible: length
+    };
     const animation = overlay.animation;
-    if (!animation) return idle;
+    if (!animation)
+      return idle;
     const ease = ANIMATION_EASINGS[animation.easing ?? "ease-out"] ?? easeOut;
     const inDuration = Math.max(0, animation.inDuration ?? 0.4);
     const outDuration = Math.max(0, animation.outDuration ?? 0.3);
@@ -23923,7 +24207,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         scale = (0.6 + 0.4 * entered) * (1 - 0.2 * left);
         break;
       case "typewriter":
-        if (texty) visible = Math.round(enteredClamped * length);
+        if (texty)
+          visible = Math.round(enteredClamped * length);
         break;
       default:
         break;
@@ -23933,10 +24218,14 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       const period = Math.max(0.2, animation.loopPeriod ?? 2);
       const env = enteredClamped * (1 - left);
       const phase = Math.PI * 2 * Math.max(0, local - delay) / period;
-      if (loop === "pulse") scale *= 1 + 0.06 * env * Math.sin(phase);
-      else if (loop === "float") offsetY += 0.025 * env * Math.sin(phase);
-      else if (loop === "sway") rotate += 3 * env * Math.sin(phase);
-      else if (loop === "spin") rotate += 360 * ((local - delay) / period) * enteredClamped;
+      if (loop === "pulse")
+        scale *= 1 + 0.06 * env * Math.sin(phase);
+      else if (loop === "float")
+        offsetY += 0.025 * env * Math.sin(phase);
+      else if (loop === "sway")
+        rotate += 3 * env * Math.sin(phase);
+      else if (loop === "spin")
+        rotate += 360 * ((local - delay) / period) * enteredClamped;
     }
     const typeOpacity = animation.preset === "typewriter" && texty ? 1 - left : opacity;
     return {
@@ -23948,11 +24237,12 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       visible
     };
   }
-
   function overlaysAt(overlays, time) {
     return overlays.filter((overlay) => time >= overlay.start && time < overlay.start + overlay.duration);
   }
-  // ../shared/src/timeline/ducking.ts
+  var ANIMATION_EASING_NAMES = new Set(Object.keys(ANIMATION_EASINGS));
+  var ANIMATION_LOOP_NAMES = new Set(Object.keys(ANIMATION_LOOPS));
+  // packages/shared/src/timeline/ducking.ts
   var DUCKING_PRESETS = {
     subtle: {
       label: "轻微",
@@ -23973,7 +24263,325 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   };
   var DEFAULT_DUCKING = DUCKING_PRESETS.moderate.settings;
 
-  // ../shared/src/timeline/effects.ts
+  // packages/shared/src/timeline/keying.ts
+  var CHROMA_KEY_DEFAULTS = {
+    color: "#00ff00",
+    similarity: 0.25,
+    softness: 0.1,
+    spill: 0.5
+  };
+  var SPILL_REACH = 0.45;
+  var clamp01 = (value) => Math.min(1, Math.max(0, value));
+  var clamp255 = (value) => Math.min(255, Math.max(0, value));
+  var finite = (value) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  function parseHexColor(value) {
+    if (typeof value !== "string")
+      return null;
+    const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
+    if (!match)
+      return null;
+    const hex = match[1];
+    const full = hex.length === 3 ? [...hex].map((c) => c + c).join("") : hex;
+    return {
+      r: parseInt(full.slice(0, 2), 16),
+      g: parseInt(full.slice(2, 4), 16),
+      b: parseInt(full.slice(4, 6), 16)
+    };
+  }
+  function resolveChromaKey(key) {
+    if (!key)
+      return null;
+    const rgb = parseHexColor(key.color);
+    if (!rgb)
+      return null;
+    const similarity = clamp01(finite(key.similarity) ?? CHROMA_KEY_DEFAULTS.similarity);
+    const softness = clamp01(finite(key.softness) ?? CHROMA_KEY_DEFAULTS.softness);
+    const spill = clamp01(finite(key.spill) ?? CHROMA_KEY_DEFAULTS.spill);
+    const keyCb = -43 * rgb.r - 85 * rgb.g + 128 * rgb.b + 128 >> 8;
+    const keyCr = 128 * rgb.r - 107 * rgb.g - 21 * rgb.b + 128 >> 8;
+    return {
+      keyR: rgb.r,
+      keyG: rgb.g,
+      keyB: rgb.b,
+      keyCb,
+      keyCr,
+      keyLen: Math.sqrt(keyCb * keyCb + keyCr * keyCr) || 1,
+      similarity,
+      outer: Math.min(2, similarity + softness),
+      spill
+    };
+  }
+  function chromaKeyPixels(data, resolved, width, height) {
+    const { keyR, keyG, keyB, keyCb, keyCr, keyLen, similarity, outer, spill } = resolved;
+    const band = outer - similarity;
+    const reach = outer + SPILL_REACH;
+    const ux = keyCb / keyLen;
+    const uy = keyCr / keyLen;
+    const keySum = keyR + keyG + keyB;
+    const shadowTol = keySum > 0 ? similarity * 0.12 : 0;
+    const shadowTolSq = shadowTol * shadowTol;
+    const kr = keySum > 0 ? keyR / keySum : 0;
+    const kg = keySum > 0 ? keyG / keySum : 0;
+    const kb = keySum > 0 ? keyB / keySum : 0;
+    const grid = width !== undefined && height !== undefined && width > 0 && height > 0 && width * height * 4 === data.length;
+    const cols = grid ? width : data.length / 4;
+    const rows = grid ? height : 1;
+    const simSq = (similarity * 128) ** 2;
+    const outerSq = (outer * 128) ** 2;
+    const reachSq = (reach * 128) ** 2;
+    const maxMagnitudeSq = (keyLen * 1.15) ** 2;
+    let x0 = 0;
+    let y0 = 0;
+    let x1 = cols - 1;
+    let y1 = rows - 1;
+    if (grid) {
+      let minX = cols;
+      let minY = rows;
+      let maxX = -1;
+      let maxY = -1;
+      for (let y = 0;y < rows; y += 1) {
+        const row = y * cols;
+        for (let x = 0;x < cols; x += 1) {
+          if (data[(row + x) * 4 + 3] === 0)
+            continue;
+          if (x < minX)
+            minX = x;
+          if (x > maxX)
+            maxX = x;
+          if (y < minY)
+            minY = y;
+          if (y > maxY)
+            maxY = y;
+        }
+      }
+      if (maxX < 0)
+        return;
+      x0 = minX;
+      y0 = minY;
+      x1 = maxX;
+      y1 = maxY;
+    }
+    for (let y = y0;y <= y1; y += 1) {
+      const rowStart = (y * cols + x0) * 4;
+      const rowEnd = (y * cols + x1) * 4 + 3;
+      for (let i = rowStart;i <= rowEnd; i += 4) {
+        const alphaIn = data[i + 3];
+        if (alphaIn === 0)
+          continue;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const cb = -43 * r - 85 * g + 128 * b + 128 >> 8;
+        const cr = 128 * r - 107 * g - 21 * b + 128 >> 8;
+        const dcb = cb - keyCb;
+        const dcr = cr - keyCr;
+        const d2 = dcb * dcb + dcr * dcr;
+        if (d2 <= simSq) {
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+          data[i + 3] = 0;
+          continue;
+        }
+        if (shadowTolSq > 0) {
+          const sum = r + g + b;
+          if (sum > 0) {
+            const dr = r / sum - kr;
+            const dg = g / sum - kg;
+            const db = b / sum - kb;
+            if (dr * dr + dg * dg + db * db <= shadowTolSq) {
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+              data[i + 3] = 0;
+              continue;
+            }
+          }
+        }
+        let alpha;
+        if (d2 >= outerSq)
+          alpha = 1;
+        else
+          alpha = (Math.sqrt(d2) / 128 - similarity) / band;
+        const proj = cb * ux + cr * uy;
+        const near = d2 <= reachSq;
+        if (alpha > 0 && near && proj > 0) {
+          if (cb * cb + cr * cr <= maxMagnitudeSq) {
+            const ratio = Math.min(1, proj / keyLen);
+            const edge = 1 - ratio;
+            if (edge < alpha)
+              alpha = edge;
+          }
+        }
+        if (alpha <= 0.02) {
+          data[i] = 0;
+          data[i + 1] = 0;
+          data[i + 2] = 0;
+          data[i + 3] = 0;
+          continue;
+        }
+        let rr = r;
+        let gg = g;
+        let bb = b;
+        if (alpha < 0.999) {
+          const inv = 1 - alpha;
+          rr = clamp255((r - inv * keyR) / alpha);
+          gg = clamp255((g - inv * keyG) / alpha);
+          bb = clamp255((b - inv * keyB) / alpha);
+        }
+        if (spill > 0 && (alpha < 0.999 || near && proj > 0)) {
+          const luma = 0.299 * rr + 0.587 * gg + 0.114 * bb;
+          const fcb = (bb - luma) * 0.564;
+          const fcr = (rr - luma) * 0.713;
+          const fp = fcb * ux + fcr * uy;
+          if (fp > 0) {
+            const mag = Math.sqrt(fcb * fcb + fcr * fcr);
+            const align = mag > 0 ? fp / mag : 0;
+            const remove = fp * spill * align;
+            const ncb = fcb - ux * remove;
+            const ncr = fcr - uy * remove;
+            rr = clamp255(luma + 1.402 * ncr);
+            gg = clamp255(luma - 0.344136 * ncb - 0.714136 * ncr);
+            bb = clamp255(luma + 1.772 * ncb);
+          }
+        }
+        data[i] = rr;
+        data[i + 1] = gg;
+        data[i + 2] = bb;
+        data[i + 3] = alpha * alphaIn;
+      }
+    }
+  }
+
+  // packages/shared/src/timeline/outline.ts
+  var OUTLINE_DEFAULTS = {
+    color: "#ffffff",
+    width: 4
+  };
+  var OUTLINE_MAX_WIDTH = 200;
+  var clampWidth = (value) => Math.min(OUTLINE_MAX_WIDTH, Math.max(0, value));
+  var finite2 = (value) => typeof value === "number" && Number.isFinite(value) ? value : undefined;
+  function resolveOutline(outline) {
+    if (!outline)
+      return null;
+    const rgb = parseHexColor(outline.color);
+    if (!rgb)
+      return null;
+    const width = clampWidth(finite2(outline.width) ?? OUTLINE_DEFAULTS.width);
+    if (!(width > 0))
+      return null;
+    return { r: rgb.r, g: rgb.g, b: rgb.b, width };
+  }
+  function edt1d(f, d, v, z, n) {
+    let k = 0;
+    v[0] = 0;
+    z[0] = -Infinity;
+    z[1] = Infinity;
+    for (let q = 1;q < n; q += 1) {
+      let s = 0;
+      while (true) {
+        const r = v[k];
+        s = (f[q] + q * q - f[r] - r * r) / (2 * (q - r));
+        if (s <= z[k])
+          k -= 1;
+        else
+          break;
+      }
+      k += 1;
+      v[k] = q;
+      z[k] = s;
+      z[k + 1] = Infinity;
+    }
+    k = 0;
+    for (let q = 0;q < n; q += 1) {
+      while (z[k + 1] < q)
+        k += 1;
+      const r = v[k];
+      d[q] = (q - r) * (q - r) + f[r];
+    }
+  }
+  function outlinePixels(data, width, height, resolved) {
+    const stroke = resolved.width;
+    if (!(stroke > 0) || width <= 0 || height <= 0)
+      return;
+    const maskAlpha = 128;
+    let minX = width;
+    let minY = height;
+    let maxX = -1;
+    let maxY = -1;
+    for (let y = 0;y < height; y += 1) {
+      const row = y * width;
+      for (let x = 0;x < width; x += 1) {
+        if (data[(row + x) * 4 + 3] < maskAlpha)
+          continue;
+        if (x < minX)
+          minX = x;
+        if (x > maxX)
+          maxX = x;
+        if (y < minY)
+          minY = y;
+        if (y > maxY)
+          maxY = y;
+      }
+    }
+    if (maxX < 0)
+      return;
+    const pad = Math.ceil(stroke + 1);
+    const x0 = Math.max(0, minX - pad);
+    const y0 = Math.max(0, minY - pad);
+    const x1 = Math.min(width - 1, maxX + pad);
+    const y1 = Math.min(height - 1, maxY + pad);
+    const bw = x1 - x0 + 1;
+    const bh = y1 - y0 + 1;
+    const INF = 1000000000000;
+    const longest = Math.max(bw, bh);
+    const f = new Float64Array(longest);
+    const d = new Float64Array(longest);
+    const v = new Int32Array(longest);
+    const z = new Float64Array(longest + 1);
+    const grid = new Float64Array(bw * bh);
+    for (let y = 0;y < bh; y += 1) {
+      const row = (y0 + y) * width + x0;
+      for (let x = 0;x < bw; x += 1)
+        f[x] = data[(row + x) * 4 + 3] >= maskAlpha ? 0 : INF;
+      edt1d(f, d, v, z, bw);
+      for (let x = 0;x < bw; x += 1)
+        grid[y * bw + x] = d[x];
+    }
+    for (let x = 0;x < bw; x += 1) {
+      for (let y = 0;y < bh; y += 1)
+        f[y] = grid[y * bw + x];
+      edt1d(f, d, v, z, bh);
+      for (let y = 0;y < bh; y += 1)
+        grid[y * bw + x] = d[y];
+    }
+    const { r: or, g: og, b: ob } = resolved;
+    for (let y = 0;y < bh; y += 1) {
+      const row = (y0 + y) * width + x0;
+      for (let x = 0;x < bw; x += 1) {
+        const distance = Math.sqrt(grid[y * bw + x]);
+        let outlineAlpha = stroke + 0.5 - distance;
+        if (outlineAlpha <= 0)
+          continue;
+        if (outlineAlpha > 1)
+          outlineAlpha = 1;
+        const i = (row + x) * 4;
+        const subjectAlpha = data[i + 3] / 255;
+        if (subjectAlpha >= 1)
+          continue;
+        const outAlpha = subjectAlpha + outlineAlpha * (1 - subjectAlpha);
+        if (outAlpha <= 0)
+          continue;
+        const strokeShare = outlineAlpha * (1 - subjectAlpha);
+        data[i] = Math.round((data[i] * subjectAlpha + or * strokeShare) / outAlpha);
+        data[i + 1] = Math.round((data[i + 1] * subjectAlpha + og * strokeShare) / outAlpha);
+        data[i + 2] = Math.round((data[i + 2] * subjectAlpha + ob * strokeShare) / outAlpha);
+        data[i + 3] = Math.round(outAlpha * 255);
+      }
+    }
+  }
+
+  // packages/shared/src/timeline/effects.ts
   var NEUTRAL_EFFECT = {
     brightness: 1,
     contrast: 1,
@@ -24035,7 +24643,30 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     return parts.length > 0 ? parts.join(" ") : "none";
   }
 
-  // ../shared/src/timeline/document.ts
+  // packages/shared/src/timeline/audio-effects.ts
+  var AUDIO_COMPRESSOR = { threshold: -24, knee: 30, ratio: 4, attack: 0.003, release: 0.25 };
+  var NEUTRAL_AUDIO_EFFECT = {
+    highpass: 0,
+    lowpass: 0,
+    bass: 0,
+    mid: 0,
+    treble: 0,
+    compress: false,
+    threshold: AUDIO_COMPRESSOR.threshold,
+    ratio: AUDIO_COMPRESSOR.ratio,
+    attack: AUDIO_COMPRESSOR.attack,
+    release: AUDIO_COMPRESSOR.release,
+    normalize: false,
+    denoise: false
+  };
+  var AUDIO_EFFECT_PRESETS = {
+    voice: { highpass: 80, bass: -2, mid: 2, treble: 2, compress: true, normalize: true },
+    music: { bass: 2, treble: 1, normalize: true },
+    sfx: { highpass: 60, treble: 2, normalize: true }
+  };
+  var AUDIO_EFFECT_PRESET_IDS = Object.keys(AUDIO_EFFECT_PRESETS);
+
+  // packages/shared/src/timeline/document.ts
   var CLIP_MARKER_COLORS = [
     "red",
     "orange",
@@ -24102,6 +24733,10 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
   }
   var TRANSITION_KINDS = new Set(Object.keys(TRANSITIONS));
+  var AUDIO_TRANSITIONS = {
+    crossfade: { label: "交叉淡化" }
+  };
+  var AUDIO_TRANSITION_KINDS = new Set(Object.keys(AUDIO_TRANSITIONS));
   var MIN_SPEED = 0.1;
   var MAX_SPEED = 100;
   var clipSpeed = (clip) => Math.min(MAX_SPEED, Math.max(MIN_SPEED, clip.speed ?? 1));
@@ -24211,7 +24846,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     return { transform, ...opacity !== undefined ? { opacity } : {} };
   }
 
-  // ../shared/src/timeline/masks.ts
+  // packages/shared/src/timeline/masks.ts
   function maskBoundsPx(mask, width, height) {
     const centreX = (mask.x + mask.width / 2) * width;
     const centreY = (mask.y + mask.height / 2) * height;
@@ -24255,115 +24890,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     ctx.closePath();
   }
 
-  // ../shared/src/timeline/fonts.ts
-  var DEFAULT_FONT_FAMILY = "Noto Sans SC, Source Han Sans SC, 思源黑体, sans-serif";
-  var normalizeFont = (value) => value.toLowerCase().replace(/^['"]|['"]$/g, "").replace(/[^a-z0-9\u3400-\u9fff]+/g, "");
-  var RESTRICTED_EXACT = new Set([
-    "微软雅黑",
-    "microsoftyahei",
-    "microsoftyaheiui",
-    "微软正黑体",
-    "microsoftjhenghei",
-    "microsoftjhengheiui",
-    "苹方",
-    "苹方简体",
-    "苹方繁体",
-    "pingfang",
-    "pingfangsc",
-    "pingfangtc",
-    "pingfanghk",
-    "pingfangui",
-    "冬青黑体",
-    "冬青黑体简体中文",
-    "hiraginosansgb",
-    "hiraginosans",
-    "华文黑体",
-    "华文细黑",
-    "华文宋体",
-    "华文楷体",
-    "华文仿宋",
-    "华文中宋",
-    "华文琥珀",
-    "华文彩云",
-    "华文新魏",
-    "华文行楷",
-    "华文隶书",
-    "stheiti",
-    "stxihei",
-    "stsong",
-    "stkaiti",
-    "stfangsong",
-    "stzhongsong",
-    "sthupo",
-    "stcaiyun",
-    "stxinwei",
-    "stxingkai",
-    "stliti",
-    "宋体",
-    "simsun",
-    "新宋体",
-    "nsimsun",
-    "黑体",
-    "simhei",
-    "楷体",
-    "simkai",
-    "kaiti",
-    "仿宋",
-    "simfang",
-    "fangsong",
-    "等线",
-    "dengxian",
-    "细明体",
-    "mingliu",
-    "新细明体",
-    "pmingliu",
-    "标楷体",
-    "dfkaisb",
-    "隶书",
-    "lisu",
-    "幼圆",
-    "youyuan",
-    "songtisc",
-    "songtihk",
-    "songtist",
-    "kaitisc",
-    "kaithk",
-    "heitisc",
-    "yuanti",
-    "yuantisc",
-    "sanfrancisco",
-    "sfpro",
-    "sfprodisplay",
-    "sfprotext",
-    "helveticaneue"
-  ].map(normalizeFont));
-  var RESTRICTED_CONTAINS = [
-    "微软雅黑",
-    "microsoftyahei",
-    "microsoftjhenghei",
-    "微软正黑体",
-    "苹方",
-    "pingfang",
-    "冬青黑体",
-    "hiragino",
-    "方正",
-    "fangzheng",
-    "汉仪",
-    "hanyi",
-    "造字工房",
-    "华康",
-    "huakang",
-    "文鼎",
-    "arphic",
-    "蒙纳",
-    "monotype",
-    "字魂",
-    "上首",
-    "锐字"
-  ].map(normalizeFont);
-
-  // ../shared/src/timeline/canvas-compositor.ts
-  function drawPicture(ctx, canvas, clip, naturalWidth, naturalHeight, draw, alphaScale = 1) {
+  // packages/shared/src/timeline/canvas-compositor.ts
+  function drawPicture(ctx, canvas, clip, naturalWidth, naturalHeight, draw, alphaScale = 1, blend = true, grade = true) {
     const transform = clip.transform;
     const x = transform?.x ?? 0;
     const y = transform?.y ?? 0;
@@ -24372,8 +24900,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const radius = transform?.radius ?? 0;
     ctx.save();
     ctx.globalAlpha = Math.min(1, Math.max(0, clip.opacity ?? 1)) * Math.min(1, Math.max(0, alphaScale));
-    ctx.globalCompositeOperation = blendModeOperation(clip.blendMode);
-    const filter = effectFilter(resolveEffect(clip.effect));
+    ctx.globalCompositeOperation = blend ? blendModeOperation(clip.blendMode) : "source-over";
+    const filter = grade ? effectFilter(resolveEffect(clip.effect)) : "none";
     if (filter !== "none")
       ctx.filter = filter;
     ctx.translate(canvas.width / 2 + x * canvas.width, canvas.height / 2 + y * canvas.height);
@@ -24519,13 +25047,62 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     return lines.length > 0 ? lines : [""];
   }
+  var contextIds = new WeakMap;
+  var nextContextId = 1;
+  function contextIdOf(ctx) {
+    const key = ctx;
+    let id = contextIds.get(key);
+    if (id === undefined) {
+      id = nextContextId++;
+      contextIds.set(key, id);
+    }
+    return id;
+  }
+  var layoutCache = new Map;
+  var LAYOUT_CACHE_LIMIT = 256;
+  function layoutCacheKey(ctx, text, style, box, preferredLines) {
+    return JSON.stringify([
+      contextIdOf(ctx),
+      text,
+      style.fontSize,
+      style.lineHeight,
+      style.fontWeight,
+      style.bold,
+      style.italic,
+      style.fontFamily,
+      style.letterSpacing,
+      Boolean(style.backgroundColor || style.backgroundGradient),
+      style.backgroundPadding,
+      box.width,
+      box.height,
+      preferredLines ?? null
+    ]);
+  }
   function layoutText(ctx, text, style, box, preferredLines) {
+    const key = layoutCacheKey(ctx, text, style, box, preferredLines);
+    const cached = layoutCache.get(key);
+    if (cached) {
+      layoutCache.delete(key);
+      layoutCache.set(key, cached);
+      return cached;
+    }
+    const layout = computeTextLayout(ctx, text, style, box, preferredLines);
+    layoutCache.set(key, layout);
+    while (layoutCache.size > LAYOUT_CACHE_LIMIT) {
+      const oldest = layoutCache.keys().next().value;
+      if (oldest === undefined)
+        break;
+      layoutCache.delete(oldest);
+    }
+    return layout;
+  }
+  function computeTextLayout(ctx, text, style, box, preferredLines) {
     const baseSize = Math.max(1, style.fontSize ?? 48);
     const minSize = Math.max(8, Math.round(baseSize * 0.6));
     const lineHeightOf = (size) => size * (style.lineHeight ?? 1.3);
     const weightOf = style.fontWeight ?? (style.bold ? 700 : 400);
     const spacingOf = style.letterSpacing ?? 0;
-    const fontOf = (size) => `${style.italic ? "italic " : ""}${weightOf} ${size}px ${style.fontFamily ?? DEFAULT_FONT_FAMILY}`;
+    const fontOf = (size) => `${style.italic ? "italic " : ""}${weightOf} ${size}px ${style.fontFamily ?? timelineFontCss()}`;
     const paddingOf = (size) => style.backgroundColor || style.backgroundGradient ? style.backgroundPadding ?? Math.max(6, size * 0.3) : 0;
     const atSize = (size) => {
       const padding = paddingOf(size);
@@ -24592,11 +25169,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     };
   }
   function gradientFill(ctx, gradient, x, y, width, height) {
-    const colors = gradient && Array.isArray(gradient.colors) ? gradient.colors : null;
-    if (!colors || colors.length === 0)
-      return "#ffffff";
     if (typeof ctx.createLinearGradient !== "function")
-      return colors[0] ?? "#ffffff";
+      return gradient.colors[0] ?? "#ffffff";
     const angle = (gradient.angle ?? 180) * Math.PI / 180;
     const dx = Math.sin(angle);
     const dy = -Math.cos(angle);
@@ -24604,8 +25178,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const cy = y + height / 2;
     const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
     const canvasGradient = ctx.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
-    const count = colors.length;
-    colors.forEach((color, index) => {
+    const count = gradient.colors.length;
+    gradient.colors.forEach((color, index) => {
       const offset = gradient.stops?.[index] ?? (count > 1 ? index / (count - 1) : 0);
       canvasGradient.addColorStop(Math.min(1, Math.max(0, offset)), color);
     });
@@ -24632,7 +25206,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const blockTop = y + (height - blockHeight) / 2;
     const blockLeft = style.align === "left" ? x + padding : style.align === "right" ? x + width - padding - blockWidth : x + (width - blockWidth) / 2;
     const weight = style.fontWeight ?? (style.bold ? 700 : 400);
-    ctx.font = `${style.italic ? "italic " : ""}${weight} ${fontSize}px ${style.fontFamily ?? DEFAULT_FONT_FAMILY}`;
+    ctx.font = `${style.italic ? "italic " : ""}${weight} ${fontSize}px ${style.fontFamily ?? timelineFontCss()}`;
     const spacingHost = ctx;
     if ("letterSpacing" in ctx || spacingHost.letterSpacing !== undefined)
       spacingHost.letterSpacing = "0px";
@@ -24699,38 +25273,111 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       }
     }
   }
-  function drawTextOverlay(ctx, overlay, canvas, local) {
-    const box = resolveOverlayBox(overlay);
-    const style = resolveTextStyle(overlay);
-    const animation = textAnimationAt(overlay, local);
-    const x = box.x * canvas.width;
-    const y = box.y * canvas.height;
-    const width = box.w * canvas.width;
-    const height = box.h * canvas.height;
-    const vertical = style.typesetting === "vertical";
-    const preferredLines = overlay.kind === "caption" || overlay.preset === "subtitle" ? 2 : undefined;
-    const layout = vertical ? null : layoutText(ctx, overlay.text ?? "", style, { width, height }, preferredLines);
-    const padding = layout ? layout.padding : Math.max(8, Math.min(width, height) * 0.06);
-    ctx.save();
-    ctx.globalAlpha = (overlay.opacity ?? 1) * animation.opacity;
-    ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
-    const animationRotate = (style.rotate ?? 0) + animation.rotate;
-    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || animationRotate !== 0) {
+  var requireLoadedFont = (family) => {
+    throw new Error(`Timeline text cannot be drawn without a loaded project font${family ? ` ("${family}")` : ""}; call ensureTimelineFonts and pass fontFamilyOf — system font fallback is disabled.`);
+  };
+
+  class RasterCache {
+    maxEntries;
+    maxPixels;
+    entries = new Map;
+    pixels = 0;
+    constructor(maxEntries, maxPixels) {
+      this.maxEntries = maxEntries;
+      this.maxPixels = maxPixels;
+    }
+    get(key) {
+      const entry = this.entries.get(key);
+      if (!entry)
+        return;
+      this.entries.delete(key);
+      this.entries.set(key, entry);
+      return entry;
+    }
+    set(key, entry) {
+      const existing = this.entries.get(key);
+      if (existing) {
+        this.pixels -= existing.width * existing.height;
+        this.entries.delete(key);
+      }
+      this.entries.set(key, entry);
+      this.pixels += entry.width * entry.height;
+      while (this.entries.size > this.maxEntries || this.pixels > this.maxPixels) {
+        const oldest = this.entries.keys().next().value;
+        if (oldest === undefined)
+          break;
+        const dropped = this.entries.get(oldest);
+        this.entries.delete(oldest);
+        this.pixels -= dropped.width * dropped.height;
+      }
+    }
+    clear() {
+      this.entries.clear();
+      this.pixels = 0;
+    }
+  }
+  var textRasterCache = new RasterCache(64, 24000000);
+  var shapeRasterCache = new RasterCache(64, 8000000);
+  var maskRasterCache = new RasterCache(32, 16000000);
+  var maskScratch = null;
+  var frameBuffer = null;
+  function frameBufferFor(width, height) {
+    if (frameBuffer && frameBuffer.width === width && frameBuffer.height === height)
+      return frameBuffer;
+    const canvas = layerCanvas(width, height);
+    if (!canvas)
+      return null;
+    const ctx = canvas.getContext("2d");
+    if (!ctx)
+      return null;
+    frameBuffer = { width, height, canvas, ctx };
+    return frameBuffer;
+  }
+  function rasterScaleOf(ctx) {
+    const getTransform = ctx.getTransform;
+    if (typeof getTransform !== "function")
+      return 1;
+    try {
+      const matrix = getTransform.call(ctx);
+      if (Number.isFinite(matrix.a) && matrix.a === matrix.d && matrix.a > 0) {
+        return Math.min(3, Math.max(1, matrix.a));
+      }
+    } catch {}
+    return 1;
+  }
+  function createRaster(width, height) {
+    const canvas = layerCanvas(width, height);
+    if (!canvas)
+      return null;
+    const ctx = canvas.getContext("2d");
+    return ctx ? { canvas, ctx } : null;
+  }
+  function applyOverlayAnimationTransform(ctx, x, y, width, height, animation, rotate) {
+    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || rotate !== 0) {
       const centreX = x + width / 2;
       const centreY = y + height / 2;
       ctx.translate(centreX + animation.offsetX * width, centreY + animation.offsetY * height);
-      if (animationRotate !== 0) ctx.rotate(animationRotate * Math.PI / 180);
-      if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
+      if (rotate !== 0)
+        ctx.rotate(rotate * Math.PI / 180);
+      if (animation.scale !== 1)
+        ctx.scale(animation.scale, animation.scale);
       ctx.translate(-centreX, -centreY);
     }
+  }
+  function textRasterMargin(style) {
+    const shadow = style.shadowColor ? (style.shadowBlur ?? 12) * 2 + Math.max(Math.abs(style.shadowOffsetX ?? 0), Math.abs(style.shadowOffsetY ?? 0)) : 0;
+    const underline = style.underline ? (style.underline.width ?? 8) + Math.abs(style.underline.offset ?? 0) : 0;
+    return Math.ceil(4 + (style.strokeWidth ?? 0) / 2 + (style.backgroundStroke?.width ?? 0) / 2 + shadow + underline);
+  }
+  function paintTextContent(ctx, content) {
+    const { overlay, style, animation, x, y, width, height, padding, vertical, layout } = content;
     if (vertical) {
       drawVerticalText(ctx, overlay, style, animation, { x, y, width, height, padding });
-      ctx.restore();
       return;
     }
     const horizontalLayout = layout;
     const weight = style.fontWeight ?? (style.bold ? 700 : 400);
-    ctx.font = `${style.italic ? "italic " : ""}${weight} ${horizontalLayout.fontSize}px ${style.fontFamily ?? DEFAULT_FONT_FAMILY}`;
+    ctx.font = `${style.italic ? "italic " : ""}${weight} ${horizontalLayout.fontSize}px ${style.fontFamily ?? timelineFontCss()}`;
     if ("letterSpacing" in ctx || style.letterSpacing) {
       ctx.letterSpacing = `${style.letterSpacing ?? 0}px`;
     }
@@ -24799,34 +25446,90 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         ctx.restore();
       }
     });
-    ctx.restore();
   }
-  function drawShapeOverlay(ctx, overlay, canvas, local = 0) {
-    const box = overlay.box ?? { x: 0.1, y: 0.3, w: 0.8, h: 0.4 };
+  function drawTextOverlay(ctx, overlay, canvas, local, fontFamilyOf = requireLoadedFont, cacheSalt = "") {
+    const box = resolveOverlayBox(overlay);
+    const resolved = resolveTextStyle(overlay);
+    const style = { ...resolved, fontFamily: fontFamilyOf(resolved.fontFamily) };
+    const animation = textAnimationAt(overlay, local);
     const x = box.x * canvas.width;
     const y = box.y * canvas.height;
     const width = box.w * canvas.width;
     const height = box.h * canvas.height;
-    const animation = textAnimationAt(overlay, local);
+    const vertical = style.typesetting === "vertical";
+    const preferredLines = overlay.kind === "caption" || overlay.preset === "subtitle" ? 2 : undefined;
+    const text = overlay.text ?? "";
     const opacity = (overlay.opacity ?? 1) * animation.opacity;
-    if (!(opacity > 0) || !(width > 0) || !(height > 0))
-      return;
+    const animationRotate = (style.rotate ?? 0) + animation.rotate;
+    if (animation.visible >= text.length) {
+      const scale = rasterScaleOf(ctx);
+      const margin = textRasterMargin(style);
+      const key = JSON.stringify([
+        text,
+        style,
+        box.x,
+        box.y,
+        box.w,
+        box.h,
+        canvas.width,
+        canvas.height,
+        preferredLines ?? null,
+        scale,
+        cacheSalt
+      ]);
+      let cached = textRasterCache.get(key);
+      if (!cached) {
+        const rasterWidth = Math.ceil((width + margin * 2) * scale);
+        const rasterHeight = Math.ceil((height + margin * 2) * scale);
+        if (rasterWidth > 0 && rasterHeight > 0 && rasterWidth <= 8192 && rasterHeight <= 8192) {
+          const raster = createRaster(rasterWidth, rasterHeight);
+          if (raster) {
+            const layout2 = vertical ? null : layoutText(ctx, text, style, { width, height }, preferredLines);
+            const padding2 = layout2 ? layout2.padding : Math.max(8, Math.min(width, height) * 0.06);
+            raster.ctx.save();
+            raster.ctx.scale(scale, scale);
+            paintTextContent(raster.ctx, {
+              overlay,
+              style,
+              animation,
+              x: margin,
+              y: margin,
+              width,
+              height,
+              padding: padding2,
+              vertical,
+              layout: layout2
+            });
+            raster.ctx.restore();
+            cached = { canvas: raster.canvas, width: rasterWidth, height: rasterHeight };
+            textRasterCache.set(key, cached);
+          }
+        }
+      }
+      if (cached) {
+        ctx.save();
+        ctx.globalAlpha = opacity;
+        ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+        applyOverlayAnimationTransform(ctx, x, y, width, height, animation, animationRotate);
+        ctx.drawImage(cached.canvas, x - margin, y - margin, width + margin * 2, height + margin * 2);
+        ctx.restore();
+        return;
+      }
+    }
+    const layout = vertical ? null : layoutText(ctx, text, style, { width, height }, preferredLines);
+    const padding = layout ? layout.padding : Math.max(8, Math.min(width, height) * 0.06);
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+    applyOverlayAnimationTransform(ctx, x, y, width, height, animation, animationRotate);
+    paintTextContent(ctx, { overlay, style, animation, x, y, width, height, padding, vertical, layout });
+    ctx.restore();
+  }
+  function paintShapeContent(ctx, overlay, x, y, width, height) {
     const shape = overlay.shape ?? "rect";
     const stroke = overlay.stroke;
     const hasFill = Boolean(overlay.gradient || overlay.fill);
     const fill = overlay.gradient ? gradientFill(ctx, overlay.gradient, x, y, width, height) : overlay.fill ?? "#ffffff";
-    ctx.save();
-    ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
-    ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
-    const rotate = (overlay.rotate ?? 0) + animation.rotate;
-    if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || rotate !== 0) {
-      const cx = x + width / 2;
-      const cy = y + height / 2;
-      ctx.translate(cx + animation.offsetX * width, cy + animation.offsetY * height);
-      if (rotate !== 0) ctx.rotate(rotate * Math.PI / 180);
-      if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
-      ctx.translate(-cx, -cy);
-    }
     if (shape === "rect" || shape === "ellipse") {
       if (shape === "ellipse") {
         ctx.beginPath();
@@ -24864,6 +25567,66 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       ctx.strokeStyle = color;
       ctx.stroke();
     }
+  }
+  function drawShapeOverlay(ctx, overlay, canvas, local = 0) {
+    const box = overlay.box ?? { x: 0.1, y: 0.3, w: 0.8, h: 0.4 };
+    const x = box.x * canvas.width;
+    const y = box.y * canvas.height;
+    const width = box.w * canvas.width;
+    const height = box.h * canvas.height;
+    const animation = textAnimationAt(overlay, local);
+    const opacity = (overlay.opacity ?? 1) * animation.opacity;
+    if (!(opacity > 0) || !(width > 0) || !(height > 0))
+      return;
+    const shape = overlay.shape ?? "rect";
+    const rotate = (overlay.rotate ?? 0) + animation.rotate;
+    const scale = rasterScaleOf(ctx);
+    const strokeWidth = shape === "rect" || shape === "ellipse" ? overlay.stroke?.width ?? 0 : overlay.stroke?.width ?? Math.max(2, Math.min(width, height) * 0.06);
+    const margin = Math.ceil(2 + strokeWidth / 2);
+    const key = JSON.stringify([
+      shape,
+      box.x,
+      box.y,
+      box.w,
+      box.h,
+      canvas.width,
+      canvas.height,
+      overlay.fill ?? null,
+      overlay.gradient ?? null,
+      overlay.stroke ?? null,
+      overlay.radius ?? null,
+      scale
+    ]);
+    let cached = shapeRasterCache.get(key);
+    if (!cached) {
+      const rasterWidth = Math.ceil((width + margin * 2) * scale);
+      const rasterHeight = Math.ceil((height + margin * 2) * scale);
+      if (rasterWidth > 0 && rasterHeight > 0 && rasterWidth <= 8192 && rasterHeight <= 8192) {
+        const raster = createRaster(rasterWidth, rasterHeight);
+        if (raster) {
+          raster.ctx.save();
+          raster.ctx.scale(scale, scale);
+          paintShapeContent(raster.ctx, overlay, margin, margin, width, height);
+          raster.ctx.restore();
+          cached = { canvas: raster.canvas, width: rasterWidth, height: rasterHeight };
+          shapeRasterCache.set(key, cached);
+        }
+      }
+    }
+    if (cached) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+      ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+      applyOverlayAnimationTransform(ctx, x, y, width, height, animation, rotate);
+      ctx.drawImage(cached.canvas, x - margin, y - margin, width + margin * 2, height + margin * 2);
+      ctx.restore();
+      return;
+    }
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, Math.max(0, opacity));
+    ctx.globalCompositeOperation = blendModeOperation(overlay.blendMode);
+    applyOverlayAnimationTransform(ctx, x, y, width, height, animation, rotate);
+    paintShapeContent(ctx, overlay, x, y, width, height);
     ctx.restore();
   }
   function drawOverlayPicture(ctx, overlay, canvas, picture, local = 0) {
@@ -24879,14 +25642,17 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const frame = overlay.frame;
     const radius = frame?.radius ? Math.min(width, height) * frame.radius : 0;
     const alpha = Math.min(1, Math.max(0, (overlay.opacity ?? 1) * animation.opacity));
-    if (!(alpha > 0)) return;
+    if (!(alpha > 0))
+      return;
     const centreX = x + width / 2;
     const centreY = y + height / 2;
     const applyAnimation = () => {
       if (animation.offsetX !== 0 || animation.offsetY !== 0 || animation.scale !== 1 || animation.rotate !== 0) {
         ctx.translate(centreX + animation.offsetX * width, centreY + animation.offsetY * height);
-        if (animation.rotate !== 0) ctx.rotate(animation.rotate * Math.PI / 180);
-        if (animation.scale !== 1) ctx.scale(animation.scale, animation.scale);
+        if (animation.rotate !== 0)
+          ctx.rotate(animation.rotate * Math.PI / 180);
+        if (animation.scale !== 1)
+          ctx.scale(animation.scale, animation.scale);
         ctx.translate(-centreX, -centreY);
       }
     };
@@ -24915,19 +25681,6 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       ctx.stroke();
       ctx.restore();
     }
-  }
-  function ownerAt(clips, time) {
-    let owner = null;
-    for (const clip of clips) {
-      if (clip.kind === "audio" || clip.hidden)
-        continue;
-      if (time < clip.start || time >= clip.start + clip.duration)
-        continue;
-      if (!owner || clip.track > owner.track || clip.track === owner.track && clip.start >= owner.start) {
-        owner = clip;
-      }
-    }
-    return owner;
   }
   function activeClipOnTrack(clips, time) {
     let active = null;
@@ -24986,17 +25739,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     return null;
   }
-  function transitionFrameAt(tracks, time) {
-    const trackIndexes = [...tracks.keys()].sort((left, right) => right - left);
-    for (const trackIndex of trackIndexes) {
-      const transition = transitionFrameOnTrack(tracks.get(trackIndex), time);
-      if (transition)
-        return transition;
-    }
-    return null;
-  }
   var isThenable2 = (value) => typeof value?.then === "function";
-  var maskScratch = null;
   function layerCanvas(width, height) {
     if (typeof OffscreenCanvas !== "undefined") {
       try {
@@ -25021,7 +25764,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const mask = layerCanvas(width, height);
     if (!layer || !mask)
       return null;
-    const layerCtx = layer.getContext("2d");
+    const layerCtx = layer.getContext("2d", { willReadFrequently: true });
     const maskCtx = mask.getContext("2d");
     if (!layerCtx || !maskCtx)
       return null;
@@ -25053,10 +25796,28 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     ctx.restore();
   }
-  function applyMasks(layerCtx, masks, width, height) {
+  function applyMasks(layerCtx, masks, width, height, cacheable = true) {
     const scratch = scratchFor(width, height);
     if (!scratch)
       return false;
+    if (cacheable) {
+      const key = JSON.stringify([width, height, masks]);
+      let cached = maskRasterCache.get(key);
+      if (!cached) {
+        const raster = createRaster(width, height);
+        if (!raster)
+          return false;
+        paintMask(raster.ctx, masks, width, height);
+        cached = { canvas: raster.canvas, width, height };
+        maskRasterCache.set(key, cached);
+      }
+      layerCtx.save();
+      layerCtx.globalCompositeOperation = "destination-in";
+      layerCtx.filter = "none";
+      layerCtx.drawImage(cached.canvas, 0, 0);
+      layerCtx.restore();
+      return true;
+    }
     paintMask(scratch.maskCtx, masks, width, height);
     layerCtx.save();
     layerCtx.globalCompositeOperation = "destination-in";
@@ -25064,6 +25825,49 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     layerCtx.drawImage(scratch.mask, 0, 0);
     layerCtx.restore();
     return true;
+  }
+  function applyLayerLooks(layerCtx, key, outline, width, height) {
+    if (!key && !outline)
+      return;
+    const resolvedKey = key ? resolveChromaKey(key) : null;
+    const resolvedOutline = outline ? resolveOutline(outline) : null;
+    if (!resolvedKey && !resolvedOutline)
+      return;
+    const ctx = layerCtx;
+    if (typeof ctx.getImageData !== "function" || typeof ctx.putImageData !== "function")
+      return;
+    const image = ctx.getImageData(0, 0, width, height);
+    if (resolvedKey)
+      chromaKeyPixels(image.data, resolvedKey, width, height);
+    if (resolvedOutline)
+      outlinePixels(image.data, width, height, resolvedOutline);
+    ctx.putImageData(image, 0, 0);
+  }
+  function applyLayerGrade(scratch, filter, width, height) {
+    if (filter === "none")
+      return;
+    const { layerCtx, mask, maskCtx } = scratch;
+    maskCtx.save();
+    maskCtx.globalAlpha = 1;
+    maskCtx.globalCompositeOperation = "source-over";
+    maskCtx.clearRect(0, 0, width, height);
+    maskCtx.filter = filter;
+    maskCtx.drawImage(layerCtx.canvas, 0, 0);
+    maskCtx.restore();
+    layerCtx.save();
+    layerCtx.globalAlpha = 1;
+    layerCtx.globalCompositeOperation = "source-over";
+    layerCtx.filter = "none";
+    layerCtx.clearRect(0, 0, width, height);
+    layerCtx.drawImage(mask, 0, 0);
+    layerCtx.restore();
+  }
+  var warnedLayerFallback = false;
+  function noteLayerFallback() {
+    if (warnedLayerFallback)
+      return;
+    warnedLayerFallback = true;
+    console.warn("[timeline] pixel looks skipped: this host has no scratch canvas for clip layers");
   }
   function applyRegions(layerCtx, regions, width, height) {
     if (regions.length === 0)
@@ -25110,12 +25914,43 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
   }
   async function drawComposition(frame) {
-    const { ctx, canvas, clips, overlays, time, pictureOf, overlayPictureOf, motionOf } = frame;
+    const { ctx, canvas, overlays, time, motionOf } = frame;
+    const buffered = frame.bufferMotion !== false && !!motionOf && typeof ctx.drawImage === "function" && overlaysAt(overlays, time).some((overlay) => overlay.kind === "motion");
+    const buffer = buffered ? frameBufferFor(canvas.width, canvas.height) : null;
+    if (!buffer) {
+      await paintComposition(ctx, frame);
+      return;
+    }
+    buffer.ctx.clearRect(0, 0, canvas.width, canvas.height);
+    await paintComposition(buffer.ctx, frame);
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.filter = "none";
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.drawImage(buffer.canvas, 0, 0);
+    ctx.restore();
+  }
+  async function paintComposition(ctx, frame) {
+    const {
+      canvas,
+      clips,
+      overlays,
+      time,
+      pictureOf,
+      overlayPictureOf,
+      motionOf,
+      fontFamilyOf,
+      fontVersion
+    } = frame;
+    ctx.save();
+    ctx.globalAlpha = 1;
+    ctx.filter = "none";
+    if (frame.background === "transparent") {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+    } else {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
     ctx.restore();
     const pictures = pictureTracksOf(clips);
     const drawClip = async (clip, local, alphaScale) => {
@@ -25125,27 +25960,41 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         return;
       const visual = clipVisualAt(clip, local);
       const styled = { ...clip, transform: visual.transform, opacity: visual.opacity };
-      const paint = (target) => drawPicture(target, canvas, styled, picture.width, picture.height, (x, y, width, height) => picture.draw(target, x, y, width, height), alphaScale);
+      const paint = (target, blend = true, grade = true) => drawPicture(target, canvas, styled, picture.width, picture.height, (x, y, width, height) => picture.draw(target, x, y, width, height), alphaScale, blend, grade);
       const masks = (clip.masks ?? []).map((mask) => maskAt(mask, local));
+      const masksKeyframed = (clip.masks ?? []).some((mask) => (mask.keyframes?.length ?? 0) > 0);
       const regions = clip.effect?.regions ?? [];
-      if (masks.length === 0 && regions.length === 0) {
+      const key = clip.effect?.key;
+      const outline = clip.effect?.outline;
+      if (masks.length === 0 && regions.length === 0 && !key && !outline) {
         paint(ctx);
       } else {
         const scratch = scratchFor(canvas.width, canvas.height);
         if (!scratch) {
+          noteLayerFallback();
           paint(ctx);
         } else {
+          const filter = effectFilter(resolveEffect(clip.effect));
+          const gradeAfterKey = !!key && filter !== "none";
           scratch.layerCtx.clearRect(0, 0, canvas.width, canvas.height);
-          paint(scratch.layerCtx);
+          paint(scratch.layerCtx, false, !gradeAfterKey);
+          if (gradeAfterKey) {
+            applyLayerLooks(scratch.layerCtx, key, undefined, canvas.width, canvas.height);
+            applyLayerGrade(scratch, filter, canvas.width, canvas.height);
+            applyLayerLooks(scratch.layerCtx, undefined, outline, canvas.width, canvas.height);
+          } else {
+            applyLayerLooks(scratch.layerCtx, key, outline, canvas.width, canvas.height);
+          }
           applyRegions(scratch.layerCtx, regions, canvas.width, canvas.height);
-          if (masks.length === 0 || applyMasks(scratch.layerCtx, masks, canvas.width, canvas.height)) {
+          if (masks.length === 0 || applyMasks(scratch.layerCtx, masks, canvas.width, canvas.height, !masksKeyframed)) {
             ctx.save();
             ctx.globalAlpha = 1;
             ctx.filter = "none";
-            ctx.globalCompositeOperation = "source-over";
+            ctx.globalCompositeOperation = blendModeOperation(clip.blendMode);
             ctx.drawImage(scratch.layer, 0, 0);
             ctx.restore();
           } else {
+            noteLayerFallback();
             paint(ctx);
           }
         }
@@ -25190,14 +26039,14 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         await drawTransition(transition);
         continue;
       }
-      const activeClip = activeClipOnTrack(onTrack, time);
-      if (activeClip)
-        await drawClip(activeClip, time - activeClip.start, 1);
+      const active = activeClipOnTrack(onTrack, time);
+      if (active)
+        await drawClip(active, time - active.start, 1);
     }
     for (const overlay of overlaysAt(overlays, time)) {
       const local = time - overlay.start;
       if (isTextOverlay(overlay)) {
-        drawTextOverlay(ctx, overlay, canvas, local);
+        drawTextOverlay(ctx, overlay, canvas, local, fontFamilyOf, fontVersion === undefined ? "" : String(fontVersion));
         continue;
       }
       if (overlay.kind === "shape") {
@@ -25224,7 +26073,376 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
   }
 
-  // ../shared/src/timeline/motion-host.ts
+  // packages/shared/src/timeline/font-coverage.ts
+  function isIgnorableCodePoint(cp) {
+    if (cp < 32 || cp >= 127 && cp <= 159)
+      return true;
+    return cp === 173 || cp === 847 || cp === 1564 || cp >= 4447 && cp <= 4448 || cp >= 6068 && cp <= 6069 || cp >= 6155 && cp <= 6158 || cp >= 8203 && cp <= 8207 || cp >= 8234 && cp <= 8238 || cp >= 8288 && cp <= 8303 || cp === 12644 || cp >= 65024 && cp <= 65039 || cp === 65279 || cp === 65440 || cp >= 65520 && cp <= 65528 || cp >= 113824 && cp <= 113827 || cp >= 119155 && cp <= 119162 || cp >= 917504 && cp <= 921599;
+  }
+  var u16 = (bytes, offset) => {
+    if (offset < 0 || offset + 2 > bytes.length)
+      throw new Error("font table is truncated");
+    return bytes[offset] << 8 | bytes[offset + 1];
+  };
+  var u32 = (bytes, offset) => {
+    if (offset < 0 || offset + 4 > bytes.length)
+      throw new Error("font table is truncated");
+    return (bytes[offset] << 24 | bytes[offset + 1] << 16 | bytes[offset + 2] << 8 | bytes[offset + 3]) >>> 0;
+  };
+  var tagAt = (bytes, offset) => {
+    if (offset < 0 || offset + 4 > bytes.length)
+      throw new Error("font table is truncated");
+    return String.fromCharCode(bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]);
+  };
+  var pushRange = (ranges, start, end) => {
+    if (end < start || start > 1114111)
+      return;
+    ranges.push([Math.max(0, start), Math.min(1114111, end)]);
+  };
+  var parseFormat4 = (bytes, base, ranges) => {
+    const segCount = u16(bytes, base + 6) >> 1;
+    const endCodes = base + 14;
+    const startCodes = endCodes + segCount * 2 + 2;
+    const idDeltas = startCodes + segCount * 2;
+    const idRangeOffsets = idDeltas + segCount * 2;
+    const glyphArray = idRangeOffsets + segCount * 2;
+    for (let index = 0;index < segCount; index += 1) {
+      const start = u16(bytes, startCodes + index * 2);
+      const end = u16(bytes, endCodes + index * 2);
+      if (start === 65535 && end === 65535)
+        continue;
+      if (end < start)
+        continue;
+      const delta = u16(bytes, idDeltas + index * 2);
+      const rangeOffset = u16(bytes, idRangeOffsets + index * 2);
+      let runStart = -1;
+      for (let cp = start;cp <= end && cp <= 65534; cp += 1) {
+        let glyph;
+        if (rangeOffset === 0) {
+          glyph = cp + delta & 65535;
+        } else {
+          const at = idRangeOffsets + index * 2 + rangeOffset + (cp - start) * 2;
+          glyph = at + 2 <= bytes.length ? u16(bytes, at) : 0;
+          if (glyph !== 0)
+            glyph = glyph + delta & 65535;
+        }
+        if (glyph !== 0) {
+          if (runStart < 0)
+            runStart = cp;
+        } else if (runStart >= 0) {
+          pushRange(ranges, runStart, cp - 1);
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0)
+        pushRange(ranges, runStart, Math.min(end, 65534));
+    }
+  };
+  var parseFormat12 = (bytes, base, ranges) => {
+    const groups = u32(bytes, base + 12);
+    for (let index = 0;index < groups; index += 1) {
+      const at = base + 16 + index * 12;
+      const start = u32(bytes, at);
+      const end = u32(bytes, at + 4);
+      const startGlyph = u32(bytes, at + 8);
+      if (end < start)
+        continue;
+      const first = startGlyph === 0 ? start + 1 : start;
+      pushRange(ranges, first, end);
+    }
+  };
+  var parseFormat6 = (bytes, base, ranges) => {
+    const first = u16(bytes, base + 6);
+    const count = u16(bytes, base + 8);
+    for (let index = 0;index < count; index += 1) {
+      const glyph = u16(bytes, base + 10 + index * 2);
+      if (glyph !== 0)
+        pushRange(ranges, first + index, first + index);
+    }
+  };
+  var parseFormat0 = (bytes, base, ranges) => {
+    for (let cp = 0;cp < 256; cp += 1) {
+      if (bytes[base + 6 + cp] !== 0)
+        pushRange(ranges, cp, cp);
+    }
+  };
+  var mergeRanges = (ranges) => {
+    ranges.sort((left, right) => left[0] - right[0] || left[1] - right[1]);
+    const merged = [];
+    for (const range of ranges) {
+      const last2 = merged[merged.length - 1];
+      if (last2 && range[0] <= last2[1] + 1) {
+        if (range[1] > last2[1])
+          last2[1] = range[1];
+      } else {
+        merged.push([range[0], range[1]]);
+      }
+    }
+    return merged;
+  };
+  function readFontCoverage(bytes) {
+    if (bytes.length < 12)
+      throw new Error("the file is too small to be a font");
+    const signature = tagAt(bytes, 0);
+    if (signature === "wOFF" || signature === "wOF2") {
+      throw new Error("WOFF/WOFF2 fonts cannot be checked; use a .ttf or .otf file");
+    }
+    let sfnt = 0;
+    if (signature === "ttcf") {
+      if (u32(bytes, 8) < 1)
+        throw new Error("the TrueType collection has no fonts");
+      sfnt = u32(bytes, 12);
+    } else {
+      const version = u32(bytes, 0);
+      const kind = tagAt(bytes, 0);
+      if (version !== 65536 && kind !== "OTTO" && kind !== "true" && kind !== "typ1") {
+        throw new Error("the file is not a TrueType/OpenType font");
+      }
+    }
+    const numTables = u16(bytes, sfnt + 4);
+    let cmap = -1;
+    for (let index = 0;index < numTables; index += 1) {
+      const at = sfnt + 12 + index * 16;
+      if (tagAt(bytes, at) === "cmap") {
+        cmap = u32(bytes, at + 8);
+        break;
+      }
+    }
+    if (cmap < 0)
+      throw new Error("the font has no cmap table");
+    const count = u16(bytes, cmap + 2);
+    const ranges = [];
+    let parsed = 0;
+    for (let index = 0;index < count; index += 1) {
+      const at = cmap + 4 + index * 8;
+      const platform = u16(bytes, at);
+      const encoding = u16(bytes, at + 2);
+      const subtable = cmap + u32(bytes, at + 4);
+      if (!(platform === 0 || platform === 3 && (encoding === 1 || encoding === 10)))
+        continue;
+      const format = u16(bytes, subtable);
+      if (format === 4) {
+        parseFormat4(bytes, subtable, ranges);
+        parsed += 1;
+      } else if (format === 12) {
+        parseFormat12(bytes, subtable, ranges);
+        parsed += 1;
+      } else if (format === 6) {
+        parseFormat6(bytes, subtable, ranges);
+        parsed += 1;
+      } else if (format === 0) {
+        parseFormat0(bytes, subtable, ranges);
+        parsed += 1;
+      }
+    }
+    if (parsed === 0)
+      throw new Error("the font has no supported Unicode cmap subtable");
+    const merged = mergeRanges(ranges);
+    return {
+      ranges: merged,
+      covers(codePoint) {
+        let low = 0;
+        let high = merged.length - 1;
+        while (low <= high) {
+          const mid = low + high >> 1;
+          const [start, end] = merged[mid];
+          if (codePoint < start)
+            high = mid - 1;
+          else if (codePoint > end)
+            low = mid + 1;
+          else
+            return true;
+        }
+        return false;
+      }
+    };
+  }
+  var isVisibleChar = (char) => {
+    const cp = char.codePointAt(0);
+    if (cp === undefined)
+      return false;
+    if (isIgnorableCodePoint(cp))
+      return false;
+    return !/\s/u.test(char);
+  };
+  function missingTextCodePoints(coverage, text) {
+    const missing = [];
+    for (const char of Array.from(text)) {
+      if (!isVisibleChar(char))
+        continue;
+      if (missing.includes(char))
+        continue;
+      const cp = char.codePointAt(0);
+      if (!coverage.covers(cp))
+        missing.push(char);
+    }
+    return missing;
+  }
+  function describeMissingGlyphs(chars) {
+    return chars.slice(0, 12).map((char) => {
+      const cp = char.codePointAt(0) ?? 0;
+      return `${char} (U+${cp.toString(16).toUpperCase().padStart(4, "0")})`;
+    }).join(", ");
+  }
+
+  // packages/shared/src/timeline/font-loader.ts
+  var FONT_EXTENSIONS = [".ttf", ".otf"];
+  var loaded = new Map;
+  var pending = new Map;
+  var joinPath = (directory, file) => `${directory.replace(/[\\/]+$/, "")}/${file}`;
+  function catalogFamilyNames(id) {
+    const font = safeFontOf(id);
+    if (!font)
+      return [];
+    return [...new Set([font.family, ...font.aliases, font.label])];
+  }
+  function systemFamilyOf(id) {
+    if (typeof document === "undefined")
+      return;
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context)
+      return;
+    const sample = "mmmmmmmmmmlliWw汉字测试0123456789";
+    const generics = ["monospace", "serif", "sans-serif"];
+    const baseWidths = generics.map((generic) => {
+      context.font = `72px ${generic}`;
+      return context.measureText(sample).width;
+    });
+    for (const family of catalogFamilyNames(id)) {
+      const installed = generics.some((generic, index) => {
+        context.font = `72px ${quoteFontFamily(family)}, ${generic}`;
+        return Math.abs(context.measureText(sample).width - baseWidths[index]) > 0.01;
+      });
+      if (installed)
+        return family;
+    }
+    return;
+  }
+  async function loadProjectFont(id, reader) {
+    const known = loaded.get(id);
+    if (known)
+      return known;
+    const inFlight = pending.get(id);
+    if (inFlight)
+      return inFlight;
+    const task = (async () => {
+      const directory = reader.fontDirectory?.trim() ?? "";
+      let bytes = null;
+      let path = "";
+      if (directory) {
+        for (const extension of FONT_EXTENSIONS) {
+          const candidate = joinPath(directory, `${id}${extension}`);
+          try {
+            const found = await reader.readFile(candidate);
+            if (found.byteLength > 0) {
+              bytes = found;
+              path = candidate;
+              break;
+            }
+          } catch {}
+        }
+      }
+      if (!bytes) {
+        const systemFamily = systemFamilyOf(id);
+        if (!systemFamily) {
+          const font = safeFontOf(id);
+          const where = directory ? `put ${id}.ttf (or ${id}.otf) in ${directory}` : "no font directory was given (expected <workspace>/timelines/fonts)";
+          throw new Error(`Project font "${id}" is missing: ${where}` + (font ? `, or install "${font.family}" (${font.label}) on this machine. ` : ". ") + "Text is not rendered with a fallback font.");
+        }
+        const entry2 = { path: systemFamily, systemFamily };
+        loaded.set(id, entry2);
+        return entry2;
+      }
+      let coverage;
+      try {
+        coverage = readFontCoverage(bytes);
+      } catch (error) {
+        throw new Error(`Project font "${id}" at ${path} could not be read: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      try {
+        if (typeof document !== "undefined" && typeof FontFace === "function") {
+          const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+          const face = new FontFace(projectFontAlias(id), buffer);
+          await face.load();
+          document.fonts.add(face);
+        }
+      } catch (error) {
+        throw new Error(`Project font "${id}" at ${path} could not be loaded in this browser: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      const owned = new Uint8Array(bytes.byteLength);
+      owned.set(bytes);
+      const entry = { coverage, path, bytes: owned };
+      loaded.set(id, entry);
+      return entry;
+    })();
+    pending.set(id, task);
+    try {
+      return await task;
+    } finally {
+      pending.delete(id);
+    }
+  }
+  function collectTimelineFontNeeds(overlays) {
+    const needs = new Map;
+    for (const overlay of overlays) {
+      if (!isTextOverlay(overlay))
+        continue;
+      const raw = overlay.style?.fontFamily;
+      let id = DEFAULT_FONT_ID;
+      if (raw && raw.trim()) {
+        const resolved = projectFontIdOf(raw);
+        if (!resolved)
+          throw new Error(projectFontError(raw));
+        id = resolved;
+      }
+      const text = overlay.text ?? "";
+      if (!text.trim())
+        continue;
+      const list = needs.get(id) ?? [];
+      list.push(text);
+      needs.set(id, list);
+    }
+    return needs;
+  }
+  async function ensureTimelineFonts(overlays, reader) {
+    const needs = collectTimelineFontNeeds(overlays);
+    for (const [id, texts] of needs) {
+      const font = await loadProjectFont(id, reader);
+      if (!font.coverage)
+        continue;
+      const missing = [];
+      for (const text of texts) {
+        for (const char of missingTextCodePoints(font.coverage, text)) {
+          if (!missing.includes(char))
+            missing.push(char);
+        }
+      }
+      if (missing.length > 0) {
+        throw new Error(`Project font "${id}" has no glyph for ${describeMissingGlyphs(missing)}. ` + "Change the text or the font — the render is refused rather than falling back to a system font.");
+      }
+    }
+  }
+  async function loadProjectFontResource(idOrValue, reader) {
+    const id = resolveProjectFontId(idOrValue);
+    const font = await loadProjectFont(id, reader);
+    return {
+      id,
+      path: font.path,
+      ...font.bytes ? { bytes: font.bytes } : {},
+      ...font.coverage ? { coverage: font.coverage } : {},
+      ...font.systemFamily ? { systemFamily: font.systemFamily } : {}
+    };
+  }
+  function loadedFontFamilyCss(value) {
+    const id = resolveProjectFontId(value);
+    const font = loaded.get(id);
+    if (!font) {
+      throw new Error(`Project font "${id}" is not loaded; call ensureTimelineFonts before drawing — ` + "system font fallback is disabled.");
+    }
+    return quoteFontFamily(font.systemFamily ?? projectFontAlias(id));
+  }
+
+  // packages/shared/src/timeline/motion-host.ts
   class MotionFailureError extends Error {
     kind;
     stage;
@@ -25248,6 +26466,7 @@ let __motionDefinition = null;
 let __motionCanvas = null;
 let __motionHostTime = 0;
 let __motionAssetBase = null;
+let __motionFontFamily = null;
 try { if (typeof self.window === 'undefined') self.window = self; } catch (_) {}
 // Force software 2D canvases inside the worker: GPU-rasterized OffscreenCanvas 2D can differ by a
 // rounding step between otherwise identical renders (visible as a nondeterministic check --render).
@@ -25272,15 +26491,14 @@ function __motionSeedRandom(seed) {
 }
 function __motionResolveAsset(src) {
   if (typeof src !== 'string' || !src.trim()) return null;
-  const raw = src.trim();
-  if (/^(https?:|data:|blob:|craft-local:|file:)/i.test(raw)) return raw;
+  if (/^(https?:|data:|blob:|file:)/i.test(src)) return src;
   if (!__motionAssetBase) return null;
-  if (raw.indexOf('asset:') === 0) {
-    const assetId = raw.slice(6).trim();
+  if (String(src).trim().indexOf('asset:') === 0) {
+    const assetId = String(src).trim().slice(6).trim();
     if (!assetId || /[^A-Za-z0-9_-]/.test(assetId)) return null;
     try {
       const baseUrl = new URL(__motionAssetBase);
-      const marks = ['/templates/', '/motion-files/'];
+      const marks = ['/bundle/', '/templates/', '/motion-files/'];
       let root = baseUrl.origin + '/';
       for (const mark of marks) {
         const idx = baseUrl.pathname.indexOf(mark);
@@ -25289,18 +26507,10 @@ function __motionResolveAsset(src) {
       return root + 'vivat-asset/' + encodeURIComponent(assetId);
     } catch (_) { return null; }
   }
-  // Electron hosts map the component folder through the app media allowlist:
-  // assetBase = "craft-local://media/?path=<encoded folder>/".
-  if (__motionAssetBase.indexOf('craft-local://media/?path=') === 0) {
-    const folder = decodeURIComponent(__motionAssetBase.slice('craft-local://media/?path='.length));
-    const clean = String(src).replace(/^[\\\\/]+/, '');
-    if (!clean || clean.split(/[\\\\/]/).indexOf('..') >= 0) return null;
-    const joined = folder.replace(/[\\\\/]+$/, '') + '/' + clean;
-    return 'craft-local://media/?path=' + encodeURIComponent(joined);
-  }
   try {
     const base = new URL(__motionAssetBase);
     const resolved = new URL(src, base);
+    // A relative asset drops the base URL's query; the preview token in it must survive.
     if (resolved.origin === base.origin) {
       for (const [key, value] of base.searchParams) {
         if (!resolved.searchParams.has(key)) resolved.searchParams.set(key, value);
@@ -25334,8 +26544,7 @@ function __motionVideoFrame(src, time) {
     self.postMessage({ type: 'video-frame-request', id: id, url: url, time: Number(time) || 0 });
   });
 }
-
-self.CraftMotion = {
+self.VivatMotion = {
   define: function (definition) {
     __motionDefinition = definition;
   },
@@ -25366,25 +26575,22 @@ self.onmessage = async function (event) {
   }
   try {
     if (message.type === 'init') {
-      if (message.fontFamily) {
-        try {
-          let fontBytes = null;
-          for (const ext of ['.ttf', '.otf']) {
-            const res = await fetch('/fonts/' + encodeURIComponent(message.fontFamily) + ext);
-            if (res && res.ok) { fontBytes = await res.arrayBuffer(); break; }
-          }
-          if (fontBytes) {
-            const face = new FontFace(message.fontFamily, fontBytes);
-            await face.load();
-            self.fonts.add(face);
-          }
-        } catch (error) {}
-      }
       __motionAssetBase = message.assetBase || null;
       __motionSeedRandom(message.seed);
       __motionHostTime = 0;
       if (!__motionDefinition) {
-        throw new Error('component.js did not call CraftMotion.define({...})');
+        throw new Error('component.js did not call VivatMotion.define({...})');
+      }
+      if (message.font) {
+        if (typeof FontFace !== 'function' || !self.fonts || typeof self.fonts.add !== 'function') {
+          throw new Error('this browser cannot load project fonts inside a motion worker');
+        }
+        const face = new FontFace(message.font.family, message.font.bytes);
+        await face.load();
+        self.fonts.add(face);
+        __motionFontFamily = message.font.family;
+      } else if (message.fontFamily) {
+        __motionFontFamily = message.fontFamily;
       }
       __motionCanvas = new OffscreenCanvas(message.width, message.height);
       if (typeof __motionCanvas.addEventListener === 'function' && !__motionCanvas.__motionLostHook) {
@@ -25402,15 +26608,7 @@ self.onmessage = async function (event) {
         resolveAsset: __motionResolveAsset,
         loadImage: __motionLoadImage,
         videoFrame: __motionVideoFrame,
-        // vivat: no project-font loader in this render host — name the project font
-        // alias plus the catalog family stack, so a project font file or an installed
-        // copy of the same commercial-safe font resolves (never a restricted family).
-        fontFamily: (() => {
-          const stack = message.fontFamilyStack || '"Noto Sans SC", "Source Han Sans SC", "思源黑体"';
-          if (!message.fontFamily) return stack;
-          const alias = String(message.fontFamily).split("'").join("").split('"').join("");
-          return "'" + alias + "', " + stack;
-        })(),
+        fontFamily: __motionFontFamily,
         THREE: typeof THREE !== 'undefined' ? THREE : undefined,
       };
       await __motionDefinition.mount?.(host, message.params || {});
@@ -25437,6 +26635,31 @@ self.onmessage = async function (event) {
   }
 };
 `;
+  function createLocalWorker(script) {
+    const url = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
+    const worker = new Worker(url);
+    const handle = {
+      onMessage: null,
+      onError: null,
+      postMessage(message, transfer) {
+        if (transfer && transfer.length > 0)
+          worker.postMessage(message, transfer);
+        else
+          worker.postMessage(message);
+      },
+      terminate() {
+        try {
+          worker.terminate();
+        } catch {}
+        try {
+          URL.revokeObjectURL(url);
+        } catch {}
+      }
+    };
+    worker.onmessage = (event) => handle.onMessage?.(event.data);
+    worker.onerror = (event) => handle.onError?.(event.message || "motion worker failed");
+    return handle;
+  }
   function drawFailurePlaceholder(ctx, x, y, width, height, componentId, message) {
     const pad = Math.max(8, Math.min(width, height) * 0.08);
     const radius = Math.min(12, Math.max(3, Math.min(width, height) * 0.03));
@@ -25482,96 +26705,136 @@ self.onmessage = async function (event) {
     ctx.restore();
   }
 
-  var __motionVideoEntries = new Map();
-  function __motionVideoEntry(url) {
-    var entry = __motionVideoEntries.get(url);
-    if (entry) return entry;
-    var video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.preload = 'auto';
-    video.setAttribute('playsinline', '');
-    var ready = new Promise(function (resolve) {
-      var settled = false;
-      var timer = null;
-      function finish(ok) {
-        if (settled) return;
-        settled = true;
-        if (timer) clearTimeout(timer);
-        video.removeEventListener('loadeddata', onLoaded);
-        video.removeEventListener('error', onError);
-        resolve(ok ? video : null);
+  class MotionVideoFrames {
+    entries = new Map;
+    async frame(url, time) {
+      if (!url || typeof document === "undefined")
+        return null;
+      let entry = this.entries.get(url);
+      if (!entry) {
+        entry = this.open(url);
+        this.entries.set(url, entry);
+        if (this.entries.size > 8) {
+          const oldest = this.entries.keys().next().value;
+          if (oldest && oldest !== url)
+            this.release(oldest);
+        }
       }
-      function onLoaded() { finish(true); }
-      function onError() { finish(false); }
-      timer = setTimeout(function () { finish(false); }, 8000);
-      video.addEventListener('loadeddata', onLoaded);
-      video.addEventListener('error', onError);
-      video.src = url;
-      try { video.load(); } catch (_) {}
-    });
-    entry = { video: video, ready: ready, queue: Promise.resolve(), canvas: null };
-    __motionVideoEntries.set(url, entry);
-    if (__motionVideoEntries.size > 8) {
-      var oldest = __motionVideoEntries.keys().next().value;
-      if (oldest && oldest !== url) __motionVideoRelease(oldest);
+      const current = entry;
+      const video = await current.ready;
+      if (!video)
+        return null;
+      const run = async () => this.grab(current, video, time);
+      const task = current.queue.then(run, run);
+      current.queue = task.then(() => {
+        return;
+      }, () => {
+        return;
+      });
+      return task;
     }
-    return entry;
-  }
-  function __motionVideoRelease(url) {
-    var entry = __motionVideoEntries.get(url);
-    if (!entry) return;
-    __motionVideoEntries.delete(url);
-    try { entry.video.pause(); entry.video.removeAttribute('src'); entry.video.load(); } catch (_) {}
-  }
-  function __motionReadVideoFrame(url, time) {
-    if (!url || typeof document === 'undefined') return Promise.resolve(null);
-    var entry = __motionVideoEntry(url);
-    var run = async function () {
-      var video = await entry.ready;
-      if (!video || !video.videoWidth || !video.videoHeight) return null;
-      var duration = Number.isFinite(video.duration) ? video.duration : 0;
-      var target = Math.max(0, time);
-      if (duration > 0) target = Math.min(target, Math.max(0, duration - 0.001));
+    open(url) {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.setAttribute("playsinline", "");
+      const ready = new Promise((resolve) => {
+        let settled = false;
+        let timer;
+        const finish = (ok) => {
+          if (settled)
+            return;
+          settled = true;
+          if (timer)
+            clearTimeout(timer);
+          video.removeEventListener("loadeddata", onLoaded);
+          video.removeEventListener("error", onError);
+          resolve(ok ? video : null);
+        };
+        const onLoaded = () => finish(true);
+        const onError = () => finish(false);
+        timer = setTimeout(() => finish(false), 8000);
+        video.addEventListener("loadeddata", onLoaded);
+        video.addEventListener("error", onError);
+        video.src = url;
+        try {
+          video.load();
+        } catch {}
+      });
+      return { video, ready, queue: Promise.resolve(), canvas: null };
+    }
+    async grab(entry, video, time) {
+      if (!video.videoWidth || !video.videoHeight)
+        return null;
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      let target = Math.max(0, time);
+      if (duration > 0)
+        target = Math.min(target, Math.max(0, duration - 0.001));
       if (Math.abs(video.currentTime - target) > 0.0005) {
-        await new Promise(function (resolve) {
-          var done = false;
-          var timer = null;
-          function finish() {
-            if (done) return;
+        await new Promise((resolve) => {
+          let done = false;
+          let timer;
+          const finish = () => {
+            if (done)
+              return;
             done = true;
-            if (timer) clearTimeout(timer);
-            video.removeEventListener('seeked', finish);
-            video.removeEventListener('error', finish);
+            if (timer)
+              clearTimeout(timer);
+            video.removeEventListener("seeked", finish);
+            video.removeEventListener("error", finish);
             resolve();
-          }
+          };
           timer = setTimeout(finish, 3000);
-          video.addEventListener('seeked', finish);
-          video.addEventListener('error', finish);
-          try { video.currentTime = target; } catch (_) { finish(); }
+          video.addEventListener("seeked", finish);
+          video.addEventListener("error", finish);
+          try {
+            video.currentTime = target;
+          } catch {
+            finish();
+          }
         });
       }
-      var w = video.videoWidth;
-      var h = video.videoHeight;
-      if (!w || !h) return null;
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      if (!w || !h)
+        return null;
       if (!entry.canvas || entry.canvas.width !== w || entry.canvas.height !== h) {
         entry.canvas = new OffscreenCanvas(w, h);
       }
-      var ctx = entry.canvas.getContext('2d');
-      if (!ctx) return null;
+      const ctx = entry.canvas.getContext("2d");
+      if (!ctx)
+        return null;
       ctx.clearRect(0, 0, w, h);
       ctx.drawImage(video, 0, 0, w, h);
-      try { return await createImageBitmap(entry.canvas); } catch (_) { return null; }
-    };
-    var task = entry.queue.then(run, run);
-    entry.queue = task.then(function () {}, function () {});
-    return task;
+      try {
+        return await createImageBitmap(entry.canvas);
+      } catch {
+        return null;
+      }
+    }
+    release(url) {
+      const entry = this.entries.get(url);
+      if (!entry)
+        return;
+      this.entries.delete(url);
+      try {
+        entry.video.pause();
+        entry.video.removeAttribute("src");
+        entry.video.load();
+      } catch {}
+    }
+    dispose() {
+      for (const url of [...this.entries.keys()])
+        this.release(url);
+    }
   }
+
   class MotionHost {
     options;
     entries = new Map;
     missingReported = new Set;
-    videoEntries = null;
+    videoFrames = new MotionVideoFrames;
     constructor(options) {
       this.options = options;
     }
@@ -25610,7 +26873,7 @@ self.onmessage = async function (event) {
       let entry = this.entries.get(overlay.id);
       if (!entry || entry.key !== key || entry.disposed) {
         this.drop(overlay.id);
-        entry = this.createEntry(overlay, source, key);
+        entry = this.createEntry(overlay, source, key, componentId);
         this.entries.set(overlay.id, entry);
       }
       const current = entry;
@@ -25679,19 +26942,17 @@ self.onmessage = async function (event) {
     dispose() {
       for (const id of [...this.entries.keys()])
         this.drop(id);
+      this.videoFrames.dispose();
     }
-    createEntry(overlay, source, key) {
+    createEntry(overlay, source, key, componentId) {
       const three = source.manifest.three === true && source.threeCode ? `${source.threeCode}
 ;
 ` : "";
-      const blob = new Blob([WORKER_HEAD, `
+      const script = [WORKER_HEAD, `
 `, three, source.code, `
-`, WORKER_TAIL], {
-        type: "text/javascript"
-      });
-      const url = URL.createObjectURL(blob);
-      const worker = new Worker(url);
-      const pending = new Map;
+`, WORKER_TAIL].join("");
+      const worker = (this.options.createWorker ?? createLocalWorker)(script);
+      const pending2 = new Map;
       let resolveReady;
       let rejectReady;
       const ready = new Promise((resolve, reject) => {
@@ -25700,14 +26961,13 @@ self.onmessage = async function (event) {
       });
       const entry = {
         worker,
-        url,
         key,
         ready,
         failReady: rejectReady,
         readySettled: false,
         chain: Promise.resolve(),
         seq: 0,
-        pending,
+        pending: pending2,
         disposed: false,
         reported: false
       };
@@ -25719,28 +26979,34 @@ self.onmessage = async function (event) {
           entry.readySettled = true;
           entry.failReady(error);
         }
-        for (const [id, frame] of pending) {
+        for (const [id, frame] of pending2) {
           clearTimeout(frame.timer);
           frame.reject(error);
-          pending.delete(id);
+          pending2.delete(id);
         }
       };
-      const initTimer = setTimeout(() => {
-        failAll(new MotionFailureError("motion mount timed out", "mount-timeout", "mount"));
-      }, this.options.initTimeoutMs ?? 3000);
-      worker.onmessage = (event) => {
-        const message = event.data;
+      let initTimer;
+      worker.onMessage = (data) => {
+        const message = data;
         if (message.type === "video-frame-request" && typeof message.id === "number") {
           const requestId = message.id;
-          void __motionReadVideoFrame(String(message.url || ""), Number(message.time) || 0).then((bitmap) => {
+          const url = String(message.url ?? "");
+          const time = Number(message.time) || 0;
+          this.videoFrames.frame(url, time).then((bitmap) => {
             try {
-              if (bitmap) worker.postMessage({ type: "video-frame", id: requestId, bitmap }, [bitmap]);
-              else worker.postMessage({ type: "video-frame", id: requestId, bitmap: null });
-            } catch (_) {
-              try { if (bitmap) bitmap.close(); } catch (_) {}
+              if (bitmap)
+                worker.postMessage({ type: "video-frame", id: requestId, bitmap }, [bitmap]);
+              else
+                worker.postMessage({ type: "video-frame", id: requestId, bitmap: null });
+            } catch {
+              try {
+                bitmap?.close();
+              } catch {}
             }
           }).catch(() => {
-            try { worker.postMessage({ type: "video-frame", id: requestId, bitmap: null }); } catch (_) {}
+            try {
+              worker.postMessage({ type: "video-frame", id: requestId, bitmap: null });
+            } catch {}
           });
           return;
         }
@@ -25753,13 +27019,13 @@ self.onmessage = async function (event) {
           return;
         }
         if (message.type === "frame" && typeof message.id === "number" && message.bitmap) {
-          const frame = pending.get(message.id);
+          const frame = pending2.get(message.id);
           if (!frame) {
             message.bitmap.close();
             return;
           }
           clearTimeout(frame.timer);
-          pending.delete(message.id);
+          pending2.delete(message.id);
           frame.resolve(message.bitmap);
           return;
         }
@@ -25772,10 +27038,10 @@ self.onmessage = async function (event) {
           const stage = message.stage ?? "worker";
           const error = new MotionFailureError(message.message ?? "motion component failed", "component-error", stage, message.stack || undefined);
           if (typeof message.id === "number") {
-            const frame = pending.get(message.id);
+            const frame = pending2.get(message.id);
             if (frame) {
               clearTimeout(frame.timer);
-              pending.delete(message.id);
+              pending2.delete(message.id);
               frame.reject(error);
               return;
             }
@@ -25784,20 +27050,83 @@ self.onmessage = async function (event) {
           failAll(error);
         }
       };
-      worker.onerror = (event) => {
+      worker.onError = (detail) => {
         clearTimeout(initTimer);
-        const detail = event.message || undefined;
-        failAll(new MotionFailureError(detail || "motion worker failed", "worker-error", "worker", detail));
+        const message = detail || undefined;
+        failAll(new MotionFailureError(message || "motion worker failed", "worker-error", "worker", message));
       };
-      worker.postMessage({
-        type: "init",
-        width: this.options.width,
-        height: this.options.height,
-        params: resolveMotionParams(source.manifest, overlay.params),
-        seed: overlay.seed ?? 0,
-        assetBase: source.assetBase ?? null,
-        fontFamily: (resolveMotionParams(source.manifest, overlay.params).fontFamily || source.manifest.fontFamily) || null,
-        fontFamilyStack: source.manifest.fontFamilyStack || null
+      const begin = async () => {
+        const params = resolveMotionParams(source.manifest, overlay.params);
+        const requestedFont = typeof params.fontFamily === "string" ? projectFontIdOf(params.fontFamily) : undefined;
+        const fontId = requestedFont ?? source.manifest.fontFamily ?? DEFAULT_FONT_ID;
+        let font = null;
+        let fallbackFamily = null;
+        const reader = this.options.fontReader;
+        if (reader) {
+          try {
+            const resource = await loadProjectFontResource(fontId, reader);
+            if (resource.systemFamily) {
+              fallbackFamily = quoteFontFamily(resource.systemFamily);
+            } else {
+              if (!resource.bytes || !resource.coverage) {
+                throw new Error(`Project font "${fontId}" has no readable font file`);
+              }
+              const texts = [];
+              for (const def of source.manifest.contentParams) {
+                const value = params[def.key];
+                if (typeof value === "string")
+                  texts.push(value);
+                else if (Array.isArray(value)) {
+                  for (const item of value)
+                    if (typeof item === "string")
+                      texts.push(item);
+                }
+              }
+              const missing = [];
+              for (const text of texts) {
+                for (const char of missingTextCodePoints(resource.coverage, text)) {
+                  if (!missing.includes(char))
+                    missing.push(char);
+                }
+              }
+              if (missing.length > 0) {
+                throw new Error(`Project font "${fontId}" has no glyph for ${describeMissingGlyphs(missing)}`);
+              }
+              const copy = resource.bytes.slice();
+              font = { family: projectFontAlias(resource.id), bytes: copy.buffer };
+            }
+          } catch (error) {
+            if (!this.options.allowFontFallback) {
+              throw new MotionFailureError(error instanceof Error ? error.message : String(error), "component-error", "mount");
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            this.options.onFailure?.({
+              overlayId: overlay.id,
+              componentId,
+              message,
+              kind: "font-fallback",
+              stage: "mount"
+            });
+            fallbackFamily = timelineFontCss(fontId);
+          }
+        }
+        initTimer = setTimeout(() => {
+          failAll(new MotionFailureError("motion mount timed out", "mount-timeout", "mount"));
+        }, this.options.initTimeoutMs ?? 3000);
+        worker.postMessage({
+          type: "init",
+          width: this.options.width,
+          height: this.options.height,
+          params,
+          seed: overlay.seed ?? 0,
+          assetBase: source.assetBase ?? null,
+          ...font ? { font } : {},
+          ...fallbackFamily ? { fontFamily: fallbackFamily } : {}
+        }, font ? [font.bytes] : []);
+      };
+      begin().catch((error) => {
+        clearTimeout(initTimer);
+        failAll(failureOf(error));
       });
       return entry;
     }
@@ -25826,13 +27155,9 @@ self.onmessage = async function (event) {
       try {
         entry.worker.terminate();
       } catch {}
-      try {
-        URL.revokeObjectURL(entry.url);
-      } catch {}
     }
   }
 
-  // ../../apps/electron/src/main/edit-snapshot-page.ts
   var bridge = () => window.editExport;
   var STILL = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i;
   var readCache = new Map;
@@ -25855,11 +27180,24 @@ self.onmessage = async function (event) {
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext("2d", { alpha: false });
+    const transparent = job.transparent === true;
+    const ctx = canvas.getContext("2d", { alpha: transparent });
     if (!ctx)
       return { ok: false, message: "this window has no 2d canvas" };
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, width, height);
+    if (transparent) {
+      ctx.clearRect(0, 0, width, height);
+    } else {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, width, height);
+    }
+    try {
+      await ensureTimelineFonts(job.overlays, {
+        fontDirectory: job.fontDirectory ?? "",
+        readFile: (path) => bytesOf(path)
+      });
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
     const sinks = new Map;
     const bitmaps = new Map;
     const warnings = [];
@@ -25880,7 +27218,13 @@ self.onmessage = async function (event) {
             source: new BlobSource(new Blob([await bytesOf(path)]))
           });
           const track = await input.getPrimaryVideoTrack();
-          return track ? new VideoSampleSink(track) : null;
+          if (!track)
+            return null;
+          let duration = await track.getDurationFromMetadata().catch(() => null);
+          if (duration === null || !(duration > 0)) {
+            duration = await track.computeDuration().catch(() => null);
+          }
+          return { sink: new VideoSampleSink(track), duration: duration && duration > 0 ? duration : null };
         } catch (error) {
           note(path, error);
           return null;
@@ -25913,9 +27257,10 @@ self.onmessage = async function (event) {
           draw: (target, x, y, w, h) => target.drawImage(bitmap, x, y, w, h)
         } : null;
       }
-      const sink = await sinkOf(path);
+      const entry = await sinkOf(path);
       try {
-        const sample = sink ? await sink.getSample(sourceTime) : null;
+        const safeTime = entry && entry.duration !== null ? Math.max(0, Math.min(sourceTime, entry.duration - 0.001)) : Math.max(0, sourceTime);
+        const sample = entry ? await entry.sink.getSample(safeTime) : null;
         if (!sample)
           return null;
         return {
@@ -25936,6 +27281,10 @@ self.onmessage = async function (event) {
           width,
           height,
           components: job.motionComponents,
+          fontReader: {
+            fontDirectory: job.fontDirectory ?? "",
+            readFile: (path) => bytesOf(path)
+          },
           onFailure: ({ componentId, kind, message }) => {
             const line = `motion ${componentId} (${kind}): ${message}`;
             if (!warnings.includes(line))
@@ -25958,8 +27307,10 @@ self.onmessage = async function (event) {
         overlays: job.overlays,
         time: job.at,
         pictureOf: (clip, local) => clip.kind === "audio" ? null : pictureFrom(clip.path, clip.kind === "image" ? "image" : "video", clipSourceTime(clip, local)),
-        overlayPictureOf: (overlay, local) => overlay.src ? pictureFrom(overlay.src, (overlay.srcType === "image" || STILL.test(overlay.src)) ? "image" : "video", (overlay.in ?? 0) + local) : null,
-        ...motionOf ? { motionOf } : {}
+        overlayPictureOf: (overlay, local) => overlay.src ? pictureFrom(overlay.src, STILL.test(overlay.src) ? "image" : "video", (overlay.in ?? 0) + local) : null,
+        ...motionOf ? { motionOf } : {},
+        ...transparent ? { background: "transparent" } : {},
+        fontFamilyOf: loadedFontFamilyCss
       });
     } catch (error) {
       motionHostRef.current?.dispose();
@@ -25974,15 +27325,16 @@ self.onmessage = async function (event) {
       const scaled = document.createElement("canvas");
       scaled.width = Math.max(2, Math.round(width * scale));
       scaled.height = Math.max(2, Math.round(height * scale));
-      const scaledCtx = scaled.getContext("2d", { alpha: false });
+      const scaledCtx = scaled.getContext("2d", { alpha: transparent });
       if (!scaledCtx)
         return { ok: false, message: "this window has no 2d canvas" };
       scaledCtx.drawImage(canvas, 0, 0, scaled.width, scaled.height);
       out = scaled;
     }
+    const format = job.format ?? (transparent ? "png" : "jpeg");
     return {
       ok: true,
-      dataUrl: out.toDataURL("image/jpeg", 0.9),
+      dataUrl: format === "webp" ? out.toDataURL("image/webp", 0.92) : format === "png" ? out.toDataURL("image/png") : out.toDataURL("image/jpeg", 0.9),
       width: out.width,
       height: out.height,
       ...warnings.length ? { warnings } : {}

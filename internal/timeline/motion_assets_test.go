@@ -49,7 +49,7 @@ func TestMotionAssetImagesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{"id":"acme/img-fill","version":1,"three":false,"fontFamily":"noto-sans-sc","defaultDuration":2,"defaultBox":{"x":0,"y":0,"w":1,"h":1},"contentParams":[{"key":"image","type":"asset","default":""}],"params":[]}`
-	code := `window.CraftMotion.define({
+	code := `window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width

@@ -2,7 +2,7 @@
  * Built-in Motion components — small deterministic references shipped with the app.
  *
  * Referenced in TLML as `<motion component="builtin/<id>">`; no files need to live in the
- * timeline bundle. Each source is a classic script that registers `CraftMotion.define` and can
+ * timeline bundle. Each source is a classic script that registers `VivatMotion.define` and can
  * also be read in `examples/motion/` for a file-based starting point.
  */
 
@@ -25,7 +25,7 @@ const TITLE_RISE_MANIFEST: MotionComponentManifest = {
 }
 
 const TITLE_RISE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -219,7 +219,7 @@ const GLASS_CARD_CODE = `
     return texture
   }
 
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing; run timeline_tool preview to copy it')
@@ -351,7 +351,7 @@ const LOWER_THIRD_MANIFEST: MotionComponentManifest = {
 }
 
 const LOWER_THIRD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -472,7 +472,7 @@ const COUNT_UP_MANIFEST: MotionComponentManifest = {
 }
 
 const COUNT_UP_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -594,7 +594,7 @@ const PROGRESS_BAR_MANIFEST: MotionComponentManifest = {
 }
 
 const PROGRESS_BAR_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -682,7 +682,7 @@ const PROMO_BADGE_MANIFEST: MotionComponentManifest = {
 }
 
 const PROMO_BADGE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -816,7 +816,7 @@ const COUNTDOWN_RING_MANIFEST: MotionComponentManifest = {
 }
 
 const COUNTDOWN_RING_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -914,7 +914,7 @@ const CONFETTI_BURST_MANIFEST: MotionComponentManifest = {
 }
 
 const CONFETTI_BURST_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1045,7 +1045,7 @@ const KARAOKE_CAPTION_MANIFEST: MotionComponentManifest = {
 }
 
 const KARAOKE_CAPTION_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1203,7 +1203,7 @@ const BAR_CHART_MANIFEST: MotionComponentManifest = {
 }
 
 const BAR_CHART_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1354,7 +1354,7 @@ const RANKING_LIST_MANIFEST: MotionComponentManifest = {
 }
 
 const RANKING_LIST_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1573,7 +1573,7 @@ const LINE_CHART_MANIFEST: MotionComponentManifest = {
 }
 
 const LINE_CHART_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1772,7 +1772,7 @@ const CHAT_BUBBLE_MANIFEST: MotionComponentManifest = {
 }
 
 const CHAT_BUBBLE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -1998,7 +1998,7 @@ const KINETIC_TITLE_MANIFEST: MotionComponentManifest = {
 }
 
 const KINETIC_TITLE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2181,7 +2181,7 @@ const CHECKLIST_MANIFEST: MotionComponentManifest = {
 }
 
 const CHECKLIST_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2327,7 +2327,7 @@ const QUOTE_CARD_MANIFEST: MotionComponentManifest = {
 }
 
 const QUOTE_CARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2514,7 +2514,7 @@ const ANNOTATION_CALLOUT_MANIFEST: MotionComponentManifest = {
 }
 
 const ANNOTATION_CALLOUT_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2651,7 +2651,7 @@ const WAVEFORM_VISUALIZER_MANIFEST: MotionComponentManifest = {
 }
 
 const WAVEFORM_VISUALIZER_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2801,7 +2801,7 @@ const DONUT_CHART_MANIFEST: MotionComponentManifest = {
 }
 
 const DONUT_CHART_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -2966,7 +2966,7 @@ const VLOG_STAMP_MANIFEST: MotionComponentManifest = {
 }
 
 const VLOG_STAMP_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -3093,7 +3093,7 @@ const NEON_FLICKER_TITLE_MANIFEST: MotionComponentManifest = {
 }
 
 const NEON_FLICKER_TITLE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -3208,7 +3208,7 @@ const SCORE_STARS_MANIFEST: MotionComponentManifest = {
 }
 
 const SCORE_STARS_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -3338,7 +3338,7 @@ const IMAGE_PARALLAX_MANIFEST: MotionComponentManifest = {
 }
 
 const IMAGE_PARALLAX_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -3547,7 +3547,7 @@ const LOGO_REVEAL_3D_CODE = `
     texture.needsUpdate = true
     return texture
   }
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -3777,7 +3777,7 @@ const PHOTO_CARD_3D_CODE = `
     texture.needsUpdate = true
     return texture
   }
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -3910,7 +3910,7 @@ const PRODUCT_STAND_MANIFEST: MotionComponentManifest = {
 }
 
 const PRODUCT_STAND_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -4094,7 +4094,7 @@ const ALBUM_CARD_MANIFEST: MotionComponentManifest = {
 }
 
 const ALBUM_CARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -4435,7 +4435,7 @@ const SCREEN_MOCKUP_CODE = `
     texture.needsUpdate = true
     return texture
   }
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -4604,7 +4604,7 @@ const BEFORE_AFTER_MANIFEST: MotionComponentManifest = {
 }
 
 const BEFORE_AFTER_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -4869,7 +4869,7 @@ const PHOTO_WALL_CODE = `
     texture.needsUpdate = true
     return texture
   }
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -5344,7 +5344,7 @@ const PREVIZ_SHOT_CODE = `
     }
     return { group: group, mat: mat, parts: parts, spec: spec }
   }
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -5669,7 +5669,7 @@ const CTA_ENDCARD_MANIFEST: MotionComponentManifest = {
 }
 
 const CTA_ENDCARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -5988,7 +5988,7 @@ const COMMENT_CARD_MANIFEST: MotionComponentManifest = {
 }
 
 const COMMENT_CARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -6257,7 +6257,7 @@ const CHAPTER_CARD_MANIFEST: MotionComponentManifest = {
 }
 
 const CHAPTER_CARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -6451,7 +6451,7 @@ const SPEC_TABLE_MANIFEST: MotionComponentManifest = {
 }
 
 const SPEC_TABLE_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -6663,7 +6663,7 @@ const KPI_DASHBOARD_MANIFEST: MotionComponentManifest = {
 }
 
 const KPI_DASHBOARD_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -6917,7 +6917,7 @@ const COMPARE_VS_MANIFEST: MotionComponentManifest = {
 }
 
 const COMPARE_VS_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -7226,7 +7226,7 @@ const TIMELINE_EVENTS_MANIFEST: MotionComponentManifest = {
 }
 
 const TIMELINE_EVENTS_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.ctx = host.canvas.getContext('2d')
     this.width = host.width
@@ -7725,7 +7725,7 @@ const INTERVIEW_SPLIT_MANIFEST: MotionComponentManifest = {
 }
 
 const INTERVIEW_SPLIT_CODE = `
-window.CraftMotion.define({
+window.VivatMotion.define({
   async mount(host, params) {
     this.host = host
     this.ctx = host.canvas.getContext('2d')
@@ -8152,7 +8152,7 @@ const PARTICLE_TEXT_MANIFEST: MotionComponentManifest = {
   defaultDuration: 4,
   defaultBox: { x: 0, y: 0, w: 1, h: 1 },
   contentParams: [
-    { key: 'text', label: '主文字', type: 'string', default: 'CRAFT' },
+    { key: 'text', label: '主文字', type: 'string', default: 'VIVAT' },
     { key: 'subline', label: '副文字', type: 'string', default: '' },
     { key: 'accent', label: '主色', type: 'color', default: '#22d3ee' },
     { key: 'accent2', label: '辅色', type: 'color', default: '#a855f7' },
@@ -8249,7 +8249,7 @@ const PARTICLE_BASE = `
 `
 
 const PARTICLE_GALAXY_CODE = PARTICLE_BASE + `
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -8326,7 +8326,7 @@ const PARTICLE_GALAXY_CODE = PARTICLE_BASE + `
 `
 
 const PARTICLE_MORPH_CODE = PARTICLE_BASE + `
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -8433,7 +8433,7 @@ const PARTICLE_MORPH_CODE = PARTICLE_BASE + `
 `
 
 const PARTICLE_BURST_CODE = PARTICLE_BASE + `
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
@@ -8547,14 +8547,14 @@ const PARTICLE_BURST_CODE = PARTICLE_BASE + `
 `
 
 const PARTICLE_TEXT_CODE = PARTICLE_BASE + `
-  window.CraftMotion.define({
+  window.VivatMotion.define({
     async mount(host, params) {
       const T = host.THREE ?? (typeof THREE !== 'undefined' ? THREE : null)
       if (!T) throw new Error('timeline-three.js is missing')
       const family = host.fontFamily
       if (!family) throw new Error('project font is not loaded for this motion component')
       this.params = params
-      const text = String(params.text ?? 'CRAFT').trim() || 'CRAFT'
+      const text = String(params.text ?? 'VIVAT').trim() || 'VIVAT'
       const subline = String(params.subline ?? '').trim()
       this.count = Math.round(clampNum(params.count, 4000, 60000, 24000))
       this.dur = clampNum(params.duration, 0.5, 10, 4)

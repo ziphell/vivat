@@ -13,17 +13,17 @@ import (
 	"strings"
 )
 
-// DefaultSourceFile is the timeline source file name (Craft's timeline-source@1).
+// DefaultSourceFile is the timeline source file name (timeline-source@1).
 const DefaultSourceFile = "index.tlml.html"
 
 // RuntimeFile is the browser runtime script copied beside a previewed timeline.
 const RuntimeFile = "timeline-runtime.js"
 
-// The TLML grammar follows Craft's timeline-source@1: <timeline>, <track>, <clip>
+// The TLML grammar follows timeline-source@1: <timeline>, <track>, <clip>
 // (+ <take>, <clip-marker>, <generation>, <keyframe>, <automation>, <ducking>,
-// <effect>, <audio-effect>), <cue>, <title>, <media>, <marker> and <mask>
-// (+ <point>, <mask-keyframe>). <motion>/<shape> items are not ported yet and
-// are reported as unsupported errors.
+// <effect> (+ <region>, <key>, <outline>), <audio-effect>), <cue>, <title>, <media>, <marker>
+// and <mask> (+ <point>, <mask-keyframe>). <motion>/<shape> items are not
+// implemented yet and are reported as unsupported errors.
 
 type tnode struct {
 	name     string
@@ -221,7 +221,7 @@ var clipMarkerColors = map[string]bool{
 	"blue": true, "purple": true, "pink": true, "magenta": true, "black": true, "white": true,
 }
 
-// Text animation / preset names come from the embedded Craft catalog (data.go).
+// Text animation / preset names come from the embedded motion catalog (data.go).
 func isTextAnimationName(value string) bool {
 	for _, name := range OverlayAnimationNames() {
 		if name == value {
@@ -939,45 +939,86 @@ func parseEffectNode(node *tnode) (map[string]any, error) {
 	}
 	regions := make([]any, 0)
 	for _, child := range node.children {
-		if child.name != "region" {
+		switch child.name {
+		case "region":
+			region := map[string]any{}
+			for _, key := range []string{"x", "y", "w", "h"} {
+				def := 0.0
+				if key == "w" || key == "h" {
+					def = 0.2
+				}
+				if v, ok := child.attrs[key]; ok && strings.TrimSpace(v) != "" {
+					f, err := parseRatioValue(v)
+					if err != nil {
+						return nil, fmt.Errorf("<region> %s: %w", key, err)
+					}
+					region[key] = f
+				} else {
+					region[key] = def
+				}
+			}
+			mode := "blur"
+			if v, ok := child.attrs["mode"]; ok && strings.TrimSpace(v) != "" {
+				if v != "blur" && v != "mosaic" {
+					return nil, fmt.Errorf("<region> mode %q must be blur or mosaic", v)
+				}
+				mode = v
+			}
+			region["mode"] = mode
+			if v, ok := child.attrs["strength"]; ok && strings.TrimSpace(v) != "" {
+				f, err := parseNumberValue(v)
+				if err != nil || f < 1 || f > 60 {
+					return nil, fmt.Errorf("<region> strength %q is out of range (1..60)", v)
+				}
+				region["strength"] = f
+			} else if mode == "mosaic" {
+				region["strength"] = 16.0
+			} else {
+				region["strength"] = 12.0
+			}
+			regions = append(regions, region)
+		case "key":
+			// Chroma key: the screen colour becomes transparent so lower tracks show through.
+			color := normalizeHexColor(child.attrs["color"])
+			if color == "" {
+				return nil, errors.New(`<key> needs color="…" (a hex colour like #00ff00)`)
+			}
+			key := map[string]any{"color": color}
+			for _, attr := range []string{"similarity", "softness", "spill"} {
+				if v, ok := child.attrs[attr]; ok && strings.TrimSpace(v) != "" {
+					f, err := parseNumberValue(v)
+					if err != nil || f < 0 || f > 1 {
+						return nil, fmt.Errorf("<key> %s %q is out of range (0..1)", attr, v)
+					}
+					key[attr] = f
+				} else {
+					key[attr] = chromaKeyDefault(attr)
+				}
+			}
+			effect["key"] = key
+		case "outline":
+			// Sticker outline: a stroke behind the visible silhouette (after the key cut).
+			color := outlineDefaultColor
+			if v, ok := child.attrs["color"]; ok && strings.TrimSpace(v) != "" {
+				color = normalizeHexColor(v)
+				if color == "" {
+					return nil, fmt.Errorf("<outline> color %q is not a colour", v)
+				}
+			}
+			width := outlineDefaultWidth
+			if v, ok := child.attrs["width"]; ok && strings.TrimSpace(v) != "" {
+				f, err := parseNumberValue(v)
+				if err != nil || f < 0 || f > outlineMaxWidth {
+					return nil, fmt.Errorf("<outline> width %q is out of range (0..200)", v)
+				}
+				width = f
+			}
+			if width > 0 {
+				effect["outline"] = map[string]any{"color": color, "width": width}
+			}
+		default:
 			return nil, fmt.Errorf("unknown element <%s> under <effect>", child.name)
 		}
-		region := map[string]any{}
-		for _, key := range []string{"x", "y", "w", "h"} {
-			def := 0.0
-			if key == "w" || key == "h" {
-				def = 0.2
-			}
-			if v, ok := child.attrs[key]; ok && strings.TrimSpace(v) != "" {
-				f, err := parseRatioValue(v)
-				if err != nil {
-					return nil, fmt.Errorf("<region> %s: %w", key, err)
-				}
-				region[key] = f
-			} else {
-				region[key] = def
-			}
-		}
-		mode := "blur"
-		if v, ok := child.attrs["mode"]; ok && strings.TrimSpace(v) != "" {
-			if v != "blur" && v != "mosaic" {
-				return nil, fmt.Errorf("<region> mode %q must be blur or mosaic", v)
-			}
-			mode = v
-		}
-		region["mode"] = mode
-		if v, ok := child.attrs["strength"]; ok && strings.TrimSpace(v) != "" {
-			f, err := parseNumberValue(v)
-			if err != nil || f < 1 || f > 60 {
-				return nil, fmt.Errorf("<region> strength %q is out of range (1..60)", v)
-			}
-			region["strength"] = f
-		} else if mode == "mosaic" {
-			region["strength"] = 16.0
-		} else {
-			region["strength"] = 12.0
-		}
-		regions = append(regions, region)
 	}
 	if len(regions) > 0 {
 		effect["regions"] = regions
@@ -1666,7 +1707,7 @@ func styleValueText(v any, rawString bool) string {
 	}
 }
 
-// PrintTLML renders a document back to the TLML source format (Craft compatible).
+// PrintTLML renders a document back to the TLML source format.
 func PrintTLML(doc *Document) string {
 	var b strings.Builder
 	name := strings.TrimSpace(doc.Name)
@@ -1961,13 +2002,25 @@ func styleChildrenForClip(clip Clip) []string {
 			}
 		}
 		regions := manifestAnySlice(clip.Effect["regions"])
-		if len(regions) > 0 {
+		keyNode, _ := clip.Effect["key"].(map[string]any)
+		outlineNode, _ := clip.Effect["outline"].(map[string]any)
+		if len(regions) > 0 || keyNode != nil || outlineNode != nil {
 			out = append(out, "<effect"+attrSuffix(ea)+">")
 			for _, raw := range regions {
 				region, _ := raw.(map[string]any)
 				out = append(out, fmt.Sprintf("  <region x=\"%s\" y=\"%s\" w=\"%s\" h=\"%s\" mode=\"%s\" strength=\"%s\"/>",
 					trimFloat(toFloat(region["x"])), trimFloat(toFloat(region["y"])), trimFloat(toFloat(region["w"])), trimFloat(toFloat(region["h"])),
 					escapeAttr(fmt.Sprint(defaultString(region["mode"], "blur"))), trimFloat(toFloat(region["strength"]))))
+			}
+			if keyNode != nil {
+				out = append(out, fmt.Sprintf("  <key color=\"%s\" similarity=\"%s\" softness=\"%s\" spill=\"%s\"/>",
+					escapeAttr(defaultString(keyNode["color"], chromaKeyDefaultColor)),
+					trimFloat(toFloat(keyNode["similarity"])), trimFloat(toFloat(keyNode["softness"])), trimFloat(toFloat(keyNode["spill"]))))
+			}
+			if outlineNode != nil {
+				out = append(out, fmt.Sprintf("  <outline color=\"%s\" width=\"%s\"/>",
+					escapeAttr(defaultString(outlineNode["color"], outlineDefaultColor)),
+					trimFloat(toFloat(outlineNode["width"]))))
 			}
 			out = append(out, "</effect>")
 		} else {

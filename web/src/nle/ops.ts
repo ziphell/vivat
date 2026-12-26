@@ -126,6 +126,16 @@ export function setClipAudioOp(clip: GoClip, patch: Record<string, unknown>): Op
   return { op: 'set_audio', id: clip.id, ...patch };
 }
 
+export function setClipAudioEffectOp(clip: GoClip, patch: Record<string, unknown>): Op | null {
+  if (!clip.id) return null;
+  return { op: 'set_audio_effect', id: clip.id, ...patch };
+}
+
+export function clearClipAudioEffectOp(clip: GoClip): Op | null {
+  if (!clip.id) return null;
+  return { op: 'set_audio_effect', id: clip.id, clear: true };
+}
+
 export function setClipFadeOp(clip: GoClip, fadeIn: number, fadeOut: number): Op | null {
   if (!clip.id) return null;
   return { op: 'set_fade', id: clip.id, fadeIn: Math.max(0, fadeIn), fadeOut: Math.max(0, fadeOut) };

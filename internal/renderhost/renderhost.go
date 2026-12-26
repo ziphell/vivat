@@ -3,7 +3,7 @@
 // A short-lived CLI command cannot reuse the browser it started: the process
 // exits and the next `vivat timeline export` cold-starts Edge again (browser
 // launch, page load, video-encoder init). This package runs that render work
-// in a small per-user daemon instead, modelled on agent-browser's client /
+// in a small per-user daemon instead (client /
 // daemon split:
 //
 //   - a sidecar file in $VIVAT_HOME names the daemon (port, token, pid and the
@@ -89,6 +89,8 @@ type ExportMeta struct {
 	FPS       float64  `json:"fps,omitempty"`
 	Bitrate   int      `json:"bitrate,omitempty"`
 	Quality   string   `json:"quality,omitempty"`
+	// Loudness is what the rendered sound came out as when a LUFS target was asked for.
+	Loudness *timeline.ExportLoudness `json:"loudness,omitempty"`
 }
 
 // StoryboardMeta is the metadata half of a storyboard response.
@@ -470,7 +472,7 @@ func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.
 	return &timeline.ExportResult{
 		Data: payload, Path: path, Mime: m.Mime, Container: m.Container, Bytes: m.Bytes, Chunks: m.Chunks,
 		Duration: m.Duration, Warnings: m.Warnings, Width: m.Width, Height: m.Height, FPS: m.FPS,
-		Bitrate: m.Bitrate, Quality: m.Quality,
+		Bitrate: m.Bitrate, Quality: m.Quality, Loudness: m.Loudness,
 	}, true, nil
 }
 

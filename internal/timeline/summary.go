@@ -1,5 +1,11 @@
 package timeline
 
+import (
+	"fmt"
+	"strconv"
+	"strings"
+)
+
 // Summary is the JSON view of a timeline document used by the MCP tool and
 // the local daemon (state / WebUI): settings, revision and every clip and
 // overlay with the id edit ops address.
@@ -13,6 +19,47 @@ type Summary struct {
 	Tracks     []TrackSummary   `json:"tracks"`
 	Clips      []ClipSummary    `json:"clips"`
 	Overlays   []OverlaySummary `json:"overlays"`
+	// Filter echoes the narrowing applied by SummaryWithOptions (omitted for a
+	// plain state); ClipsTotal/OverlaysTotal are the match counts before Limit.
+	Filter            *SummaryFilter `json:"filter,omitempty"`
+	ClipsTotal        int            `json:"clipsTotal,omitempty"`
+	OverlaysTotal     int            `json:"overlaysTotal,omitempty"`
+	ClipsTruncated    bool           `json:"clipsTruncated,omitempty"`
+	OverlaysTruncated bool           `json:"overlaysTruncated,omitempty"`
+}
+
+// SummaryFilter echoes the options a summary was narrowed with.
+type SummaryFilter struct {
+	Track  string  `json:"track,omitempty"`
+	Kind   string  `json:"kind,omitempty"`
+	From   float64 `json:"from,omitempty"`
+	To     float64 `json:"to,omitempty"`
+	Limit  int     `json:"limit,omitempty"`
+	NoText bool    `json:"noText,omitempty"`
+}
+
+// SummaryOptions narrows the summary for agents working on a long timeline:
+// state is already a summary, but an hour-long cut with hundreds of captions
+// is still a few hundred KB per call. All fields are optional.
+type SummaryOptions struct {
+	// Track restricts clip/overlay rows to one track (track id or numeric index).
+	Track string
+	// Kind restricts clip/overlay rows to tracks of one kind
+	// (video|audio|image|caption|text|graphics).
+	Kind string
+	// From / To keep rows whose [at, at+for) overlaps the window (seconds;
+	// 0 = open-ended side).
+	From float64
+	To   float64
+	// Limit caps the number of clip rows and overlay rows returned (0 = all).
+	Limit int
+	// NoText omits overlay text bodies (captions/titles: use subtitles or srt
+	// export / grep to read the text).
+	NoText bool
+}
+
+func (o SummaryOptions) any() bool {
+	return o.Track != "" || o.Kind != "" || o.From > 0 || o.To > 0 || o.Limit > 0 || o.NoText
 }
 
 // TrackSummary is one track row.
@@ -53,6 +100,61 @@ type OverlaySummary struct {
 
 // Summary projects the document for state answers.
 func (d *Document) Summary() Summary {
+	s, _ := d.SummaryWithOptions(SummaryOptions{})
+	return s
+}
+
+// resolveTrackFilter returns the track index selected by a track id or numeric
+// index, or -1 when no track filter is set.
+func resolveTrackFilter(d *Document, track string) (int, error) {
+	track = strings.TrimSpace(track)
+	if track == "" {
+		return -1, nil
+	}
+	for ti := range d.Tracks {
+		if d.Tracks[ti].ID != "" && d.Tracks[ti].ID == track {
+			return ti, nil
+		}
+	}
+	if idx, err := strconv.Atoi(track); err == nil {
+		if idx >= 0 && idx < len(d.Tracks) {
+			return idx, nil
+		}
+		return -1, fmt.Errorf("track %q: index out of range (0..%d)", track, len(d.Tracks)-1)
+	}
+	return -1, fmt.Errorf("track %q not found (use a track id or index)", track)
+}
+
+func validTrackKind(kind string) bool {
+	switch kind {
+	case "video", "audio", "image", "caption", "text", "graphics":
+		return true
+	}
+	return false
+}
+
+// SummaryWithOptions is Summary narrowed by SummaryOptions: the Tracks index
+// stays complete (counts per track), while the Clips / Overlays rows are
+// filtered by track / kind / time window and capped by Limit. A non-default
+// option echoes into Filter and the match counts.
+func (d *Document) SummaryWithOptions(opts SummaryOptions) (Summary, error) {
+	if opts.From < 0 || opts.To < 0 {
+		return Summary{}, fmt.Errorf("from/to must be >= 0")
+	}
+	if opts.From > 0 && opts.To > 0 && opts.To <= opts.From {
+		return Summary{}, fmt.Errorf("to must be greater than from")
+	}
+	trackIdx, err := resolveTrackFilter(d, opts.Track)
+	if err != nil {
+		return Summary{}, err
+	}
+	kind := strings.ToLower(strings.TrimSpace(opts.Kind))
+	if kind != "" && !validTrackKind(kind) {
+		return Summary{}, fmt.Errorf("kind must be video|audio|image|caption|text|graphics (got %q)", opts.Kind)
+	}
+	if opts.Limit < 0 {
+		return Summary{}, fmt.Errorf("limit must be >= 0")
+	}
 	s := Summary{
 		Width:      d.Width,
 		Height:     d.Height,
@@ -69,15 +171,58 @@ func (d *Document) Summary() Summary {
 			ID: t.ID, Kind: t.Kind, Clips: len(t.Clips), Overlays: len(t.Overlays), Hidden: t.Hidden,
 			Muted: t.Muted, Solo: t.Solo, Volume: t.Volume, Fade: t.Fade,
 		})
+		if trackIdx >= 0 && ti != trackIdx {
+			continue
+		}
+		if kind != "" && t.Kind != kind {
+			continue
+		}
 		for _, c := range t.Clips {
+			if !overlapsWindow(c.At, c.For, opts.From, opts.To) {
+				continue
+			}
 			s.Clips = append(s.Clips, ClipSummary{
 				ID: c.ID, Src: c.Src, At: c.At, In: c.In, For: c.For, Track: ti,
 				Volume: c.Volume, Fade: c.Fade, AudioTransition: c.AudioTransition,
 			})
 		}
 		for _, o := range t.Overlays {
-			s.Overlays = append(s.Overlays, OverlaySummary{ID: o.ID, Kind: o.Kind, Text: o.Text, At: o.At, For: o.For, Track: ti})
+			if !overlapsWindow(o.At, o.For, opts.From, opts.To) {
+				continue
+			}
+			row := OverlaySummary{ID: o.ID, Kind: o.Kind, At: o.At, For: o.For, Track: ti}
+			if !opts.NoText {
+				row.Text = o.Text
+			}
+			s.Overlays = append(s.Overlays, row)
 		}
 	}
-	return s
+	if opts.any() {
+		s.Filter = &SummaryFilter{Track: opts.Track, Kind: kind, From: opts.From, To: opts.To, Limit: opts.Limit, NoText: opts.NoText}
+		s.ClipsTotal = len(s.Clips)
+		s.OverlaysTotal = len(s.Overlays)
+		if opts.Limit > 0 {
+			if len(s.Clips) > opts.Limit {
+				s.Clips = s.Clips[:opts.Limit]
+				s.ClipsTruncated = true
+			}
+			if len(s.Overlays) > opts.Limit {
+				s.Overlays = s.Overlays[:opts.Limit]
+				s.OverlaysTruncated = true
+			}
+		}
+	}
+	return s, nil
+}
+
+// overlapsWindow reports whether [at, at+for) intersects the [from, to) window
+// (0 = open-ended side).
+func overlapsWindow(at, dur, from, to float64) bool {
+	if from > 0 && at+dur <= from {
+		return false
+	}
+	if to > 0 && at >= to {
+		return false
+	}
+	return true
 }

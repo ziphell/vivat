@@ -97,7 +97,7 @@ func TestFontPolicyMotionCoverage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(compDir, "component.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(compDir, "component.js"), []byte("window.CraftMotion.define({mount(){},renderFrame(){},dispose(){}})\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(compDir, "component.js"), []byte("window.VivatMotion.define({mount(){},renderFrame(){},dispose(){}})\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	fontsDir := filepath.Join(root, "fonts")

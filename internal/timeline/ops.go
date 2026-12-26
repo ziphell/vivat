@@ -83,6 +83,10 @@ type ApplyOptions struct {
 	BaseDir     string
 	Probe       func(path string) SourceInfo
 	AudioLevels func(path string, bucketSeconds float64) (*AudioLevelsResult, error)
+
+	// index is the incremental id index of a Build (nil for Apply): it lets
+	// add_overlay / add_clip / add_marker skip the per-op full-document scans.
+	index *buildIndex
 }
 
 // Apply runs a batch of operations on a copy of doc, bumps the revision and
@@ -100,21 +104,14 @@ func ApplyWithOptions(doc *Document, ops []Op, opts ApplyOptions) (*Document, []
 	if len(ops) > MaxOpsPerApply {
 		return nil, nil, fmt.Errorf("too many operations in one batch (%d > %d)", len(ops), MaxOpsPerApply)
 	}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return nil, nil, err
-	}
-	var next Document
-	if err := json.Unmarshal(raw, &next); err != nil {
-		return nil, nil, err
-	}
+	next := doc.clone()
 	notes := make([]string, 0, len(ops))
 	for i, op := range ops {
 		name := opName(op)
 		if name == "" {
 			return nil, nil, fmt.Errorf("operation %d: missing op name", i+1)
 		}
-		if err := applyOne(&next, name, op, &notes, opts); err != nil {
+		if err := applyOne(next, name, op, &notes, opts); err != nil {
 			return nil, nil, fmt.Errorf("operation %d (%s): %w", i+1, name, err)
 		}
 	}
@@ -122,7 +119,7 @@ func ApplyWithOptions(doc *Document, ops []Op, opts ApplyOptions) (*Document, []
 		return nil, nil, fmt.Errorf("result is invalid: %w", err)
 	}
 	next.Revision++
-	return &next, notes, nil
+	return next, notes, nil
 }
 
 func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOptions) error {
@@ -162,7 +159,7 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 	case "set_master_fade":
 		return opSetMasterFade(doc, op)
 	case "add_overlay":
-		return opAddOverlay(doc, op, notes)
+		return opAddOverlayIndexed(doc, op, notes, opts.index)
 	case "update_overlay":
 		return opUpdateOverlay(doc, op)
 	case "remove_overlay":
@@ -210,7 +207,7 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 	case "rename":
 		return opRename(doc, op)
 	case "add_marker":
-		return opAddMarker(doc, op)
+		return opAddMarkerIndexed(doc, op, opts.index)
 	case "rename_marker":
 		return opRenameMarker(doc, op)
 	case "remove_marker":
@@ -679,14 +676,22 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 		}
 		clip.AudioTransition = map[string]any{"kind": kind, "duration": dur}
 	}
-	used := usedClipIDs(doc)
-	if id, ok := opString(op, "id"); ok {
-		if used[id] {
-			return fmt.Errorf("clip id %q is already in use", id)
+	if opts.index != nil {
+		id, ierr := opts.index.clipID(op)
+		if ierr != nil {
+			return ierr
 		}
 		clip.ID = id
 	} else {
-		clip.ID = nextID(used, "clip")
+		used := usedClipIDs(doc)
+		if id, ok := opString(op, "id"); ok {
+			if used[id] {
+				return fmt.Errorf("clip id %q is already in use", id)
+			}
+			clip.ID = id
+		} else {
+			clip.ID = nextID(used, "clip")
+		}
 	}
 	track.Clips = append(track.Clips, clip)
 	*notes = append(*notes, fmt.Sprintf("clip %s on track %d", clip.ID, trackIndex))
@@ -1171,6 +1176,10 @@ func opSetMasterFade(doc *Document, op Op) error {
 }
 
 func opAddOverlay(doc *Document, op Op, notes *[]string) error {
+	return opAddOverlayIndexed(doc, op, notes, nil)
+}
+
+func opAddOverlayIndexed(doc *Document, op Op, notes *[]string, idx *buildIndex) error {
 	if nested, ok := op["overlay"].(map[string]any); ok {
 		merged := Op{}
 		for k, v := range op {
@@ -1244,7 +1253,7 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 	}
 	kind, _ := opString(op, "kind")
 	if kind == "" {
-		// Craft: a preset "subtitle" without kind is a caption; a src is media.
+		// Legacy rule: a preset "subtitle" without kind is a caption; a src is media.
 		if preset, ok := opString(op, "preset"); ok && preset == "subtitle" {
 			kind = "caption"
 		} else if _, ok := opString(op, "src"); ok {
@@ -1348,21 +1357,29 @@ func opAddOverlay(doc *Document, op Op, notes *[]string) error {
 		}
 		ov.Box = b
 	}
-	used := map[string]bool{}
-	for _, t := range doc.Tracks {
-		for _, o := range t.Overlays {
-			if o.ID != "" {
-				used[o.ID] = true
-			}
-		}
-	}
-	if id, ok := opString(op, "id"); ok {
-		if used[id] {
-			return fmt.Errorf("overlay id %q is already in use", id)
+	if idx != nil {
+		id, ierr := idx.overlayID(op)
+		if ierr != nil {
+			return ierr
 		}
 		ov.ID = id
 	} else {
-		ov.ID = nextID(used, "ov")
+		used := map[string]bool{}
+		for _, t := range doc.Tracks {
+			for _, o := range t.Overlays {
+				if o.ID != "" {
+					used[o.ID] = true
+				}
+			}
+		}
+		if id, ok := opString(op, "id"); ok {
+			if used[id] {
+				return fmt.Errorf("overlay id %q is already in use", id)
+			}
+			ov.ID = id
+		} else {
+			ov.ID = nextID(used, "ov")
+		}
 	}
 	doc.Tracks[ti].Overlays = append(doc.Tracks[ti].Overlays, ov)
 	*notes = append(*notes, fmt.Sprintf("overlay %s on track %d", ov.ID, ti))

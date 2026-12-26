@@ -39,13 +39,16 @@ type ExportRange struct {
 type ExportOptions struct {
 	DocumentPath string
 	Doc          *Document
-	Container    string // mp4 (default) | webm | mp3
+	Container    string // mp4 (default) | webm | mp3 | gif | webp
 	Quality      string // low | medium | high | very-high (legacy shorthand for Settings.Quality)
 	VideoBitrate int    // bits per second (legacy shorthand for Settings.Bitrate)
 	Settings     ExportSettings
 	Range        *ExportRange
 	AudioOnly    bool
-	Timeout      time.Duration // whole render, default 10m
+	// Transparent keeps the alpha channel as WebM VP9/VP8 alpha side data (overlay material).
+	// Only WebM carries alpha; other containers reject it.
+	Transparent bool
+	Timeout     time.Duration // whole render, default 10m
 	// AllowFontFallback skips missing-font / bad-font / missing-glyph errors
 	// (restricted or unknown font families are still refused).
 	AllowFontFallback bool
@@ -78,12 +81,25 @@ type ExportResult struct {
 	FPS       float64 `json:"fps,omitempty"`
 	Bitrate   int     `json:"bitrate,omitempty"`
 	Quality   string  `json:"quality,omitempty"`
+	// Loudness is what the rendered sound came out as when ExportSettings.LoudnessTarget was set.
+	Loudness *ExportLoudness `json:"loudness,omitempty"`
+}
+
+// ExportLoudness is the loudness measurement of the final rendered mix (after the make-up gain
+// and the peak limiter) when the export was given a LUFS target. The loudness analysis tool
+// decodes the finished file and reports the same BS.1770 number for it.
+type ExportLoudness struct {
+	Target         float64  `json:"target"`
+	IntegratedLufs *float64 `json:"integratedLufs"`
+	SamplePeakDbfs *float64 `json:"samplePeakDbfs"`
 }
 
 var exportMimes = map[string]string{
 	"mp4":  "video/mp4",
 	"webm": "video/webm",
 	"mp3":  "audio/mpeg",
+	"gif":  "image/gif",
+	"webp": "image/webp",
 }
 
 type exportState struct {
@@ -102,6 +118,9 @@ type exportState struct {
 	progressFn   func(float64)
 	progressFile string
 	lastReport   time.Time
+
+	// loudness is what the page measured on the rendered sound (guarded by mu).
+	loudness *ExportLoudness
 
 	rangeMu sync.Mutex
 	ranges  map[string]*os.File
@@ -244,6 +263,11 @@ window.editExport = (() => {
       lastProgressAt = now;
       void fetch('/bridge/progress?ratio=' + encodeURIComponent(ratio), { method: 'POST' }).catch(() => undefined);
     },
+    loudness: (info) => {
+      // Queued with the chunks so finish only fires once the measurement has landed.
+      const p = fetch('/bridge/loudness', { method: 'POST', body: JSON.stringify(info) }).catch(() => undefined);
+      pending.push(p);
+    },
     finish: (message) => {
       flushChunks();
       Promise.all(pending).then(() => fetch('/bridge/finish', { method: 'POST', body: message == null ? '' : String(message) }));
@@ -306,7 +330,7 @@ func acquireExportSlot(ctx context.Context) (func(), error) {
 	}
 }
 
-// Export renders the whole timeline to MP4 / WebM / MP3 through Craft's export
+// Export renders the whole timeline to MP4 / WebM / MP3 through the embedded export
 // page bundle (WebCodecs + muxer) running in the system Chromium. The page
 // never touches files directly: it asks the loopback bridge for the job,
 // reads source ranges, and posts muxed chunks at their offsets, which are
@@ -321,7 +345,13 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	}
 	mime, ok := exportMimes[container]
 	if !ok {
-		return nil, fmt.Errorf("unknown container %q (mp4|webm|mp3)", container)
+		return nil, fmt.Errorf("unknown container %q (mp4|webm|mp3|gif|webp)", container)
+	}
+	if opts.Transparent && container != "webm" {
+		if container == "gif" || container == "webp" {
+			return nil, fmt.Errorf("container %s is already transparent; drop transparent", container)
+		}
+		return nil, errors.New("transparent export needs container webm (VP9/VP8 alpha); MP4 has no alpha channel")
 	}
 	doc := opts.Doc
 	baseDir := ""
@@ -419,8 +449,17 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if resolved.Bitrate > 0 {
 		job["videoBitrate"] = resolved.Bitrate
 	}
+	if resolved.LoudnessTarget != 0 {
+		job["loudnessTarget"] = resolved.LoudnessTarget
+	}
+	if (container == "gif" || container == "webp") && opts.AudioOnly {
+		return nil, fmt.Errorf("container %s renders a picture; drop audio-only", container)
+	}
 	if opts.AudioOnly || container == "mp3" {
 		job["audioOnly"] = true
+	}
+	if opts.Transparent {
+		job["transparent"] = true
 	}
 	if doc.MasterFade != nil && (doc.MasterFade.FadeIn > 0 || doc.MasterFade.FadeOut > 0) {
 		job["masterFade"] = map[string]any{"fadeIn": doc.MasterFade.FadeIn, "fadeOut": doc.MasterFade.FadeOut}
@@ -531,6 +570,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	werr := state.writeErr
 	end := state.end
 	chunks := state.chunks
+	loudness := state.loudness
 	state.mu.Unlock()
 	if werr != nil {
 		return nil, werr
@@ -557,6 +597,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		FPS:       resolved.FPS,
 		Bitrate:   resolved.Bitrate,
 		Quality:   resolved.Quality,
+		Loudness:  loudness,
 	}
 	if outFile != "" {
 		// Large-export path: hand the temp file to the caller and keep the
@@ -798,6 +839,20 @@ func exportHandler(jobJSON []byte, state *exportState, fonts []projectFontAsset,
 	mux.HandleFunc("/bridge/progress", func(w http.ResponseWriter, r *http.Request) {
 		if ratio, err := strconv.ParseFloat(r.URL.Query().Get("ratio"), 64); err == nil {
 			state.noteProgress(ratio)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("/bridge/loudness", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<16))
+		var info ExportLoudness
+		if err := json.Unmarshal(body, &info); err == nil {
+			state.mu.Lock()
+			state.loudness = &info
+			state.mu.Unlock()
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})

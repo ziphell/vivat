@@ -18,8 +18,8 @@ import (
 	"github.com/vivat-ai/vivat/internal/render"
 )
 
-// snapshotPageBundle is Craft Agents' canvas-compositor snapshot page
-// (Apache-2.0, Copyright Craft Docs Ltd.; see NOTICE).
+// snapshotPageBundle is the canvas-compositor snapshot page bundle
+// (the embedded timeline runtime).
 //
 //go:embed pages/timeline-snapshot-page.js
 var snapshotPageBundle []byte
@@ -47,7 +47,11 @@ type SnapshotOptions struct {
 	Doc          *Document
 	At           float64 // timeline seconds
 	MaxEdge      int     // cap the longest edge of the returned picture
-	Timeout      time.Duration
+	// Transparent clears the ground to alpha 0 and keeps alpha in the output image (PNG/WebP).
+	Transparent bool `json:"transparent,omitempty"`
+	// Format picks the encoding: jpeg (default), png or webp. Omitted follows Transparent.
+	Format  string `json:"format,omitempty"`
+	Timeout time.Duration
 	// AllowFontFallback skips missing-font / bad-font / missing-glyph errors
 	// (restricted or unknown font families are still refused).
 	AllowFontFallback bool
@@ -134,6 +138,18 @@ func openSnapshotSession(ctx context.Context, host *render.Host, opts SnapshotOp
 	if err := doc.Validate(); err != nil {
 		return nil, err
 	}
+	format := strings.ToLower(strings.TrimSpace(opts.Format))
+	if format == "jpg" {
+		format = "jpeg"
+	}
+	switch format {
+	case "", "jpeg", "png", "webp":
+	default:
+		return nil, fmt.Errorf("unknown snapshot format %q (jpeg|png|webp)", opts.Format)
+	}
+	if opts.Transparent && format == "jpeg" {
+		return nil, errors.New("transparent snapshots keep alpha; use format png or webp, not jpeg")
+	}
 	if err := FontPolicyError(doc, baseDir, opts.AllowFontFallback); err != nil {
 		return nil, err
 	}
@@ -150,6 +166,12 @@ func openSnapshotSession(ctx context.Context, host *render.Host, opts SnapshotOp
 	}
 	if opts.MaxEdge > 0 {
 		job["maxEdge"] = opts.MaxEdge
+	}
+	if opts.Transparent {
+		job["transparent"] = true
+	}
+	if format != "" {
+		job["format"] = format
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

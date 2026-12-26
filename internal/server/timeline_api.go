@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,10 @@ import (
 func (s *Server) timelineRoutes() {
 	m := s.mux
 	m.HandleFunc("/api/timeline/state", handleTimelineState)
+	m.HandleFunc("/api/timeline/read", handleTimelineReadAPI)
+	m.HandleFunc("/api/timeline/grep", handleTimelineGrepAPI)
+	m.HandleFunc("/api/timeline/at", handleTimelineAtAPI)
+	m.HandleFunc("/api/timeline/refs", handleTimelineRefsAPI)
 	m.HandleFunc("/api/timeline/doc", handleTimelineDoc)
 	m.HandleFunc("/api/timeline/revision", handleTimelineRevision)
 	m.HandleFunc("/api/timeline/restore", handleTimelineRestore)
@@ -46,7 +51,8 @@ type timelineStateResponse struct {
 }
 
 func handleTimelineState(w http.ResponseWriter, r *http.Request) {
-	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	q := r.URL.Query()
+	path := strings.TrimSpace(q.Get("path"))
 	if path == "" {
 		writeError(w, http.StatusBadRequest, "path query parameter is required (timeline directory or index.tlml.html)")
 		return
@@ -56,7 +62,127 @@ func handleTimelineState(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, timelineStateResponse{OK: true, Summary: doc.Summary(), Warnings: warnings})
+	opts := timeline.SummaryOptions{Track: q.Get("track"), Kind: q.Get("kind"), NoText: strings.EqualFold(q.Get("no_text"), "true") || q.Get("no_text") == "1"}
+	if v, perr := strconv.ParseFloat(q.Get("from"), 64); perr == nil {
+		opts.From = v
+	}
+	if v, perr := strconv.ParseFloat(q.Get("to"), 64); perr == nil {
+		opts.To = v
+	}
+	if v, perr := strconv.Atoi(q.Get("limit")); perr == nil {
+		opts.Limit = v
+	}
+	sum, serr := doc.SummaryWithOptions(opts)
+	if serr != nil {
+		writeError(w, http.StatusBadRequest, serr.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, timelineStateResponse{OK: true, Summary: sum, Warnings: warnings})
+}
+
+// timelineNavDoc loads the document for the timeline navigation endpoints.
+func timelineNavDoc(w http.ResponseWriter, r *http.Request) (*timeline.Document, bool) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "GET required")
+		return nil, false
+	}
+	path := strings.TrimSpace(r.URL.Query().Get("path"))
+	if path == "" {
+		writeError(w, http.StatusBadRequest, "path query parameter is required (timeline directory or index.tlml.html)")
+		return nil, false
+	}
+	doc, _, err := timeline.Load(path)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return doc, true
+}
+
+func handleTimelineReadAPI(w http.ResponseWriter, r *http.Request) {
+	doc, ok := timelineNavDoc(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("id"))
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "id query parameter is required")
+		return
+	}
+	view, err := timeline.ReadEntity(doc, id)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": view})
+}
+
+func handleTimelineGrepAPI(w http.ResponseWriter, r *http.Request) {
+	doc, ok := timelineNavDoc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	pattern := strings.TrimSpace(q.Get("pattern"))
+	if pattern == "" {
+		writeError(w, http.StatusBadRequest, "pattern query parameter is required")
+		return
+	}
+	opts := timeline.TimelineGrepOptions{Pattern: pattern, Kind: q.Get("what"), CaseSensitive: strings.EqualFold(q.Get("case_sensitive"), "true")}
+	if v, perr := strconv.Atoi(q.Get("limit")); perr == nil {
+		opts.Limit = v
+	}
+	res, err := timeline.GrepTimeline(doc, opts)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}
+
+func handleTimelineAtAPI(w http.ResponseWriter, r *http.Request) {
+	doc, ok := timelineNavDoc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	raw := q.Get("at")
+	if raw == "" {
+		raw = q.Get("time")
+	}
+	t, perr := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if perr != nil {
+		writeError(w, http.StatusBadRequest, "at query parameter is required (timeline time in seconds)")
+		return
+	}
+	res, err := timeline.ItemsAt(doc, t)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
+}
+
+func handleTimelineRefsAPI(w http.ResponseWriter, r *http.Request) {
+	doc, ok := timelineNavDoc(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	id := strings.TrimSpace(q.Get("id"))
+	if id == "" {
+		id = strings.TrimSpace(q.Get("target"))
+	}
+	if id == "" {
+		writeError(w, http.StatusBadRequest, "id query parameter is required (an entity id, asset:<id> or a source path fragment)")
+		return
+	}
+	res, err := timeline.BuildTimelineRefs(doc, id)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "result": res})
 }
 
 func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
@@ -174,9 +300,11 @@ func renderHostOr503(w http.ResponseWriter) (*render.Host, bool) {
 
 func handleTimelineSnapshot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path    string  `json:"path"`
-		At      float64 `json:"at"`
-		MaxEdge int     `json:"max_edge"`
+		Path        string  `json:"path"`
+		At          float64 `json:"at"`
+		MaxEdge     int     `json:"max_edge"`
+		Transparent bool    `json:"transparent"`
+		Format      string  `json:"format"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -191,7 +319,7 @@ func handleTimelineSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	defer host.Close()
 	res, err := timeline.Snapshot(r.Context(), host, timeline.SnapshotOptions{
-		DocumentPath: body.Path, At: body.At, MaxEdge: body.MaxEdge, Timeout: 90 * time.Second,
+		DocumentPath: body.Path, At: body.At, MaxEdge: body.MaxEdge, Transparent: body.Transparent, Format: body.Format, Timeout: 90 * time.Second,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -258,11 +386,13 @@ func handleTimelineStoryboard(w http.ResponseWriter, r *http.Request) {
 
 func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Path         string `json:"path"`
-		Container    string `json:"container"`
-		Quality      string `json:"quality"`
-		VideoBitrate int    `json:"video_bitrate"`
-		AudioOnly    bool   `json:"audio_only"`
+		Path           string  `json:"path"`
+		Container      string  `json:"container"`
+		Quality        string  `json:"quality"`
+		VideoBitrate   int     `json:"video_bitrate"`
+		AudioOnly      bool    `json:"audio_only"`
+		Transparent    bool    `json:"transparent"`
+		LoudnessTarget float64 `json:"loudness_target"`
 	}
 	if !decodeBody(w, r, &body) {
 		return
@@ -284,8 +414,9 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 	defer os.Remove(tmpPath)
 	res, err := timeline.Export(r.Context(), host, timeline.ExportOptions{
 		DocumentPath: body.Path, Container: body.Container, Quality: body.Quality,
-		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Timeout: 30 * time.Minute,
-		OutFile: tmpPath,
+		VideoBitrate: body.VideoBitrate, AudioOnly: body.AudioOnly, Transparent: body.Transparent, Timeout: 30 * time.Minute,
+		Settings: timeline.ExportSettings{LoudnessTarget: body.LoudnessTarget},
+		OutFile:  tmpPath,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
@@ -302,6 +433,7 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "container": res.Container, "mime": res.Mime, "bytes": res.Bytes,
 		"chunks": res.Chunks, "duration": res.Duration, "asset": asset,
+		"loudness": res.Loudness,
 	})
 }
 

@@ -12,6 +12,10 @@ type ExportSettings struct {
 	FPS     float64 `json:"fps,omitempty"`
 	Bitrate int     `json:"bitrate,omitempty"` // bits per second; wins over Quality
 	Quality string  `json:"quality,omitempty"` // low | medium | high | very-high
+	// LoudnessTarget is the integrated loudness target in LUFS for the exported sound (0 = as
+	// mixed). When set, the mix is measured as a whole, brought to this loudness and peak-limited
+	// at -1 dBFS.
+	LoudnessTarget float64 `json:"loudnessTarget,omitempty"`
 }
 
 // ExportPreset is one named bundle of delivery settings.
@@ -24,11 +28,12 @@ type ExportPreset struct {
 
 // ResolvedExportSettings is what the encoder actually receives.
 type ResolvedExportSettings struct {
-	Width   int     `json:"width"`
-	Height  int     `json:"height"`
-	FPS     float64 `json:"fps"`
-	Bitrate int     `json:"bitrate,omitempty"`
-	Quality string  `json:"quality,omitempty"`
+	Width          int     `json:"width"`
+	Height         int     `json:"height"`
+	FPS            float64 `json:"fps"`
+	Bitrate        int     `json:"bitrate,omitempty"`
+	Quality        string  `json:"quality,omitempty"`
+	LoudnessTarget float64 `json:"loudnessTarget,omitempty"`
 }
 
 var exportPresetList = []ExportPreset{
@@ -37,6 +42,8 @@ var exportPresetList = []ExportPreset{
 	{ID: "vertical-lite", Label: "竖屏 720×1280", Hint: "轻量竖屏，30fps，2.5 Mbps", Settings: ExportSettings{Width: 720, Height: 1280, FPS: 30, Bitrate: 2_500_000}},
 	{ID: "square", Label: "方形 1080×1080", Hint: "信息流方图，30fps，4 Mbps", Settings: ExportSettings{Width: 1080, Height: 1080, FPS: 30, Bitrate: 4_000_000}},
 	{ID: "landscape", Label: "横屏 1920×1080", Hint: "横屏投放，30fps，6 Mbps", Settings: ExportSettings{Width: 1920, Height: 1080, FPS: 30, Bitrate: 6_000_000}},
+	{ID: "sticker", Label: "表情包 512×512", Hint: "透明底动图，聊天表情常用尺寸，15fps", Settings: ExportSettings{Width: 512, Height: 512, FPS: 15, Quality: "medium"}},
+	{ID: "sticker-small", Label: "表情包 240×240", Hint: "小尺寸轻量动图，12fps，体积更小", Settings: ExportSettings{Width: 240, Height: 240, FPS: 12, Quality: "low"}},
 }
 
 // ExportPresets returns the named delivery presets.
@@ -61,6 +68,9 @@ const (
 	exportMinEdge    = 2
 	exportMinBitrate = 100_000
 	exportMaxBitrate = 100_000_000
+	// Loudness targets outside this span (LUFS) are typos, not deliveries.
+	exportMinLoudness = -40
+	exportMaxLoudness = -5
 )
 
 func exportClampEdge(value, fallback int) int {
@@ -117,6 +127,16 @@ func ResolveExportSettings(doc *Document, settings ExportSettings) ResolvedExpor
 	}
 	if settings.Quality != "" {
 		out.Quality = settings.Quality
+	}
+	if settings.LoudnessTarget != 0 && !math.IsNaN(settings.LoudnessTarget) && !math.IsInf(settings.LoudnessTarget, 0) {
+		target := math.Round(settings.LoudnessTarget*10) / 10
+		if target < exportMinLoudness {
+			target = exportMinLoudness
+		}
+		if target > exportMaxLoudness {
+			target = exportMaxLoudness
+		}
+		out.LoudnessTarget = target
 	}
 	return out
 }

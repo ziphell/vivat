@@ -98,6 +98,7 @@ type fakeExtra struct {
 	sheetErr   error
 	audio      *recording.AudioResult
 	beats      *recording.BeatsResult
+	loudness   *recording.LoudnessResult
 	analysis   *recording.MotionAnalysis
 	mute       *recording.MuteResult
 	lastRemux  recording.RemuxOptions
@@ -126,6 +127,14 @@ func (f *fakeOps) audioLevels(_ context.Context, path string, bucketSeconds floa
 	f.calls++
 	f.extra.lastOpPath = path
 	f.extra.lastBucket = bucketSeconds
+	return f.extra.levels, f.extra.levelsErr
+}
+
+func (f *fakeOps) audioLoudness(_ context.Context, path string) (*timeline.AudioLevelsResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpPath = path
 	return f.extra.levels, f.extra.levelsErr
 }
 
@@ -160,6 +169,14 @@ func (f *fakeOps) recordingBeats(_ context.Context, ref string, bucketSeconds, _
 	f.extra.lastOpRef = ref
 	f.extra.lastBucket = bucketSeconds
 	return f.extra.beats, nil
+}
+
+func (f *fakeOps) recordingLoudness(_ context.Context, ref string, _, _ float64) (*recording.LoudnessResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpRef = ref
+	return f.extra.loudness, nil
 }
 
 func (f *fakeOps) recordingAnalyze(_ context.Context, ref string, _ recording.MotionOptions) (*recording.MotionAnalysis, error) {
@@ -552,11 +569,12 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 			Issues: []timeline.CheckIssue{{Severity: "warning", Code: "render-blank", Message: "suspiciously small"}},
 			Info:   &timeline.CheckRenderInfo{Times: []float64{0}, Deterministic: true, Frames: []timeline.CheckRenderFrame{{Time: 0, Bytes: 1200, Identical: true}}},
 		},
-		levels: &timeline.AudioLevelsResult{OK: true, Duration: 2, BucketSeconds: 0.01, RMS: []float64{0.1, 0.2, 0.3}},
-		frames: []recording.Frame{{At: 1.5, Asset: assets.Asset{ID: "asset_frame1"}, Path: "C:/x/f1.jpg", Width: 640, Height: 360, Mime: "image/jpeg"}},
-		sheet:  &recording.SheetResult{Asset: assets.Asset{ID: "asset_sheet1"}, Path: "C:/x/sheet.png", Mime: "image/png", Width: 640, Height: 320, Columns: 4, Times: []float64{0, 1}, Image: []byte("PNGDATA")},
-		audio:  &recording.AudioResult{Asset: assets.Asset{ID: "asset_audio1"}, Path: "C:/x/a.mp3", Mime: "audio/mpeg", Bytes: 1234, Format: "mp3", Duration: 2},
-		beats:  &recording.BeatsResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Analysis: timeline.BeatAnalysis{BPM: 120}},
+		levels:   &timeline.AudioLevelsResult{OK: true, Duration: 2, BucketSeconds: 0.01, RMS: []float64{0.1, 0.2, 0.3}, Loudness: &timeline.LoudnessReport{Duration: 2, SampleRate: 48000, Channels: 2}},
+		loudness: &recording.LoudnessResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Loudness: &timeline.LoudnessReport{Duration: 2, SampleRate: 48000, Channels: 2}},
+		frames:   []recording.Frame{{At: 1.5, Asset: assets.Asset{ID: "asset_frame1"}, Path: "C:/x/f1.jpg", Width: 640, Height: 360, Mime: "image/jpeg"}},
+		sheet:    &recording.SheetResult{Asset: assets.Asset{ID: "asset_sheet1"}, Path: "C:/x/sheet.png", Mime: "image/png", Width: 640, Height: 320, Columns: 4, Times: []float64{0, 1}, Image: []byte("PNGDATA")},
+		audio:    &recording.AudioResult{Asset: assets.Asset{ID: "asset_audio1"}, Path: "C:/x/a.mp3", Mime: "audio/mpeg", Bytes: 1234, Format: "mp3", Duration: 2},
+		beats:    &recording.BeatsResult{Ref: "C:/x/a.wav", Duration: 2, HasAudio: true, Analysis: timeline.BeatAnalysis{BPM: 120}},
 		analysis: &recording.MotionAnalysis{
 			DurationMs: 2000, SampleFPS: 6, Samples: 12, Threshold: 0.3, Note: recording.MotionCandidateNote,
 			HintCuts: []recording.MotionEvent{{TMs: 1000, PeakMs: 1000, HeuristicType: recording.MotionHardCut, HintOnly: true, NeedsVerification: true}},
@@ -580,6 +598,10 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 	if err != nil || !handled || levels == nil || len(levels.RMS) != 3 || ops.extra.lastBucket != 0.01 {
 		t.Fatalf("TryAudioLevels handled=%v err=%v res=%+v bucket=%v", handled, err, levels, ops.extra.lastBucket)
 	}
+	loud, handled, err := TryAudioLoudness(context.Background(), "song.wav")
+	if err != nil || !handled || loud == nil || loud.Loudness == nil || ops.extra.lastOpPath != mustAbs(t, "song.wav") {
+		t.Fatalf("TryAudioLoudness handled=%v err=%v res=%+v path=%q", handled, err, loud, ops.extra.lastOpPath)
+	}
 
 	frames, handled, err := TryRecordingFrames(context.Background(), "video.mp4", recording.FramesOptions{Count: 2})
 	if err != nil || !handled || len(frames) != 1 || frames[0].Asset.ID != "asset_frame1" || ops.extra.lastOpRef != mustAbs(t, "video.mp4") {
@@ -601,6 +623,10 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 	beats, handled, err := TryRecordingBeats(context.Background(), "a.wav", 0.02, 0.5)
 	if err != nil || !handled || beats == nil || beats.Analysis.BPM != 120 {
 		t.Fatalf("TryRecordingBeats handled=%v err=%v beats=%+v", handled, err, beats)
+	}
+	recLoud, handled, err := TryRecordingLoudness(context.Background(), "a.wav", 0, 0)
+	if err != nil || !handled || recLoud == nil || recLoud.Loudness == nil || ops.extra.lastOpRef != mustAbs(t, "a.wav") {
+		t.Fatalf("TryRecordingLoudness handled=%v err=%v res=%+v ref=%q", handled, err, recLoud, ops.extra.lastOpRef)
 	}
 	analysis, handled, err := TryRecordingAnalyze(context.Background(), "video.mp4", recording.MotionOptions{FPS: 6})
 	if err != nil || !handled || analysis == nil || len(analysis.HintCuts) != 1 || analysis.HintCuts[0].HeuristicType != recording.MotionHardCut {

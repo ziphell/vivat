@@ -1636,7 +1636,7 @@
   {
     "op": "set_effect",
     "area": "picture",
-    "summary": "Set a grade, effect preset or regional blur.",
+    "summary": "Set a grade, effect preset, regional blur, chroma key or sticker outline.",
     "fields": {
       "id": {
         "type": "string",
@@ -1681,6 +1681,22 @@
       "clearRegions": {
         "type": "boolean",
         "description": "drop regional blurs and keep the grade"
+      },
+      "key": {
+        "type": "object",
+        "description": "chroma key { color, similarity?, softness?, spill? } — cuts the screen colour to transparent"
+      },
+      "clearKey": {
+        "type": "boolean",
+        "description": "drop the chroma key and keep the rest of the look"
+      },
+      "outline": {
+        "type": "object",
+        "description": "sticker outline { color?, width? } — draws a stroke around the visible silhouette"
+      },
+      "clearOutline": {
+        "type": "boolean",
+        "description": "drop the outline and keep the rest of the look"
       },
       "clear": {
         "type": "boolean",

@@ -13,7 +13,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/subtitles"
 )
 
-// Minimum clip / cue durations, matching Craft's timeline engine.
+// Minimum clip / cue durations, matching the timeline engine.
 const minClip = 0.05
 
 // ------------------------------------------------------------------ helpers
@@ -552,6 +552,12 @@ func normalizeEffectMap(raw map[string]any) map[string]any {
 			effect["regions"] = out
 		}
 	}
+	if key := normalizeChromaKey(raw["key"]); key != nil {
+		effect["key"] = key
+	}
+	if outline := normalizeOutline(raw["outline"]); outline != nil {
+		effect["outline"] = outline
+	}
 	if len(effect) == 0 {
 		return nil
 	}
@@ -576,15 +582,42 @@ func opSetEffect(doc *Document, op Op) error {
 		clip.Effect = nil
 		return nil
 	}
-	// Merge over the existing grade; clearRegions drops blur regions.
+	// Merge over the existing grade; clearRegions drops blur regions and clearKey drops the key.
 	merged := map[string]any{}
 	for k, v := range clip.Effect {
 		merged[k] = v
 	}
-	if clearRegions, ok := opBool(op, "clearRegions"); ok && clearRegions {
-		delete(merged, "regions")
-	}
 	changed := false
+	if clearRegions, ok := opBool(op, "clearRegions"); ok && clearRegions {
+		if _, had := merged["regions"]; had {
+			delete(merged, "regions")
+			changed = true
+		}
+	}
+	clearKey, hasClearKey := opBool(op, "clearKey")
+	rawKey, hasKey := op["key"]
+	hasKey = hasKey && rawKey != nil
+	if hasKey && hasClearKey && clearKey {
+		return errors.New("set_effect takes either key or clearKey, not both")
+	}
+	if hasClearKey && clearKey {
+		if _, had := merged["key"]; had {
+			delete(merged, "key")
+			changed = true
+		}
+	}
+	clearOutline, hasClearOutline := opBool(op, "clearOutline")
+	rawOutline, hasOutline := op["outline"]
+	hasOutline = hasOutline && rawOutline != nil
+	if hasOutline && hasClearOutline && clearOutline {
+		return errors.New("set_effect takes either outline or clearOutline, not both")
+	}
+	if hasClearOutline && clearOutline {
+		if _, had := merged["outline"]; had {
+			delete(merged, "outline")
+			changed = true
+		}
+	}
 	for _, key := range []string{"preset", "brightness", "contrast", "saturation", "hue", "blur"} {
 		if v, ok := op[key]; ok {
 			if key == "preset" {
@@ -606,8 +639,81 @@ func opSetEffect(doc *Document, op Op) error {
 		merged["regions"] = regions
 		changed = true
 	}
+	if hasKey {
+		keyOp, ok := rawKey.(map[string]any)
+		if !ok {
+			return errors.New("set_effect.key must be an object { color, similarity?, softness?, spill? }")
+		}
+		existing, _ := merged["key"].(map[string]any)
+		next := map[string]any{}
+		for k, v := range existing {
+			next[k] = v
+		}
+		if rawColor, ok := keyOp["color"]; ok && rawColor != nil {
+			s, _ := rawColor.(string)
+			color := normalizeHexColor(s)
+			if color == "" {
+				return errors.New(`set_effect.key.color must be a hex colour like "#00ff00"`)
+			}
+			next["color"] = color
+		} else if _, has := next["color"]; !has {
+			return errors.New(`set_effect.key.color must be a hex colour like "#00ff00"`)
+		}
+		for _, field := range []string{"similarity", "softness", "spill"} {
+			rawVal, ok := keyOp[field]
+			if !ok || rawVal == nil {
+				if _, has := next[field]; !has {
+					next[field] = chromaKeyDefault(field)
+				}
+				continue
+			}
+			f, ok := toNumber(rawVal)
+			if !ok || f < 0 || f > 1 {
+				return fmt.Errorf("set_effect.key.%s must be 0..1", field)
+			}
+			next[field] = f
+		}
+		merged["key"] = next
+		changed = true
+	}
+	if hasOutline {
+		outlineOp, ok := rawOutline.(map[string]any)
+		if !ok {
+			return errors.New("set_effect.outline must be an object { color?, width? }")
+		}
+		existing, _ := merged["outline"].(map[string]any)
+		next := map[string]any{}
+		for k, v := range existing {
+			next[k] = v
+		}
+		if rawColor, ok := outlineOp["color"]; ok && rawColor != nil {
+			s, _ := rawColor.(string)
+			color := normalizeHexColor(s)
+			if color == "" {
+				return errors.New(`set_effect.outline.color must be a hex colour like "#ffffff"`)
+			}
+			next["color"] = color
+		} else if _, has := next["color"]; !has {
+			next["color"] = outlineDefaultColor
+		}
+		if rawWidth, ok := outlineOp["width"]; ok && rawWidth != nil {
+			f, ok := toNumber(rawWidth)
+			if !ok || f < 0 || f > outlineMaxWidth {
+				return fmt.Errorf("set_effect.outline.width must be 0..%v (composition px)", outlineMaxWidth)
+			}
+			next["width"] = f
+		} else if _, has := next["width"]; !has {
+			next["width"] = outlineDefaultWidth
+		}
+		if w := floatOr(next["width"], outlineDefaultWidth); w > 0 {
+			merged["outline"] = map[string]any{"color": next["color"], "width": w}
+		} else {
+			delete(merged, "outline")
+		}
+		changed = true
+	}
 	if !changed && len(clip.Effect) == 0 {
-		return errors.New("set_effect needs a preset, brightness, contrast, saturation, hue, blur or regions")
+		return errors.New("set_effect needs a preset, brightness, contrast, saturation, hue, blur, regions, key, outline or clear")
 	}
 	if !changed {
 		return nil
@@ -1056,7 +1162,13 @@ func opSetAudioEffect(doc *Document, op Op) error {
 	}
 	for _, item := range ranges {
 		if v, ok := opFloat(op, item.key); ok {
-			if v < item.min || v > item.max {
+			// A low cut / high cut of 0 switches the filter off; every other field keeps its range.
+			offable := item.key == "highpass" || item.key == "lowpass"
+			valid := v >= item.min && v <= item.max
+			if offable && v == 0 {
+				valid = true
+			}
+			if !valid {
 				return fmt.Errorf("set_audio_effect.%s must be within %v..%v", item.key, item.min, item.max)
 			}
 			merged[item.key] = v
@@ -1238,6 +1350,13 @@ func opRename(doc *Document, op Op) error {
 }
 
 func opAddMarker(doc *Document, op Op) error {
+	return opAddMarkerIndexed(doc, op, nil)
+}
+
+// opAddMarkerIndexed adds a marker. With a build index (Build) the id check is
+// incremental and the marker list is left unsorted — Build sorts it once at
+// the end; without one (Apply) the generic full-scan path runs.
+func opAddMarkerIndexed(doc *Document, op Op, idx *buildIndex) error {
 	at, ok := opFloatAlias(op, "time", "at")
 	if !ok || at < 0 {
 		return errors.New("add_marker needs a time >= 0 (timeline seconds)")
@@ -1245,6 +1364,15 @@ func opAddMarker(doc *Document, op Op) error {
 	marker := Marker{At: at}
 	if name, ok := opString(op, "name"); ok {
 		marker.Name = name
+	}
+	if idx != nil {
+		id, err := idx.markerID(op)
+		if err != nil {
+			return err
+		}
+		marker.ID = id
+		doc.Markers = append(doc.Markers, marker)
+		return nil
 	}
 	used := map[string]bool{}
 	for _, m := range doc.Markers {

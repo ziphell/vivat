@@ -16,6 +16,19 @@ function configHome() {
   return path.join(os.homedir(), '.vivat');
 }
 
+// Make sure the native binary beside this script is executable on POSIX
+// systems. Platform tarballs built on Windows can drop the +x bit, and newer
+// npm versions may skip lifecycle scripts by default; the CLI shim also
+// retries this chmod right before spawning the binary.
+if (process.platform !== 'win32') {
+  try {
+    const exe = path.join(__dirname, 'bin', 'vivat');
+    if (fs.existsSync(exe)) fs.chmodSync(exe, 0o755);
+  } catch {
+    // Best effort: the shim tries again when vivat runs.
+  }
+}
+
 let done = false;
 function finish() {
   if (done) return;

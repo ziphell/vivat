@@ -33,6 +33,18 @@ ldflags so `vivat version --json` reports the published version.
 > executable bits for `vivat-linux-*` / `vivat-darwin-*` binaries inside the npm
 > tarball. The bundled workflow (`.github/workflows/publish-npm.yml`) runs on
 > `ubuntu-latest`.
+>
+> On a Windows machine, build and pack inside WSL on its native filesystem
+> (e.g. `~/vivat-build`) so the 0755 bits survive; a checkout under `/mnt/c`
+> goes through drvfs and may lose them. The `postinstall` script and the CLI
+> shim also chmod the binary before running as a fallback.
+>
+> ```bash
+> # inside WSL (Ubuntu): native copy of the repo
+> git clone /mnt/c/Users/Ryan/code/vivat ~/vivat-build
+> cd ~/vivat-build && export PATH="/usr/local/go/bin:$HOME/.nvm/versions/node/v22.23.1/bin:$PATH"
+> node scripts/build-npm.mjs --version 0.1.14
+> ```
 
 ### Windows-only preview from Windows
 

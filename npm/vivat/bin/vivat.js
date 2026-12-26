@@ -40,6 +40,17 @@ function resolveBinary() {
 }
 
 const binary = resolveBinary();
+// Defensive: a platform tarball packed on Windows can lose the +x bit, and
+// npm may skip the postinstall script. Make the binary executable before
+// spawning; if the chmod fails spawn reports the real error.
+if (process.platform !== 'win32') {
+  try {
+    const st = fs.statSync(binary);
+    if ((st.mode & 0o111) === 0) fs.chmodSync(binary, 0o755);
+  } catch {
+    /* ignore */
+  }
+}
 const child = spawn(binary, process.argv.slice(2), {
   stdio: 'inherit',
   env: process.env,

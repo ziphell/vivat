@@ -36,6 +36,25 @@ func TestExportFlagValidation(t *testing.T) {
 	}
 }
 
+func TestTimelineMissingTargetDoesNotPanic(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	subs := []string{
+		"state", "apply", "storyboard", "sheet", "analyze", "export", "render", "bake",
+		"snapshot", "shot", "poster", "subtitles", "check", "validate", "preview", "fcpxml",
+		"jianying", "read", "grep", "at", "refs",
+	}
+	for _, sub := range subs {
+		var out, errb bytes.Buffer
+		code := run([]string{"timeline", sub}, &out, &errb)
+		if code != ExitUsage {
+			t.Fatalf("timeline %s: code=%d out=%s err=%s (want ExitUsage)", sub, code, out.String(), errb.String())
+		}
+		if !strings.Contains(errb.String(), "usage: vivat timeline") {
+			t.Fatalf("timeline %s: missing usage in stderr: %q", sub, errb.String())
+		}
+	}
+}
+
 func TestSnapshotClipEdgeValidation(t *testing.T) {
 	dir := writeJianyingTestTimeline(t)
 	var out, errb bytes.Buffer

@@ -341,7 +341,9 @@ func timelinePositionalTargetIndex(sub string, subArgs []string) int {
 	case "state", "apply", "storyboard", "sheet", "analyze", "export", "render", "bake",
 		"snapshot", "shot", "poster", "subtitles", "check", "validate", "preview", "fcpxml",
 		"jianying", "jianying-otio", "jianying_otio", "read", "grep", "at", "refs":
-		return 0
+		if len(subArgs) > 0 {
+			return 0
+		}
 	case "srt", "subtitle":
 		if len(subArgs) >= 2 {
 			return 1

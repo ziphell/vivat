@@ -51,8 +51,10 @@ type Spec struct {
 	Count            int                       `json:"count,omitempty"`
 	GenerateAudio    *bool                     `json:"generate_audio,omitempty"`
 	Watermark        bool                      `json:"watermark,omitempty"`
+	Trace            bool                      `json:"trace,omitempty"`
 	ProviderOptions  map[string]map[string]any `json:"provider_options,omitempty"`
 	Extra            map[string]any            `json:"extra,omitempty"`
+	Meta             map[string]string         `json:"meta,omitempty"`
 	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`
 	TranscriptFormat string                    `json:"transcript_format,omitempty"`
 	SrtOut           string                    `json:"srt_out,omitempty"`

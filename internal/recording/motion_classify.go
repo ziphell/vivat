@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// Motion analysis defaults, matching the Craft Agents implementation so the
-// two products measure the same things the same way.
+// Motion analysis defaults, shared with the timeline motion runtime so frames
+// and previews measure the same things the same way.
 const (
-	MotionDefaultFPS        = 5.0
+	MotionDefaultFPS        = 2.0
 	MotionDefaultMaxEdge    = 256
 	MotionDefaultMaxSamples = 600
 	MotionDefaultThreshold  = 0.3

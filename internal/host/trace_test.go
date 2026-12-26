@@ -71,13 +71,17 @@ func TestHostTraceRedactsSecretsAndSummarizesMedia(t *testing.T) {
 	if !strings.Contains(raw, "model_name=m1") {
 		t.Fatalf("non-sensitive query value missing: %s", raw)
 	}
+	// Media payloads (data URLs and raw base64) are intentionally preserved so
+	// the trace viewer can render them inline; secrets are still redacted above.
 	reqBody := entry["requestBody"].(map[string]any)
-	if !strings.HasPrefix(reqBody["audio"].(string), "data:audio/mpeg;base64,…") {
-		t.Fatalf("data URL not summarized: %#v", reqBody["audio"])
+	wantAudio := "data:audio/mpeg;base64," + strings.Repeat("A", 5000)
+	if got := reqBody["audio"].(string); got != wantAudio {
+		t.Fatalf("data URL was altered: len=%d prefix=%q", len(got), got[:min(40, len(got))])
 	}
 	respBody := entry["responseBody"].(map[string]any)
-	if !strings.Contains(respBody["data"].(string), "…(") {
-		t.Fatalf("long response body not truncated: %#v", respBody["data"])
+	wantResp := strings.Repeat("QUJD", 400)
+	if got := respBody["data"].(string); got != wantResp {
+		t.Fatalf("base64 media response was altered: len=%d prefix=%q", len(got), got[:min(40, len(got))])
 	}
 	usage := respBody["usage"].(map[string]any)
 	if usage["total_tokens"] != float64(34) || usage["prompt_tokens"] != float64(12) {

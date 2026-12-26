@@ -1,4 +1,4 @@
-// Package llmthread stores Craft-style immutable continuation nodes shared by
+// Package llmthread stores immutable continuation nodes shared by
 // secondary-model conversations (understand_tool, ask/call_llm). Each answer
 // is a node under $VIVAT_HOME/threads/<handle>/thread.json with an optional
 // parentId; continuing from a handle creates a new node pointing at the old

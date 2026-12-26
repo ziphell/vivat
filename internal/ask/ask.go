@@ -1,5 +1,5 @@
-// Package ask implements vivat's cloud-only secondary-model subtask door
-// (Craft call_llm equivalent): text prompts over text files and images with
+// Package ask implements vivat's cloud-only secondary-model subtask door:
+// text prompts over text files and images with
 // optional immutable thread continuation shared with understand (internal/
 // llmthread). No local models and no masking; results are text + refs only.
 package ask
@@ -48,7 +48,12 @@ type Options struct {
 	Images   []string
 	Files    []FileSpec
 	Timeout  time.Duration
-	Progress func(stage string)
+	// Temperature is sent as the request's temperature (protocol Extra). nil
+	// keeps the provider's default; 0 asks for the most deterministic sampling
+	// the provider offers (used by the story leak / persona scans so a gate
+	// does not flip between runs).
+	Temperature *float64
+	Progress    func(stage string)
 }
 
 // Result is the outcome of one ask call.
@@ -99,7 +104,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		return nil, err
 	}
 	images := imageRefsOf(attachments)
-	res, err := callModel(ctx, cfg, providerID, modelID, opts.System, opts.Prompt, attachments, images, opts.Timeout, progress)
+	res, err := callModel(ctx, cfg, providerID, modelID, opts.System, opts.Prompt, attachments, images, opts.Timeout, opts.Temperature, progress)
 	if err != nil {
 		return res, err
 	}
@@ -156,7 +161,7 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	}
 	history := m.History
 	question := buildThreadQuestion(opts.Prompt, history, allAttachments)
-	res, err := callModel(ctx, cfg, providerID, modelID, m.SystemPrompt, question, allAttachments, imageRefsOf(allAttachments), opts.Timeout, progress)
+	res, err := callModel(ctx, cfg, providerID, modelID, m.SystemPrompt, question, allAttachments, imageRefsOf(allAttachments), opts.Timeout, opts.Temperature, progress)
 	if err != nil {
 		return res, err
 	}
@@ -173,7 +178,7 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	return res, nil
 }
 
-func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, system, question string, attachments []llmthread.Attachment, images []string, timeout time.Duration, progress func(string)) (*Result, error) {
+func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, system, question string, attachments []llmthread.Attachment, images []string, timeout time.Duration, temperature *float64, progress func(string)) (*Result, error) {
 	progress("ask")
 	proto := cfg.Providers[providerID].Protocol
 	if proto == "" {
@@ -189,7 +194,7 @@ func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, sys
 	if err != nil {
 		return res, err
 	}
-	vl, verr := gen.Run(ctx, cfg, gen.Request{
+	req := gen.Request{
 		Capability:   protocol.CapabilityText,
 		ProviderID:   providerID,
 		Model:        modelID,
@@ -198,7 +203,11 @@ func callModel(ctx context.Context, cfg *config.Config, providerID, modelID, sys
 		Images:       refs,
 		NoAssets:     true,
 		Timeout:      timeout,
-	})
+	}
+	if temperature != nil {
+		req.Extra = map[string]any{"temperature": *temperature}
+	}
+	vl, verr := gen.Run(ctx, cfg, req)
 	if vl != nil {
 		res.Job = vl.Job
 		res.Text = vl.Text
@@ -368,6 +377,22 @@ func buildThreadQuestion(question string, history []llmthread.Turn, attachments 
 
 // resolveTarget picks a provider/model for capability (flags → models.defaults →
 // provider defaults), never guessing an arbitrary model.
+// ResolveTextTarget resolves the provider and model an ask call would use for
+// the given flags (empty flags fall back to models.defaults.text). On error the
+// raw flag values are returned, so callers can still build a cache key and let
+// the real call report the failure.
+func ResolveTextTarget(providerFlag, modelFlag string) (string, string) {
+	cfg, err := config.Load()
+	if err != nil {
+		return providerFlag, modelFlag
+	}
+	p, m, err := resolveTarget(cfg, protocol.CapabilityText, providerFlag, modelFlag)
+	if err != nil {
+		return providerFlag, modelFlag
+	}
+	return p, m
+}
+
 func resolveTarget(cfg *config.Config, capability protocol.Capability, providerFlag, modelFlag string) (string, string, error) {
 	providerFlag = strings.TrimSpace(providerFlag)
 	modelFlag = strings.TrimSpace(modelFlag)

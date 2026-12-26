@@ -62,7 +62,11 @@ type Request struct {
 	Watermark       bool
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
-	DryRun          bool
+	// Meta is caller-supplied string metadata persisted on the job record
+	// (jobs.Job.Meta) — never sent to the provider. Shot production tags a job
+	// with shot / script / requirement so take candidates can be derived.
+	Meta   map[string]string
+	DryRun bool
 	// MaxCostMicros, when > 0, refuses to run the request if the pre-execution
 	// cost quote (high bound for estimated quotes) exceeds this amount. The
 	// gate requires a complete quote from an installed price pack.
@@ -88,6 +92,9 @@ type Request struct {
 	PollInterval time.Duration
 	Timeout      time.Duration
 	Progress     func(string)
+	// Trace requests a redacted upstream HTTP trace JSONL for this job
+	// ($VIVAT_HOME/traces/<job>.jsonl), same as VIVAT_TRACE=1 for one job.
+	Trace bool
 	// JobID lets a launcher (background helper) pre-assign the job record id.
 	JobID string
 }
@@ -536,7 +543,9 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			CreatedAt:      time.Now().UTC(),
 			PID:            os.Getpid(),
 			Helper:         os.Getenv("VIVAT_GEN_HELPER") == "1",
+			Trace:          req.Trace || trace.Enabled(),
 			IdempotencyKey: key,
+			Meta:           cloneMetaMap(req.Meta),
 		}
 		_ = jobStore.Save(job)
 	}
@@ -600,7 +609,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	}
 	gr := buildGenerationRequest(req, adapter, baseURL)
 	h := host.New()
-	if trace.Enabled() && !req.DryRun && job.ID != "" {
+	if job.Trace && !req.DryRun && job.ID != "" {
 		if tl, terr := trace.New(trace.Path(home, job.ID)); terr == nil {
 			h.SetTrace(tl)
 			defer tl.Close()
@@ -974,7 +983,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 		}
 		// A transcription manifest may expose both response.text and timed segments
-		// (e.g. 影策-style response.segments + textPaths). The transcription block
+		// (e.g. response.segments + textPaths). The transcription block
 		// below writes the text and SRT assets, so storing Result.Text here would
 		// duplicate the transcript (and ignore --format srt).
 		if outcome.Result.Text != "" && outcome.Result.Transcription == nil && !req.NoAssets {
@@ -1213,7 +1222,7 @@ func Resume(ctx context.Context, cfg *config.Config, jobID string, opts ResumeOp
 		_ = jobStore.Save(job)
 	}
 	h := host.New()
-	if trace.Enabled() && job.ID != "" {
+	if (job.Trace || trace.Enabled()) && job.ID != "" {
 		if tl, terr := trace.Append(trace.Path(home, job.ID)); terr == nil {
 			h.SetTrace(tl)
 			defer tl.Close()
@@ -1305,4 +1314,17 @@ func Cancel(ctx context.Context, cfg *config.Config, jobID string) (*jobs.Job, e
 		}
 	}
 	return &job, nil
+}
+
+// cloneMetaMap copies a job metadata map so a request and its job record do
+// not share storage.
+func cloneMetaMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }

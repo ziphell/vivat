@@ -1,6 +1,8 @@
 // Package trace writes opt-in JSONL traces of upstream HTTP exchanges for
 // debugging provider protocols. Traces redact credential headers/fields and
-// summarize large/binary payloads so they are safe to share and cheap to read.
+// truncate long non-media text; media payloads (data URLs and raw base64 such as
+// sampled frames) are kept verbatim so the sent pictures stay inspectable, which
+// means a trace contains media content and is not safe to share blindly.
 package trace
 
 import (
@@ -157,14 +159,10 @@ func SummarizeValue(value any, depth int) any {
 	case nil, bool, float64, float32, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return typed
 	case string:
-		if strings.HasPrefix(typed, "data:") {
-			header, body, ok := strings.Cut(typed, ",")
-			if ok {
-				if len(header) > 48 {
-					header = header[:48] + "…"
-				}
-				return fmt.Sprintf("%s,…(%d chars)", header, len(body))
-			}
+		if strings.HasPrefix(typed, "data:") || looksLikeBase64(typed) {
+			// Keep media payloads intact: a trace reader needs the actual frame that was sent.
+			// Credential keys are still redacted before this point, and tracing stays opt-in.
+			return typed
 		}
 		return truncateText(typed, maxStringRunes)
 	case []any:
@@ -201,8 +199,35 @@ func SummarizeValue(value any, depth int) any {
 	}
 }
 
+// looksLikeBase64 reports whether a long string looks like raw base64 media (e.g. Claude's
+// source.data or b64_json) so the trace can keep it verbatim instead of truncating it.
+func looksLikeBase64(s string) bool {
+	if len(s) < 256 || len(s)%4 != 0 {
+		return false
+	}
+	padding := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '+', c == '/':
+			if padding > 0 {
+				return false
+			}
+		case c == '=':
+			padding++
+			if padding > 2 {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // SummarizeBody turns raw response/request bytes into a compact trace value:
-// JSON is parsed and redacted; text is truncated; binary media is summarized.
+// JSON is parsed and redacted; long non-media text is truncated; media base64/data URLs are
+// kept verbatim; non-JSON binary bodies are summarized.
 func SummarizeBody(raw []byte, contentType string) any {
 	if len(raw) == 0 {
 		return ""

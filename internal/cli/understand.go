@@ -36,7 +36,7 @@ func cmdUnderstand(e *env, args []string) int {
 	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
 	mode := fs.String("mode", "auto", "route: auto | native-video | frames-audio | audio | frames | transcript | transcript-frames")
 	sampling := fs.String("sampling", "auto", "fallback frame sampling when local change measurement finds no strong window: auto | timeline | changes (changes is frame selection, not cut detection)")
-	fps := fs.Float64("fps", 0, "frames route: frame density, one frame every 1/fps seconds (0.1-10; also the local change measurement rate); --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps")
+	fps := fs.Float64("fps", 0, "frames route: frame density, one frame every 1/fps seconds (0.1-10; measurement default 2 = 0.5s/sample, also the local change measurement rate); --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps")
 	from := fs.Float64("from", 0, "inspection window start in seconds, decimals OK; both boundary moments are included (closed [from,to], unlike a half-open clip range)")
 	to := fs.Float64("to", 0, "inspection window end in seconds, decimals OK (0 = to the end); the closing moment is included (closed [from,to])")
 	framesFlag := fs.String("frames", "auto", "frames to read: auto (grows with length, one per 3s, 6-24) | 0-24 | off; explicit up to 24 for dense action/cuts")

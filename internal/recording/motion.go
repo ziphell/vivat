@@ -30,7 +30,7 @@ var motionPageBundle []byte
 // MotionOptions selects the window and resolution of a local picture-change
 // measurement (no model, no network).
 type MotionOptions struct {
-	FPS        float64 // samples per second (0.1..10; default 5 = 0.2s per sample)
+	FPS        float64 // samples per second (0.1..10; default 2 = 0.5s per sample)
 	Start      float64 // window start in seconds
 	End        float64 // window end in seconds (0 = to the end)
 	MaxEdge    int     // longest edge of each analysed frame (default 256)
@@ -204,7 +204,7 @@ func Analyze(ctx context.Context, host *render.Host, ref string, opts MotionOpti
 	return &analysis, nil
 }
 
-// audioTimelineMaxPoints matches the Craft side: at most this many RMS points on the envelope.
+// audioTimelineMaxPoints caps the RMS points on the envelope.
 const audioTimelineMaxPoints = 120
 
 // audioEnergyTimeline returns the audio RMS envelope over [fromMs, toMs), aligned to the

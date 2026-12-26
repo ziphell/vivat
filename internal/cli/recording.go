@@ -12,11 +12,12 @@ import (
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/renderhost"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 func cmdRecording(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats|loudness <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	action := strings.ToLower(strings.TrimSpace(args[0]))
@@ -25,14 +26,15 @@ func cmdRecording(e *env, args []string) int {
 	fs.Var(&times, "time", "frame timestamp in seconds (repeatable; frames)")
 	count := fs.Int("count", 0, "frames to sample when --every/--fps are not set (default 6)")
 	every := fs.Float64("every", 0, "one frame every N seconds (frames/sheet)")
-	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames 0.1-10; analyze 0.1-10, default 5 = 0.2s per sample; analyze window includes both endpoints, e.g. 0-4s at 5fps = 21 samples)")
+	fps := fs.Float64("fps", 0, "one frame every 1/fps seconds (frames 0.1-10; analyze 0.1-10, default 2 = 0.5s per sample; analyze window includes both endpoints, e.g. 0-4s at 2fps = 9 samples)")
 	sampling := fs.String("sampling", "timeline", "frames sampling: timeline | changes | auto")
 	threshold := fs.Float64("threshold", 0, "with sampling=changes: pixel change ratio in (0,1] (default 0.01); with analyze: minimum event score (default 0.3)")
 	first := fs.Bool("first", false, "frames: the first frame only (with --last: both ends only)")
 	last := fs.Bool("last", false, "frames: the last frame only (with --first: both ends only)")
 	start := fs.Float64("from", 0, "window start in seconds (frames/sheet/audio)")
 	end := fs.Float64("to", 0, "window end in seconds (frames/sheet/audio; 0 = to the end)")
-	maxEdge := fs.Int("max-edge", 0, "cap the longest frame edge (frames)")
+	maxEdge := fs.Int("max-edge", 0, "cap the longest frame edge (frames/analyze)")
+	maxSamples := fs.Int("max-samples", 0, "analyze: ceiling on analysed samples (default 600, 10..1000)")
 	columns := fs.Int("columns", 4, "sheet columns (sheet)")
 	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
@@ -47,7 +49,7 @@ func cmdRecording(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
+		fmt.Fprintln(e.err, "usage: vivat recording probe|frames|analyze|sheet|beats|loudness <media> [flags]   (legacy aliases: audio, mute — prefer `vivat video extract-audio|mute`)")
 		return ExitUsage
 	}
 	ref := rest[0]
@@ -166,7 +168,7 @@ func cmdRecording(e *env, args []string) int {
 		return ExitOK
 	case "analyze":
 		opts := recording.MotionOptions{
-			FPS: *fps, Start: *start, End: *end, MaxEdge: *maxEdge, Threshold: *threshold,
+			FPS: *fps, Start: *start, End: *end, MaxEdge: *maxEdge, Threshold: *threshold, MaxSamples: *maxSamples,
 		}
 		analysis, handled, aerr := renderhost.TryRecordingAnalyze(ctx, ref, opts)
 		if !handled {
@@ -385,8 +387,29 @@ func cmdRecording(e *env, args []string) int {
 				res.Analysis.BPM, res.Analysis.Confidence, res.Duration, len(res.Analysis.Beats), len(res.Analysis.Downbeats))
 		}
 		return ExitOK
+	case "loudness":
+		res, handled, lerr := renderhost.TryRecordingLoudness(ctx, ref, *start, *end)
+		if !handled {
+			h, herr := openHost()
+			if herr != nil {
+				return fail(herr)
+			}
+			defer h.Close()
+			res, lerr = recording.Loudness(ctx, h, ref, timeline.LoudnessOptions{From: *start, To: *end})
+		}
+		if lerr != nil {
+			return fail(lerr)
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-recording-loudness@1", map[string]any{
+				"ok": true, "action": "loudness", "media": ref, "duration": res.Duration, "loudness": res.Loudness,
+			})
+		} else {
+			fmt.Fprintln(e.out, describeLoudness(res.Loudness))
+		}
+		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|analyze|sheet|beats; legacy aliases: audio, mute)\n", action)
+		fmt.Fprintf(e.err, "unknown recording action %q (probe|frames|analyze|sheet|beats|loudness; legacy aliases: audio, mute)\n", action)
 		return ExitUsage
 	}
 }

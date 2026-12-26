@@ -297,8 +297,10 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		ImageCount:       spec.Count,
 		GenerateAudio:    spec.GenerateAudio,
 		Watermark:        spec.Watermark,
+		Trace:            spec.Trace,
 		ProviderOptions:  spec.ProviderOptions,
 		Extra:            spec.Extra,
+		Meta:             spec.Meta,
 		IdempotencyKey:   spec.IdempotencyKey,
 		TranscriptFormat: spec.TranscriptFormat,
 		PollInterval:     pollInterval,
@@ -342,7 +344,7 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		ID: jobID, Kind: "generate", Capability: string(req.Capability), Status: jobs.StatusRunning,
 		Provider: req.ProviderID, Protocol: spec.Protocol, Model: req.Model,
 		PromptChars: len([]rune(req.Prompt)), CreatedAt: time.Now().UTC(), Stage: "starting",
-		Helper: true, IdempotencyKey: key,
+		Helper: true, IdempotencyKey: key, Meta: req.Meta,
 	}
 	if err := store.Save(placeholder); err != nil {
 		fmt.Fprintln(e.err, err)

@@ -150,3 +150,27 @@ func TestInvalidJobIDRejected(t *testing.T) {
 		t.Fatal("invalid job id should be rejected on Save")
 	}
 }
+
+func TestJobMetaPersists(t *testing.T) {
+	store := NewStore(t.TempDir())
+	now := time.Now().UTC()
+	job := Job{
+		ID: "job_meta1", Kind: "generate", Status: StatusSucceeded,
+		CreatedAt: now, UpdatedAt: now,
+		Meta: map[string]string{"shot": "s1", "script": "/abs/script.xml", "requirement": "1ae6f166b174efaf"},
+	}
+	if err := store.Save(job); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := store.Load(job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(loaded.Meta) != 3 || loaded.Meta["shot"] != "s1" || loaded.Meta["requirement"] != "1ae6f166b174efaf" {
+		t.Fatalf("meta = %+v", loaded.Meta)
+	}
+	list, err := store.List()
+	if err != nil || len(list) != 1 || list[0].Meta["script"] != "/abs/script.xml" {
+		t.Fatalf("list = %+v err=%v", list, err)
+	}
+}

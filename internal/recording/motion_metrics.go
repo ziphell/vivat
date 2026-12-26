@@ -9,9 +9,9 @@ import (
 	"math"
 )
 
-// The picture-change metrics the motion page computes in JavaScript, ported to Go so a
-// timeline's rendered frames can be measured without a video file. Formulas mirror
-// pages/motion-page.js (and Craft's motion-metrics.ts) exactly.
+// The picture-change metrics the motion page computes in JavaScript, implemented in Go
+// as well so a timeline's rendered frames can be measured without a video file. Formulas
+// match pages/motion-page.js exactly.
 
 type motionFeatures struct {
 	gray       []byte

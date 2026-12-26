@@ -149,6 +149,13 @@ func TestVideoFramesAudioAndBeats(t *testing.T) {
 	if err != nil || beats.Duration <= 0 || !beats.HasAudio {
 		t.Fatalf("beats wav = %+v (%v)", beats, err)
 	}
+	loud, err := Loudness(ctx, host, wav, timeline.LoudnessOptions{})
+	if err != nil || loud.Loudness == nil || loud.Loudness.IntegratedLufs == nil || loud.Loudness.TruePeakDbtp == nil {
+		t.Fatalf("loudness wav = %+v (%v)", loud, err)
+	}
+	if *loud.Loudness.TruePeakDbtp > 1 {
+		t.Fatalf("loudness true peak = %v dBTP", *loud.Loudness.TruePeakDbtp)
+	}
 	// first/last only
 	ends, err := Frames(ctx, host, mp4, FramesOptions{First: true, Last: true, MaxEdge: 48})
 	if err != nil || len(ends) != 2 || ends[0].At != 0 || ends[1].At <= 0.5 {

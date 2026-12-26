@@ -51,11 +51,15 @@ type Job struct {
 	PromptChars int     `json:"promptChars,omitempty"`
 	// Prompt keeps the generation prompt text (truncated) so it can be shown,
 	// searched and embedded later; PromptChars is the full length.
-	Prompt     string     `json:"prompt,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	UpdatedAt  time.Time  `json:"updatedAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	Assets     []string   `json:"assets,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
+	// Meta carries caller-supplied string metadata attached to the job (e.g.
+	// shot production: {"shot":"s1","script":"…","requirement":"…"}). Never
+	// sent to the provider; echoed by task list/show.
+	Meta       map[string]string `json:"meta,omitempty"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	UpdatedAt  time.Time         `json:"updatedAt"`
+	FinishedAt *time.Time        `json:"finishedAt,omitempty"`
+	Assets     []string          `json:"assets,omitempty"`
 	// InputAssets lists source media asset ids referenced by the request (e.g.
 	// a transcription's input audio/video), so results can be attributed to the
 	// source media instead of only the generated text/SRT outputs.
@@ -68,6 +72,9 @@ type Job struct {
 	// by `vivat gen` (so `vivat task cancel` may stop that process); jobs run
 	// in-process by an MCP server or `vivat serve` leave it false.
 	Helper bool `json:"helper,omitempty"`
+	// Trace is true when this job requested (or inherited) an upstream HTTP
+	// trace JSONL under $VIVAT_HOME/traces/<id>.jsonl; resume keeps writing it.
+	Trace bool `json:"trace,omitempty"`
 	// RemoteTaskID / ResultID are the upstream task identifiers once the
 	// provider accepted the request; they let a job be resumed after a restart.
 	RemoteTaskID string `json:"remoteTaskId,omitempty"`

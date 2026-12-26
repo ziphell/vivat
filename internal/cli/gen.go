@@ -87,7 +87,7 @@ func cmdGen(e *env, args []string) int {
 	traceFlag := fs.Bool("trace", false, "write redacted raw upstream request/response trace JSONL to $VIVAT_HOME/traces/<job>.jsonl (same as VIVAT_TRACE=1)")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs []string
-	var videoRefs, audioRefs, srtRefs, opts, extras stringList
+	var videoRefs, audioRefs, srtRefs, opts, extras, metaList stringList
 	fs.Var(roleRefFlag{values: &refs}, "ref", "image reference: path | URL | asset:<id> (repeatable; prefix role=first_frame|last_frame|reference_image to set the media role, e.g. first_frame=./start.png)")
 	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleFirstFrame}, "first-frame", "first-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref first_frame=<ref>)")
 	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleLastFrame}, "last-frame", "last-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref last_frame=<ref>)")
@@ -97,6 +97,7 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
 	fs.Var(&extras, "extra", "request extra k=v (repeatable; a dotted key like dubbing.targetLanguage=en builds nested objects)")
+	fs.Var(&metaList, "meta", "job metadata key=value persisted on the task record (repeatable; never sent to the provider), e.g. --meta shot=s1 --meta script=/abs/script.xml --meta requirement=<fp>")
 	if err := parseFlagSet(fs, args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(e.out)
@@ -175,6 +176,11 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
+	meta, err := parseMetaPairs(metaList)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -212,6 +218,7 @@ func cmdGen(e *env, args []string) int {
 		Watermark:        *watermark,
 		ProviderOptions:  providerOptions,
 		Extra:            extra,
+		Meta:             meta,
 		IdempotencyKey:   strings.TrimSpace(*idempotencyKey),
 		DryRun:           *dryRun,
 		MaxCostMicros:    int64(math.Round(*maxCost * 1_000_000)),
@@ -219,6 +226,7 @@ func cmdGen(e *env, args []string) int {
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
 		JobID:            *jobIDFlag,
+		Trace:            *traceFlag,
 	}
 	if *muteVideoRef {
 		if req.Extra == nil {
@@ -256,8 +264,9 @@ func cmdGen(e *env, args []string) int {
 		AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
-		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Trace: req.Trace,
 		ProviderOptions: providerOptions, Extra: extra,
+		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
 		TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
@@ -394,6 +403,9 @@ func cmdTask(e *env, args []string) int {
 		}
 		if job.IdempotencyKey != "" {
 			fmt.Fprintf(e.out, "idempotencyKey: %s\n", job.IdempotencyKey)
+		}
+		if len(job.Meta) > 0 {
+			fmt.Fprintf(e.out, "meta:       %s\n", formatMetaPairs(job.Meta))
 		}
 		if len(job.Result) > 0 {
 			var stored struct {

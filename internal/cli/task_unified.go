@@ -82,6 +82,8 @@ func printTaskLine(e *env, j jobs.Job) {
 func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	fs := newFlagSet("task list")
 	kind := fs.String("kind", "all", "task kind: all | generate | export | index")
+	var metaFilter stringList
+	fs.Var(&metaFilter, "meta", "only tasks whose job meta matches key=value (repeatable, all pairs must match)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -91,13 +93,21 @@ func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	switch k {
 	case "", "all", "generate", "export", "index":
 	default:
-		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--meta k=v]... [--json]")
+		return ExitUsage
+	}
+	metaPairs, merr := parseMetaPairs(metaFilter)
+	if merr != nil {
+		fmt.Fprintln(e.err, merr)
 		return ExitUsage
 	}
 	list, err := unifiedTasks(store, k)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
+	}
+	if len(metaPairs) > 0 {
+		list = filterJobsByMeta(list, metaPairs)
 	}
 	if list == nil {
 		list = []jobs.Job{}

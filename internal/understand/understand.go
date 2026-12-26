@@ -1,6 +1,5 @@
 // Package understand implements vivat's cloud-only, high-level media
-// understanding workflow (the Craft-style design, without local models or
-// masking):
+// understanding workflow (cloud-only, no local models, no masking):
 //
 //   - facts (picture/sound/duration) come from local probe;
 //   - capabilities (image/audio input, audio budgets, ASR) come from the
@@ -1132,7 +1131,7 @@ func buildInstruction(p *prepared) string {
 	if routeSendsVideo(p.Route) {
 		windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
 		if windowed {
-			fmt.Fprintf(&b, "The attached video file is the source media, clipped to %.1fs–%.1fs of the %.1fs recording.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, float64(p.DurationMs)/1000)
+			fmt.Fprintf(&b, "The attached video file is the source media, clipped to %.2fs–%.2fs of the %.1fs recording.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, float64(p.DurationMs)/1000)
 		} else {
 			fmt.Fprintf(&b, "The attached video file is the source media (%.1fs long).", float64(p.DurationMs)/1000)
 		}
@@ -1148,12 +1147,12 @@ func buildInstruction(p *prepared) string {
 	}
 	windowed := p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs)
 	if windowed {
-		fmt.Fprintf(&b, "\nThis question covers %.1fs–%.1fs of it. The window includes both endpoints.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000)
+		fmt.Fprintf(&b, "\nThis question covers %.2fs–%.2fs of it. The window includes both endpoints.", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000)
 	}
 	if len(p.Frames) > 0 {
 		times := make([]string, 0, len(p.Frames))
 		for i, f := range p.Frames {
-			times = append(times, fmt.Sprintf("#%d = %.1fs", i+1, float64(f.AtMs)/1000))
+			times = append(times, fmt.Sprintf("#%d = %.2fs", i+1, float64(f.AtMs)/1000))
 		}
 		fmt.Fprintf(&b, "\nFrames, attached in this order (one image per frame): %s.", strings.Join(times, ", "))
 		if windowed {
@@ -1165,7 +1164,7 @@ func buildInstruction(p *prepared) string {
 	}
 	if routeSendsAudio(p.Route) && p.AudioAssetID != "" {
 		if windowed {
-			fmt.Fprintf(&b, "\nThe attached soundtrack is only that window: in the recording it begins at %.1fs.", float64(p.WindowFromMs)/1000)
+			fmt.Fprintf(&b, "\nThe attached soundtrack is only that window: in the recording it begins at %.2fs.", float64(p.WindowFromMs)/1000)
 		} else {
 			b.WriteString("\nIts whole soundtrack is attached as one audio file.")
 		}
@@ -1177,7 +1176,7 @@ func buildInstruction(p *prepared) string {
 			transcript = string(runes[:16000]) + "\n…(transcript truncated)"
 		}
 		if windowed {
-			fmt.Fprintf(&b, "\nTranscript for %.1fs–%.1fs only:\n%s", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, transcript)
+			fmt.Fprintf(&b, "\nTranscript for %.2fs–%.2fs only:\n%s", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000, transcript)
 		} else {
 			fmt.Fprintf(&b, "\nTranscript:\n%s", transcript)
 		}
@@ -1335,7 +1334,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 	}
 	if routeNeedsFrames(p.Route) && p.MediaType != "image" && len(images) == len(p.Frames) {
 		for i := range images {
-			images[i].Label = fmt.Sprintf("Frame %d at %.1fs", i+1, float64(p.Frames[i].AtMs)/1000)
+			images[i].Label = fmt.Sprintf("Frame %d at %.2fs", i+1, float64(p.Frames[i].AtMs)/1000)
 		}
 	}
 	audios, err := gen.ResolveMediaRefs(audioRefs, "audio")
@@ -1417,7 +1416,7 @@ func factsLine(p *prepared, model string) string {
 		} else {
 			times := make([]string, 0, len(p.Frames))
 			for _, f := range p.Frames {
-				times = append(times, fmt.Sprintf("%.1fs", float64(f.AtMs)/1000))
+				times = append(times, fmt.Sprintf("%.2fs", float64(f.AtMs)/1000))
 			}
 			parts = append(parts, fmt.Sprintf("looked at %d frames at %s", len(p.Frames), strings.Join(times, ", ")))
 		}
@@ -1437,7 +1436,7 @@ func factsLine(p *prepared, model string) string {
 	if routeSendsVideo(p.Route) {
 		parts = append(parts, "used the attached video natively")
 		if p.WindowFromMs > 0 || (p.WindowToMs > 0 && p.WindowToMs < p.DurationMs) {
-			parts = append(parts, fmt.Sprintf("clipped to %.1fs–%.1fs", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000))
+			parts = append(parts, fmt.Sprintf("clipped to %.2fs–%.2fs", float64(p.WindowFromMs)/1000, float64(p.WindowToMs)/1000))
 		}
 		if p.VideoMuted {
 			parts = append(parts, "soundtrack removed")

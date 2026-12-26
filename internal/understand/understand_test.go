@@ -194,7 +194,7 @@ func TestPromptsEnglishOnlyAndEvidenceInUserContext(t *testing.T) {
 	p := &prepared{
 		MediaType: "video", DurationMs: 10_000, WindowFromMs: 1_000, WindowToMs: 4_000,
 		Route: ModeFrames, HasPicture: true,
-		Frames: []preparedFrame{{AtMs: 1_000, File: "f1.jpg"}, {AtMs: 4_000, File: "f2.jpg"}},
+		Frames:       []preparedFrame{{AtMs: 1_000, File: "f1.jpg"}, {AtMs: 4_000, File: "f2.jpg"}},
 		SamplingNote: "1 duplicate frame collapsed (identical picture to the previous frame; sampling denser than the source frame rate)",
 	}
 	instr := buildInstruction(p)
@@ -203,7 +203,7 @@ func TestPromptsEnglishOnlyAndEvidenceInUserContext(t *testing.T) {
 			t.Fatalf("prompt text should be English-only: %q", text)
 		}
 	}
-	if !strings.Contains(instr, "#1 = 1.0s") || !strings.Contains(instr, "#2 = 4.0s") ||
+	if !strings.Contains(instr, "#1 = 1.00s") || !strings.Contains(instr, "#2 = 4.00s") ||
 		!strings.Contains(instr, "The window includes both endpoints.") ||
 		!strings.Contains(instr, "Frame times are on the recording's clock.") ||
 		!strings.Contains(instr, "Sampling note:") {

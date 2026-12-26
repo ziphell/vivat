@@ -36,6 +36,7 @@ type Hit struct {
 	Rank    int           `json:"rank"`
 	Score   float32       `json:"score"`
 	Kind    string        `json:"kind"`
+	Engine  string        `json:"engine,omitempty"` // asr | ocr for transcript records
 	ID      string        `json:"id"`
 	AssetID string        `json:"assetId,omitempty"`
 	Parent  string        `json:"parent,omitempty"`
@@ -267,6 +268,10 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 	hybrid := opts.Hybrid && strings.TrimSpace(rawQuery) != ""
 	var kwRank map[string]int
 	var kwAssets []assets.Asset
+	// Hybrid keyword matching also scans timed-text/record snippets (ASR
+	// transcripts, OCR cues, text chunks), not only asset metadata.
+	var kwRecordRank map[string]int
+	var kwRecords []vector.Record
 	if hybrid {
 		if kres, kerr := store.Search(assets.ListOptions{Query: rawQuery, Limit: 100}); kerr == nil {
 			kwRank = make(map[string]int, len(kres.Assets))
@@ -275,10 +280,38 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 				kwRank[a.ID] = i
 			}
 		}
+		terms := strings.Fields(strings.ToLower(rawQuery))
+		if len(terms) > 0 {
+			kwRecordRank = make(map[string]int, 32)
+			for _, r := range ix.Records {
+				if strings.TrimSpace(r.Text) == "" {
+					continue
+				}
+				hay := strings.ToLower(r.Text)
+				ok := true
+				for _, term := range terms {
+					if !strings.Contains(hay, term) {
+						ok = false
+						break
+					}
+				}
+				if !ok {
+					continue
+				}
+				kwRecordRank[r.ID] = len(kwRecords)
+				kwRecords = append(kwRecords, r)
+				if len(kwRecords) >= 100 {
+					break
+				}
+			}
+		}
 	}
 	out := make([]Hit, 0, len(raw))
 	for _, h := range raw {
-		hit := Hit{Score: h.Score, Kind: h.Kind, ID: h.ID, AssetID: h.AssetID, Parent: h.Parent, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
+		hit := Hit{Score: h.Score, Kind: h.Kind, Engine: h.Engine, ID: h.ID, AssetID: h.AssetID, Parent: h.Parent, JobID: h.JobID, AtSec: h.AtSec, Text: h.Text}
+		if hit.Kind == KindTranscript && hit.Engine == "" {
+			hit.Engine = "asr" // older index records predate the engine field
+		}
 		if h.AssetID != "" {
 			a, aerr := store.Get(h.AssetID)
 			if aerr != nil {
@@ -289,13 +322,16 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 			aa := a
 			hit.Asset = &aa
 		}
-		if hybrid && kwRank != nil {
+		if hybrid && (kwRank != nil || kwRecordRank != nil) {
 			matched := false
-			if hit.AssetID != "" {
+			if kwRank != nil && hit.AssetID != "" {
 				_, matched = kwRank[hit.AssetID]
 			}
-			if !matched && hit.Parent != "" {
+			if !matched && kwRank != nil && hit.Parent != "" {
 				_, matched = kwRank[hit.Parent]
+			}
+			if !matched && kwRecordRank != nil {
+				_, matched = kwRecordRank[hit.ID]
 			}
 			if matched {
 				boosted := hit.Score + 0.15
@@ -311,15 +347,52 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 		}
 		out = append(out, hit)
 	}
-	if hybrid && kwRank != nil {
+	if hybrid && (kwRank != nil || len(kwRecords) > 0) {
 		seen := make(map[string]bool, len(out))
+		seenAssets := make(map[string]bool, len(out))
 		for _, h := range out {
+			seen[h.ID] = true
 			if h.AssetID != "" {
-				seen[h.AssetID] = true
+				seenAssets[h.AssetID] = true
 			}
 		}
+		// Keyword hits from transcript/OCR/text record snippets (timed hits keep
+		// their asset, atSec and engine so they can be opened at the right moment).
+		for rank, r := range kwRecords {
+			if seen[r.ID] {
+				continue
+			}
+			if len(kinds) > 0 && !kinds[r.Kind] {
+				continue
+			}
+			hit := Hit{Kind: r.Kind, Engine: r.Engine, ID: r.ID, AssetID: r.AssetID, Parent: r.Parent, JobID: r.JobID, AtSec: r.AtSec, Text: r.Text, Keyword: true}
+			if hit.Kind == KindTranscript && hit.Engine == "" {
+				hit.Engine = "asr"
+			}
+			if hit.AssetID != "" {
+				a, aerr := store.Get(hit.AssetID)
+				if aerr != nil {
+					continue
+				}
+				aa := a
+				hit.Asset = &aa
+			}
+			score := float32(0.50 - 0.005*float64(rank))
+			if score < 0.30 {
+				score = 0.30
+			}
+			if opts.MinScore > 0 && score < opts.MinScore {
+				continue
+			}
+			hit.Score = score
+			seen[r.ID] = true
+			if r.AssetID != "" {
+				seenAssets[r.AssetID] = true
+			}
+			out = append(out, hit)
+		}
 		for rank, a := range kwAssets {
-			if seen[a.ID] {
+			if seenAssets[a.ID] {
 				continue
 			}
 			kind := "text"
@@ -343,7 +416,7 @@ func searchJob(ctx context.Context, home string, embedFn EmbedFunc, job embed.Jo
 			}
 			aa := a
 			out = append(out, Hit{Score: score, Kind: kind, ID: "keyword:" + a.ID, AssetID: a.ID, Keyword: true, Asset: &aa})
-			seen[a.ID] = true
+			seenAssets[a.ID] = true
 		}
 		sort.SliceStable(out, func(i, j int) bool {
 			if out[i].Score != out[j].Score {

@@ -14,6 +14,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
+	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -100,6 +101,10 @@ type asrTranscribeReq struct {
 	Model    string        `json:"model,omitempty"`
 }
 
+type ocrRunReq struct {
+	Ref     string      `json:"ref"`
+	Options ocr.Options `json:"options"`
+}
 
 type embedReq struct {
 	Texts   []string      `json:"texts,omitempty"`
@@ -278,6 +283,17 @@ func TryASRTranscribe(ctx context.Context, ref string, opts asr.Options) (*asr.R
 	return tryJSON[asr.Result](ctx, "asr_transcribe", asrTranscribeReq{
 		Ref: absRef(ref), Language: opts.Language, NoITN: opts.NoITN, Timeout: opts.Timeout, Model: opts.Model,
 	}, timeout+time.Minute)
+}
+
+// TryOCR runs the built-in local PP-OCRv6 model on the warm render daemon.
+// handled=false means the daemon is disabled or unreachable and the caller
+// should run ocr.RunLocal in-process instead.
+func TryOCR(ctx context.Context, ref string, opts ocr.Options) (*ocr.Result, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 10 * time.Minute
+	}
+	return tryJSON[ocr.Result](ctx, "ocr_run", ocrRunReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
 }
 
 // TryEmbed runs the built-in local embedding model on the warm render daemon.

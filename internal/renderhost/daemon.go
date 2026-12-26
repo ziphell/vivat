@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
+	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -44,6 +45,7 @@ type renderOps interface {
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 	asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error)
 	embed(ctx context.Context, req embedReq) (*embed.Result, error)
+	ocrRun(ctx context.Context, req ocrRunReq) (*ocr.Result, error)
 }
 
 type timelineOps struct{ host *render.Host }
@@ -124,6 +126,9 @@ func (o timelineOps) embed(ctx context.Context, req embedReq) (*embed.Result, er
 	})
 }
 
+func (o timelineOps) ocrRun(ctx context.Context, req ocrRunReq) (*ocr.Result, error) {
+	return ocr.RunLocal(ctx, o.host, req.Ref, req.Options)
+}
 
 type daemon struct {
 	token  string
@@ -415,6 +420,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, rerr := d.ops.embed(ctx, req)
+		setResult(&meta, res, rerr)
+	case "ocr_run":
+		var req ocrRunReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.ocrRun(ctx, req)
 		setResult(&meta, res, rerr)
 	default:
 		d.writeError(w, "unknown render op "+op)

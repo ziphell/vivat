@@ -37,8 +37,11 @@ type Header struct {
 
 // Record is one indexed item: metadata for filtering/display plus its vector.
 type Record struct {
-	ID      string `json:"id"`
-	Kind    string `json:"kind"` // image | frame | prompt | text | transcript
+	ID   string `json:"id"`
+	Kind string `json:"kind"` // image | frame | prompt | text | transcript
+	// Engine labels timed-text provenance: "asr" (speech transcription) or
+	// "ocr" (burned-in subtitle/text OCR). Both can coexist for one asset.
+	Engine  string `json:"engine,omitempty"`
 	AssetID string `json:"assetId,omitempty"`
 	// Parent is the source asset id for derived records (frame -> the video asset).
 	Parent string    `json:"parent,omitempty"`

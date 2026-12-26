@@ -80,7 +80,7 @@ type SyncOptions struct {
 	// yet (written to a scratch directory — never added to the asset library)
 	// and indexes them as "frame" records tied to the video asset + timestamp.
 	Videos       bool
-	VideoFrames  int // fixed frames per video; 0 = adaptive 3 fps capped at 24 frames
+	VideoFrames  int // fixed frames per video; 0 = adaptive 1 fps + tail capped at 12 frames
 	VideoMaxEdge int // max frame edge in px (default 768)
 	// VideoRefs limits --videos sampling to these videos (asset id or source
 	// name; repeatable). Explicit refs are re-sampled even when frame records
@@ -110,6 +110,7 @@ type SyncStats struct {
 type item struct {
 	id        string
 	kind      string
+	engine    string
 	assetID   string
 	parent    string
 	jobID     string
@@ -186,10 +187,13 @@ func Collect(home string) ([]item, error) {
 			}
 		}
 		if a.MediaType == "text" {
-			// Transcription outputs are indexed from the job's timed segments.
+			// Timed outputs (ASR transcripts and OCR subtitle SRTs) are indexed
+			// from the job's timed segments instead of plain text chunks.
 			if jid := a.Source.JobID; jid != "" {
-				if j, ok := jobByID[jid]; ok && transcriptionOf(j) != nil {
-					continue
+				if j, ok := jobByID[jid]; ok {
+					if segs, _ := timedTextOf(j); len(segs) > 0 {
+						continue
+					}
 				}
 			}
 			data, rerr := store.Read(a.ID)
@@ -213,37 +217,69 @@ func Collect(home string) ([]item, error) {
 		}
 	}
 	for _, j := range jobList {
-		tr := transcriptionOf(j)
-		if tr == nil {
+		segs, engine := timedTextOf(j)
+		if len(segs) == 0 {
 			continue
 		}
-		if len(j.Assets) == 0 {
-			// Internal evidence transcription (understand/ask run gen with
-			// NoAssets): nothing in the library backs it, so it is not indexed.
+		// Internal evidence transcription (understand/ask run gen with
+		// NoAssets): nothing in the library backs it, so it is not indexed.
+		// OCR jobs tied to a library video are indexed even without a saved SRT.
+		if len(j.Assets) == 0 && !(engine == "ocr" && len(j.InputAssets) > 0) {
 			continue
 		}
-		assetID := j.Assets[0]
+		assetID := ""
+		if len(j.Assets) > 0 {
+			assetID = j.Assets[0]
+		}
 		if len(j.InputAssets) > 0 {
-			// Attribute transcript segments to the source media asset when the
-			// transcription input was a library asset; job.Assets[0] is only the
-			// generated text/SRT output.
-			assetID = j.InputAssets[0]
-			if aerr := func() error { _, e := assets.NewStore(home).Get(assetID); return e }(); aerr != nil {
-				assetID = j.Assets[0]
+			// Attribute transcript/OCR segments to the source media asset when
+			// the input was a library asset; job.Assets[0] is only the output.
+			inputID := j.InputAssets[0]
+			if _, aerr := assets.NewStore(home).Get(inputID); aerr == nil {
+				assetID = inputID
 			}
 		}
-		for i, seg := range tr.Segments {
+		for i, seg := range segs {
 			txt := strings.TrimSpace(seg.Text)
 			if txt == "" {
 				continue
 			}
+			docKind := "transcript"
+			if engine == "ocr" {
+				docKind = "transcript:ocr"
+			}
 			items = append(items, item{
-				id: fmt.Sprintf("job:%s:seg:%d", j.ID, i), kind: KindTranscript, assetID: assetID, jobID: j.ID,
-				atSec: float64(seg.StartMs) / 1000, snippet: snippet(txt), textInput: embed.DocText("transcript", txt),
+				id: fmt.Sprintf("job:%s:seg:%d", j.ID, i), kind: KindTranscript, engine: engine,
+				assetID: assetID, jobID: j.ID,
+				atSec: float64(seg.StartMs) / 1000, snippet: snippet(txt), textInput: embed.DocText(docKind, txt),
 			})
 		}
 	}
 	return items, nil
+}
+
+// timedTextOf returns the timed segments of an ASR transcription or OCR job
+// plus the engine label ("asr" | "ocr").
+func timedTextOf(j jobs.Job) ([]protocol.TranscriptionSegment, string) {
+	engine := ""
+	switch j.Capability {
+	case string(protocol.CapabilityTranscription):
+		engine = "asr"
+	case "ocr":
+		engine = "ocr"
+	default:
+		return nil, ""
+	}
+	if len(j.Result) == 0 {
+		return nil, engine
+	}
+	var res struct {
+		Transcription *protocol.TranscriptionResult `json:"transcription"`
+	}
+	if json.Unmarshal(j.Result, &res) != nil || res.Transcription == nil {
+		return nil, engine
+	}
+	return res.Transcription.Segments, engine
 }
 
 func transcriptionOf(j jobs.Job) *protocol.TranscriptionResult {
@@ -459,14 +495,14 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 		vi := 0
 		for _, it := range tItems {
 			recs = append(recs, vector.Record{
-				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				ID: it.id, Kind: it.kind, Engine: it.engine, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
 				Vector: res.Vectors[vi],
 			})
 			vi++
 		}
 		for _, it := range iItems {
 			recs = append(recs, vector.Record{
-				ID: it.id, Kind: it.kind, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
+				ID: it.id, Kind: it.kind, Engine: it.engine, AssetID: it.assetID, Parent: it.parent, JobID: it.jobID, AtSec: it.atSec, Text: it.snippet,
 				Vector: res.Vectors[vi],
 			})
 			vi++
@@ -501,7 +537,7 @@ func Sync(ctx context.Context, home string, embedFn EmbedFunc, opts SyncOptions)
 
 // videoSampleTimes is the default frame timeline for indexing one video:
 // one sample per second (0s, 1s, 2s, …) plus the tail frame at duration-0.001s,
-// capped at 24 frames (longer videos keep first + tail and even spacing across
+// capped at 12 frames (longer videos keep first + tail and even spacing across
 // the full duration). The first frame and the tail frame are always present.
 func videoSampleTimes(durationSec float64) []float64 {
 	if durationSec <= 0 {
@@ -542,7 +578,7 @@ func videoFrameBudget(durationSec float64) int {
 }
 
 const (
-	videoIndexMaxFrames  = 24
+	videoIndexMaxFrames  = 12
 	videoIndexTailMargin = 0.001
 )
 

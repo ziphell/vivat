@@ -18,6 +18,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/matting"
+	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -218,6 +219,13 @@ func (f *fakeOps) embed(_ context.Context, req embedReq) (*embed.Result, error) 
 	f.calls++
 	f.embedOpts = req
 	return f.embedOut, f.embedErr
+}
+
+func (f *fakeOps) ocrRun(_ context.Context, _ ocrRunReq) (*ocr.Result, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return &ocr.Result{}, nil
 }
 
 func (f *fakeOps) callCount() int {

@@ -8,8 +8,8 @@ Status: **accepted** (2026-12-21).
 account). npm (`vivat-cli` + platform packages) remains a distribution channel, but the
 project also wants its own release path: users should be able to install with one line and
 keep the CLI fresh with `vivat update`, with binaries and the update manifest served from a
-domain we control — not only from npm or GitHub Releases. The landing page should follow the
-visual language of hypit.ai.
+domain we control — not only from npm or GitHub Releases. The landing page should use a quiet,
+low-chrome visual language.
 
 ## Decision
 
@@ -21,7 +21,7 @@ Two Cloudflare properties on the `vivat-ai.com` zone:
 | `dl.vivat-ai.com` | R2 bucket `vivat-releases` with a custom domain (CNAME to `public.r2.dev`, proxied) | release binaries + channel manifests |
 
 The landing page is a hand-written single file (`site/public/index.html`, no build step) using
-hypit.ai's token set: paper `#fff`, surface `#f4f3f0`, ink `#1b1a18`, muted `#6b6963`,
+this token set: paper `#fff`, surface `#f4f3f0`, ink `#1b1a18`, muted `#6b6963`,
 line `#d1cdc7`, brand `#de3b67`; Archivo Black display, Hanken Grotesk UI, DM Mono code;
 8–12px radii; 1440px shell with fluid 20–80px gutters. Fonts are self-hosted under
 `/fonts/` (latin subset; Hanken Grotesk is one variable woff2 for 400–800) so the page does

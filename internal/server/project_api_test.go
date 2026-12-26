@@ -186,7 +186,7 @@ func TestProjectSharedAssetsMediaAndTemplates(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tpl, "component.json"), []byte(`{"version":1,"contentParams":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.CraftMotion.define({})"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.VivatMotion.define({})"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	srv := srvForTest(t)
@@ -198,7 +198,7 @@ func TestProjectSharedAssetsMediaAndTemplates(t *testing.T) {
 	_ = json.Unmarshal(rec.Body.Bytes(), &info)
 	prefix := strings.TrimSuffix(info.URL, "/index.tlml.html")
 	rec = doServerRequest(t, srv, http.MethodGet, prefix+"/templates/shared-card/component.js")
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "CraftMotion") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "VivatMotion") {
 		t.Fatalf("project template preview = %d %q", rec.Code, rec.Body.String())
 	}
 	// ../media/green.png from the timeline page resolves to bundle/../media ->

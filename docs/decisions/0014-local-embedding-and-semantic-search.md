@@ -80,8 +80,8 @@ the semantic asset index it feeds.
       `assetId`/`parent` are the video asset, `atSec` is the timestamp, text is
       `"<name> @12.5s"`. Default sampling is **1 frame per second plus the
       tail frame** (`videoSampleTimes`: 0s, 1s, 2s, … and `duration - 0.001s`),
-      capped at 24 frames per video: clips up to ~24s keep the literal 1s grid
-      plus tail; longer clips are thinned evenly to 24 while keeping first and
+      capped at 12 frames per video: clips up to ~12s keep the literal 1s grid
+      plus tail; longer clips are thinned evenly to 12 while keeping first and
       tail; very short clips get at least first + tail. Max edge is 768px; the
       tail frame lands at `duration - 0.001s` (snapshot page decodes via
       MediaBunny and looks up the exact sample timestamp: `duration-0.0001`

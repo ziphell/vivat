@@ -29,7 +29,7 @@ protocols; it needs a decisive, small surface.
 
 Naming: `surface` (vivat's own term — ADR 0005 "the surface exposed to agents",
 CHANGELOG "Tool surface & MCP"). `pack` already means a reusable tool grouping, `channel`
-already means a provider instance (影策 "channel"), `profile` implies switching whole
+already means a provider instance, `profile` implies switching whole
 configurations, `scope` is the run-time `Scope` predicate. A surface *references* packs; it
 does not replace them.
 
@@ -224,7 +224,7 @@ Suggested order:
    (no behavior change anywhere else yet);
 2. binding in `vivat mcp` (tools + models + dispatch refusal) and CLI global flag/env;
 3. schema projection (`vivat_models` filter, parameter description suffix) and budget;
-4. `vivat serve --surface`; error-message polish; projection parity with dsh-style
+4. `vivat serve --surface`; error-message polish; projection parity with
    per-scope `projectToolSchema`.
 
 ## Consequences

@@ -150,6 +150,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return cmdCutout(e, args[1:])
 	case "asr":
 		return cmdASR(e, args[1:])
+	case "ocr":
+		return cmdOCR(e, args[1:])
 	case "embed":
 		return cmdEmbed(e, args[1:])
 	case "video":
@@ -211,7 +213,7 @@ Core commands:
   mcp [--pack <name>] [--surface <name>]   Run the MCP stdio server (--print-config claude|codex|cursor|json)
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   project create|list|show|timeline ...|export   Manage named vivat projects ($VIVAT_HOME/projects; address by name: --project <name>, project timeline <name> ..., project export <name> ...)
-  timeline create|state|apply|snapshot|storyboard|export|bake|srt|check|vocabulary|preview|probe|beats|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export/bake, subtitles, validate, preview, probe/beats, templates/fonts, FCPXML, draft/OTIO
+  timeline create|state|apply|snapshot|storyboard|export|bake|srt|check|vocabulary|preview|probe|beats|loudness|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export/bake, subtitles, validate, preview, probe/beats/loudness, templates/fonts, FCPXML, draft/OTIO
   motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
   storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
@@ -224,12 +226,13 @@ Core commands:
   task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, transcription, export, index; --kind all|generate|export|index): status/stage/progress/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it (index syncs stop cooperatively); prune removes finished task records older than --older-than (default 7d); tasks own no files
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
-  recording probe|frames|analyze|sheet|beats <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
+  recording probe|frames|analyze|sheet|beats|loudness <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis, loudness measurement (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
   image info|resize|thumbnail|crop|rotate|convert|cutout <ref>   Local image inspection/transforms and dedicated background removal (cutout: local BiRefNet-lite model when installed, else online --action cutout); outputs are scratch files by default (--out writes a file only; --save stores library assets)
   cutout install|models|remove|config   Manage the cutout feature: install the local model (+ WASM runtime), list/remove models, show/set cutout config (vivat cutout <ref> is an alias of vivat image cutout <ref>)
   asr install|status|remove   Built-in local ASR (SenseVoice-Small int8 + Silero VAD, runs in the render host): install/status/remove; once installed it is the default transcription model (cloud via models.defaults.transcription)
+  ocr <video|image|asset>|install|status|remove   Local PP-OCRv6 hard-subtitle / visible-text OCR (install models with 'vivat ocr install'; draft SRT by default, --out file, --save library subtitle asset; cues are indexed as engine=ocr transcripts alongside ASR engine=asr)
   embed install|status|remove   Built-in local embedding model (EmbeddingGemma 2 q4 text+vision, WebGPU in the render host): download/status/remove (installing never builds the index)
-  embed index [--videos] [--video <asset|name>] [--video-sampling timeline|changes|auto] [--video-frames N]   Explicitly build/sync the local semantic index (explicit by default; opt-in embed.autoIndex for auto syncs; --videos samples 1 fps + tail frame, capped at 24 frames per video)
+  embed index [--videos] [--video <asset|name>] [--video-sampling timeline|changes|auto] [--video-frames N]   Explicitly build/sync the local semantic index (explicit by default; opt-in embed.autoIndex for auto syncs; --videos samples 1 fps + tail frame, capped at 12 frames per video)
   embed query|text|image|search   Embed text/image or run semantic search (alias of vivat asset search; --image for 以图搜图, --hybrid/--min-score)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms: trim/split (lossless packet copy by default), compress, crop, mute, extract-audio; outputs are scratch files by default (--out writes a file only; --save stores library assets)
   asset ls|search|show|get|add|delete|url|index   Asset library — explicit works & references only: ls (keyword filter/paging), search (semantic: query or --image, --kind/--min-score/--hybrid), show/get, add, delete (also prunes vector records), url (materialize to object storage), index (explicit embedding index sync)

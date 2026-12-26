@@ -15,8 +15,8 @@ subtitle → timeline → export) one call at a time.
 ## Decision
 
 1. **A small built-in media agent loop** (`internal/agent` + `internal/agentllm`),
-   borrowing from Hermes Agent and Pi, with the bounded/evidence ideas from artemis.
-   One core serves the CLI (`vivat agent`) and later the WebUI Agent page.
+   bounded and evidence-driven. One core serves the CLI (`vivat agent`) and later
+   the WebUI Agent page.
 2. **CLI first**: `vivat agent [prompt...]` one-shot or interactive REPL
    (`/help /new /resume /session /tree /fork /clone /model /skills /skill:<name> /memory
    /reload /quit`), flags `--session/--resume/--new`, `--provider/--model`,
@@ -50,16 +50,16 @@ subtitle → timeline → export) one call at a time.
    accumulated from tool billing/quote records.
 8. **Bounded**: `--max-steps` hard cap (status `max_steps`), `--max-cost`,
    `--timeout`/`--step-timeout`, context trimming, Ctrl-C interruption (session kept,
-   resumable). Bounds are layered like artemis, never a single cap.
+   resumable). Bounds are layered, never a single cap.
 9. **Pluginization stays declarative**: future `contributes.tools` / `contributes.skills`
    in protocol manifests enter an inventory and need pack/surface opt-in; no dynamic
-   code plugins, no dsh-style Cordis.
+   code plugins, no dynamic plugin runtime.
 
 ## Deferred
 
 - WebUI Agent page + `/api/agent/*` streaming/approval endpoints and background
   `status/stop/inject` control (P2).
-- Read-only verifier `--verify` (artemis Checker idea: read-only tool subset by policy,
+- Read-only verifier `--verify` (read-only tool subset by policy,
   final-check attempts + repair quota).
 - Manifest `contributes.tools` / `contributes.skills`.
 - Token-level streaming output.

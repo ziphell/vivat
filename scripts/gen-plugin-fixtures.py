@@ -2,7 +2,7 @@
 """Generate test fixtures (plugin-packages/<id>/manifest.json + <id>.yingce-plugin zips)
 from the canonical manifests in internal/manifests/*/manifest.json.
 
-The .yingce-plugin zip is the packaging format the (影策-derived) protocol tests expect:
+The .yingce-plugin zip is the packaging format the protocol tests expect:
 manifest.json + README.md + docs/interface.md.  The two markdown files are recovered by
 splitting manifest.documentation on the "\n\n---\n\n" separator used when the manifest was built.
 """

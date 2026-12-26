@@ -157,7 +157,7 @@ func TestJobMetaPersists(t *testing.T) {
 	job := Job{
 		ID: "job_meta1", Kind: "generate", Status: StatusSucceeded,
 		CreatedAt: now, UpdatedAt: now,
-		Meta: map[string]string{"shot": "s1", "script": "/abs/script.xml", "requirement": "1ae6f166b174efaf"},
+		Meta: map[string]string{"batch": "rain", "scene": "alley", "take": "1ae6f166b174efaf"},
 	}
 	if err := store.Save(job); err != nil {
 		t.Fatal(err)
@@ -166,11 +166,11 @@ func TestJobMetaPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(loaded.Meta) != 3 || loaded.Meta["shot"] != "s1" || loaded.Meta["requirement"] != "1ae6f166b174efaf" {
+	if len(loaded.Meta) != 3 || loaded.Meta["batch"] != "rain" || loaded.Meta["take"] != "1ae6f166b174efaf" {
 		t.Fatalf("meta = %+v", loaded.Meta)
 	}
 	list, err := store.List()
-	if err != nil || len(list) != 1 || list[0].Meta["script"] != "/abs/script.xml" {
+	if err != nil || len(list) != 1 || list[0].Meta["scene"] != "alley" {
 		t.Fatalf("list = %+v err=%v", list, err)
 	}
 }

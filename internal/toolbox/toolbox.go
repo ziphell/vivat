@@ -64,7 +64,7 @@ func builtinCatalog() []Tool {
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider and return stored asset ids; text requests also return the model output in `text`; transcription returns timed segments and stores text + SRT assets by default (transcript_format: both|text|srt). " +
 				"Inspect the model first with vivat_models (protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool — model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys) lives there. " +
 				"Non-dry-run calls run as a detached job and wait by default (background=true returns the job id immediately; vivat_task show/wait/resume/cancel manages it). dry_run=true returns the request plan without sending. " +
-				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records redacted upstream JSONL to $VIVAT_HOME/traces/<job>.jsonl.",
+				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records upstream JSONL (credentials redacted; media data URLs/base64 kept verbatim) to $VIVAT_HOME/traces/<job>.jsonl. meta attaches caller string metadata to the job record only (never sent upstream) — e.g. batch or scene tags for filtering with vivat_task list --meta.",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>://<model> or unambiguous)"),
@@ -85,9 +85,11 @@ func builtinCatalog() []Tool {
 				"count":             intProp("number of images"),
 				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default, false disables explicitly"),
 				"watermark":         boolProp("request provider watermark where supported (default false/off)"),
+				"trace":             boolProp("record a redacted upstream HTTP trace JSONL for this job ($VIVAT_HOME/traces/<job>.jsonl; readable in WebUI Tasks → Trace)"),
 				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless remux; use when the reference video's original speech must not be reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like a.b=c); which keys a model reads is in vivat_models or its usage skill"},
+				"meta":              map[string]any{"type": "object", "description": "job metadata key → string persisted on the task record (never sent to the provider); filter tasks with vivat_task list meta={key:value}"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
 				"idempotency_key":   str("local + upstream idempotency key: same key + request replays the existing job (7d); a different request under the same key is rejected; \"auto\" derives a stable key from the request content"),
@@ -103,7 +105,7 @@ func builtinCatalog() []Tool {
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
 				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
 				"(frames placed on locally measured picture-change windows plus even/fps filling, sampling as fallback; windowed audio, optional ASR transcript), then asks the configured vision/text " +
-				"model. Frames: default grows with length (one per 3s, 6-24), explicit frames goes up to 24, fps 0.1-10 sets both density and measurement rate, identical consecutive frames are collapsed and reported (first+last kept); narrowing with from/to is a cheap way to get more detail. Local picture-change numbers (mad/hist/ssim/aligned/score) are passed as evidence, not cut labels; the model is asked to address strong windows (score>=0.60 or hist>=0.30) rather than silently answering \"no cuts\". When strong candidates exist (score>=0.60 or hist>=0.30), the result is marked preliminary (preliminary=true; text starts with \"Preliminary, unverified:\") and carries motionCandidates, needsFollowUp=true and followUps=[{fromMs,toMs,fps,frames}] (same shape/ms as suggestedFollowUp; understand from/to params take seconds, divide by 1000) as suggested checks — not a final cut count. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
+				"model. Frames: default grows with length (one per 3s, 6-24), explicit frames goes up to 24, fps 0.1-10 (measurement default 2 = 0.5s/sample) sets both density and measurement rate, identical consecutive frames are collapsed and reported (first+last kept); narrowing with from/to is a cheap way to get more detail. Local picture-change numbers (mad/hist/ssim/aligned/score) are passed as evidence, not cut labels; the model is asked to address strong windows (score>=0.60 or hist>=0.30) rather than silently answering \"no cuts\". When strong candidates exist (score>=0.60 or hist>=0.30), the result is marked preliminary (preliminary=true; text starts with \"Preliminary, unverified:\") and carries motionCandidates, needsFollowUp=true and followUps=[{fromMs,toMs,fps,frames}] (same shape/ms as suggestedFollowUp; understand from/to params take seconds, divide by 1000) as suggested checks — not a final cut count. Routes (auto order): frames-audio > audio > transcript-frames > frames > transcript; native video is opt-in via mode=native-video and never chosen by auto (providers often sample video at a fixed low fps); explicit mode=native-video sends the video file when the model declares video input, supports from/to via lossless trim, audio=false via lossless mute, maps fps to protocol request.videoFps (video parts also carry part.fps), and rejects sampling/frames options; an explicit mode " +
 				"that does not fit is refused with the missing reasons (never silently downgraded). Model capabilities come from " +
 				"models.capabilities.<provider>://<model> (inputs: text|image|audio|video, maxImages, audioMaxBytes, audioMaxMs); " +
 				"per-model audio routes require audio in inputs. With no prompt a fresh call runs the structured replication analysis. " +
@@ -120,7 +122,7 @@ func builtinCatalog() []Tool {
 				"thread":          str("earlier answer handle (thread ...) to continue or branch from; omit media/media options"),
 				"mode":            map[string]any{"type": "string", "enum": []string{"auto", "native-video", "frames-audio", "audio", "frames", "transcript", "transcript-frames"}, "description": "route: default auto uses local frame/audio preparation (native-video is explicit opt-in only)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "fallback frame selection when local change measurement finds no strong window: auto (uniform under 60s, movement above), timeline (uniform), changes (movement-only frame selection, not cut detection); when change windows are measured, frames go on those windows (start/peak/end) plus even/fps filling"},
-				"fps":             map[string]any{"type": "number", "description": "frames route density: one frame every 1/fps seconds (0.1-10), also the local change measurement rate; without frames the ceiling grows to fit up to 24; mode=native-video: provider-side sampling fps mapped to request.videoFps"},
+				"fps":             map[string]any{"type": "number", "description": "frames route density: one frame every 1/fps seconds (0.1-10, measurement default 2 = 0.5s/sample), also the local change measurement rate; without frames the ceiling grows to fit up to 24; mode=native-video: provider-side sampling fps mapped to request.videoFps"},
 				"from":            map[string]any{"type": "number", "description": "inspection window start seconds, decimals OK; both boundary moments are included (closed [from,to], unlike a half-open clip range); native-video: trimmed via lossless remux"},
 				"to":              map[string]any{"type": "number", "description": "inspection window end seconds, decimals OK (omit = to the end); the closing moment is included (closed [from,to]); native-video: trimmed via lossless remux"},
 				"frames":          map[string]any{"oneOf": []any{map[string]any{"type": "integer", "minimum": 0, "maximum": 24}, map[string]any{"type": "string", "enum": []string{"off", "auto"}}}, "description": "frame ceiling: omit/auto = grows with length (one per 3s, 6-24 frames); 0/off = ignore picture; explicit 1-24 for dense action/cuts"},
@@ -159,25 +161,26 @@ func builtinCatalog() []Tool {
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames into a scratch directory (files only, NOT added to the asset library; save=true stores them as image assets with provenance instead): sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
-				"action=analyze measures picture change locally (no model) and returns JSON candidate windows. First-class fields: windowMs, peakMs, score, needsVerification, suggestedFollowUp. Heuristic labels heuristicType/hintOnly (and hintCuts) are hints only and can be wrong — not verdicts; top-level note repeats that. The analysis window includes both endpoints (closed: 0-4s at 5 fps = 21 samples), unlike a half-open clip range. For a closer look, e.g. inspect a candidate window with vivat_understand from/to at 8-10 fps; options fps (0.1-10, default 5 = 0.2s per sample), from/to window, max_edge (default 256), threshold (default 0.3); the JSON also carries data timelines (numbers, no rendered image): colorTimeline (mean frame r/g/b/brightness, <=60 buckets), changeTimeline (strongest change per bucket, <=60) and audioEnergyTimeline (rms envelope 0..1, <=120 points, best-effort; [] when silent/unreadable); " +
-				"action=sheet renders a contact sheet into a scratch PNG file by default (save=true stores a PNG asset); action=beats analyses tempo/beat grid. Frames/analyze/sheet/beats need the system Chromium render host (except image inputs/probe). " +
+				"action=analyze measures picture change locally (no model) and returns JSON candidate windows. First-class fields: windowMs, peakMs, score, needsVerification, suggestedFollowUp. Heuristic labels heuristicType/hintOnly (and hintCuts) are hints only and can be wrong — not verdicts; top-level note repeats that. The analysis window includes both endpoints (closed: 0-4s at 5 fps = 21 samples), unlike a half-open clip range. For a closer look, e.g. inspect a candidate window with vivat_understand from/to at 8-10 fps; options fps (0.1-10, default 2 = 0.5s per sample), from/to window, max_samples (default 600, 10-1000), max_edge (default 256), threshold (default 0.3); the JSON also carries data timelines (numbers, no rendered image): colorTimeline (mean frame r/g/b/brightness, <=60 buckets), changeTimeline (strongest change per bucket, <=60) and audioEnergyTimeline (rms envelope 0..1, <=120 points, best-effort; [] when silent/unreadable); " +
+				"action=sheet renders a contact sheet into a scratch PNG file by default (save=true stores a PNG asset); action=beats analyses tempo/beat grid; action=loudness measures the sound (ITU-R BS.1770-4 / EBU R128): integratedLufs, truePeakDbtp, samplePeakDbfs, maxMomentaryLufs, maxShortTermLufs, loudnessRangeLu (from/to select a window; null = silence). Frames/analyze/sheet/beats/loudness need the system Chromium render host (except image inputs/probe). " +
 				"Legacy aliases kept for compatibility: action=audio and action=mute — prefer vivat_video action=extract_audio / action=mute.",
 			InputSchema: schema(object{
-				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "analyze", "sheet", "beats", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
+				"action":          map[string]any{"type": "string", "enum": []string{"probe", "frames", "analyze", "sheet", "beats", "loudness", "audio", "mute"}, "description": "what to do (default probe); audio/mute are legacy aliases for vivat_video extract_audio/mute"},
 				"media":           str("media reference: asset:<id>, bare asset id, or local path"),
 				"times":           map[string]any{"type": "array", "items": map[string]any{"type": "number"}, "description": "for frames: explicit timestamps in seconds"},
 				"count":           intProp("for frames: frame count when every/fps are not set (default 6, max 48)"),
 				"every":           map[string]any{"type": "number", "description": "for frames/sheet: seconds between frames"},
-				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count; for analyze: samples per second (0.1-10, default 5)"},
+				"fps":             map[string]any{"type": "number", "description": "for frames: one frame every 1/fps seconds (0.1-10), capped by count; for analyze: samples per second (0.1-10, default 2)"},
 				"sampling":        map[string]any{"type": "string", "enum": []string{"auto", "timeline", "changes"}, "description": "for frames: sampling strategy (default timeline)"},
 				"threshold":       map[string]any{"type": "number", "description": "for frames with sampling=changes: pixel change ratio (0,1] (default 0.01; smaller keeps more); for analyze: minimum event score (default 0.3; smaller reports more)"},
 				"first":           boolProp("for frames: first frame only (with last: both ends only)"),
 				"last":            boolProp("for frames: last frame only (with first: both ends only)"),
 				"include_ends":    boolProp("for frames: always include the first and last frame of the window"),
 				"save":            boolProp("for frames/sheet and the legacy audio/mute aliases: store the output in the asset library (default false: scratch files under $VIVAT_HOME/tmp, not in the library)"),
-				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio: range start seconds"},
-				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio: range end seconds (0 = to the end)"},
-				"max_edge":        intProp("for frames: cap the longest edge"),
+				"from":            map[string]any{"type": "number", "description": "for frames/sheet/audio/analyze: range start seconds"},
+				"to":              map[string]any{"type": "number", "description": "for frames/sheet/audio/analyze: range end seconds (0 = to the end)"},
+				"max_samples":     intProp("for analyze: ceiling on analysed samples (default 600, 10..1000)"),
+				"max_edge":        intProp("for frames/analyze: cap the longest edge"),
 				"columns":         intProp("for sheet: grid columns (default 4)"),
 				"tile_width":      intProp("for sheet: tile longest edge (default 320)"),
 				"bucket":          map[string]any{"type": "number", "description": "for beats: analysis bucket seconds (default 0.02)"},
@@ -222,6 +225,32 @@ func builtinCatalog() []Tool {
 			}, "action", "media"),
 		},
 		{
+			Name:  "vivat_ocr",
+			Pack:  "video",
+			Title: "Recognize subtitles / visible text (local OCR)",
+			Description: "Local PP-OCRv6 OCR (detection + recognition ONNX in the render host, WebGPU with WASM fallback). Runs on a video asset/path (or image) and returns timed cues: hard-subtitle recognition by default (subtitle mode crops the bottom band; detailed mode reads the whole frame). " +
+				"Outputs are drafts under $VIVAT_HOME/tmp by default and are NOT added to the asset library; out writes the subtitle file to a path only; save=true stores the SRT as a subtitle asset (Source.kind=ocr, Parent=source video asset). " +
+				"Install the local OCR model with vivat_models action=install target=ocr (pp-ocrv6-small, ~30 MiB; 50 languages: Simplified/Traditional Chinese, English, Japanese + 46 Latin-script; no Korean/Thai). " +
+				"OCR never indexes automatically: run vivat_asset action=index (or the WebUI index button) afterwards; OCR cues become transcript records with engine=ocr at the cue start time and coexist with ASR engine=asr transcripts for the same video. " +
+				"Sampling defaults: fps=2 (0.1-10), max_frames=1200, min_score=0.5, min_duration=0.4s, max_edge=960; use from/to for a window. Needs the system Chromium render host. Background scene text can be recognized as noise; subtitle mode + min_score/min_duration filter transitions.",
+			InputSchema: schema(object{
+				"media":           str("video/image reference: asset:<id>, bare asset id, or local path (required)"),
+				"model":           str("local OCR model: pp-ocrv6-small (only tier)"),
+				"mode":            map[string]any{"type": "string", "enum": []string{"subtitle", "detailed"}, "description": "subtitle (default: crop bottom band) | detailed (full frame visible text)"},
+				"fps":             map[string]any{"type": "number", "description": "video sampling frames per second (0.1-10, default 2)"},
+				"max_frames":      intProp("sampling ceiling (default 1200)"),
+				"from":            map[string]any{"type": "number", "description": "window start in seconds"},
+				"to":              map[string]any{"type": "number", "description": "window end in seconds (0 = to the end)"},
+				"min_score":       map[string]any{"type": "number", "description": "drop OCR lines below this confidence (default 0.5)"},
+				"min_duration":    map[string]any{"type": "number", "description": "drop cues shorter than this many seconds (default 0.4)"},
+				"max_edge":        intProp("cap extracted frame longest edge (default 960)"),
+				"format":          map[string]any{"type": "string", "enum": []string{"srt", "json", "text"}, "description": "output file format (default srt)"},
+				"out":             str("write the subtitle file to this path only (not added to the library unless save=true)"),
+				"save":            boolProp("store the SRT as a library subtitle asset (default false: draft file under $VIVAT_HOME/tmp)"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "run timeout in seconds (default 600)"},
+			}, "media"),
+		},
+		{
 			Name:  "vivat_image",
 			Pack:  "image",
 			Title: "Inspect, transform and cut out images",
@@ -260,17 +289,20 @@ func builtinCatalog() []Tool {
 			Name:        "vivat_task",
 			Pack:        "tasks",
 			Title:       "Track tasks (generation, transcription, export, index)",
-			Description: "Tasks are execution records (they own no files). List tasks (generation, transcription, embedding index, export via kind), show one record (status running|succeeded|failed|canceled|interrupted, stage, progress, remoteTaskId, provider/model, output asset ids, error) or block until a task finishes. Index tasks (kind=index) can be canceled; the index sync stops between batches. Export tasks live in the export-job store and appear in list with kind=export. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs) and `billing` (cost computed from the provider usage after success).",
+			Description: "Tasks are execution records (they own no files). List tasks (generation, transcription, embedding index, export via kind), show one record (status running|succeeded|failed|canceled|interrupted, stage, progress, remoteTaskId, provider/model, output asset ids, error) or block until a task finishes. Index tasks (kind=index) can be canceled; the index sync stops between batches. Export tasks live in the export-job store and appear in list with kind=export. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs), `billing` (cost computed from the provider usage after success) and `meta` (caller string metadata; list filters by meta key=value, e.g. {\"shot\":\"s1\"}).",
 			InputSchema: schema(object{
-				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task) or cancel"},
+				"action":                map[string]any{"type": "string", "enum": []string{"list", "show", "wait", "resume", "cancel", "prune"}, "description": "list, show, wait (block until finished), resume (continue polling a remote task), cancel, or prune finished tasks older than older_than (default 7d)"},
 				"id":                    str("job id (show / wait / resume / cancel)"),
 				"limit":                 intProp("for list: page size (default 20, max 200)"),
 				"offset":                intProp("for list: number of newest tasks to skip (default 0)"),
 				"kind":                  str("for list: task kind filter — all (default) | generate | index"),
 				"since":                 str("for list: only tasks created at/after this time — RFC3339, YYYY-MM-DD, or a duration like 24h / 7d"),
+				"meta":                  map[string]any{"type": "object", "description": "for list: only tasks whose job meta matches every key=value (e.g. {\"shot\":\"s1\"}); show returns task.meta"},
 				"full":                  boolProp("for list: return complete job records instead of concise summaries"),
 				"timeout_seconds":       map[string]any{"type": "number", "description": "for wait / resume: timeout in seconds (default 1800 = 30m)"},
 				"poll_interval_seconds": map[string]any{"type": "number", "description": "for wait: how often to check the job record (default 1)"},
+				"older_than":            str("for prune: remove finished tasks older than this age (e.g. 7d, 24h; default 7d)"),
+				"dry_run":               boolProp("for prune: only count what would be removed"),
 			}, "action"),
 		},
 		{
@@ -295,18 +327,18 @@ func builtinCatalog() []Tool {
 				"videos":         boolProp("for index: also sample frames from video assets (scratch files, never added to the library) as frame records carrying the video asset + timestamp"),
 				"video_refs":     arrOf("string", "for index: limit/force video frame sampling to these video assets (id or source name; implies videos)"),
 				"video_sampling": str("for index: video frame sampler timeline (default) | changes (motion-only frames) | auto"),
-				"video_frames":   map[string]any{"type": "number", "description": "for index: fixed frames per video (default 0 = 1 fps + tail frame, capped at 24 frames)"},
+				"video_frames":   map[string]any{"type": "number", "description": "for index: fixed frames per video (default 0 = 1 fps + tail frame, capped at 12 frames)"},
 			}, "action"),
 		},
 		{
 			Name:        "vivat_models",
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout models on this machine). action=install / action=remove manage a local model (target asr|embed|cutout, optional id; install downloads it — the embedding index is still never built automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
+			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout/OCR models on this machine). action=install / action=remove manage a local model (target asr|embed|cutout|ocr, optional id; install downloads it — the embedding index is still never built automatically; OCR models never add assets automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (label/description), referenceInputs, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, layer decomposition, video matte/enhance/depth), not generation models.",
 			InputSchema: schema(object{
-				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|cutout)"),
-				"target":     str("for action=install/remove: local model kind — asr | embed | cutout"),
-				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / birefnet-lite)"),
+				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|cutout|ocr)"),
+				"target":     str("for action=install/remove: local model kind — asr | embed | cutout | ocr"),
+				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / birefnet-lite / pp-ocrv6-small)"),
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name or id (<provider>://<model>)"),
 			}),
@@ -349,9 +381,13 @@ func builtinCatalog() []Tool {
 			Name:  "vivat_timeline",
 			Pack:  "timeline",
 			Title: "Edit and render timelines",
-			Description: "Work with one timeline: timelines live inside vivat projects under $VIVAT_HOME/projects/<project>/<timeline>. Target with path (an explicit timeline directory/source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline) or project + timeline (project name/id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
+			Description: "Work with one timeline: timelines live inside vivat projects under $VIVAT_HOME/projects/<project>/<timeline>. Target with path (an explicit timeline directory/source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline) or project + timeline (project name/id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, loudness, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
 				"action=create makes a timeline: pass project (an existing project, or a new project name to auto-create a single-timeline project) and optional name (the timeline name; defaults to the next unused 时间线 NN; for a new project overrides the initial name 时间线 01); timeline ids are always generated by the server as opaque short strings and never change; names are freely editable (width/height/fps; no browser needed; writes the browser runtime beside index.tlml.html); " +
-				"action=state lists tracks/clips/overlays with ids and revision; " +
+				"action=state lists tracks/clips/overlays with ids and revision (narrow a long cut with track: id|index, kind: track kind, from/to: overlap window in seconds, limit: max clip & overlay rows, no_text: omit caption text); " +
+				"action=read shows one clip / overlay / track / marker in full — the styling details state summarises away (transform, crop, opacity, effect, keyframes, speed, transition, style, box, animation, component, shape, …) — with prev/next ids in its track (id); " +
+				"action=grep searches overlay/caption text, sources, clip generation payloads and marker names (pattern, what: clip|overlay|marker|track, case_sensitive, limit) and returns matches with locators; " +
+				"action=at lists every clip and overlay playing at time `at` (offset, remaining, clip sourceAt, overlay text); " +
+				"action=refs finds where an entity id, asset:<id> or source path is used (clips and overlays whose src matches); " +
 				"action=apply runs an atomic batch of ops (full op list in vocabulary/state: add_track, remove_track, move_track, set_track, set_track_audio, add_clip, move_clip, trim_clip, split_clip, remove_clip, duplicate_clip, cut_at, ripple_delete, close_gap, remove_gaps, freeze_frame, set_transform, set_opacity, set_crop, set_blend_mode, set_effect, set_keyframes, clear_keyframes, set_mask, clear_mask, set_speed, set_transition, clear_transition, set_audio_transition, clear_audio_transition, set_master_fade, add_overlay, update_overlay, remove_overlay, move_overlay, set_overlay_frame, set_overlay_animation, set_clip_animation, set_audio, set_fade, set_audio_transition, clear_audio_transition, set_master_fade, set_track_audio (muted, solo, volume, fadeIn, fadeOut), set_automation, clear_ducking, set_audio_effect, add_subtitles, clear_subtitles, shift_subtitles, replace_subtitle_text, dedupe_subtitles, style_subtitles, add_clip_take, set_clip_take, remove_clip_take, set_generation, add_clip_marker, update_clip_marker, remove_clip_marker, add_marker, rename_marker, remove_marker, rename, set_settings, cut_on_beats, apply_ducking, auto_edit, detach_audio), " +
 				"track order is paint order (later tracks paint above earlier ones); add_track without `at` lands above the existing tracks of its kind (video above video, graphics between video and captions, caption/text above their own kind, sound last), " +
 				"bumps the revision (+1), writes the TLML file unless dry_run=true, and returns a line diff; pass expected_revision to guard against concurrent edits; " +
@@ -364,14 +400,14 @@ func builtinCatalog() []Tool {
 				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice across the whole timeline by default (from/to/every/samples narrow it) and checks determinism); " +
 				"action=vocabulary lists the TLML names and ops; " +
 				"action=preview starts a loopback HTTP preview server (served by the MCP process for its lifetime) and returns the http://127.0.0.1:<port>/index.tlml.html URL (runtime, fonts, templates, media, assets all same-origin); " +
-				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); " +
+				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); action=loudness measures src's loudness (ITU-R BS.1770-4 / EBU R128: integratedLufs, truePeakDbtp, maxMomentaryLufs, maxShortTermLufs, loudnessRangeLu; null = silence); " +
 				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in: title-rise, glass-card-three, lower-third, count-up, progress-bar, promo-badge, countdown-ring, confetti-burst, karaoke-caption, bar-chart, ranking-list, line-chart, chat-bubble, kinetic-title, checklist, quote-card, annotation-callout, waveform-visualizer, donut-chart, vlog-stamp, neon-flicker-title, score-stars, image-parallax, logo-reveal-3d, photo-card-3d, product-stand, album-card, screen-mockup, before-after, photo-wall, previz-shot, chapter-card, comment-card, cta-endcard, compare-vs, kpi-dashboard, spec-table, interview-split, timeline-events + bundle templates/<id> + global plugins in $VIVAT_HOME/motion/<namespace>/<name>/ installed via CLI `vivat motion scaffold|validate|test|install|remove|pack|list`); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; add_overlay without a track picks a matching-kind track with room for its time range and inserts a new lane when all are busy (overlapping items auto-stack, no item-overlap), while trackId/track place it explicitly; overlays of any kind accept animation {preset, inDuration, outDuration, delay, easing (ease-out|linear|ease-in|ease-in-out|back), distance, loop (none|pulse|float|sway|spin), loopPeriod} and keyframes [{at, x, y, scale, rotate, opacity, easing}] (set_overlay_keyframes op too; keyframes compose with the preset motion); action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
 				"Speech is orthogonal to the timeline: synthesize with vivat_generate (audio capability) and place the asset with apply add_clip; transcribe with vivat_generate (transcription capability, transcript_format srt gives an SRT asset) then apply add_subtitles (srt/path/cues; sourceClipId maps source seconds through a clip's in/start/duration/speed). " +
 				"apply also covers audio/fade/automation/effects/masks/keyframes/subtitle batch/takes/generation/clip markers/track/markers ops. " +
 				"Text fonts are commercial-safe catalog ids: a catalog font resolves from a project font file (fonts/<id>.ttf|otf) or the same font installed on this machine; restricted families (微软雅黑, 苹方…) are always refused, and action=fonts (with path) reports project-file and system-installed availability. " +
 				"Relative clip sources resolve against the timeline directory; use asset:<id> for library assets.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "apply", "snapshot", "storyboard", "analyze", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
+				"action":              map[string]any{"type": "string", "enum": []string{"create", "state", "read", "grep", "at", "refs", "apply", "snapshot", "storyboard", "analyze", "export", "bake", "srt_import", "srt_export", "check", "vocabulary", "preview", "probe", "beats", "loudness", "templates", "fonts", "fcpxml", "components", "jianying", "jianying_otio"}, "description": "what to do"},
 				"path":                str("timeline target for non-create actions: an explicit timeline directory (containing index.tlml.html) or source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline (not needed for vocabulary/templates/fonts/components); or use project + timeline"),
 				"project":             str("project name/id from the project store (`vivat project list`; use with timeline instead of path; for action=create: an existing project, or a new project name to auto-create a single-timeline project)"),
 				"timeline":            str("existing timeline id or exact name inside the vivat project (use with project instead of path; not used by action=create, which generates the id automatically — pass name to set the timeline name)"),
@@ -402,17 +438,20 @@ func builtinCatalog() []Tool {
 				"max_edge":            intProp("for snapshot / analyze: cap the longest edge of the rendered picture"),
 				"max_samples":         intProp("for analyze: ceiling on analysed samples (default 600, 10..1000)"),
 				"threshold":           map[string]any{"type": "number", "description": "for analyze: minimum event score to report (0.01..1, default 0.3)"},
-				"container":           map[string]any{"type": "string", "enum": []string{"mp4", "webm", "mp3"}, "description": "for export: output container (default mp4)"},
+				"container":           map[string]any{"type": "string", "enum": []string{"mp4", "webm", "mp3", "gif", "webp"}, "description": "for export: output container (default mp4; gif/webp = transparent animated sticker, webp keeps 8-bit alpha and is smaller)"},
+				"transparent":         boolProp("for snapshot: clear the background to alpha 0 and keep alpha; for export: keep the alpha channel as WebM VP9/VP8 alpha side data (container webm only; keyed video overlays)"),
+				"format":              map[string]any{"type": "string", "enum": []string{"jpeg", "png", "webp"}, "description": "for snapshot: output encoding (default follows transparent: png, else jpeg)"},
 				"quality":             map[string]any{"type": "string", "enum": []string{"low", "medium", "high", "very-high"}, "description": "for export: encoding quality"},
 				"video_bitrate":       intProp("for export: video bitrate in bits per second (overrides quality)"),
+				"loudness":            map[string]any{"type": "number", "description": "for export: integrated loudness target in LUFS (e.g. -14 short video, -16 podcast, -23 broadcast; omitted = as mixed; the mix is gain-matched and peak-limited at -1 dBFS)"},
 				"audio_only":          boolProp("for export: render audio only"),
 				"srt":                 str("for srt_import: SRT document text"),
 				"srt_path":            str("for srt_import: path to an .srt file on disk"),
 				"asset":               str("for srt_import: id of an SRT asset already in the local library (asset_…)"),
 				"offset":              map[string]any{"type": "number", "description": "for srt_import: shift every cue by this many seconds (may be negative)"},
 				"replace":             boolProp("for srt_import: remove existing caption overlays before importing"),
-				"preset":              str("for export: delivery preset (project|vertical|vertical-lite|square|landscape); for srt_import: caption overlay preset (subtitle|title|neon|label)"),
-				"src":                 str("for probe / beats: media file path"),
+				"preset":              str("for export: delivery preset (project|vertical|vertical-lite|square|landscape|sticker|sticker-small); for srt_import: caption overlay preset (subtitle|title|neon|label)"),
+				"src":                 str("for probe / beats / loudness: media file path"),
 				"category":            str("for templates: filter by category (subtitle|title|label|promo|utility)"),
 				"clip":                str("for snapshot: sample this clip's first or last frame edge"),
 				"flavor":              str("for jianying: editor flavor — jianying (default) or capcut"),
@@ -420,7 +459,14 @@ func builtinCatalog() []Tool {
 				"out":                 str("for bake: write the baked media here (default <new timeline dir>/baked.mp4)"),
 				"os":                  str("for jianying: platform in the draft block — windows (default) or mac"),
 				"cover":               str("for jianying_otio: cover image path declared as an extra media reference"),
-				"track":               str("for srt_export: export only this caption track"),
+				"track":               str("for state: only rows of this track (track id or index); for srt_export: export only this caption track"),
+				"id":                  str("for read: a clip, overlay, track or marker id (from state); for refs: an entity id, asset:<id> or a source path fragment"),
+				"pattern":             str("for grep: literal text (overlay text, src, generation payload, marker names, ids; case-insensitive unless case_sensitive)"),
+				"what":                map[string]any{"type": "string", "enum": []string{"clip", "overlay", "marker", "track"}, "description": "for grep: only this entity kind (default all)"},
+				"kind":                str("for state: only rows of tracks of this kind (video|audio|image|caption|text|graphics)"),
+				"limit":               intProp("for state: cap clip rows and overlay rows (0 = all); for grep: max matches (default 50, max 500)"),
+				"no_text":             boolProp("for state: omit overlay text bodies (captions/titles: read them with grep / srt_export)"),
+				"case_sensitive":      boolProp("for grep: case-sensitive match"),
 			}, "action"),
 		},
 		{
@@ -439,7 +485,7 @@ func builtinCatalog() []Tool {
 				"action=timeline_remove removes any timeline except the last remaining one (id or unique name); " +
 				"action=timeline_move moves a timeline to a 0-based position (id or unique name, position); position 0 makes it the default timeline; " +
 				"Timeline ids are generated automatically (opaque short strings) and never change; names are editable and may repeat. Timelines are ordered and the FIRST timeline in display order is the project's default; all timelines can be renamed and reordered; " +
-				"action=export renders one or more named timelines (timelines: array of ids or exact names, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
+				"action=export renders one or more named timelines (timelines: array of ids or exact names, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/loudness/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
 				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
 			InputSchema: schema(object{
 				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "project_rename", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "timeline_move", "export"}, "description": "what to do"},
@@ -452,12 +498,14 @@ func builtinCatalog() []Tool {
 				"position":            intProp("for timeline_move: 0-based target position; 0 makes it the default timeline"),
 				"timelines":           arrOf("string", "for export: timeline ids or exact names to render (点名导出); omit and pass all=true for every timeline"),
 				"all":                 boolProp("for export: render every timeline in the project"),
-				"preset":              str("for export: delivery preset project|vertical|vertical-lite|square|landscape (comma list allowed)"),
-				"container":           str("for export: output container mp4|webm|mp3 (default mp4)"),
+				"preset":              str("for export: delivery preset project|vertical|vertical-lite|square|landscape|sticker|sticker-small (comma list allowed)"),
+				"container":           str("for export: output container mp4|webm|mp3|gif|webp (default mp4; gif/webp = transparent animated sticker)"),
 				"quality":             str("for export: low|medium|high|very-high"),
 				"bitrate":             map[string]any{"type": "number", "description": "for export: video bitrate in kbps"},
 				"video_bitrate":       intProp("for export: video bitrate in bits per second"),
+				"loudness":            map[string]any{"type": "number", "description": "for export: integrated loudness target in LUFS (e.g. -14 short video, -16 podcast, -23 broadcast; omitted = as mixed; the mix is gain-matched and peak-limited at -1 dBFS)"},
 				"audio_only":          boolProp("for export: render audio only"),
+				"transparent":         boolProp("for export: keep the alpha channel as WebM VP9/VP8 alpha side data (container webm only; keyed video overlays)"),
 				"allow_font_fallback": boolProp("for export: allow fallback fonts when project fonts lack glyphs"),
 				"background":          boolProp("for export: launch background export job(s) instead of waiting"),
 				"out":                 str("for export: optional directory for rendered files (<id>[-<preset>].<ext>); files only unless save=true"),
@@ -485,7 +533,7 @@ var corePacks = map[string][]string{
 	"ask":        {"vivat_ask"},
 	"recording":  {"vivat_recording"},
 	"image":      {"vivat_image"},
-	"video":      {"vivat_video"},
+	"video":      {"vivat_video", "vivat_ocr"},
 	"tasks":      {"vivat_task"},
 	"assets":     {"vivat_asset"},
 	"models":     {"vivat_models", "vivat_voices"},

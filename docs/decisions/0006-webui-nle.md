@@ -7,7 +7,7 @@ revision CAS; the built-in Agent shares the same timeline via a side panel and
 "Implementation (2026-12-22)" at the end.
 
 Today the WebUI's Timeline tab is **preview only**: a path input plus an iframe playing the
-timeline through the embedded Craft browser runtime (`/api/timeline/preview`). That HTML
+timeline through the embedded browser render runtime (`/api/timeline/preview`). That HTML
 preview is the interim carrier for the need. This ADR records the decided route for the NLE
 so it can be picked up later without re-litigating the design.
 
@@ -18,28 +18,26 @@ so it can be picked up later without re-litigating the design.
   word, one shot 0.5 s too long, swap two images, lower the music — costs either another agent
   round or leaving vivat for CapCut/剪映, which loses the TLML artifact, the asset library and
   the agent's context.
-- **What makes it affordable here.** The Craft NLE is our own code, and Craft's WebUI already
-  embeds it in a browser: the renderer calls a small set of **host functions** through
+- **What makes it affordable here.** The NLE is our own code, already embedded in a browser: the renderer calls a small set of **host functions** through
   `window.electronAPI` (answered in web mode by a WebSocket RPC shim — `apps/webui/src/adapter/web-api.ts`
   with `packages/server-core/src/handlers/rpc/files.ts`). The NLE itself does not depend on
-  Electron; porting means hosting those functions.
+  Electron; hosting those functions is all it needs.
 - **vivat already has the hard half.** Go `Document` model + 60+ ops + TLML parse/print +
   `ApplyWithOptions` (shared by CLI / MCP / HTTP), `check`, snapshot / storyboard / export on
-  the Chromium render host, and the embedded Craft `timeline-runtime.js` / `timeline-three.js`
+  the Chromium render host, and the embedded `timeline-runtime.js` / `timeline-three.js`
   used by both preview and export.
 - **Scope position.** The NLE is a *review + finishing surface* ("agent 初剪 → 人收尾"), not a
   CapCut-class editor. No full feature-parity promise.
 
 ## Decision
 
-1. **Frontend: port our own Craft NLE as a React sub-app in vivat.**
+1. **Frontend: our own NLE as a React sub-app in vivat.**
    New `web/` (Vite + React + TS), build output embedded into `internal/webui/dist` via
    `go:embed`, served at `/nle`. The existing single-file zero-build WebUI stays untouched;
    the Timeline tab keeps the HTML preview until `/nle` is ready.
    No third-party NLE SDK: mcut / @elah/editor / Twick / OpenCut either own their document
-   model + renderer (dual truth against Go ops + Craft runtime) or carry licence/maturity risk.
-2. **Reuse from Craft (our own code), vendored under `web/src/timeline/` with the upstream
-   commit pinned:**
+   model + renderer (dual truth against Go ops + the render runtime) or carry licence/maturity risk.
+2. **Reuse our own NLE code, shared under `web/src/timeline/` (same codebase, kept in sync):**
    - `packages/shared/src/timeline/*` — pure browser TS: `document.ts`, `overlay.ts`,
      `canvas-compositor.ts`, `effects`, `beats`, `arrange`, `srt`, `subtitles`, `fonts`,
      `font-loader`, `text-templates`, `motion-*`, `fcpxml`, `jianying*`, `export-presets`, …
@@ -50,7 +48,7 @@ so it can be picked up later without re-litigating the design.
    - The preview renderer is the same `canvas-compositor` the export/snapshot pages bundle,
      so in-editor preview and export stay identical.
 3. **Host bridge: `vivat-host.ts` implements only what the NLE calls** (10 methods, measured
-   from Craft's edit directory):
+   from the NLE's host bridge):
    | host call | vivat answer |
    |---|---|
    | `readFile` | `GET /api/timeline/doc?path=` (full Document JSON); bundle resources via `/api/timeline/preview/<token>/bundle/…` |
@@ -68,10 +66,10 @@ so it can be picked up later without re-litigating the design.
    - Target: each gesture emits the same-named op(s) as CLI (`timeline apply`) →
      `POST /api/timeline/apply` with `expected_revision` → rebuild editor state from the
      returned doc / revision / diff / notes. Human and agent then share one write path.
-   - Shortcut only to get running: raw `PUT /api/timeline/source` with CAS (Craft's original
+   - Shortcut only to get running: raw `PUT /api/timeline/source` with CAS (the original
      `printTimelineSource` + writeFile model), converged to ops later.
    - Undo = client-side op history; agent-side edits detected by polling `revision` / 409
-     conflict handling (Craft's `isStaleRevision` / `nextRevision` / "external change as one
+     conflict handling (the `isStaleRevision` / `nextRevision` / "external change as one
      undo step" semantics carry over).
 5. **Drift guard:** golden test that TS `printTimelineSource` output is accepted and
    round-trips through Go `ParseTLML` / `PrintTLML`; do not let a second document model become
@@ -101,13 +99,12 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
 - Frontend: `web/src/nle/` — `NlePage.tsx` is rendered directly by the existing Timeline tab
   (`web/src/pages/Timeline.tsx`), reusing the single Vite build, auth cookie, `api.ts`, Toast
   and `app.css`. No separate entry/port/sub-app; no iframe preview.
-- In-page Canvas preview: vendored Craft shared timeline TS under `web/src/nle/timeline/`
+- In-page Canvas preview: shared timeline TS under `web/src/nle/timeline/`
   (`canvas-compositor`, `document`, `overlay`, `render-clips`, `effects`, `blend`, `masks`,
   `fonts`, `font-loader`, `motion-*`, `audio-effect*`, `preview/master-clock`,
-  `preview/realtime-audio-graph`) plus ported `preview/{PreviewStage,frame-source,geometry,playhead}`.
-  `adapter.ts` maps Go `Document` JSON → normalized Craft `EditDocument` read-only;
+  `preview/realtime-audio-graph`) plus `preview/{PreviewStage,frame-source,geometry,playhead}`.
+  `adapter.ts` maps Go `Document` JSON → normalized `EditDocument` read-only;
   `usePreviewEngine.ts` wires frame-source pool, project fonts, motion workers, clock and audio.
-  Pinned upstream commit recorded in `web/src/nle/timeline/UPSTREAM.md`.
 - Timeline UI: `TimelineView.tsx` (ruler/playhead/zoom/tracks/clips/overlays, drag-move, edge
   trim, add/delete/flag/reorder tracks) and `Inspector.tsx` (clip/overlay/track grouped fields).
   Every gesture emits the same timeline ops as CLI/MCP through `POST /api/timeline/apply`
@@ -151,9 +148,9 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
   their click behavior. Attempting to drag a block on a locked track shows an inline hint
   ("轨道已锁定（点轨道头 L 解锁）") instead of silently doing nothing.
 
-### Undo/redo semantics aligned with Craft (2026-12-22)
+### Undo/redo semantics (2026-12-22)
 
-- Mirrors Craft `EditSurface.tsx`: past/future Document snapshots; an external (Agent/CLI)
+- Mirrors the NLE edit surface (`EditSurface.tsx`): past/future Document snapshots; an external (Agent/CLI)
   change adopted while the person is idle becomes **one undo step** (current doc pushed to
   undo, redo cleared, new doc adopted without writing the file). Undo reverts the Agent edit
   and redo re-applies it.
@@ -163,5 +160,5 @@ smoke and packaging. Pick this up when there is a concrete signal, e.g.:
   adopts the disk version as one undo step and asks the user to redo the gesture.
 - Undo/redo keeps paired stacks (every undo pushes the replaced doc to redo, every redo
   pushes back to undo) and calls `/api/timeline/restore` without `expected_revision`
-  (Craft's `allowStale` exception), so any state that can be undone can always be redone.
+  (the `allowStale` exception), so any state that can be undone can always be redone.
 - Focus rule: text controls own the keyboard; toolbar button focus keeps NLE shortcuts.

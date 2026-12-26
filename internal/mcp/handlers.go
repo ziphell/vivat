@@ -28,6 +28,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/modelview"
+	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -46,6 +47,7 @@ func BuildHandlers() map[string]Handler {
 		"vivat_recording":  handleRecording,
 		"vivat_image":      handleImage,
 		"vivat_video":      handleVideo,
+		"vivat_ocr":        handleOCR,
 		"vivat_task":       handleTask,
 		"vivat_asset":      handleAsset,
 		"vivat_models":     handleModels,
@@ -255,8 +257,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		ImageCount:       argInt(args, "count"),
 		GenerateAudio:    argOptionalBool(args, "generate_audio"),
 		Watermark:        argBool(args, "watermark"),
+		Trace:            argBool(args, "trace"),
 		ProviderOptions:  argProviderOptions(args),
 		Extra:            argObject(args, "extra"),
+		Meta:             argStringMap(args, "meta"),
 		IdempotencyKey:   idempotencyKey,
 		DryRun:           dryRun,
 		MaxCostMicros:    int64(math.Round(maxCost * 1_000_000)),
@@ -304,8 +308,9 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		AudioRefs: argStringSlice(args, "audio_refs"), SrtRefs: argStringSlice(args, "srt_refs"),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
-		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Trace: req.Trace,
 		ProviderOptions: req.ProviderOptions, Extra: req.Extra,
+		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: req.TranscriptFormat,
 		TimeoutSeconds:   timeout.Seconds(),
@@ -920,7 +925,7 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 			return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": false, "action": action, "target": target, "error": e.Error()}), true
 		}
 		if target == "" {
-			return opErr(fmt.Errorf("target is required (asr | embed | cutout)"))
+			return opErr(fmt.Errorf("target is required (asr | embed | cutout | ocr)"))
 		}
 		if action == "install" {
 			switch target {
@@ -952,8 +957,18 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 					return opErr(ierr)
 				}
 				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true}), false
+			case "ocr":
+				if id == "" {
+					id = ocr.DefaultModel
+				}
+				spec, ierr := ocr.InstallModel(ctx, home, id, nil)
+				if ierr != nil {
+					return opErr(ierr)
+				}
+				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true,
+					"note": "OCR models are installed; OCR never adds assets or builds the index automatically — run vivat_ocr on a video/image when needed"}), false
 			default:
-				return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout)", target))
+				return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout | ocr)", target))
 			}
 		}
 		// remove
@@ -979,8 +994,15 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 			if rerr := matting.RemoveModel(home, id); rerr != nil {
 				return opErr(rerr)
 			}
+		case "ocr":
+			if id == "" {
+				id = ocr.DefaultModel
+			}
+			if rerr := ocr.RemoveModel(home, id); rerr != nil {
+				return opErr(rerr)
+			}
 		default:
-			return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout)", target))
+			return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout | ocr)", target))
 		}
 		return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "remove", "target": target, "model": id}), false
 	}
@@ -1008,9 +1030,14 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 	for _, m := range matting.Status(home) {
 		cutoutList = append(cutoutList, map[string]any{"id": m.ID, "installed": m.Installed})
 	}
+	ocrList := make([]map[string]any, 0)
+	for _, m := range ocr.Status(home) {
+		ocrList = append(ocrList, map[string]any{"id": m.ID, "installed": m.Installed, "bytes": m.Size})
+	}
 	localModels["asr"] = asrList
 	localModels["embed"] = embedList
 	localModels["cutout"] = cutoutList
+	localModels["ocr"] = ocrList
 	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries, "localModels": localModels}), false
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/manifests"
+	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/providercatalog"
 	"github.com/vivat-ai/vivat/internal/renderhost"
@@ -73,6 +74,7 @@ func RunChecks() []Check {
 	rh := renderhost.Inspect(true)
 	checks = append(checks, Check{Name: "render-host", Status: "ok", Detail: rh.Detail})
 	checks = append(checks, embeddingCheck(home))
+	checks = append(checks, ocrCheck(home))
 
 	return checks
 }
@@ -101,6 +103,20 @@ func embeddingCheck(home string) Check {
 		detail += fmt.Sprintf(" — pending %d, orphaned %d; run `vivat embed index`", idx.Pending, idx.Orphaned)
 	}
 	return Check{Name: "embedding", Status: "ok", Detail: detail}
+}
+
+// ocrCheck reports the optional local PP-OCRv6 OCR model/runtime state.
+func ocrCheck(home string) Check {
+	modelOK := ocr.ModelInstalled(home, ocr.DefaultModel)
+	runtimeOK := ocr.RuntimeInstalled(home)
+	if !modelOK || !runtimeOK {
+		detail := "local OCR model not installed (optional; `vivat ocr install` installs PP-OCRv6 small/tiny)"
+		if modelOK && !runtimeOK {
+			detail = "OCR model installed but onnxruntime-web runtime missing — run `vivat ocr install`"
+		}
+		return Check{Name: "ocr", Status: "ok", Detail: detail}
+	}
+	return Check{Name: "ocr", Status: "ok", Detail: fmt.Sprintf("model+runtime installed (default %s); OCR runs explicitly with `vivat ocr <media>`", ocr.DefaultModel)}
 }
 
 func browserCheck() Check {

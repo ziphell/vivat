@@ -164,7 +164,7 @@ run concurrently without crossing scopes.
 
 ## Non-goals / deferred
 
-- No Cordis-style full pluginization, dynamic code plugins, external MCP client,
+- No full pluginization, dynamic code plugins, external MCP client,
   shell/bash tool, multi-agent or subagent.
 - No provider-level defaults for arbitrary protocol fields beyond the typed
   `requestDefaults` fields (`aspectRatio/resolution/quality/duration/count/

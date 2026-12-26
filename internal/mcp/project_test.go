@@ -119,7 +119,7 @@ func TestProjectMCPTool(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tpl, "component.json"), []byte(`{"version":1,"contentParams":[],"params":[]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.CraftMotion.define({mount(){},renderFrame(){},dispose(){}})"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tpl, "component.js"), []byte("window.VivatMotion.define({mount(){},renderFrame(){},dispose(){}})"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	blocks, isErr = handleTimeline(ctx, map[string]any{"action": "components", "project": proj, "timeline": defaultID})

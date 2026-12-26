@@ -13,8 +13,8 @@ or `CLOUDFLARE_API_TOKEN`).
 
 ## Files
 
-- `public/index.html` — the landing page (single file, no build). Visual language follows
-  hypit.ai: paper `#fff`, surface `#f4f3f0`, ink `#1b1a18`, line `#d1cdc7`, brand
+- `public/index.html` — the landing page (single file, no build). Visual language:
+  paper `#fff`, surface `#f4f3f0`, ink `#1b1a18`, line `#d1cdc7`, brand
   `#de3b67`; Archivo Black display + Hanken Grotesk UI + DM Mono code; 8–12px radii.
   The "Direct downloads" list is filled at runtime from `https://dl.vivat-ai.com/update/next.json`.
 - `public/fonts.css`, `public/fonts/*.woff2` — self-hosted fonts (latin subset; Hanken

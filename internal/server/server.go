@@ -87,6 +87,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/tool/", s.handleToolCall)
 	m.HandleFunc("/api/voices", handleVoicesAPI)
 	m.HandleFunc("/api/usage", handleUsageAPI)
+	m.HandleFunc("/api/traces", handleTraces)
+	m.HandleFunc("/api/traces/", s.handleTracePath)
 	m.HandleFunc("/api/prices", handlePricesAPI)
 	m.HandleFunc("/api/plugins", handlePlugins)
 	m.HandleFunc("/api/plugins/", s.handlePluginPath)
@@ -733,6 +735,15 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		}
 		extra["muteVideoRefs"] = true
 	}
+	var jobMeta map[string]string
+	if raw, ok := args["meta"].(map[string]any); ok {
+		jobMeta = make(map[string]string, len(raw))
+		for k, v := range raw {
+			if sv, ok := v.(string); ok {
+				jobMeta[k] = sv
+			}
+		}
+	}
 	result, err := gen.Run(r.Context(), cfg, gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -750,8 +761,10 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		ImageCount:       argNum(args, "count"),
 		GenerateAudio:    argOptionalBool(args, "generate_audio"),
 		Watermark:        argBool(args, "watermark"),
+		Trace:            argBool(args, "trace"),
 		ProviderOptions:  providerOptions,
 		Extra:            extra,
+		Meta:             jobMeta,
 		DryRun:           argBool(args, "dry_run"),
 		TranscriptFormat: argString(args, "transcript_format"),
 	})

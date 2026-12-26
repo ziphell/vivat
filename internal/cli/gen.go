@@ -97,7 +97,7 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
 	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
 	fs.Var(&extras, "extra", "request extra k=v (repeatable; a dotted key like dubbing.targetLanguage=en builds nested objects)")
-	fs.Var(&metaList, "meta", "job metadata key=value persisted on the task record (repeatable; never sent to the provider), e.g. --meta shot=s1 --meta script=/abs/script.xml --meta requirement=<fp>")
+	fs.Var(&metaList, "meta", "job metadata key=value persisted on the task record (repeatable; never sent to the provider), e.g. --meta batch=rain --meta scene=alley")
 	if err := parseFlagSet(fs, args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			fs.SetOutput(e.out)

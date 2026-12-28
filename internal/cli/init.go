@@ -112,6 +112,7 @@ func cmdInit(e *env, args []string) int {
 	}
 	fmt.Fprintf(e.out, "vivat initialized at %s\n", config.Home())
 	fmt.Fprintln(e.out, "next steps:")
+	fmt.Fprintln(e.out, "  vivat connect vivat-api   # login/register and import the gateway's catalog models")
 	fmt.Fprintln(e.out, "  vivat provider add <id> --protocol <protocol> --key-env <ENV_VAR> --model <model>")
 	fmt.Fprintln(e.out, "  vivat models list")
 	fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"...\"")

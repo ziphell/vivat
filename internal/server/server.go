@@ -73,6 +73,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/config", s.handleConfig)
 	m.HandleFunc("/api/providers", s.handleProviders)
 	m.HandleFunc("/api/providers/", s.handleProviderSubroutes)
+	m.HandleFunc("/api/provider-catalog", s.handleProviderCatalog)
+	m.HandleFunc("/api/provider-catalog/", s.handleProviderCatalogPath)
 	m.HandleFunc("/api/protocols", handleProtocols)
 	m.HandleFunc("/api/models", s.handleModels)
 	m.HandleFunc("/api/tools", s.handleTools)
@@ -81,17 +83,22 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/embed/index", handleEmbedIndex)
 	m.HandleFunc("/api/assets/", s.handleAssetPath)
 	m.HandleFunc("/api/tasks", handleTasks)
+	m.HandleFunc("/api/tasks/prune", handleTaskPrune)
 	m.HandleFunc("/api/tasks/", s.handleTaskPath)
 	m.HandleFunc("/api/generate", s.handleGenerate)
 	m.HandleFunc("/api/doctor", handleDoctor)
 	m.HandleFunc("/api/tool/", s.handleToolCall)
 	m.HandleFunc("/api/voices", handleVoicesAPI)
 	m.HandleFunc("/api/usage", handleUsageAPI)
+	m.HandleFunc("/api/prices", s.handlePrices)
+	m.HandleFunc("/api/prices/", s.handlePricePath)
+	m.HandleFunc("/api/plugins", s.handlePluginsAPI)
+	m.HandleFunc("/api/plugins/", s.handlePluginPath)
+	m.HandleFunc("/api/storage", handleStorage)
+	m.HandleFunc("/api/storage/gc", s.handleStorageGC)
+	m.HandleFunc("/api/storage/objects", s.handleStorageObjects)
 	m.HandleFunc("/api/traces", handleTraces)
 	m.HandleFunc("/api/traces/", s.handleTracePath)
-	m.HandleFunc("/api/prices", handlePricesAPI)
-	m.HandleFunc("/api/plugins", handlePlugins)
-	m.HandleFunc("/api/plugins/", s.handlePluginPath)
 	m.HandleFunc("/api/surfaces", s.handleSurfaces)
 	m.HandleFunc("/api/surfaces/", s.handleSurfacePath)
 	m.HandleFunc("/api/agent/sessions", s.handleAgentSessions)
@@ -103,6 +110,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/capabilities", s.handleCapabilities)
 	s.timelineRoutes()
 	s.projectRoutes()
+	s.storyRoutes()
 	m.HandleFunc("/", handleUI)
 }
 
@@ -494,23 +502,88 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func handleTasks(w http.ResponseWriter, _ *http.Request) {
-	list, err := jobs.NewStore(config.Home()).List()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+func handleTasks(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kind := strings.ToLower(strings.TrimSpace(q.Get("kind")))
+	if kind == "" {
+		kind = "all"
+	}
+	switch kind {
+	case "all", "generate", "export", "index":
+	default:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown kind %q (use all|generate|export|index)", kind))
 		return
 	}
-	list = append(list, exportjob.AsTasks()...)
+	var list []jobs.Job
+	if kind == "all" || kind == "generate" || kind == "index" {
+		stored, err := jobs.NewStore(config.Home()).List()
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for _, j := range stored {
+			if kind == "generate" && j.Kind != "generate" {
+				continue
+			}
+			if kind == "index" && j.Kind != "index" {
+				continue
+			}
+			list = append(list, j)
+		}
+	}
+	if kind == "all" || kind == "export" {
+		list = append(list, exportjob.AsTasks()...)
+	}
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].CreatedAt.Equal(list[j].CreatedAt) {
 			return list[i].ID > list[j].ID
 		}
 		return list[i].CreatedAt.After(list[j].CreatedAt)
 	})
+	if sinceRaw := strings.TrimSpace(q.Get("since")); sinceRaw != "" {
+		since, serr := parseTaskSince(sinceRaw)
+		if serr != nil {
+			writeError(w, http.StatusBadRequest, serr.Error())
+			return
+		}
+		filtered := list[:0]
+		for _, j := range list {
+			if !j.CreatedAt.Before(since) {
+				filtered = append(filtered, j)
+			}
+		}
+		list = filtered
+	}
+	total := len(list)
+	offset := 0
+	if v := strings.TrimSpace(q.Get("offset")); v != "" {
+		n, oerr := strconv.Atoi(v)
+		if oerr != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "offset must be a non-negative integer")
+			return
+		}
+		offset = n
+	}
+	limit := 0
+	if v := strings.TrimSpace(q.Get("limit")); v != "" {
+		n, lerr := strconv.Atoi(v)
+		if lerr != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "limit must be a non-negative integer")
+			return
+		}
+		limit = n
+	}
+	if offset > len(list) {
+		offset = len(list)
+	}
+	list = list[offset:]
+	if limit > 0 && limit < len(list) {
+		list = list[:limit]
+	}
 	if list == nil {
 		list = []jobs.Job{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "tasks": list})
+	writeJSON(w, http.StatusOK, map[string]any{"count": len(list), "total": total, "offset": offset, "limit": limit, "kind": kind, "tasks": list})
 }
 
 func (s *Server) handleTaskPath(w http.ResponseWriter, r *http.Request) {

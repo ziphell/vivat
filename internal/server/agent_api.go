@@ -124,6 +124,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		Background      bool                  `json:"background"`
 		MaxSteps        int                   `json:"max_steps"`
 		MaxCost         float64               `json:"max_cost"`
+		MaxCostCurrency string                `json:"max_cost_currency"`
 		Provider        string                `json:"provider"`
 		Model           string                `json:"model"`
 		Agent           string                `json:"agent"`
@@ -173,6 +174,9 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	if body.MaxCost > 0 {
 		v := body.MaxCost
 		resOpts.MaxCost = &v
+	}
+	if code := strings.ToUpper(strings.TrimSpace(body.MaxCostCurrency)); code != "" {
+		resOpts.MaxCostCurrency = code
 	}
 	ref := strings.TrimSpace(body.Agent)
 	if ref == "" {

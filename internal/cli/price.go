@@ -1,21 +1,26 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"math"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/onboard"
 	"github.com/vivat-ai/vivat/internal/pricing"
 )
 
-const priceUsage = "usage: vivat price list|show [<key>]|validate <file|dir>|add <file|dir>|remove <name>|dir|test <key> --usage <json|@file> [--mode <mode>] [--at <rfc3339>] [--json]"
+const priceUsage = "usage: vivat price list|show [<key>]|validate <file|dir>|add <file|dir>|remove <name>|dir|test <key> --usage <json|@file> [--mode <mode>] [--at <rfc3339>]|refresh [vivat-api] [--base-url <url>]|rates|rate <CODE> <units per USD>|currency <CODE> [--json]"
 
 func cmdPrice(e *env, args []string) int {
 	if len(args) == 0 {
@@ -37,10 +42,233 @@ func cmdPrice(e *env, args []string) int {
 		return ExitOK
 	case "test", "eval":
 		return priceTest(e, args[1:])
+	case "refresh", "update":
+		return priceRefresh(e, args[1:])
+	case "rates":
+		return priceRates(e, args[1:])
+	case "rate":
+		return priceRate(e, args[1:])
+	case "currency":
+		return priceCurrency(e, args[1:])
 	default:
 		fmt.Fprintln(e.err, priceUsage)
 		return ExitUsage
 	}
+}
+
+// priceRates prints the effective primary currency and USD-anchored exchange
+// rates used by budget gates (--max-cost / max_cost), quote equivalents and
+// `vivat usage` totals.
+func priceRates(e *env, args []string) int {
+	rest, asJSON := splitJSON(args)
+	if len(rest) > 0 {
+		fmt.Fprintln(e.err, "usage: vivat price rates [--json]")
+		return ExitUsage
+	}
+	home := config.Home()
+	cfg, err := config.LoadAt(home)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	primary := strings.ToUpper(strings.TrimSpace(cfg.Pricing.Currency))
+	primarySource := "config"
+	if primary == "" {
+		primary = pricing.DefaultCurrency
+		primarySource = "default"
+	}
+	rates := pricing.BuildRates(primary, cfg.Pricing.Rates)
+	type rateRow struct {
+		Currency string  `json:"currency"`
+		PerUSD   float64 `json:"perUSD"`
+		Source   string  `json:"source"` // builtin | config
+	}
+	codes := make([]string, 0, len(rates.PerUSD))
+	for code := range rates.PerUSD {
+		if code == pricing.AnchorCurrency {
+			continue
+		}
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	rows := make([]rateRow, 0, len(codes))
+	for _, code := range codes {
+		source := "builtin"
+		if v, ok := cfg.Pricing.Rates[code]; ok && v > 0 {
+			source = "config"
+		}
+		rows = append(rows, rateRow{Currency: code, PerUSD: rates.PerUSD[code], Source: source})
+	}
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-price-rates@1", map[string]any{
+			"anchorCurrency": pricing.AnchorCurrency,
+			"currency":       primary, "currencySource": primarySource,
+			"rates": rows, "config": config.PathAt(home),
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "primary currency: %s (%s) — default budgets, quote equivalents and usage totals\n", primary, primarySource)
+	for _, row := range rows {
+		fmt.Fprintf(e.out, "  1 USD = %s %s (%s)\n", strconv.FormatFloat(row.PerUSD, 'g', -1, 64), row.Currency, row.Source)
+	}
+	fmt.Fprintln(e.out, "set rate: vivat price rate <CODE> <units per USD> · set currency: vivat price currency <CODE>")
+	return ExitOK
+}
+
+// priceRate sets a USD-anchored exchange rate: 1 USD = rate CODE.
+func priceRate(e *env, args []string) int {
+	rest, asJSON := splitJSON(args)
+	if len(rest) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat price rate <CODE> <units per USD> [--json]")
+		return ExitUsage
+	}
+	code := strings.ToUpper(strings.TrimSpace(rest[0]))
+	if !validCurrencyCode(code) {
+		fmt.Fprintf(e.err, "invalid currency code %q (want ASCII letters, e.g. CNY)\n", rest[0])
+		return ExitUsage
+	}
+	if code == pricing.AnchorCurrency {
+		fmt.Fprintf(e.err, "%s is the fixed anchor currency (1 USD = 1 USD); no rate is needed\n", code)
+		return ExitUsage
+	}
+	rate, perr := strconv.ParseFloat(strings.TrimSpace(rest[1]), 64)
+	if perr != nil || math.IsNaN(rate) || math.IsInf(rate, 0) || rate <= 0 {
+		fmt.Fprintf(e.err, "invalid rate %q (want a positive number of %s per 1 USD)\n", rest[1], code)
+		return ExitUsage
+	}
+	home := config.Home()
+	cfg, lerr := config.LoadAt(home)
+	if lerr != nil {
+		fmt.Fprintln(e.err, lerr)
+		return ExitError
+	}
+	if cfg.Pricing.Rates == nil {
+		cfg.Pricing.Rates = map[string]float64{}
+	}
+	cfg.Pricing.Rates[code] = rate
+	if serr := config.Save(cfg); serr != nil {
+		fmt.Fprintln(e.err, serr)
+		return ExitError
+	}
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-price-rate@1", map[string]any{
+			"ok": true, "anchorCurrency": pricing.AnchorCurrency, "currency": code, "perUSD": rate,
+			"config": config.PathAt(home),
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "saved: 1 USD = %s %s (%s)\n", strconv.FormatFloat(rate, 'g', -1, 64), code, config.PathAt(home))
+	return ExitOK
+}
+
+// priceCurrency sets the primary currency used for default budgets, quote
+// equivalents and usage totals. Exchange rates stay USD-anchored.
+func priceCurrency(e *env, args []string) int {
+	rest, asJSON := splitJSON(args)
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat price currency <CODE> [--json]")
+		return ExitUsage
+	}
+	code := strings.ToUpper(strings.TrimSpace(rest[0]))
+	if !validCurrencyCode(code) {
+		fmt.Fprintf(e.err, "invalid currency code %q (want ASCII letters, e.g. CNY)\n", rest[0])
+		return ExitUsage
+	}
+	home := config.Home()
+	cfg, err := config.LoadAt(home)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	rates := pricing.BuildRates(code, cfg.Pricing.Rates)
+	if _, ok := rates.Rate(code); !ok {
+		fmt.Fprintf(e.err, "no exchange rate for %s yet; set it first: vivat price rate %s <units per USD>\n", code, code)
+		return ExitError
+	}
+	cfg.Pricing.Currency = code
+	if serr := config.Save(cfg); serr != nil {
+		fmt.Fprintln(e.err, serr)
+		return ExitError
+	}
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-price-currency@1", map[string]any{
+			"ok": true, "currency": code, "anchorCurrency": pricing.AnchorCurrency,
+			"config": config.PathAt(home),
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "primary currency set to %s — default budgets, quote equivalents and usage totals follow it (rates stay USD-based)\n", code)
+	return ExitOK
+}
+
+func validCurrencyCode(code string) bool {
+	return pricing.ValidCurrencyCode(code)
+}
+
+// currentCurrency returns the user's primary currency (config pricing.currency,
+// default USD) that --max-cost / max_cost and usage totals default to.
+func currentCurrency() string {
+	return pricing.LoadRates(config.Home()).Currency()
+}
+
+// priceRefresh refreshes the local vivat-api price snapshot from the online
+// vivat-maas catalog. Existing provider configs are untouched.
+func priceRefresh(e *env, args []string) int {
+	fs := newFlagSet("price refresh")
+	baseURL := fs.String("base-url", "", "override the vivat portal URL")
+	asJSON := fs.Bool("json", false, "JSON output")
+	rest, err := parseWithLeadingPositional(fs, args)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if len(rest) > 1 {
+		fmt.Fprintln(e.err, "usage: vivat price refresh [vivat-api] [--base-url <url>] [--json]")
+		return ExitUsage
+	}
+	providerID := "vivat-api"
+	if len(rest) == 1 {
+		providerID = strings.TrimSpace(rest[0])
+	}
+	if providerID != "vivat-api" {
+		fmt.Fprintf(e.err, "price refresh only supports vivat-api (got %q)\n", providerID)
+		return ExitUsage
+	}
+	provider, ok := onboard.FindProvider(providerID, time.Now())
+	if !ok {
+		fmt.Fprintf(e.err, "catalog provider %q not found\n", providerID)
+		return ExitError
+	}
+	base := strings.TrimRight(strings.TrimSpace(provider.PortalURL), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
+	}
+	if override := strings.TrimRight(strings.TrimSpace(*baseURL), "/"); override != "" {
+		base = override
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	client := &http.Client{Timeout: 30 * time.Second}
+	online, err := onboard.FetchVivatCatalog(ctx, client, base)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	source := base + "/api/catalog"
+	path, err := online.InstallPricePack(config.Home(), source, time.Now())
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-price-refresh@1", map[string]any{
+			"provider": providerID, "currency": online.Currency, "models": len(online.Models),
+			"path": path, "source": source,
+		})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "vivat-api price snapshot updated: %d models · %s · %s\n", len(online.Models), online.Currency, path)
+	return ExitOK
 }
 
 type pricePackView struct {

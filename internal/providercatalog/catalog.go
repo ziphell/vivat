@@ -258,8 +258,8 @@ func normalizeModel(m Model) (Model, error) {
 	}
 	m.Description = truncate(strings.TrimSpace(m.Description), 200)
 	m.Icon = truncate(strings.TrimSpace(m.Icon), 80)
-	if len(m.PriceTiers) == 0 || len(m.PriceTiers) > 50 {
-		return m, errors.New("priceTiers 需要 1 到 50 个规格")
+	if len(m.PriceTiers) > 50 {
+		return m, errors.New("priceTiers 最多 50 个规格")
 	}
 	for index := range m.PriceTiers {
 		tier := &m.PriceTiers[index]

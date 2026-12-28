@@ -224,7 +224,7 @@ func providerAdd(e *env, args []string) int {
 	fs.Var(&removeModels, "remove-model", "remove a model from the allowlist (repeatable)")
 	fs.Var(&headers, "header", "extra header k=v (repeatable)")
 	fs.Var(&transports, "transport", "reference transport kind=url|base64|upload (repeatable)")
-	fs.Var(&defaults, "default", "capability=model default (repeatable)")
+	fs.Var(&defaults, "default", "capability=model default (repeatable; also sets models.defaults.<capability>=<id>/<model>)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -325,16 +325,30 @@ func providerAdd(e *env, args []string) int {
 		}
 		p.Transport[strings.TrimSpace(k)] = strings.TrimSpace(v)
 	}
+	defaultNotes := []string{}
 	for _, d := range defaults {
 		k, v, ok := strings.Cut(d, "=")
 		if !ok {
 			fmt.Fprintf(e.err, "invalid --default %q (want capability=model)\n", d)
 			return ExitUsage
 		}
+		capKey, modelID := strings.TrimSpace(k), strings.TrimSpace(v)
 		if p.Defaults == nil {
 			p.Defaults = map[string]string{}
 		}
-		p.Defaults[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		p.Defaults[capKey] = modelID
+		// --default also makes this the global default for the capability
+		// (models.defaults.<capability> = <provider>/<model>) so ask/gen and
+		// story leakscan/personascan pick it up without a separate config set.
+		qualified := modelID
+		if !strings.Contains(qualified, "/") {
+			qualified = id + "/" + modelID
+		}
+		if cfg.Models.Defaults == nil {
+			cfg.Models.Defaults = map[string]string{}
+		}
+		cfg.Models.Defaults[capKey] = qualified
+		defaultNotes = append(defaultNotes, capKey+"="+qualified)
 	}
 	cfg.Providers[id] = p
 	if err := config.Save(cfg); err != nil {
@@ -347,6 +361,9 @@ func providerAdd(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "provider %s configured (protocol %s, models %d)\n", id, proto, len(redacted.Models))
+	if len(defaultNotes) > 0 {
+		fmt.Fprintf(e.out, "defaults: %s (models.defaults)\n", strings.Join(defaultNotes, ", "))
+	}
 	return ExitOK
 }
 
@@ -496,7 +513,7 @@ func providerRemove(e *env, args []string) int {
 
 func cmdModels(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat models list [--capability <c>] [--model <name>] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat models list [--capability <c>] [--model <name>] [--action <name>] [--full|--brief] [--json]")
 		return ExitUsage
 	}
 	switch args[0] {
@@ -505,6 +522,8 @@ func cmdModels(e *env, args []string) int {
 		capability := fs.String("capability", "", "filter by capability (image|video|audio|transcription|text)")
 		modelName := fs.String("model", "", "filter by model name")
 		action := fs.String("action", "", "filter by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth)")
+		brief := fs.Bool("brief", false, "minimal view: provider://model + capabilities only")
+		full := fs.Bool("full", false, "full metadata: also include protocolParams, imageParameters and the protocol description (the compact default omits them)")
 		asJSON := fs.Bool("json", false, "JSON output")
 		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
@@ -516,15 +535,57 @@ func cmdModels(e *env, args []string) int {
 			return ExitError
 		}
 		entries := modelview.Describe(cfg, modelview.Options{Capability: *capability, Model: *modelName, Action: *action, Home: config.Home()})
-		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-models@1", map[string]any{"count": len(entries), "models": entries})
+		if *brief {
+			type briefModel struct {
+				ID           string   `json:"id"`
+				Provider     string   `json:"provider"`
+				Model        string   `json:"model"`
+				Capabilities []string `json:"capabilities,omitempty"`
+				Protocol     string   `json:"protocol"`
+			}
+			list := make([]briefModel, 0, len(entries))
+			for _, en := range entries {
+				list = append(list, briefModel{ID: en.ID, Provider: en.Provider, Model: en.Model, Capabilities: en.Capabilities, Protocol: en.Protocol})
+			}
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-models@1", map[string]any{"count": len(list), "brief": true, "models": list})
+				return ExitOK
+			}
+			if len(list) == 0 {
+				fmt.Fprintln(e.out, "no models (configure a provider with --model <id>, see `vivat provider add`)")
+				return ExitOK
+			}
+			for _, m := range list {
+				fmt.Fprintf(e.out, "%-56s %s\n", m.ID, strings.Join(m.Capabilities, ","))
+			}
 			return ExitOK
 		}
-		if len(entries) == 0 {
+		// Default is compact: the heavy pass-through protocol metadata (protocolParams /
+		// imageParameters / description, tens of KB) is left out unless --full is asked for.
+		list := make([]modelview.Model, 0, len(entries))
+		for _, en := range entries {
+			if !*full {
+				en.ProtocolParams = nil
+				en.ImageParameters = nil
+				en.Description = ""
+			}
+			list = append(list, en)
+		}
+		if *asJSON {
+			payload := map[string]any{"count": len(list), "models": list}
+			if *full {
+				payload["full"] = true
+			} else {
+				payload["compact"] = true
+			}
+			_ = writeJSON(e.out, "vivat.cli-models@1", payload)
+			return ExitOK
+		}
+		if len(list) == 0 {
 			fmt.Fprintln(e.out, "no models (configure a provider with --model <id>, see `vivat provider add`)")
 			return ExitOK
 		}
-		for _, en := range entries {
+		for _, en := range list {
 			line := fmt.Sprintf("%-48s %-26s %s", en.ID, strings.Join(en.Capabilities, ","), en.Protocol)
 			if en.Kind != "" {
 				line += "  kind=" + en.Kind

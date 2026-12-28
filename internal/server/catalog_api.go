@@ -201,6 +201,15 @@ func (s *Server) handlePluginPath(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodDelete:
+		cfg, cerr := config.Load()
+		if cerr != nil {
+			writeError(w, http.StatusInternalServerError, cerr.Error())
+			return
+		}
+		if !s.configWritesAllowed(cfg) {
+			writeError(w, http.StatusForbidden, s.configWritesDeniedMessage())
+			return
+		}
 		removed, err := manifests.RemoveInstalled(id)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
@@ -289,14 +298,20 @@ func (s *Server) handleSurfacePath(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, ok := cfg.Surfaces[name]; !ok {
-		writeError(w, http.StatusNotFound, fmt.Sprintf("unknown surface %q (see `vivat surface list`)", name))
-		return
-	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
+		if _, ok := cfg.Surfaces[name]; !ok {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("unknown surface %q (see `vivat surface list`)", name))
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"surface": summarizeSurface(cfg, name, s.surface)})
+	case http.MethodPut, http.MethodPost:
+		s.handleSurfaceUpsert(w, r, name)
 	case http.MethodDelete:
+		if _, ok := cfg.Surfaces[name]; !ok {
+			writeError(w, http.StatusNotFound, fmt.Sprintf("unknown surface %q (see `vivat surface list`)", name))
+			return
+		}
 		if !s.configWritesAllowed(cfg) {
 			writeError(w, http.StatusForbidden, s.configWritesDeniedMessage())
 			return
@@ -312,6 +327,6 @@ func (s *Server) handleSurfacePath(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": name})
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "GET or DELETE required")
+		writeError(w, http.StatusMethodNotAllowed, "GET, PUT or DELETE required")
 	}
 }

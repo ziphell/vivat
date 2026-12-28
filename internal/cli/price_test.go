@@ -118,6 +118,104 @@ func TestPriceValidateRejectsBrokenPack(t *testing.T) {
 	}
 }
 
+func TestPriceRateCommands(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	type ratesPayload struct {
+		AnchorCurrency string `json:"anchorCurrency"`
+		Currency       string `json:"currency"`
+		CurrencySource string `json:"currencySource"`
+		Rates          []struct {
+			Currency string  `json:"currency"`
+			PerUSD   float64 `json:"perUSD"`
+			Source   string  `json:"source"`
+		} `json:"rates"`
+	}
+	readRates := func(t *testing.T) ratesPayload {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if code := run([]string{"price", "rates", "--json"}, &out, &errb); code != ExitOK {
+			t.Fatalf("price rates exit %d: %s", code, errb.String())
+		}
+		var p ratesPayload
+		if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+			t.Fatalf("decode rates: %v\n%s", err, out.String())
+		}
+		return p
+	}
+	p := readRates(t)
+	if p.AnchorCurrency != "USD" || p.Currency != "USD" || p.CurrencySource != "default" ||
+		len(p.Rates) != 1 || p.Rates[0].Currency != "CNY" || p.Rates[0].PerUSD != 7.2 || p.Rates[0].Source != "builtin" {
+		t.Fatalf("default rates = %+v", p)
+	}
+
+	var out, errb bytes.Buffer
+	if code := run([]string{"price", "rate", "CNY", "7.0", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("rate set exit %d: %s", code, errb.String())
+	}
+	p = readRates(t)
+	if p.Rates[0].PerUSD != 7.0 || p.Rates[0].Source != "config" {
+		t.Fatalf("configured rates = %+v", p)
+	}
+
+	for _, args := range [][]string{
+		{"price", "rate", "USD", "1"},
+		{"price", "rate", "CNY", "0"},
+		{"price", "rate", "cny1", "7"},
+	} {
+		out.Reset()
+		errb.Reset()
+		if code := run(args, &out, &errb); code != ExitUsage {
+			t.Fatalf("%v exit = %d, want %d", args, code, ExitUsage)
+		}
+	}
+
+	// Setting the primary currency requires an existing rate for that currency.
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"price", "currency", "EUR"}, &out, &errb); code != ExitError {
+		t.Fatalf("EUR currency without rate exit = %d, want %d", code, ExitError)
+	}
+	if !strings.Contains(errb.String(), "price rate EUR") {
+		t.Fatalf("EUR currency error = %s", errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"price", "rate", "EUR", "0.9", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("EUR rate set exit %d: %s", code, errb.String())
+	}
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"price", "currency", "EUR", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("EUR currency set exit %d: %s", code, errb.String())
+	}
+	p = readRates(t)
+	if p.Currency != "EUR" || p.CurrencySource != "config" {
+		t.Fatalf("primary after change = %+v", p)
+	}
+	perUSD := map[string]float64{}
+	for _, row := range p.Rates {
+		perUSD[row.Currency] = row.PerUSD
+	}
+	// Rates stay USD-anchored (not inverted) when the primary currency changes.
+	if perUSD["CNY"] != 7.0 || perUSD["EUR"] != 0.9 {
+		t.Fatalf("rates after primary change = %v", perUSD)
+	}
+
+	// CNY (built-in rate) can be selected as primary out of the box.
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"price", "currency", "CNY", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("CNY currency set exit %d: %s", code, errb.String())
+	}
+	p = readRates(t)
+	if p.Currency != "CNY" || p.CurrencySource != "config" {
+		t.Fatalf("primary after CNY change = %+v", p)
+	}
+	if p.Rates[0].PerUSD <= 0 || p.Rates[len(p.Rates)-1].PerUSD <= 0 {
+		t.Fatalf("rates invalid: %+v", p.Rates)
+	}
+}
+
 func TestTaskShowDisplaysBilling(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)

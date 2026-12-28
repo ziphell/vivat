@@ -117,6 +117,10 @@ type TimeWindow struct {
 type Tier struct {
 	Match *Match `json:"match,omitempty"`
 	When  *When  `json:"when,omitempty"`
+	// Selector matches request-derived facts (vquality, videoSeconds, mode, …)
+	// by exact (case-insensitive) value; "*" matches any value. Used by the
+	// built-in provider catalog price tiers.
+	Selector map[string]string `json:"selector,omitempty"`
 
 	// Token rates, 元 per million tokens. nil = not declared for this tier.
 	InputPerMillion       *float64 `json:"inputPerMillion,omitempty"`
@@ -282,6 +286,11 @@ func validateTier(t *Tier) error {
 			if err := t.When.Time.validate(); err != nil {
 				return err
 			}
+		}
+	}
+	for k, v := range t.Selector {
+		if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
+			return fmt.Errorf("selector contains an empty key or value")
 		}
 	}
 	return nil
@@ -450,50 +459,47 @@ func (w *TimeWindow) matches(at time.Time) bool {
 // (callers pass "<provider>/<model>", "<protocol>/<model>", "<model>"). It
 // returns nil when no installed entry matches any key.
 func (ix *Index) Evaluate(keys []string, mode string, at time.Time, u Usage) *Result {
+	return ix.EvaluateWithContext(keys, mode, at, u, nil)
+}
+
+// EvaluateWithContext is Evaluate with request-derived selector facts (vquality,
+// videoSeconds, mode, …) used to match selector-based catalog tiers.
+func (ix *Index) EvaluateWithContext(keys []string, mode string, at time.Time, u Usage, selector map[string]string) *Result {
 	if ix == nil {
 		return nil
 	}
 	mode = strings.TrimSpace(mode)
-	for _, key := range keys {
-		key = strings.TrimSpace(key)
-		if key == "" {
+	pack, entry, key := ix.findEntry(keys)
+	if pack == nil || entry == nil {
+		return nil
+	}
+	res := &Result{
+		Status:         StatusUnpriced,
+		Currency:       pack.Currency,
+		Mode:           mode,
+		Key:            key,
+		Pack:           pack.Name,
+		PriceUpdatedAt: pack.UpdatedAt,
+	}
+	for i := range entry.Tiers {
+		tier := &entry.Tiers[i]
+		if !tierMatches(tier, mode, at, u, selector) {
 			continue
 		}
-		for _, pack := range ix.packs {
-			entry, ok := pack.Entries[key]
-			if !ok {
-				continue
-			}
-			res := &Result{
-				Status:         StatusUnpriced,
-				Currency:       pack.Currency,
-				Mode:           mode,
-				Key:            key,
-				Pack:           pack.Name,
-				PriceUpdatedAt: pack.UpdatedAt,
-			}
-			for i := range entry.Tiers {
-				tier := &entry.Tiers[i]
-				if !tierMatches(tier, mode, at, u) {
-					continue
-				}
-				micro, missing := tierCost(tier, u)
-				res.Tier = i + 1
-				res.Microcredits = micro
-				res.Missing = missing
-				res.Status = StatusComputed
-				if len(missing) > 0 {
-					res.Status = StatusPartial
-				}
-				return res
-			}
-			return res
+		micro, missing := tierCost(tier, u)
+		res.Tier = i + 1
+		res.Microcredits = micro
+		res.Missing = missing
+		res.Status = StatusComputed
+		if len(missing) > 0 {
+			res.Status = StatusPartial
 		}
+		return res
 	}
-	return nil
+	return res
 }
 
-func tierMatches(t *Tier, mode string, at time.Time, u Usage) bool {
+func tierMatches(t *Tier, mode string, at time.Time, u Usage, selector map[string]string) bool {
 	if t.Match != nil && len(t.Match.Mode) > 0 {
 		matched := false
 		for _, m := range t.Match.Mode {
@@ -505,6 +511,18 @@ func tierMatches(t *Tier, mode string, at time.Time, u Usage) bool {
 		}
 		if !matched {
 			return false
+		}
+	}
+	if t.Selector != nil {
+		for k, want := range t.Selector {
+			want = strings.ToLower(strings.TrimSpace(want))
+			if want == "*" {
+				continue
+			}
+			got := strings.ToLower(strings.TrimSpace(selector[k]))
+			if got != want {
+				return false
+			}
 		}
 	}
 	if t.When != nil {

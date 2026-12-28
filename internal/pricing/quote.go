@@ -24,6 +24,9 @@ const (
 type QuoteInput struct {
 	Mode  string
 	Usage Usage
+	// Selector carries request-derived facts (vquality, videoSeconds, mode, …)
+	// for selector-based tiers (built-in catalog pricing).
+	Selector map[string]string
 	// Basis maps component meters ("inputPerMillion", "outputPerMillion",
 	// "audio_out_seconds", "track_seconds", …) to "input" (fully determined
 	// by the request inputs) or "estimated". Unlisted components default to
@@ -54,12 +57,23 @@ type QuoteResult struct {
 	PriceUpdatedAt   string      `json:"priceUpdatedAt,omitempty"`
 	Missing          []string    `json:"missing,omitempty"`
 	Components       []Component `json:"components,omitempty"`
+	// USDCost/USDMicrocredits mirror the quote in USD (the fixed exchange-rate
+	// anchor) when a rate is available.
+	USDMicrocredits int64  `json:"usdMicrocredits,omitempty"`
+	USDCost         string `json:"usdCost,omitempty"`
+	// BaseCurrency/BaseMicrocredits/BaseCost mirror the quote in the user's
+	// primary currency (config pricing.currency, default USD) when a rate is
+	// available. The native Currency/Cost fields stay authoritative.
+	BaseCurrency     string `json:"baseCurrency,omitempty"`
+	BaseMicrocredits int64  `json:"baseMicrocredits,omitempty"`
+	BaseCost         string `json:"baseCost,omitempty"`
 }
 
 func (ix *Index) findEntry(keys []string) (*Pack, *Entry, string) {
 	if ix == nil {
 		return nil, nil, ""
 	}
+	// 1) User-installed price packs always win, across every lookup key.
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
 		if key == "" {
@@ -69,6 +83,19 @@ func (ix *Index) findEntry(keys []string) (*Pack, *Entry, string) {
 			if entry, ok := pack.Entries[key]; ok {
 				copied := entry
 				return pack, &copied, key
+			}
+		}
+	}
+	// 2) Built-in provider catalog price tiers as fallback (no install needed).
+	if ix.catalog != nil {
+		for _, key := range keys {
+			key = strings.TrimSpace(key)
+			if key == "" {
+				continue
+			}
+			if entry, ok := ix.catalog.Entries[key]; ok {
+				copied := entry
+				return ix.catalog, &copied, key
 			}
 		}
 	}
@@ -94,7 +121,7 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 	}
 	for i := range entry.Tiers {
 		tier := &entry.Tiers[i]
-		if !tierMatches(tier, mode, at, in.Usage) {
+		if !tierMatches(tier, mode, at, in.Usage, in.Selector) {
 			continue
 		}
 		components, total, missing := tierBreakdown(tier, in.Usage)

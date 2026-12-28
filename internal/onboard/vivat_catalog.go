@@ -1,0 +1,415 @@
+package onboard
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/vivat-ai/vivat/internal/pricing"
+	"github.com/vivat-ai/vivat/internal/providercatalog"
+)
+
+// VivatCatalog is the online model catalog returned by vivat-maas
+// GET /api/catalog. Prices are in the catalog currency's micros (USD by default).
+type VivatCatalog struct {
+	Currency string
+	Models   []VivatCatalogModel
+}
+
+type VivatCatalogModel struct {
+	ID                       string             `json:"id"`
+	APIModelID               string             `json:"apiModelId"`
+	DisplayName              string             `json:"displayName"`
+	Capability               string             `json:"capability"`
+	SupportedProtocols       []string           `json:"supportedProtocols"`
+	PriceFixedMicros         int64              `json:"priceFixedMicros"`
+	PriceInPerMtokMicros     int64              `json:"priceInPerMtokMicros"`
+	PriceCachedPerMtokMicros int64              `json:"priceCachedPerMtokMicros"`
+	PriceOutPerMtokMicros    int64              `json:"priceOutPerMtokMicros"`
+	Tiers                    []VivatCatalogTier `json:"tiers"`
+}
+
+type VivatCatalogTier struct {
+	ID                  string          `json:"id"`
+	Name                string          `json:"name"`
+	Selector            json.RawMessage `json:"selector"`
+	BillingUnit         string          `json:"billingUnit"`
+	UnitPriceMicros     int64           `json:"unitPriceMicros"`
+	InputPerMtokMicros  int64           `json:"inputPerMtokMicros"`
+	CachedPerMtokMicros int64           `json:"cachedPerMtokMicros"`
+	OutputPerMtokMicros int64           `json:"outputPerMtokMicros"`
+}
+
+// FetchVivatCatalog requests the vivat-maas portal catalog. baseURL is the
+// portal origin (e.g. https://vivat-ai.com), not the model API origin.
+func FetchVivatCatalog(ctx context.Context, client *http.Client, baseURL string) (*VivatCatalog, error) {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		return nil, fmt.Errorf("缺少 vivat 门户地址")
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	endpoint := base + "/api/catalog"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", UserAgent())
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("无法请求 vivat 在线目录 %s：%w", endpoint, err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("获取 vivat 在线目录失败（HTTP %d）：%s", resp.StatusCode, apiErrorMessage(body, resp.Status))
+	}
+	var payload struct {
+		Currency string              `json:"currency"`
+		Models   []VivatCatalogModel `json:"models"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return nil, fmt.Errorf("解析 vivat 在线目录失败：%w", err)
+	}
+	currency := strings.ToUpper(strings.TrimSpace(payload.Currency))
+	if currency == "" {
+		currency = "USD"
+	}
+	if currency != "USD" {
+		return nil, fmt.Errorf("vivat 在线目录币种为 %s，仅支持 USD", currency)
+	}
+	if len(payload.Models) == 0 {
+		return nil, fmt.Errorf("vivat 在线目录没有可用模型")
+	}
+	return &VivatCatalog{Currency: currency, Models: payload.Models}, nil
+}
+
+// Provider replaces the catalog provider's model list with the online catalog
+// while keeping base URLs, key guide and provider metadata.
+func (c *VivatCatalog) Provider(base Provider) Provider {
+	infos := protocolInfos()
+	out := base
+	out.Models = make([]Model, 0, len(c.Models))
+	for _, om := range c.Models {
+		key := strings.TrimSpace(om.APIModelID)
+		if key == "" {
+			key = strings.TrimSpace(om.ID)
+		}
+		if key == "" {
+			continue
+		}
+		capability := strings.ToLower(strings.TrimSpace(om.Capability))
+		proto := vivatProtocolForModel(capability, om.SupportedProtocols)
+		display := strings.TrimSpace(om.DisplayName)
+		if display == "" {
+			display = key
+		}
+		m := Model{Key: key, ProviderModelKey: key, DisplayName: display, Capability: capability, Protocol: proto}
+		if proto == "" {
+			m.Supported = false
+			m.UnsupportedReason = "当前版本不支持该模型的协议"
+		} else {
+			entry := providercatalog.Model{ModelKey: key, ProviderModelKey: key, DisplayName: display, Capability: capability, Protocol: proto}
+			m.Supported, m.UnsupportedReason = modelSupport(entry, infos)
+		}
+		out.Models = append(out.Models, m)
+	}
+	return out
+}
+
+func vivatProtocolForModel(capability string, protocols []string) string {
+	has := func(want string) bool {
+		for _, p := range protocols {
+			if strings.EqualFold(strings.TrimSpace(p), want) {
+				return true
+			}
+		}
+		return false
+	}
+	switch capability {
+	case "text":
+		return "vivat-api-chat"
+	case "image":
+		return "vivat-api-image"
+	case "video":
+		if has("dashscope:video-synthesis") {
+			return "vivat-api-dashscope-video"
+		}
+		if has("minimax:video-generation") {
+			return "vivat-api-minimax-video"
+		}
+		return "vivat-api-seedance"
+	case "audio":
+		if has("ark:tts-v3") {
+			return "vivat-api-ark-tts-3-0"
+		}
+		return "vivat-api-seed-audio-1-5"
+	default:
+		return ""
+	}
+}
+
+// InstallPricePack snapshots the online catalog prices into
+// $VIVAT_HOME/prices/vivat-api.json. Later online price changes do not alter
+// this snapshot until connect/refresh is run again.
+func (c *VivatCatalog) InstallPricePack(home, sourceURL string, now time.Time) (string, error) {
+	pack := c.pricePack(sourceURL, now)
+	if len(pack.Entries) == 0 {
+		return "", fmt.Errorf("vivat 在线目录没有可用价格")
+	}
+	if err := pricing.Validate(pack); err != nil {
+		return "", err
+	}
+	data, err := json.MarshalIndent(pack, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	_, path, err := pricing.Install(home, data)
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (c *VivatCatalog) pricePack(sourceURL string, now time.Time) *pricing.Pack {
+	pack := &pricing.Pack{
+		SchemaVersion: pricing.SchemaVersion,
+		Name:          "vivat-api",
+		Description:   "vivat-api online catalog price snapshot (1 balance = 1 USD)",
+		Publisher:     "vivat-maas",
+		Source:        sourceURL,
+		UpdatedAt:     now.UTC().Format(time.RFC3339),
+		Currency:      c.Currency,
+		Entries:       map[string]pricing.Entry{},
+	}
+	if pack.Currency == "" {
+		pack.Currency = "USD"
+	}
+	for _, m := range c.Models {
+		key := strings.TrimSpace(m.APIModelID)
+		if key == "" {
+			key = strings.TrimSpace(m.ID)
+		}
+		if key == "" {
+			continue
+		}
+		capability := strings.ToLower(strings.TrimSpace(m.Capability))
+		tiers := vivatModelTiers(capability, m)
+		if len(tiers) == 0 {
+			continue
+		}
+		entry := pricing.Entry{Tiers: tiers}
+		proto := vivatProtocolForModel(capability, m.SupportedProtocols)
+		if proto != "" {
+			k := proto + "/" + key
+			if _, exists := pack.Entries[k]; !exists {
+				pack.Entries[k] = entry
+			}
+		}
+		if _, exists := pack.Entries[key]; !exists {
+			pack.Entries[key] = entry
+		}
+	}
+	return pack
+}
+
+func vivatModelTiers(capability string, m VivatCatalogModel) []pricing.Tier {
+	var out []pricing.Tier
+	for _, t := range m.Tiers {
+		out = append(out, vivatTierToPricing(capability, t)...)
+	}
+	// vivat-maas falls back to the model base price when no tier matches.
+	base := VivatCatalogTier{
+		BillingUnit:         "request",
+		UnitPriceMicros:     m.PriceFixedMicros,
+		InputPerMtokMicros:  m.PriceInPerMtokMicros,
+		CachedPerMtokMicros: m.PriceCachedPerMtokMicros,
+		OutputPerMtokMicros: m.PriceOutPerMtokMicros,
+	}
+	out = append(out, vivatTierToPricing(capability, base)...)
+	return out
+}
+
+func vivatTierToPricing(capability string, ot VivatCatalogTier) []pricing.Tier {
+	selectors, ok := expandVivatSelector(ot.Selector)
+	if !ok {
+		return nil
+	}
+	unit := strings.ToLower(strings.TrimSpace(ot.BillingUnit))
+	base := pricing.Tier{}
+	hasPrice := false
+	if ot.InputPerMtokMicros > 0 {
+		v := microsToUSD(ot.InputPerMtokMicros)
+		base.InputPerMillion = &v
+		hasPrice = true
+	}
+	cachedMicros := ot.CachedPerMtokMicros
+	if cachedMicros <= 0 && ot.InputPerMtokMicros > 0 {
+		// vivat-maas bills cache hits at the input rate when no cached rate is set.
+		cachedMicros = ot.InputPerMtokMicros
+	}
+	if cachedMicros > 0 {
+		v := microsToUSD(cachedMicros)
+		base.CachedPerMillion = &v
+		hasPrice = true
+	}
+	if ot.OutputPerMtokMicros > 0 {
+		v := microsToUSD(ot.OutputPerMtokMicros)
+		base.OutputPerMillion = &v
+		hasPrice = true
+	}
+	if ot.UnitPriceMicros > 0 {
+		amount := microsToUSD(ot.UnitPriceMicros)
+		switch unit {
+		case "token":
+			// token tiers only use token rates
+		case "", "request":
+			base.PerRequest = &amount
+			hasPrice = true
+		case "second":
+			meter := "video_out_seconds"
+			if capability == "audio" {
+				meter = "audio_out_seconds"
+			}
+			base.Meter = meter
+			base.Unit = "per_second"
+			base.UnitPrice = &amount
+			hasPrice = true
+		case "image":
+			base.Meter = "images"
+			base.Unit = "per_item"
+			base.UnitPrice = &amount
+			hasPrice = true
+		case "char", "ttschar":
+			base.Meter = "chars"
+			base.Unit = "per_item"
+			base.UnitPrice = &amount
+			hasPrice = true
+		case "kchar":
+			perChar := amount / 1000
+			base.Meter = "chars"
+			base.Unit = "per_item"
+			base.UnitPrice = &perChar
+			hasPrice = true
+		default:
+			return nil
+		}
+	}
+	if !hasPrice {
+		return nil
+	}
+	if len(selectors) == 0 {
+		return []pricing.Tier{base}
+	}
+	out := make([]pricing.Tier, 0, len(selectors))
+	for _, sel := range selectors {
+		t := base
+		t.Selector = sel
+		out = append(out, t)
+	}
+	return out
+}
+
+func microsToUSD(micros int64) float64 {
+	return float64(micros) / 1_000_000
+}
+
+func expandVivatSelector(raw json.RawMessage) ([]map[string]string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return nil, true
+	}
+	var obj map[string]any
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
+	if err := dec.Decode(&obj); err != nil {
+		return nil, false
+	}
+	if len(obj) == 0 {
+		return nil, true
+	}
+	keys := make([]string, 0, len(obj))
+	for k := range obj {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	variants := []map[string]string{{}}
+	for _, k := range keys {
+		values, ok := vivatSelectorValues(obj[k])
+		if !ok || len(values) == 0 {
+			return nil, false
+		}
+		next := make([]map[string]string, 0, len(variants)*len(values))
+		for _, base := range variants {
+			for _, v := range values {
+				m := make(map[string]string, len(base)+1)
+				for bk, bv := range base {
+					m[bk] = bv
+				}
+				m[vivatSelectorKey(k)] = v
+				next = append(next, m)
+			}
+		}
+		variants = next
+	}
+	return variants, true
+}
+
+func vivatSelectorKey(key string) string {
+	switch strings.ToLower(strings.TrimSpace(key)) {
+	case "duration", "seconds", "durationsec", "durationseconds", "videoseconds":
+		return "videoSeconds"
+	default:
+		return key
+	}
+}
+
+func vivatSelectorValues(v any) ([]string, bool) {
+	switch x := v.(type) {
+	case string:
+		return []string{strings.ToLower(strings.TrimSpace(x))}, true
+	case json.Number:
+		return []string{x.String()}, true
+	case float64:
+		return []string{strconv.FormatFloat(x, 'f', -1, 64)}, true
+	case bool:
+		return []string{strconv.FormatBool(x)}, true
+	case []any:
+		seen := map[string]bool{}
+		var out []string
+		for _, item := range x {
+			sub, ok := vivatSelectorValues(item)
+			if !ok || len(sub) != 1 {
+				return nil, false
+			}
+			if !seen[sub[0]] {
+				seen[sub[0]] = true
+				out = append(out, sub[0])
+			}
+		}
+		return out, len(out) > 0
+	case map[string]any:
+		if eq, ok := x["eq"]; ok {
+			sub, ok := vivatSelectorValues(eq)
+			if !ok || len(sub) != 1 {
+				return nil, false
+			}
+			return sub, true
+		}
+		if in, ok := x["in"]; ok {
+			return vivatSelectorValues(in)
+		}
+		return nil, false
+	default:
+		return nil, false
+	}
+}

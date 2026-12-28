@@ -18,7 +18,13 @@ interface ExportResultRow {
   timelineId: string;
   name: string;
   ok: boolean;
-  result?: { asset?: Asset; bytes?: number; duration?: number; mime?: string };
+  result?: {
+    asset?: Asset;
+    bytes?: number;
+    duration?: number;
+    mime?: string;
+    loudness?: { target: number; integratedLufs: number | null } | null;
+  };
   error?: string;
 }
 
@@ -54,6 +60,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   const [exportContainer, setExportContainer] = useState('mp4');
   const [exportPreset, setExportPreset] = useState('project');
   const [exportQuality, setExportQuality] = useState('');
+  const [exportLoudness, setExportLoudness] = useState('');
   const [exportBusy, setExportBusy] = useState(false);
   const [exportProgress, setExportProgress] = useState('');
   const [exportResults, setExportResults] = useState<ExportResultRow[]>([]);
@@ -353,6 +360,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     setExportContainer('mp4');
     setExportPreset('project');
     setExportQuality('');
+    setExportLoudness('');
     setExportResults([]);
     setExportProgress('');
     setExportOpen(true);
@@ -376,13 +384,20 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       const tl = selected[i]!;
       setExportProgress(t('正在导出 {title}（{i}/{n}）…', { title: tl.name, i: i + 1, n: selected.length }));
       try {
-        const result = await post<{ asset?: Asset; bytes?: number; duration?: number; mime?: string }>(
+        const result = await post<{
+          asset?: Asset;
+          bytes?: number;
+          duration?: number;
+          mime?: string;
+          loudness?: { target: number; integratedLufs: number | null } | null;
+        }>(
           '/api/timeline/export',
           {
             path: tl.path,
             container: exportContainer,
             preset: exportPreset,
             ...(exportQuality ? { quality: exportQuality } : {}),
+            ...(exportLoudness ? { loudness_target: Number(exportLoudness) } : {}),
           },
         );
         rows.push({ timelineId: tl.id, name: tl.name, ok: true, result });
@@ -664,6 +679,15 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                   <option value="very-high">very-high</option>
                 </select>
               </label>
+              <label className="field">
+                <span className="lab">{t('响度标准化')}</span>
+                <select value={exportLoudness} disabled={exportBusy} onChange={(e) => setExportLoudness(e.target.value)}>
+                  <option value="">{t('原样导出')}</option>
+                  <option value="-14">{t('-14 LUFS（短视频）')}</option>
+                  <option value="-16">{t('-16 LUFS（播客）')}</option>
+                  <option value="-23">{t('-23 LUFS（广播）')}</option>
+                </select>
+              </label>
             </div>
             {exportProgress && <div className="nle-banner info">{exportProgress}</div>}
             {exportResults.length > 0 && (
@@ -680,6 +704,17 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                           {row.result.mime} · {row.result.bytes ?? row.result.asset.size} bytes
                           {typeof row.result.duration === 'number' ? ` · ${row.result.duration.toFixed(2)}s` : ''} · {row.result.asset.id}
                         </div>
+                        {row.result.loudness && (
+                          <div className="muted" style={{ fontSize: 11 }}>
+                            {t('响度目标 {t} LUFS · 实际 {a} LUFS', {
+                              t: row.result.loudness.target,
+                              a:
+                                row.result.loudness.integratedLufs == null
+                                  ? '—'
+                                  : row.result.loudness.integratedLufs.toFixed(1),
+                            })}
+                          </div>
+                        )}
                         <MediaPreview asset={row.result.asset} />
                       </>
                     )}

@@ -55,6 +55,8 @@ export interface Picture {
 export type PictureSource = (
   clip: RenderClip,
   local: number,
+  /** True for a transition's held edge frame: the moment is outside the clip, so it is a still. */
+  held?: boolean,
 ) => Picture | null | Promise<Picture | null>
 
 /** Where a media overlay's picture at a local moment comes from. */
@@ -1248,12 +1250,22 @@ export function pictureTracksOf(clips: readonly RenderClip[]): Map<number, Rende
 export interface TransitionFrame {
   kind: TransitionKind
   progress: number
-  from: { clip: RenderClip; local: number }
-  to: { clip: RenderClip; local: number }
+  from: { clip: RenderClip; local: number; held: boolean }
+  to: { clip: RenderClip; local: number; held: boolean }
 }
 
-const held = (target: RenderClip, local: number) =>
-  Math.min(Math.max(0, local), Math.max(0, target.duration - 1e-3))
+/** One side at a moment offset from its start; outside the clip it holds the nearest edge frame. */
+const transitionSide = (
+  clip: RenderClip,
+  offset: number,
+): { clip: RenderClip; local: number; held: boolean } => {
+  const last = Math.max(0, clip.duration - 1e-3)
+  return {
+    clip,
+    local: Math.min(Math.max(0, offset), last),
+    held: offset < 0 || offset > last,
+  }
+}
 
 /**
  * Mirrors `transitionAt` in the document for one track. A transition is centred on the cut;
@@ -1274,8 +1286,8 @@ export function transitionFrameOnTrack(
       return {
         kind: next.transition.kind,
         progress: Math.min(1, Math.max(0, (time - (cut - half)) / next.transition.duration)),
-        from: { clip: current, local: held(current, time - current.start) },
-        to: { clip: next, local: held(next, time - next.start) },
+        from: transitionSide(current, time - current.start),
+        to: transitionSide(next, time - next.start),
       }
     }
   }
@@ -1288,8 +1300,8 @@ export function transitionFrameOnTrack(
           1,
           Math.max(0, (time - (current.start - half)) / current.transition.duration),
         ),
-        from: { clip: previous, local: held(previous, time - previous.start) },
-        to: { clip: current, local: held(current, time - current.start) },
+        from: transitionSide(previous, time - previous.start),
+        to: transitionSide(current, time - current.start),
       }
     }
   }
@@ -1651,8 +1663,8 @@ async function paintComposition(
 
   const pictures = pictureTracksOf(clips)
 
-  const drawClip = async (clip: RenderClip, local: number, alphaScale: number) => {
-    const source = pictureOf(clip, local)
+  const drawClip = async (clip: RenderClip, local: number, alphaScale: number, held = false) => {
+    const source = pictureOf(clip, local, held)
     const picture = isThenable(source) ? await source : source
     if (!picture) return
     // Keyframed placement is resolved here, so the preview, the snapshot and the export all read
@@ -1727,7 +1739,7 @@ async function paintComposition(
   const drawTransition = async (transition: TransitionFrame) => {
     if (isLayeredTransition(transition.kind)) {
       // The outgoing picture is the base; the incoming one arrives on top with its own motion.
-      await drawClip(transition.from.clip, transition.from.local, 1)
+      await drawClip(transition.from.clip, transition.from.local, 1, transition.from.held)
       const arrival = arrivalStyle(transition.kind, transition.progress)
       ctx.save()
       if (arrival.wipe < 1) {
@@ -1741,11 +1753,11 @@ async function paintComposition(
         ctx.scale(arrival.scale, arrival.scale)
         ctx.translate(-canvas.width / 2, -canvas.height / 2)
       }
-      await drawClip(transition.to.clip, transition.to.local, arrival.opacity)
+      await drawClip(transition.to.clip, transition.to.local, arrival.opacity, transition.to.held)
       ctx.restore()
     } else {
       const phase = transition.progress < 0.5 ? transition.from : transition.to
-      await drawClip(phase.clip, phase.local, 1)
+      await drawClip(phase.clip, phase.local, 1, phase.held)
       const strength = 1 - Math.abs(transition.progress * 2 - 1)
       ctx.save()
       ctx.globalAlpha = strength

@@ -202,9 +202,9 @@ export function PreviewStage({
     const ctx = canvas.getContext('2d', { alpha: false })
     if (!ctx) return
 
-    const pictureOf = (clip: RenderClip, local: number): Picture | null => {
+    const pictureOf = (clip: RenderClip, local: number, held?: boolean): Picture | null => {
       const url = urlOf(clip.path)
-      return url ? pool.picture(clip, local, url) : null
+      return url ? pool.picture(clip, local, url, held) : null
     }
     const overlayPictureOf = (overlay: EditOverlay, local: number): Picture | null => {
       if (!overlay.src) return null

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { api, assetRef, assetURL, fmtBytes, get, post, type Asset, type Job } from '../api';
+import { api, assetRef, assetURL, fmtBytes, get, post, toolCall, type Asset, type Job } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { relTime, shortDuration } from '../ui/format';
@@ -18,6 +18,7 @@ type EmbedIndexInfo = {
 type SemanticHit = {
   id: string;
   kind: string;
+  engine?: string;
   score: number;
   assetId?: string;
   jobId?: string;
@@ -158,6 +159,284 @@ function TaskThumb({ id }: { id: string }) {
   return <Icon name={mediaIcon(a.mediaType)} size={16} />;
 }
 
+type TraceMediaItem = { kind: 'data' | 'url'; src: string; mime: string };
+
+const TRACE_BASE64_MAX_CHARS = 64 * 1024 * 1024;
+
+function magicMime(bytes: Uint8Array): string | null {
+  const ascii = (off: number, len: number): string => {
+    if (bytes.length < off + len) return '';
+    let out = '';
+    for (let i = 0; i < len; i++) out += String.fromCharCode(bytes[off + i]);
+    return out;
+  };
+  const has = (sig: number[], off = 0): boolean => sig.every((b, i) => bytes[off + i] === b);
+  if (has([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png';
+  if (has([0xff, 0xd8, 0xff])) return 'image/jpeg';
+  if (has([0x47, 0x49, 0x46, 0x38])) return 'image/gif';
+  if (has([0x42, 0x4d])) return 'image/bmp';
+  if (has([0x52, 0x49, 0x46, 0x46])) {
+    const kind = ascii(8, 4);
+    if (kind === 'WEBP') return 'image/webp';
+    if (kind === 'WAVE') return 'audio/wav';
+    if (kind === 'AVI ') return 'video/x-msvideo';
+  }
+  if (has([0x49, 0x44, 0x33])) return 'audio/mpeg';
+  if (bytes.length >= 2 && bytes[0] === 0xff && (bytes[1]! & 0xe0) === 0xe0) return 'audio/mpeg';
+  if (has([0x4f, 0x67, 0x67, 0x53])) return 'audio/ogg';
+  if (has([0x66, 0x4c, 0x61, 0x43])) return 'audio/flac';
+  if (has([0x1a, 0x45, 0xdf, 0xa3])) return 'video/webm';
+  if (ascii(4, 4) === 'ftyp') {
+    const brand = ascii(8, 4);
+    if (brand === 'M4A ' || brand === 'M4B ') return 'audio/mp4';
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  return null;
+}
+
+function cleanBase64(value: string): string {
+  return value.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+}
+
+function base64PrefixBytes(value: string): Uint8Array | null {
+  let head = cleanBase64(value.slice(0, 128)).replace(/=+$/, '');
+  if (head.length < 8) return null;
+  const use = head.length - (head.length % 4);
+  if (use < 8) return null;
+  head = head.slice(0, Math.min(use, 96));
+  try {
+    const bin = atob(head);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function sniffBase64Mime(raw: string): string | null {
+  if (raw.length < 64 || raw.length > TRACE_BASE64_MAX_CHARS) return null;
+  const bytes = base64PrefixBytes(raw);
+  return bytes ? magicMime(bytes) : null;
+}
+
+function base64DataUrl(raw: string, mime: string): string | null {
+  if (raw.length < 64 || raw.length > TRACE_BASE64_MAX_CHARS) return null;
+  let clean = cleanBase64(raw);
+  const rem = clean.length % 4;
+  if (rem === 1) return null;
+  if (rem === 2) clean += '==';
+  else if (rem === 3) clean += '=';
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(clean)) return null;
+  return `data:${mime};base64,${clean}`;
+}
+
+function collectTraceMedia(value: any, out: TraceMediaItem[], depth = 0): void {
+  if (depth > 8 || out.length >= 24) return;
+  if (typeof value === 'string') {
+    if (value.slice(0, 5).toLowerCase() === 'data:') {
+      const comma = value.indexOf(',');
+      if (comma > 5) {
+        const meta = value.slice(5, comma);
+        const payload = value.slice(comma + 1);
+        const mimePart = (meta.split(';')[0] || '').trim().toLowerCase();
+        const isBase64 = /;base64/i.test(meta) || mimePart === 'base64';
+        if (/^(image|video|audio)\//.test(mimePart)) {
+          out.push({ kind: 'data', src: value, mime: mimePart });
+          return;
+        }
+        if (isBase64) {
+          const detected = sniffBase64Mime(payload);
+          if (detected) {
+            const src = base64DataUrl(payload, detected);
+            if (src) out.push({ kind: 'data', src, mime: detected });
+          }
+        }
+      }
+      return;
+    }
+    const detected = sniffBase64Mime(value);
+    if (detected) {
+      const src = base64DataUrl(value, detected);
+      if (src) out.push({ kind: 'data', src, mime: detected });
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectTraceMedia(item, out, depth + 1);
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [key, item] of Object.entries(value)) {
+      if (typeof item === 'string' && /^https?:\/\//i.test(item) && /url|uri/i.test(key)) {
+        out.push({ kind: 'url', src: item, mime: item.replace(/^https?:\/\//i, '').slice(0, 48) });
+        continue;
+      }
+      collectTraceMedia(item, out, depth + 1);
+    }
+  }
+}
+
+function scrubTrace(value: any, depth = 0): any {
+  if (depth > 8) return '…';
+  if (typeof value === 'string') {
+    if (/^data:/i.test(value)) {
+      const semi = value.indexOf(';');
+      const mime = value.slice(5, semi > 0 ? semi : 40);
+      return `<data ${mime} · ${value.length} chars>`;
+    }
+    if (value.length > 600 && /^[A-Za-z0-9+/=\s]+$/.test(value)) return `<base64 · ${value.length} chars>`;
+    if (value.length > 4000) return value.slice(0, 4000) + `… (${value.length} chars)`;
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => scrubTrace(v, depth + 1));
+  if (value && typeof value === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) out[k] = scrubTrace(v, depth + 1);
+    return out;
+  }
+  return value;
+}
+
+function traceJSON(value: any): string {
+  try {
+    return JSON.stringify(scrubTrace(value), null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function TraceViewer({ jobId, onClose }: { jobId: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const push = useToast();
+  const [data, setData] = useState<any>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    setErr('');
+    get('/api/traces/' + encodeURIComponent(jobId))
+      .then(setData)
+      .catch((e) => setErr(errorText(e)));
+  }, [jobId]);
+  useEffect(load, [load]);
+
+  const remove = async () => {
+    if (!window.confirm(t('删除这条 Trace？'))) return;
+    setBusy(true);
+    try {
+      await api('/api/traces/' + encodeURIComponent(jobId), { method: 'DELETE' });
+      push(t('已删除'), 'ok');
+      onClose();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const events: any[] = data?.events || [];
+  return (
+    <>
+      <div className="drawer-backdrop" onClick={onClose} />
+      <aside className="drawer" style={{ width: 'min(860px, 96vw)', maxWidth: 'none' }} aria-label={t('Trace')}>
+        <header className="drawer-head">
+          <span className="drawer-kicker">{t('上游 Trace')} · {jobId}</span>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('关闭')}>
+            <Icon name="close" size={16} />
+          </button>
+        </header>
+        <div className="drawer-body">
+          <div className="row gap-sm" style={{ flexWrap: 'wrap', marginBottom: 10 }}>
+            <a className="btn sm" href={'/api/traces/' + encodeURIComponent(jobId) + '/raw'} target="_blank" rel="noreferrer">
+              {t('下载 JSONL')}
+            </a>
+            <button type="button" className="sm ghost" onClick={load}>{t('刷新')}</button>
+            <button type="button" className="sm danger" disabled={busy} onClick={() => void remove()}>{t('删除 Trace')}</button>
+            {data && (
+              <span className="muted" style={{ fontSize: 12 }}>
+                {t('{n} 个 HTTP 事件 · {s} · {m}', { n: events.length, s: fmtBytes(Number(data.size) || 0), m: String(data.modifiedAt || '').replace('T', ' ').slice(0, 19) })}
+              </span>
+            )}
+          </div>
+          <div className="muted" style={{ fontSize: 11.5, marginBottom: 10 }}>
+            {t('Trace 含脱敏后的上游请求/响应与媒体内容（图片/视频/音频 data URL），仅本地查看，请勿随意分享。')}
+          </div>
+          {err && <div style={{ color: 'var(--err)', fontSize: 12.5 }}>{err}</div>}
+          {!data && !err && <div className="muted">{t('加载中…')}</div>}
+          {events.map((ev, idx) => {
+            const media: TraceMediaItem[] = [];
+            collectTraceMedia(ev, media);
+            const dataMedia = media.filter((m) => m.kind === 'data');
+            const urlLinks = media.filter((m) => m.kind === 'url');
+            const status = typeof ev.status === 'number' ? ev.status : undefined;
+            const ok = status !== undefined && status >= 200 && status < 300;
+            return (
+              <div key={idx} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10, marginBottom: 10 }}>
+                <div className="row" style={{ justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ minWidth: 0 }}>
+                    <span className="mono muted">#{ev.seq ?? idx + 1}</span>{' '}
+                    <span className="mono">{ev.method || ev.kind || 'event'}</span>{' '}
+                    {ev.url && /^https?:\/\//i.test(String(ev.url)) ? (
+                      <a className="mono" href={String(ev.url)} target="_blank" rel="noreferrer" style={{ fontSize: 11.5, overflowWrap: 'anywhere' }}>{ev.url}</a>
+                    ) : (
+                      <span className="mono" style={{ fontSize: 11.5, overflowWrap: 'anywhere' }}>{ev.url || ''}</span>
+                    )}
+                  </span>
+                  <span className="row gap-sm" style={{ alignItems: 'center' }}>
+                    {status !== undefined && <span className={`badge ${ok ? 'ok' : 'err'}`}>{status}</span>}
+                    {typeof ev.durationMs === 'number' && <span className="muted">{ev.durationMs} ms</span>}
+                  </span>
+                </div>
+                {ev.ts && <div className="muted" style={{ fontSize: 11, marginTop: 3 }}>{String(ev.ts)}</div>}
+                {ev.error && <div style={{ color: 'var(--err)', fontSize: 12, marginTop: 6, whiteSpace: 'pre-wrap' }}>{String(ev.error)}</div>}
+                {dataMedia.length > 0 && (
+                  <div className="row gap-sm" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+                    {dataMedia.map((m, mi) =>
+                      m.mime.startsWith('image/') ? (
+                        <img key={mi} src={m.src} alt="" style={{ maxWidth: 160, maxHeight: 120, borderRadius: 4, border: '1px solid var(--line)' }} />
+                      ) : m.mime.startsWith('video/') ? (
+                        <video key={mi} src={m.src} controls style={{ maxWidth: 260, maxHeight: 160, borderRadius: 4 }} />
+                      ) : (
+                        <audio key={mi} src={m.src} controls style={{ maxWidth: 260 }} />
+                      ),
+                    )}
+                  </div>
+                )}
+                {urlLinks.length > 0 && (
+                  <div className="row gap-sm" style={{ flexWrap: 'wrap', marginTop: 8 }}>
+                    {urlLinks.map((m, mi) => (
+                      <a key={mi} className="btn sm" href={m.src} target="_blank" rel="noreferrer" title={m.src}>
+                        {t('打开 {mime}', { mime: m.mime })} ↗
+                      </a>
+                    ))}
+                  </div>
+                )}
+                {(ev.requestHeaders || ev.requestBody || ev.requestFiles) && (
+                  <details style={{ marginTop: 8 }}>
+                    <summary>{t('请求')}</summary>
+                    {ev.requestHeaders && <pre className="text" style={{ fontSize: 11.5 }}>{traceJSON(ev.requestHeaders)}</pre>}
+                    {ev.requestFiles && <pre className="text" style={{ fontSize: 11.5 }}>{traceJSON(ev.requestFiles)}</pre>}
+                    {ev.requestBody !== undefined && <pre className="text" style={{ fontSize: 11.5 }}>{traceJSON(ev.requestBody)}</pre>}
+                  </details>
+                )}
+                {(ev.responseHeaders || ev.responseBody !== undefined || ev.responseContentType) && (
+                  <details open={idx === events.length - 1} style={{ marginTop: 6 }}>
+                    <summary>{t('响应')}{ev.responseContentType ? ` · ${ev.responseContentType}` : ''}</summary>
+                    {ev.responseHeaders && <pre className="text" style={{ fontSize: 11.5 }}>{traceJSON(ev.responseHeaders)}</pre>}
+                    {ev.responseBody !== undefined && <pre className="text" style={{ fontSize: 11.5 }}>{traceJSON(ev.responseBody)}</pre>}
+                  </details>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </aside>
+    </>
+  );
+}
+
 export function LibraryPage({
   assets,
   refreshAssets,
@@ -193,8 +472,16 @@ export function LibraryPage({
   const [semLoading, setSemLoading] = useState(false);
   const [semError, setSemError] = useState('');
   const [tasks, setTasks] = useState<Job[]>([]);
+  const [taskKind, setTaskKind] = useState('all');
+  const [pruning, setPruning] = useState(false);
+  const [traces, setTraces] = useState<Record<string, any>>({});
+  const [traceOpen, setTraceOpen] = useState('');
   const [idxInfo, setIdxInfo] = useState<EmbedIndexInfo | null>(null);
   const [idxBusy, setIdxBusy] = useState(false);
+  const [idxVideos, setIdxVideos] = useState(false);
+  const [idxForce, setIdxForce] = useState(false);
+  const [ossBusy, setOssBusy] = useState('');
+  const [ocrBusy, setOcrBusy] = useState('');
   const [uploading, setUploading] = useState('');
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -225,7 +512,7 @@ export function LibraryPage({
   const startEmbedIndex = async () => {
     setIdxBusy(true);
     try {
-      const r = await post('/api/embed/index', {});
+      const r = await post('/api/embed/index', { videos: idxVideos, force: idxForce });
       push(tr('已开始建立嵌入索引（任务 {id}）', { id: String((r as any)?.jobId || '') }), 'ok');
       loadTasksOnce();
       const timer = window.setInterval(() => {
@@ -249,17 +536,45 @@ export function LibraryPage({
   };
 
   const loadTasks = useCallback(() => {
-    get('/api/tasks')
+    const url = taskKind === 'all' ? '/api/tasks' : '/api/tasks?kind=' + encodeURIComponent(taskKind);
+    get(url)
       .then((r) => setTasks(r.tasks || []))
+      .catch(() => {});
+  }, [taskKind]);
+
+  const loadTraces = useCallback(() => {
+    get('/api/traces')
+      .then((r) => {
+        const map: Record<string, any> = {};
+        for (const row of r.traces || []) map[row.jobId] = row;
+        setTraces(map);
+      })
       .catch(() => {});
   }, []);
 
   useEffect(() => {
     if (view !== 'tasks') return;
     loadTasks();
+    loadTraces();
     const timer = window.setInterval(loadTasks, 2500);
     return () => window.clearInterval(timer);
-  }, [view, loadTasks]);
+  }, [view, loadTasks, loadTraces, reloadTick]);
+
+  const pruneTasks = async () => {
+    if (!window.confirm(tr('清理已完成且超过 7 天的任务记录？不影响资产与项目。'))) return;
+    setPruning(true);
+    try {
+      const r = await post('/api/tasks/prune', { older_than: '7d', dry_run: false });
+      push(tr('已清理 {n} 个任务、{e} 个导出记录', { n: Number((r as any)?.tasks || 0), e: Number((r as any)?.exportJobs || 0) }), 'ok');
+      loadTasks();
+      loadTasksOnce();
+      loadTraces();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setPruning(false);
+    }
+  };
 
   // Server-side search/filter/pagination: the library can grow large, so the
   // works view pages through /api/assets (q / type / limit / offset) instead
@@ -419,6 +734,42 @@ export function LibraryPage({
     }
   };
 
+  const copyOSSURL = async (a: Asset) => {
+    setOssBusy(a.id);
+    try {
+      const r = await post('/api/assets/' + encodeURIComponent(a.id) + '/url', {});
+      const url = String((r as any)?.url || (r as any)?.publicUrl || '');
+      if (!url) throw new Error(tr('未返回 URL'));
+      copy(url, ' OSS URL');
+    } catch (e) {
+      push(tr('生成 OSS URL 失败：{err}', { err: errorText(e) }), 'err');
+    } finally {
+      setOssBusy('');
+    }
+  };
+
+  const runOCR = async (a: Asset) => {
+    setOcrBusy(a.id);
+    try {
+      const r = await toolCall('vivat_ocr', { media: 'asset:' + a.id, save: true, mode: a.mediaType === 'image' ? 'detailed' : 'subtitle' });
+      if (r.isError) {
+        push(r.text || r.error || tr('OCR 失败（需先安装本地 OCR 模型：vivat ocr install）'), 'err');
+        return;
+      }
+      const payload = r.data?.data ?? r.data ?? {};
+      const n = Array.isArray(payload.cues) ? payload.cues.length : 0;
+      const sid = String(payload.subtitleAssetId || '');
+      push(sid ? tr('OCR 完成：{n} 条字幕，已保存字幕资产 {id}', { n, id: sid }) : tr('OCR 完成：{n} 条字幕', { n }), 'ok');
+      refreshAssets();
+      loadTasksOnce();
+      setReloadTick((t) => t + 1);
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setOcrBusy('');
+    }
+  };
+
   const useAsRef = (a: Asset) => {
     const accept = a.mediaType === 'text' ? 'srt' : a.mediaType === 'image' || a.mediaType === 'video' || a.mediaType === 'audio' ? a.mediaType : '';
     if (!accept) return;
@@ -511,6 +862,14 @@ export function LibraryPage({
             </div>
             <span className="spacer" />
             <div className="chips" style={{ marginRight: 8 }}>
+              <label className="row gap-sm muted" style={{ fontSize: 11.5 }} title={tr('同时为无帧记录的视频抽帧（1 fps + 尾帧，上限 12 帧）')}>
+                <input type="checkbox" checked={idxVideos} disabled={idxBusy || !!idxInfo?.running} onChange={(e) => setIdxVideos(e.target.checked)} />
+                {tr('视频帧')}
+              </label>
+              <label className="row gap-sm muted" style={{ fontSize: 11.5 }} title={tr('忽略已有记录，重新嵌入全部内容')}>
+                <input type="checkbox" checked={idxForce} disabled={idxBusy || !!idxInfo?.running} onChange={(e) => setIdxForce(e.target.checked)} />
+                {tr('强制重建')}
+              </label>
               <button
                 type="button"
                 onClick={() => void startEmbedIndex()}
@@ -617,7 +976,7 @@ export function LibraryPage({
                     </div>
                     <div className="tile-caption">
                       <span className="tile-name">
-                        {Math.round(h.score * 100)}% · {tr(HIT_KIND[h.kind] || h.kind)}
+                        {Math.round(h.score * 100)}% · {h.engine === 'ocr' ? tr('OCR 字幕') : h.engine === 'asr' ? tr('ASR 转写') : tr(HIT_KIND[h.kind] || h.kind)}
                         {h.keyword ? ' · ' + tr('关键词') : ''}
                       </span>
                       <span className="tile-meta">
@@ -675,6 +1034,24 @@ export function LibraryPage({
 
       {view === 'tasks' && (
         <>
+          <div className="library-tools">
+            <div className="chips">
+              {[
+                { id: 'all', label: '全部' },
+                { id: 'generate', label: '生成 / 转写' },
+                { id: 'index', label: '索引' },
+                { id: 'export', label: '导出' },
+              ].map((k) => (
+                <button key={k.id} type="button" className={taskKind === k.id ? 'active' : ''} onClick={() => setTaskKind(k.id)}>
+                  {tr(k.label)}
+                </button>
+              ))}
+            </div>
+            <span className="spacer" />
+            <button type="button" className="sm ghost" disabled={pruning} onClick={() => void pruneTasks()}>
+              {pruning ? tr('清理中…') : tr('清理 7 天前的已结束任务')}
+            </button>
+          </div>
           {tasks.length === 0 ? (
             <div className="empty" style={{ minHeight: '40vh' }}>
               <div className="empty-title">{tr('还没有任务')}</div>
@@ -718,6 +1095,11 @@ export function LibraryPage({
                       </div>
                     )}
                     <div className="task-meta">
+                      {traces[task.id] && (
+                        <button type="button" className="sm ghost" onClick={() => setTraceOpen(task.id)} title={tr('查看上游 HTTP Trace')}>
+                          Trace
+                        </button>
+                      )}
                       <span>{statusLabel(task.status, tr)}</span>
                       {cost ? <span>{cost}</span> : null}
                     </div>
@@ -728,6 +1110,8 @@ export function LibraryPage({
           )}
         </>
       )}
+
+      {traceOpen && <TraceViewer jobId={traceOpen} onClose={() => setTraceOpen('')} />}
 
       {selected && (
         <>
@@ -768,6 +1152,20 @@ export function LibraryPage({
                 <button type="button" className="sm" onClick={() => copy(assetRef(selected.id), ` ${tr('引用')}`)}>
                   <Icon name="copy" size={13} /> {tr('复制引用')}
                 </button>
+                <button type="button" className="sm" disabled={ossBusy === selected.id} onClick={() => void copyOSSURL(selected)} title={tr('上传到已配置的对象存储（OSS）并复制可访问 URL；未配置时会报错')}>
+                  <Icon name="copy" size={13} /> {ossBusy === selected.id ? tr('物化中…') : tr('复制 OSS URL')}
+                </button>
+                {(selected.mediaType === 'video' || selected.mediaType === 'image') && (
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={ocrBusy === selected.id}
+                    onClick={() => void runOCR(selected)}
+                    title={tr('本地 PP-OCRv6 识别画面字幕/文字并保存 SRT 字幕资产（需已安装 OCR 模型：vivat ocr install）')}
+                  >
+                    <Icon name="text" size={13} /> {ocrBusy === selected.id ? tr('OCR 识别中…') : tr('识别字幕 (OCR)')}
+                  </button>
+                )}
                 <button type="button" className="sm danger" onClick={() => void removeAsset(selected)}>
                   <Icon name="trash" size={13} /> {tr('删除')}
                 </button>

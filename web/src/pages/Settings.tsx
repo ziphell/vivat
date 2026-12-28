@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { del, get, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
+import { api, del, get, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
 import { JsonView } from '../components/JsonView';
+import { ProviderCatalogWizard } from '../components/ProviderCatalogWizard';
 import { SchemaForm } from '../components/SchemaForm';
 import { errorText, useToast } from '../components/Toast';
 import { Icon } from '../ui/icons';
 import { useI18n } from '../ui/i18n';
 
-type Section = 'providers' | 'local' | 'tools' | 'usage' | 'service' | 'config';
+type Section = 'providers' | 'local' | 'tools' | 'prices' | 'plugins' | 'surfaces' | 'storage' | 'usage' | 'service' | 'config';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'providers', label: '供应商' },
   { id: 'local', label: '本地模型' },
   { id: 'tools', label: '工具' },
+  { id: 'prices', label: '价格包' },
+  { id: 'plugins', label: '插件' },
+  { id: 'surfaces', label: '表面' },
+  { id: 'storage', label: '存储' },
   { id: 'usage', label: '用量' },
   { id: 'service', label: '服务' },
   { id: 'config', label: '配置' },
@@ -71,6 +76,7 @@ function ProvidersSection() {
   const [form, setForm] = useState<ProviderForm>(EMPTY_PROVIDER);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
   const [state, setState] = useState('');
 
   const load = () => {
@@ -172,10 +178,24 @@ function ProvidersSection() {
     <div className="settings-section">
       <div className="page-actions" style={{ justifyContent: 'space-between' }}>
         <div className="muted">{t('模型通过供应商（渠道）接入。密钥只保存在本机，界面不会再次显示。')}</div>
-        <button type="button" onClick={startNew}>
-          <Icon name="plus" size={14} /> {t('添加供应商')}
-        </button>
+        <div className="row gap-sm">
+          <button type="button" onClick={() => setCatalogOpen((v) => !v)}>
+            {t('从服务商目录接入')}
+          </button>
+          <button type="button" onClick={startNew}>
+            <Icon name="plus" size={14} /> {t('添加供应商')}
+          </button>
+        </div>
       </div>
+
+      <ProviderCatalogWizard
+        open={catalogOpen}
+        onClose={() => setCatalogOpen(false)}
+        onInstalled={() => {
+          setCatalogOpen(false);
+          load();
+        }}
+      />
 
       <div>
         {providers.map((p) => (
@@ -485,11 +505,14 @@ function UsageSection() {
           {items.length > 0 ? (
             <div className="usage-rows">
               {items.map((it: any) => (
-                <div className="usage-row" key={it.key}>
+                <div className="usage-row" key={`${it.key}|${it.currency || ''}`}>
                   <span className="mono">{it.key}</span>
                   <span>
                     <span className="u-jobs">{t('{n} 次', { n: it.jobs })}{it.partial ? ` · ${t('{n} 部分', { n: it.partial })}` : ''}</span>
-                    <span className="u-cost">{it.cost} {report.currency}</span>
+                    <span className="u-cost">
+                      {it.cost} {it.currency || report.currency}
+                      {it.currency && it.currency !== report.currency && it.baseCost ? ` ≈ ${it.baseCost} ${report.currency}` : ''}
+                    </span>
                   </span>
                 </div>
               ))}
@@ -500,6 +523,408 @@ function UsageSection() {
             </div>
           )}
         </>
+      )}
+    </div>
+  );
+}
+
+/* ── Prices / Plugins / Surfaces / Storage (management) ───────────────── */
+
+function fmtSize(n: any): string {
+  const v = Number(n) || 0;
+  if (v >= 1 << 30) return (v / (1 << 30)).toFixed(1) + ' GiB';
+  if (v >= 1 << 20) return (v / (1 << 20)).toFixed(1) + ' MiB';
+  if (v >= 1 << 10) return (v / (1 << 10)).toFixed(1) + ' KiB';
+  return v + ' B';
+}
+
+function PricesSection() {
+  const push = useToast();
+  const { t } = useI18n();
+  const [data, setData] = useState<any>(null);
+  const [path, setPath] = useState('');
+  const [busy, setBusy] = useState('');
+  const [last, setLast] = useState<any>(null);
+
+  const load = useCallback(() => {
+    get('/api/prices')
+      .then(setData)
+      .catch((e) => push(errorText(e), 'err'));
+  }, [push]);
+  useEffect(load, [load]);
+
+  const act = async (action: string) => {
+    if (!path.trim()) {
+      push(t('需要文件或目录路径'), 'err');
+      return;
+    }
+    setBusy(action);
+    setLast(null);
+    try {
+      const r = await post('/api/prices', { action, path: path.trim() });
+      setLast(r);
+      push(r.ok ? t('完成') : t('失败'), r.ok ? 'ok' : 'err');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const remove = async (file: string) => {
+    if (!window.confirm(t('移除价格包 {f}？', { f: file }))) return;
+    try {
+      await del('/api/prices/' + encodeURIComponent(file));
+      push(t('已移除'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  const packs: any[] = data?.packs || [];
+  const entries: any[] = data?.entries || [];
+  const errors: any[] = data?.errors || [];
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <h3>{t('价格包')}</h3>
+        <div className="muted" style={{ marginBottom: 8, fontSize: 12 }}>
+          {t('本地价格包目录：{d}', { d: data?.dir || '—' })}
+        </div>
+        {packs.length === 0 && <div className="muted">{t('还没有安装价格包')}</div>}
+        {packs.map((p) => (
+          <div className="row" key={p.file} style={{ justifyContent: 'space-between', padding: '6px 0', alignItems: 'center' }}>
+            <span>
+              <span className="mono">{p.file}</span>{' '}
+              <span className="muted">{p.pack?.name || ''} · {t('{n} 条目 / {m} 档', { n: p.entries || 0, m: p.tiers || 0 })}</span>
+              {p.error && <span style={{ color: 'var(--err)' }}> · {p.error}</span>}
+            </span>
+            <button type="button" className="sm danger" onClick={() => void remove(p.file)}>{t('移除')}</button>
+          </div>
+        ))}
+        {errors.length > 0 && <div style={{ color: 'var(--err)', fontSize: 12 }}>{errors.map((e: any) => (typeof e === 'string' ? e : JSON.stringify(e))).join(' · ')}</div>}
+      </div>
+      <div className="settings-block">
+        <h3>{t('安装 / 校验价格包')}</h3>
+        <div className="row gap-sm" style={{ flexWrap: 'wrap' }}>
+          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder={t('价格包 .json 文件或目录路径')} style={{ flex: 1, minWidth: 260 }} />
+          <button type="button" className="sm" disabled={!!busy} onClick={() => void act('validate')}>{busy === 'validate' ? t('校验中…') : t('校验')}</button>
+          <button type="button" className="sm primary" disabled={!!busy} onClick={() => void act('add')}>{busy === 'add' ? t('安装中…') : t('安装')}</button>
+        </div>
+        {last && <div style={{ marginTop: 8 }}><JsonView value={last} /></div>}
+      </div>
+      <div className="settings-block">
+        <h3>{t('已安装价格条目')} <span className="muted">({entries.length})</span></h3>
+        {entries.slice(0, 80).map((e) => (
+          <div key={e.pack + ':' + e.key} className="row" style={{ justifyContent: 'space-between', padding: '3px 0', fontSize: 12 }}>
+            <span className="mono">{e.key}</span>
+            <span className="muted">{e.pack}</span>
+          </div>
+        ))}
+        {entries.length > 80 && <div className="muted">{t('仅显示前 80 条')}</div>}
+      </div>
+    </div>
+  );
+}
+
+function PluginsSection() {
+  const push = useToast();
+  const { t } = useI18n();
+  const [data, setData] = useState<any>(null);
+  const [path, setPath] = useState('');
+  const [busy, setBusy] = useState('');
+  const [last, setLast] = useState<any>(null);
+
+  const load = useCallback(() => {
+    get('/api/plugins')
+      .then(setData)
+      .catch((e) => push(errorText(e), 'err'));
+  }, [push]);
+  useEffect(load, [load]);
+
+  const submit = async (validateOnly: boolean, file?: File) => {
+    setBusy(validateOnly ? 'validate' : 'install');
+    setLast(null);
+    try {
+      let r: any;
+      if (file) {
+        const fd = new FormData();
+        fd.append('file', file);
+        r = await api('/api/plugins', { method: 'POST', body: fd });
+      } else {
+        if (!path.trim()) throw new Error(t('需要插件文件或目录路径'));
+        r = await post('/api/plugins', { path: path.trim(), validate_only: validateOnly });
+      }
+      setLast(r);
+      push(r.ok ? t('完成') : t('失败'), r.ok ? 'ok' : 'err');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!window.confirm(t('移除插件 {id}？', { id }))) return;
+    try {
+      await del('/api/plugins/' + encodeURIComponent(id));
+      push(t('已移除'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  const rows: any[] = data?.plugins || [];
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <h3>{t('插件')} <span className="muted">{data ? t('{n} 个插件，{i} 个已安装', { n: rows.length, i: data.installed || 0 }) : ''}</span></h3>
+        <div className="muted" style={{ marginBottom: 8, fontSize: 12 }}>{t('插件目录：{d}', { d: data?.dir || '—' })}</div>
+        {rows.map((p) => (
+          <div className="row" key={p.id} style={{ justifyContent: 'space-between', padding: '5px 0', alignItems: 'center', gap: 8 }}>
+            <span style={{ minWidth: 0 }}>
+              <span className="mono">{p.id}</span> {p.name ? `· ${p.name}` : ''} {p.version ? <span className="muted">v{p.version}</span> : null}
+              {p.installed ? <span className="badge ok" style={{ marginLeft: 6 }}>{t('已安装')}</span> : <span className="badge" style={{ marginLeft: 6 }}>{t('内置')}</span>}
+              {(p.providers || []).length > 0 && <span className="muted"> · {(p.providers || []).join(', ')}</span>}
+              {p.error && <span style={{ color: 'var(--err)' }}> · {p.error}</span>}
+            </span>
+            {p.installed && <button type="button" className="sm danger" onClick={() => void remove(p.id)}>{t('移除')}</button>}
+          </div>
+        ))}
+      </div>
+      <div className="settings-block">
+        <h3>{t('安装 / 校验插件')}</h3>
+        <div className="row gap-sm" style={{ flexWrap: 'wrap' }}>
+          <input value={path} onChange={(e) => setPath(e.target.value)} placeholder={t('插件 .yingce-plugin / manifest.json / 源码目录路径')} style={{ flex: 1, minWidth: 280 }} />
+          <button type="button" className="sm" disabled={!!busy} onClick={() => void submit(true)}>{busy === 'validate' ? t('校验中…') : t('校验')}</button>
+          <button type="button" className="sm primary" disabled={!!busy} onClick={() => void submit(false)}>{busy === 'install' ? t('安装中…') : t('安装')}</button>
+          <label className="sm ghost" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', padding: '4px 8px', border: '1px solid var(--line)', borderRadius: 6 }}>
+            {t('上传并安装')}
+            <input type="file" accept=".yingce-plugin,.json" style={{ display: 'none' }} disabled={!!busy} onChange={(e) => { const f = e.target.files?.[0]; if (f) void submit(false, f); e.target.value = ''; }} />
+          </label>
+        </div>
+        {last && <div style={{ marginTop: 8 }}><JsonView value={last} /></div>}
+      </div>
+    </div>
+  );
+}
+
+function SurfacesSection() {
+  const push = useToast();
+  const { t } = useI18n();
+  const [data, setData] = useState<any>(null);
+  const [name, setName] = useState('');
+  const [def, setDef] = useState('{\n  "description": "",\n  "tools": { "packs": ["core"] },\n  "models": {},\n  "policy": {}\n}');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    get('/api/surfaces')
+      .then(setData)
+      .catch((e) => push(errorText(e), 'err'));
+  }, [push]);
+  useEffect(load, [load]);
+
+  const edit = (s: any) => {
+    setName(s.name || '');
+    setDef(JSON.stringify(s.definition || {}, null, 2));
+  };
+
+  const save = async () => {
+    const id = name.trim();
+    if (!id) { push(t('需要表面名称'), 'err'); return; }
+    setBusy(true);
+    try {
+      const definition = parseJSONObject(def, 'definition', t);
+      await put('/api/surfaces/' + encodeURIComponent(id), { definition });
+      push(t('已保存'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (id: string) => {
+    if (!window.confirm(t('移除表面 {id}？', { id }))) return;
+    try {
+      await del('/api/surfaces/' + encodeURIComponent(id));
+      push(t('已移除'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
+  const rows: any[] = data?.surfaces || [];
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <h3>{t('表面 (Surface)')}</h3>
+        <div className="muted" style={{ marginBottom: 8, fontSize: 12 }}>{t('surface 收窄某个入口点可见的 tools / models / 策略；编辑右侧 JSON 后保存即可创建或更新。')}</div>
+        {rows.length === 0 && <div className="muted">{t('还没有表面定义')}</div>}
+        {rows.map((s) => (
+          <div className="row" key={s.name} style={{ justifyContent: 'space-between', padding: '5px 0', alignItems: 'center', gap: 8 }}>
+            <span>
+              <span className="mono">{s.name}</span> {s.description ? <span className="muted">· {s.description}</span> : null}
+              <span className="muted"> · {t('{n} 个工具', { n: s.toolCount || 0 })}{s.schemaBytes ? ` · ${s.schemaBytes} B` : ''} · allowConfig={String(!!s.allowConfig)}</span>
+              {s.bound && <span className="badge ok" style={{ marginLeft: 6 }}>{t('当前绑定')}</span>}
+              {s.error && <span style={{ color: 'var(--err)' }}> · {s.error}</span>}
+            </span>
+            <span className="row gap-sm">
+              <button type="button" className="sm" onClick={() => edit(s)}>{t('编辑')}</button>
+              <button type="button" className="sm danger" onClick={() => void remove(s.name)}>{t('移除')}</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="settings-block">
+        <h3>{t('新建 / 编辑表面')}</h3>
+        <div className="row gap-sm" style={{ marginBottom: 8 }}>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('名称')} style={{ width: 200 }} />
+          <button type="button" className="sm primary" disabled={busy} onClick={() => void save()}>{busy ? t('保存中…') : t('保存')}</button>
+          <button type="button" className="sm" onClick={() => { setName(''); setDef('{\n  "description": "",\n  "tools": { "packs": ["core"] },\n  "models": {},\n  "policy": {}\n}'); }}>{t('重置')}</button>
+        </div>
+        <textarea value={def} onChange={(e) => setDef(e.target.value)} rows={12} spellCheck={false} className="mono" style={{ width: '100%', fontSize: 12 }} />
+      </div>
+    </div>
+  );
+}
+
+function StorageSection() {
+  const push = useToast();
+  const { t } = useI18n();
+  const [stats, setStats] = useState<any>(null);
+  const [objData, setObjData] = useState<any>(null);
+  const [last, setLast] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [objBusy, setObjBusy] = useState('');
+
+  const load = useCallback(() => {
+    get('/api/storage')
+      .then(setStats)
+      .catch((e) => push(errorText(e), 'err'));
+    get('/api/storage/objects')
+      .then(setObjData)
+      .catch(() => {});
+  }, [push]);
+  useEffect(load, [load]);
+
+  const gc = async (dryRun: boolean) => {
+    if (!dryRun && !window.confirm(t('清理旧草稿、已结束导出记录与过期帧预览？不会删除资产库（已配置 OSS 时同时清理过期对象）。'))) return;
+    setBusy(true);
+    try {
+      const r = await post('/api/storage/gc', { dry_run: dryRun });
+      setLast(r);
+      push(dryRun ? t('预演完成') : t('清理完成'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const delObj = async (key: string) => {
+    if (!window.confirm(t('删除 OSS 对象 {k}？本地资产库不受影响。', { k: key }))) return;
+    setObjBusy(key);
+    try {
+      await api('/api/storage/objects?key=' + encodeURIComponent(key), { method: 'DELETE' });
+      push(t('已删除'), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setObjBusy('');
+    }
+  };
+
+  const copyURL = (url: string) => {
+    navigator.clipboard?.writeText(url).then(
+      () => push(t('已复制 OSS URL'), 'ok'),
+      () => push(t('复制失败'), 'err'),
+    );
+  };
+
+  const d = stats?.dimensions || {};
+  const obj = (objData && objData.configured !== undefined ? objData : null) || stats?.object || { configured: false };
+  const objects: any[] = objData?.objects || [];
+  const row = (label: string, value: string) => (
+    <div className="row" style={{ justifyContent: 'space-between', padding: '4px 0', fontSize: 12.5 }}>
+      <span className="muted">{label}</span>
+      <span className="mono">{value}</span>
+    </div>
+  );
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>{t('本地存储（资源维度）')}</h3>
+          <div className="row gap-sm">
+            <button type="button" className="sm" disabled={busy} onClick={() => void gc(true)}>{t('预演 GC')}</button>
+            <button type="button" className="sm danger" disabled={busy} onClick={() => void gc(false)}>{busy ? t('清理中…') : t('运行 GC')}</button>
+          </div>
+        </div>
+        {row(t('资产库'), t('{n} 件 · {b}', { n: d.assets?.count ?? stats?.assets ?? 0, b: fmtSize(d.assets?.bytes ?? stats?.assetsBytes) }))}
+        {row(t('任务记录'), t('{g} 生成 · {e} 导出 · {b}', { g: d.tasks?.jobs ?? stats?.jobs ?? 0, e: d.tasks?.exportJobs ?? stats?.exportJobs ?? 0, b: fmtSize(d.tasks?.bytes ?? stats?.exportJobsBytes) }))}
+        {row(t('本地模型'), fmtSize(d.resources?.modelsBytes ?? stats?.modelsBytes))}
+        {row(t('草稿 tmp'), t('{n} 个目录 · {b}', { n: d.resources?.scratchRuns ?? stats?.tmpRuns ?? 0, b: fmtSize(d.resources?.scratchBytes ?? stats?.tmpBytes) }))}
+        {row(t('缓存 prepared（含帧预览）'), t('{n} 条 · {b}', { n: d.resources?.preparedEntries ?? stats?.preparedEntries ?? 0, b: fmtSize(d.resources?.preparedBytes ?? stats?.preparedBytes) }))}
+        {row(t('向量索引'), fmtSize(d.resources?.vectorsBytes ?? stats?.vectorsBytes))}
+        <div className="muted" style={{ fontSize: 11.5, marginTop: 6 }}>{t('草稿目录：{d}', { d: stats?.tmpDir || '—' })}</div>
+      </div>
+      <div className="settings-block">
+        <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
+          <h3 style={{ margin: 0 }}>{t('对象存储（OSS）文件')}</h3>
+          <div className="row gap-sm">
+            {obj?.configured && <button type="button" className="sm ghost" onClick={load}><Icon name="refresh" size={13} /> {t('刷新')}</button>}
+          </div>
+        </div>
+        {!obj?.configured ? (
+          <div className="muted" style={{ fontSize: 12.5 }}>{t('未配置对象存储：{reason}', { reason: String(obj?.reason || '') })}</div>
+        ) : (
+          <>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+              {t('{provider} · bucket {bucket} · prefix {prefix} · TTL {ttl} · 已物化 {n} 个对象（过期 {e}）', {
+                provider: obj.provider || '—', bucket: obj.bucket || '—', prefix: obj.pathPrefix || '—',
+                ttl: obj.objectTtl || '—', n: obj.entries ?? objects.length, e: obj.expired ?? 0,
+              })}
+            </div>
+            {objects.length === 0 ? (
+              <div className="muted">{t('还没有物化对象（资产详情里「复制 OSS URL」或生成需要公网 URL 时自动上传）')}</div>
+            ) : (
+              <div style={{ maxHeight: 320, overflow: 'auto' }}>
+                {objects.slice(0, 100).map((o) => (
+                  <div className="row" key={o.key} style={{ justifyContent: 'space-between', padding: '5px 0', gap: 8, alignItems: 'center', borderBottom: '1px solid var(--line)' }}>
+                    <span style={{ minWidth: 0 }}>
+                      <span className="mono" style={{ fontSize: 11.5, overflowWrap: 'anywhere' }} title={o.key}>{o.key}</span>
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {' '}· {t('上传 {u}', { u: String(o.uploadedAt || '').replace('T', ' ').slice(0, 19) })}
+                        {o.expiresAt ? t(' · 过期 {e}', { e: String(o.expiresAt).replace('T', ' ').slice(0, 19) }) : ''}
+                      </span>
+                      {o.expired ? <span className="badge err" style={{ marginLeft: 6 }}>{t('已过期')}</span> : <span className="badge ok" style={{ marginLeft: 6 }}>{t('有效')}</span>}
+                    </span>
+                    <span className="row gap-sm">
+                      {o.url && <button type="button" className="sm" onClick={() => copyURL(o.url)}>{t('复制 URL')}</button>}
+                      <button type="button" className="sm danger" disabled={objBusy === o.key} onClick={() => void delObj(o.key)}>{objBusy === o.key ? t('删除中…') : t('删除')}</button>
+                    </span>
+                  </div>
+                ))}
+                {objects.length > 100 && <div className="muted">{t('仅显示前 100 个对象（共 {n} 个）', { n: objects.length })}</div>}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {last && (
+        <div className="settings-block">
+          <h3>{t('最近一次 GC 结果')}</h3>
+          <JsonView value={last} />
+        </div>
       )}
     </div>
   );
@@ -764,12 +1189,13 @@ function ConfigSection() {
 /* ── Page ──────────────────────────────────────────────────────────────── */
 
 type LocalModelInfo = { id: string; installed: boolean; bytes?: number };
-type LocalModelsMap = { asr?: LocalModelInfo[]; embed?: LocalModelInfo[]; cutout?: LocalModelInfo[] };
+type LocalModelsMap = { asr?: LocalModelInfo[]; embed?: LocalModelInfo[]; cutout?: LocalModelInfo[]; ocr?: LocalModelInfo[] };
 
-const LOCAL_TARGETS: { target: 'asr' | 'embed' | 'cutout'; label: string; note: string }[] = [
+const LOCAL_TARGETS: { target: 'asr' | 'embed' | 'cutout' | 'ocr'; label: string; note: string }[] = [
   { target: 'asr', label: '本地语音识别 (ASR)', note: 'SenseVoice-Small，本地转写默认模型' },
   { target: 'embed', label: '本地嵌入模型 (Embedding)', note: 'EmbeddingGemma 2 q4；安装模型不会自动建立索引，索引仍需显式建立' },
   { target: 'cutout', label: '本地抠图模型 (Cutout)', note: 'BiRefNet-lite 512 mix' },
+  { target: 'ocr', label: '本地 OCR（PP-OCRv6）', note: 'PP-OCRv6 small（50 语种，含日语）；识别硬字幕/画面文字，安装模型不会自动建索引或修改资产库' },
 ];
 
 /** Local model resources (ASR / embedding / cutout) — install/remove via vivat_models. */
@@ -872,6 +1298,10 @@ export function SettingsPage({
       {active === 'providers' && <ProvidersSection />}
       {active === 'local' && <LocalModelsSection />}
       {active === 'tools' && <ToolsSection assets={assets} refreshAssets={refreshAssets} />}
+      {active === 'prices' && <PricesSection />}
+      {active === 'plugins' && <PluginsSection />}
+      {active === 'surfaces' && <SurfacesSection />}
+      {active === 'storage' && <StorageSection />}
       {active === 'usage' && <UsageSection />}
       {active === 'service' && <ServiceSection assets={assets} />}
       {active === 'config' && <ConfigSection />}

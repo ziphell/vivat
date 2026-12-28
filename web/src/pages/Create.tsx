@@ -271,6 +271,7 @@ export function CreatePage({
   const [maxCost, setMaxCost] = useState('');
   const [idempotency, setIdempotency] = useState('');
   const [timeoutSec, setTimeoutSec] = useState('');
+  const [trace, setTrace] = useState(false);
   const [providerOptions, setProviderOptions] = useState<Record<string, any> | undefined>(undefined);
   const [extra, setExtra] = useState<Record<string, any> | undefined>(undefined);
   const [background, setBackground] = useState(true);
@@ -390,6 +391,7 @@ export function CreatePage({
     if (maxCost.trim()) args.max_cost = Number(maxCost);
     if (idempotency.trim()) args.idempotency_key = idempotency.trim();
     if (timeoutSec.trim()) args.timeout_seconds = Number(timeoutSec);
+    if (trace) args.trace = true;
     if (providerOptions && Object.keys(providerOptions).length) args.provider_options = providerOptions;
     if (extra && Object.keys(extra).length) args.extra = extra;
     if (dryRun) args.dry_run = true;
@@ -736,6 +738,9 @@ export function CreatePage({
                   <div className="row gap-sm" style={{ gap: 14 }}>
                     <label className="row gap-sm">
                       <input type="checkbox" checked={background} onChange={(e) => setBackground(e.target.checked)} /> {t('后台任务')}
+                    </label>
+                    <label className="row gap-sm" title={t('记录脱敏后的上游 HTTP Trace，可在任务页点 Trace 查看（含媒体内容）')}>
+                      <input type="checkbox" checked={trace} onChange={(e) => setTrace(e.target.checked)} /> {t('记录 Trace')}
                     </label>
                     {cap === 'video' && (
                       <label className="row gap-sm">

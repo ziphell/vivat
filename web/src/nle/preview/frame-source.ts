@@ -66,7 +66,7 @@ export class FrameSourcePool {
    * The frame of one clip at a local moment. `null` means the source has not decoded its first
    * frame yet — the canvas stays black until it has, rather than showing the wrong picture.
    */
-  picture(clip: RenderClip, local: number, url: string): Picture | null {
+  picture(clip: RenderClip, local: number, url: string, held = false): Picture | null {
     this.used.add(url)
     if (isStill(url)) return this.still(url)
 
@@ -76,7 +76,7 @@ export class FrameSourcePool {
     if (video.playbackRate !== speed) video.playbackRate = speed
 
     const wanted = Math.max(0, clipSourceTime(clip, local))
-    if (this.playing) {
+    if (this.playing && !held) {
       if (Math.abs(video.currentTime - wanted) > PLAY_DRIFT) video.currentTime = wanted
       if (video.paused) void video.play().catch(() => undefined)
     } else {

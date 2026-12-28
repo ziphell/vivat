@@ -17,7 +17,8 @@ Two Cloudflare properties on the `vivat-ai.com` zone:
 
 | Host | Cloudflare resource | Serves |
 | --- | --- | --- |
-| `vivat-ai.com` (+ `www.vivat-ai.com`) | Worker `vivat-site` — static assets only | landing page, `/install.sh`, `/install.ps1`, `/fonts.css`, `/fonts/*.woff2` |
+| `vivat-ai.com` (+ `www.vivat-ai.com` → 301 apex) | gateway (Go portal + landing) through Cloudflare Tunnel | landing page, `/login`, `/signup`, `/account/*`, `/docs`, `/models`, `/device`, `/install.sh`, `/install.ps1`, `/fonts.css`, `/fonts/*.woff2` |
+| `api.vivat-ai.com` | gateway (Go) through Cloudflare Tunnel | model / tool API (unified `/v1/*`: `/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/images/generations`, `/v1/videos`, `/v1/audio/speech`, `/v1/audio/tts/{voice}/streaming`, `/v1beta/*`, `/api/tools/*`; routed by namespaced API model id, vendor path prefixes removed) |
 | `dl.vivat-ai.com` | R2 bucket `vivat-releases` with a custom domain (CNAME to `public.r2.dev`, proxied) | release binaries + channel manifests |
 
 The landing page is a hand-written single file (`site/public/index.html`, no build step) using
@@ -25,8 +26,15 @@ this token set: paper `#fff`, surface `#f4f3f0`, ink `#1b1a18`, muted `#6b6963`,
 line `#d1cdc7`, brand `#de3b67`; Archivo Black display, Hanken Grotesk UI, DM Mono code;
 8–12px radii; 1440px shell with fluid 20–80px gutters. Fonts are self-hosted under
 `/fonts/` (latin subset; Hanken Grotesk is one variable woff2 for 400–800) so the page does
-not depend on Google Fonts being reachable. Deploy: `cd site && cf deploy ./public` (the
-Cloudflare CLI; `cloudflare.config.ts` names the Worker and its custom domains).
+not depend on Google Fonts being reachable.
+
+**0.2.0 amendment:** the Worker `vivat-site` was detached from `vivat-ai.com` and
+`www.vivat-ai.com`; the landing page now ships as `public/landing.html` in the gateway
+project, and the apex serves both the landing page (with login-state navigation) and the
+portal (`/login`, `/signup`, `/account/*`, `/docs`, `/models`, `/device`). Model and tool
+APIs live on `api.vivat-ai.com`. `site/public/` remains the design reference and
+installer-script source (copied into the gateway `public/`); do not re-run the old
+`cd site && cf deploy ./public` with apex domains bound.
 
 ### Distribution layout
 

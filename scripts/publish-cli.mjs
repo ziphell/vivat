@@ -115,6 +115,15 @@ for (const t of targets) {
     console.error(`--skip-build but ${outBin} does not exist`);
     process.exit(1);
   }
+  if (t.goos !== 'windows') {
+    try {
+      fs.chmodSync(outBin, 0o755);
+    } catch {
+      // Windows hosts cannot set POSIX exec bits; build in WSL/Linux/CI so the
+      // uploaded Linux/macOS binaries keep 0755. (Install/update also chmods
+      // the downloaded binary on the client side.)
+    }
+  }
   const size = fs.statSync(outBin).size;
   const sha256 = sha256File(outBin);
   const key = `v/${version}/${file}`;

@@ -2,7 +2,7 @@
   "name": "vivat-cli",
   "version": "0.1.0-dev",
   "description": "vivat — agent-native multimodal generation, asset library, timeline editing and MCP server (single Go binary + system Chromium)",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "bin": {
     "vivat": "bin/vivat.js"
   },
@@ -12,7 +12,8 @@
   },
   "files": [
     "bin/",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=18"

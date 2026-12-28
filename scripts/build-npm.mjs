@@ -125,6 +125,8 @@ for (const t of targets) {
       .replaceAll('__CPU__', t.cpu)
   );
   fs.copyFileSync(path.join(root, 'npm', 'vivat', 'bin', 'postinstall.js'), path.join(outDir, 'postinstall.js'));
+  const licensePath = path.join(root, 'LICENSE');
+  if (fs.existsSync(licensePath)) fs.copyFileSync(licensePath, path.join(outDir, 'LICENSE'));
   fs.writeFileSync(path.join(outDir, 'package.json'), JSON.stringify(meta, null, 2) + '\n');
 }
 
@@ -161,6 +163,10 @@ fs.writeFileSync(path.join(mainOut, 'package.json'), JSON.stringify(mainPkg, nul
 const readme = path.join(root, 'README.md');
 if (fs.existsSync(readme)) {
   fs.copyFileSync(readme, path.join(mainOut, 'README.md'));
+}
+const mainLicense = path.join(root, 'LICENSE');
+if (fs.existsSync(mainLicense)) {
+  fs.copyFileSync(mainLicense, path.join(mainOut, 'LICENSE'));
 }
 
 const names = targets.map((t) => ({ dir: `vivat-${t.platform}`, pkg: `vivat-${t.platform}` }));

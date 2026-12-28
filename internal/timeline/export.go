@@ -85,13 +85,38 @@ type ExportResult struct {
 	Loudness *ExportLoudness `json:"loudness,omitempty"`
 }
 
-// ExportLoudness is the loudness measurement of the final rendered mix (after the make-up gain
-// and the peak limiter) when the export was given a LUFS target. The loudness analysis tool
-// decodes the finished file and reports the same BS.1770 number for it.
+// ExportLoudness is the loudness measurement of the final rendered sound:
+// integrated programme loudness (LUFS), inter-sample true peak (dBTP) and
+// sample peak (dBFS). Target is set only when the export was given a loudness
+// target; without one the fields still carry the measurement of what came out.
 type ExportLoudness struct {
-	Target         float64  `json:"target"`
+	Target         float64  `json:"target,omitempty"`
 	IntegratedLufs *float64 `json:"integratedLufs"`
+	TruePeakDbtp   *float64 `json:"truePeakDbtp,omitempty"`
 	SamplePeakDbfs *float64 `json:"samplePeakDbfs"`
+}
+
+// ExportTruePeakWarnDbtp is the true-peak ceiling above which an export is
+// reported as a clipping risk (streaming/delivery practice is -1 dBTP).
+const ExportTruePeakWarnDbtp = -1.0
+
+// measureExportedLoudness decodes the finished file and measures its BS.1770
+// loudness and true peak (the same measurement `timeline loudness` reports).
+func measureExportedLoudness(ctx context.Context, host *render.Host, path string) *ExportLoudness {
+	if host == nil || strings.TrimSpace(path) == "" {
+		return nil
+	}
+	mctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	levels, err := AudioLoudness(mctx, host, path, LoudnessOptions{})
+	if err != nil || levels == nil || levels.Loudness == nil {
+		return nil
+	}
+	return &ExportLoudness{
+		IntegratedLufs: levels.Loudness.IntegratedLufs,
+		TruePeakDbtp:   levels.Loudness.TruePeakDbtp,
+		SamplePeakDbfs: levels.Loudness.SamplePeakDbfs,
+	}
 }
 
 var exportMimes = map[string]string{
@@ -578,6 +603,28 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 	if end <= 0 {
 		return nil, errors.New("export produced no output")
 	}
+	// Measure what actually came out of the encoder (containers with sound):
+	// a true peak above -1 dBTP is reported as a warning instead of shipping
+	// a clipped mix silently.
+	var warnings []string
+	if container == "mp4" || container == "webm" || container == "mp3" {
+		if measured := measureExportedLoudness(ctx, host, tmpPath); measured != nil {
+			if loudness == nil {
+				loudness = measured
+			} else {
+				loudness.IntegratedLufs = measured.IntegratedLufs
+				loudness.TruePeakDbtp = measured.TruePeakDbtp
+				loudness.SamplePeakDbfs = measured.SamplePeakDbfs
+			}
+		}
+		if loudness != nil && loudness.TruePeakDbtp != nil && *loudness.TruePeakDbtp > ExportTruePeakWarnDbtp {
+			msg := fmt.Sprintf("exported audio true peak %+.2f dBTP exceeds %.1f dBTP (clipping risk)", *loudness.TruePeakDbtp, ExportTruePeakWarnDbtp)
+			if loudness.Target == 0 {
+				msg += "; normalize with --loudness -14 (or -16) to peak-limit at -1 dBFS, or lower the mix"
+			}
+			warnings = append(warnings, msg)
+		}
+	}
 	reportFinal := func() {
 		if opts.Progress != nil {
 			opts.Progress(1)
@@ -597,6 +644,7 @@ func Export(ctx context.Context, host *render.Host, opts ExportOptions) (*Export
 		FPS:       resolved.FPS,
 		Bitrate:   resolved.Bitrate,
 		Quality:   resolved.Quality,
+		Warnings:  warnings,
 		Loudness:  loudness,
 	}
 	if outFile != "" {

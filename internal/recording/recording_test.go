@@ -236,3 +236,42 @@ func TestImageFramesScratchMode(t *testing.T) {
 		t.Fatalf("saved frame json should include asset: %s", raw)
 	}
 }
+
+// Sheet with a file path (--out sheet.png) writes exactly that file instead of
+// creating a directory named sheet.png/sheet.png.
+func TestSheetOutFileIsAFile(t *testing.T) {
+	host, err := render.New()
+	if err != nil {
+		t.Skip("no Chromium available:", err)
+	}
+	defer host.Close()
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := t.TempDir()
+	img := filepath.Join(dir, "frame.png")
+	writePNG(t, img, 64, 64)
+	doc := &timeline.Document{
+		Width: 64, Height: 64, FPS: 15, Revision: 1,
+		Tracks: []timeline.Track{{ID: "v", Kind: "video", Clips: []timeline.Clip{{ID: "c1", Src: img, At: 0, For: 1}}}},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	exp, err := timeline.Export(ctx, host, timeline.ExportOptions{Doc: doc, DocumentPath: filepath.Join(dir, "index.tlml.html"), Container: "mp4", Quality: "low", Timeout: 90 * time.Second})
+	if err != nil {
+		t.Fatalf("prepare test video: %v", err)
+	}
+	video := filepath.Join(dir, "src.mp4")
+	if err := os.WriteFile(video, exp.Data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "sheets", "sheet.png")
+	res, err := Sheet(ctx, host, video, SheetOptions{Every: 0.5, Columns: 2, TileWidth: 64, OutFile: out})
+	if err != nil {
+		t.Fatalf("sheet: %v", err)
+	}
+	if res.Path != out {
+		t.Fatalf("sheet path = %q, want %q", res.Path, out)
+	}
+	if info, serr := os.Stat(out); serr != nil || info.IsDir() {
+		t.Fatalf("sheet output not a file: %v", serr)
+	}
+}

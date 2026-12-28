@@ -118,6 +118,13 @@ func ApplyWithOptions(doc *Document, ops []Op, opts ApplyOptions) (*Document, []
 	if err := next.Validate(); err != nil {
 		return nil, nil, fmt.Errorf("result is invalid: %w", err)
 	}
+	// A batch that leaves every field as it was is a no-op: refuse it instead
+	// of bumping the revision and reporting applied: N with no diff.
+	beforeJSON, _ := json.Marshal(doc)
+	afterJSON, _ := json.Marshal(next)
+	if string(beforeJSON) == string(afterJSON) {
+		return nil, nil, errors.New("no change: the operations left the document unchanged (nothing was written)")
+	}
 	next.Revision++
 	return next, notes, nil
 }
@@ -1386,6 +1393,16 @@ func opAddOverlayIndexed(doc *Document, op Op, notes *[]string, idx *buildIndex)
 	return nil
 }
 
+// updateOverlayAllowed lists the overlay fields update_overlay accepts (top
+// level or inside change{...}). Position/duration accept the same aliases as
+// add_clip: at/start and for/duration.
+var updateOverlayAllowed = []string{
+	"text", "at", "start", "for", "duration", "preset", "src", "opacity", "volume", "muted",
+	"style", "box", "animation", "clearAnimation", "keyframes", "clearKeyframes",
+	"component", "componentId", "version", "params", "seed",
+	"shape", "fill", "gradient", "stroke", "radius", "rotate",
+}
+
 func opUpdateOverlay(doc *Document, op Op) error {
 	id, ok := opString(op, "id")
 	if !ok {
@@ -1396,51 +1413,114 @@ func opUpdateOverlay(doc *Document, op Op) error {
 		return err
 	}
 	ov := &doc.Tracks[ti].Overlays[oi]
-	if text, ok := opString(op, "text"); ok {
+	// Field patch: top-level fields first, change{...} merged on top. A field
+	// that is not in updateOverlayAllowed is an error, never a silent no-op.
+	patch := Op{}
+	for k, v := range op {
+		switch k {
+		case "op", "id", "change":
+		default:
+			patch[k] = v
+		}
+	}
+	if rawChange, has := op["change"]; has && rawChange != nil {
+		change, ok := rawChange.(map[string]any)
+		if !ok {
+			return errors.New("change must be an object of overlay fields")
+		}
+		for k, v := range change {
+			patch[k] = v
+		}
+	}
+	if len(patch) == 0 {
+		return errors.New("update_overlay needs fields to change (top-level or inside change{...})")
+	}
+	if _, has := patch["at"]; !has {
+		if v, ok := patch["start"]; ok {
+			patch["at"] = v
+		}
+	}
+	if _, has := patch["for"]; !has {
+		if v, ok := patch["duration"]; ok {
+			patch["for"] = v
+		}
+	}
+	for k := range patch {
+		known := false
+		for _, a := range updateOverlayAllowed {
+			if k == a {
+				known = true
+				break
+			}
+		}
+		if !known {
+			return fmt.Errorf("unknown field %q (allowed: %s)", k, strings.Join(updateOverlayAllowed, ", "))
+		}
+	}
+	before, _ := json.Marshal(*ov)
+	if text, ok := opString(patch, "text"); ok {
 		ov.Text = text
 	}
-	if at, ok := opFloat(op, "at"); ok {
+	if raw, has := patch["at"]; has {
+		at, ok := opFloat(patch, "at")
+		if !ok {
+			if s, isStr := raw.(string); isStr {
+				if t, perr := parseTimeValue(s, doc.FPS); perr == nil {
+					at, ok = t, true
+				} else {
+					return fmt.Errorf("at: %w", perr)
+				}
+			}
+		}
+		if !ok {
+			return errors.New("at must be a number of seconds")
+		}
 		if at < 0 {
 			return errors.New("at must be >= 0")
 		}
 		ov.At = at
 	}
-	if dur, ok := opFloat(op, "for"); ok {
+	if dur, ok := opFloat(patch, "for"); ok {
 		if dur <= 0 {
 			return errors.New("for must be > 0")
 		}
 		ov.For = dur
+	} else if _, has := patch["for"]; has {
+		return errors.New("for must be a number of seconds > 0")
 	}
-	if preset, ok := opString(op, "preset"); ok {
+	if src, ok := opString(patch, "src"); ok {
+		ov.Src = pathx.Normalize(src)
+	}
+	if preset, ok := opString(patch, "preset"); ok {
 		ov.Preset = preset
 	}
-	if opacity, ok := opFloat(op, "opacity"); ok {
+	if opacity, ok := opFloat(patch, "opacity"); ok {
 		ov.Opacity = &opacity
 	}
-	if volume, ok := opFloat(op, "volume"); ok {
+	if volume, ok := opFloat(patch, "volume"); ok {
 		ov.Volume = &volume
 	}
-	if muted, ok := opBool(op, "muted"); ok {
+	if muted, ok := opBool(patch, "muted"); ok {
 		m := muted
 		ov.Muted = &m
 	}
-	if anim, err := overlayAnimationOf(op); err != nil {
+	if anim, err := overlayAnimationOf(patch); err != nil {
 		return err
-	} else if opBoolTrue(op, "clearAnimation") {
+	} else if opBoolTrue(patch, "clearAnimation") {
 		ov.Animation = nil
 	} else if anim != nil {
 		ov.Animation = anim
 	}
-	if rawKf, has := op["keyframes"]; has {
+	if rawKf, has := patch["keyframes"]; has {
 		kfs, kerr := keyframesFromValue(rawKf)
 		if kerr != nil {
 			return kerr
 		}
 		ov.Keyframes = kfs
-	} else if opBoolTrue(op, "clearKeyframes") {
+	} else if opBoolTrue(patch, "clearKeyframes") {
 		ov.Keyframes = nil
 	}
-	if style, ok := opMap(op, "style"); ok {
+	if style, ok := opMap(patch, "style"); ok {
 		merged := map[string]any{}
 		for k, v := range ov.Style {
 			merged[k] = v
@@ -1453,7 +1533,7 @@ func opUpdateOverlay(doc *Document, op Op) error {
 		}
 		ov.Style = merged
 	}
-	if box, ok := opMap(op, "box"); ok {
+	if box, ok := opMap(patch, "box"); ok {
 		if ov.Box == nil {
 			ov.Box = &Box{X: 0, Y: 0, W: 1, H: 1}
 		}
@@ -1471,14 +1551,18 @@ func opUpdateOverlay(doc *Document, op Op) error {
 		}
 	}
 	if ov.Kind == "motion" {
-		if err := applyMotionFields(ov, op, false); err != nil {
+		if err := applyMotionFields(ov, patch, false); err != nil {
 			return err
 		}
 	}
 	if ov.Kind == "shape" {
-		if err := applyShapeFields(ov, op); err != nil {
+		if err := applyShapeFields(ov, patch); err != nil {
 			return err
 		}
+	}
+	after, _ := json.Marshal(*ov)
+	if string(before) == string(after) {
+		return fmt.Errorf("no field changed (the given values already match overlay %s; nothing was written)", id)
 	}
 	return nil
 }

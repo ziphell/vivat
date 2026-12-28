@@ -91,6 +91,33 @@ func QuantizeDocument(doc *Document) *Document {
 			clips[ci] = clip
 		}
 		track.Clips = clips
+		// Touching clips are one cut: after snapping each edge on its own, the
+		// shared cut can drift by a frame (an overlap or a sub-frame gap). Snap
+		// the shared edge so adjacent clips stay butt-joined and check stays clean.
+		if len(clips) > 1 {
+			type span struct {
+				idx     int
+				at, end float64
+			}
+			spans := make([]span, len(clips))
+			for ci := range track.Clips {
+				spans[ci] = span{idx: ci, at: track.Clips[ci].At, end: track.Clips[ci].At + track.Clips[ci].For}
+			}
+			sort.SliceStable(spans, func(i, j int) bool { return spans[i].at < spans[j].at })
+			for k := 1; k < len(spans); k++ {
+				prev, cur := spans[k-1], spans[k]
+				if math.Abs(prev.end-cur.at) > 1e-4 {
+					continue
+				}
+				p := &track.Clips[prev.idx]
+				c := &track.Clips[cur.idx]
+				if want := c.At - p.At; want >= frame && math.Abs(want-p.For) > 1e-9 {
+					p.For = want
+				}
+				// later spans compare against the adjusted end
+				spans[k-1].end = p.At + p.For
+			}
+		}
 		if track.Fade != nil {
 			f := *track.Fade
 			f.FadeIn = math.Max(0, snap(f.FadeIn))

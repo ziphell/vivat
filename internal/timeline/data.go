@@ -9,7 +9,7 @@ import (
 	"sync"
 )
 
-//go:embed data/*.json
+//go:embed data/*.json data/*.md
 var timelineDataFS embed.FS
 
 // TextTemplate is a declared text look (preset/style/box/animation + sample line).
@@ -93,6 +93,17 @@ func CommandCatalog() []map[string]any {
 	out := make([]map[string]any, len(tlCommands))
 	copy(out, tlCommands)
 	return out
+}
+
+// ReferenceMarkdown returns the TLML reference: file format, timing, and the
+// semantics of transitions, chroma key, masks, keyframes and overlays.
+func ReferenceMarkdown() string {
+	loadTimelineData()
+	raw, err := timelineDataFS.ReadFile("data/tlml-reference.md")
+	if err != nil {
+		return ""
+	}
+	return string(raw)
 }
 
 // Templates returns the embedded text template catalog.

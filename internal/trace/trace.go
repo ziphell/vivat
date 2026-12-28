@@ -1,12 +1,16 @@
 // Package trace writes opt-in JSONL traces of upstream HTTP exchanges for
 // debugging provider protocols. Traces redact credential headers/fields and
 // truncate long non-media text; media payloads (data URLs and raw base64 such as
-// sampled frames) are kept verbatim so the sent pictures stay inspectable, which
-// means a trace contains media content and is not safe to share blindly.
+// sampled frames) are kept verbatim by default (VIVAT_TRACE_MEDIA=full) so the
+// sent pictures stay inspectable, which means a trace contains media content and
+// is not safe to share blindly. Set VIVAT_TRACE_MEDIA=summary or omit to keep
+// traces small (media is replaced by a short digest placeholder).
 package trace
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -160,9 +164,16 @@ func SummarizeValue(value any, depth int) any {
 		return typed
 	case string:
 		if strings.HasPrefix(typed, "data:") || looksLikeBase64(typed) {
-			// Keep media payloads intact: a trace reader needs the actual frame that was sent.
-			// Credential keys are still redacted before this point, and tracing stays opt-in.
-			return typed
+			switch strings.ToLower(strings.TrimSpace(os.Getenv("VIVAT_TRACE_MEDIA"))) {
+			case "summary", "redact", "truncate":
+				return summarizeMediaString(typed)
+			case "omit", "off", "none":
+				return "<media omitted>"
+			default:
+				// Keep media payloads intact by default: a trace reader needs the actual
+				// frame that was sent. Credential keys are still redacted before this point.
+				return typed
+			}
 		}
 		return truncateText(typed, maxStringRunes)
 	case []any:
@@ -197,6 +208,25 @@ func SummarizeValue(value any, depth int) any {
 		}
 		return SummarizeValue(normalized, depth+1)
 	}
+}
+
+func summarizeMediaString(value string) string {
+	kind := "base64"
+	payload := value
+	if strings.HasPrefix(value, "data:") {
+		if comma := strings.IndexByte(value, ','); comma >= 0 {
+			meta := value[5:comma]
+			kind = "data"
+			if semi := strings.IndexByte(meta, ';'); semi >= 0 {
+				kind = meta[:semi]
+			} else if meta != "" {
+				kind = meta
+			}
+			payload = value[comma+1:]
+		}
+	}
+	sum := sha256.Sum256([]byte(payload))
+	return fmt.Sprintf("<media %s %d chars sha256:%s>", kind, len(payload), hex.EncodeToString(sum[:8]))
 }
 
 // looksLikeBase64 reports whether a long string looks like raw base64 media (e.g. Claude's

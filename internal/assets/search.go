@@ -1,6 +1,10 @@
 package assets
 
-import "strings"
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
 
 // ListOptions filters and paginates the asset library.
 //
@@ -13,6 +17,7 @@ type ListOptions struct {
 	Query     string
 	MediaType string
 	Kind      string
+	Sort      string // newest (default) | oldest | id
 	Limit     int
 	Offset    int
 }
@@ -30,9 +35,24 @@ type ListResult struct {
 	Query     string `json:"query,omitempty"`
 	MediaType string `json:"mediaType,omitempty"`
 	Kind      string `json:"kind,omitempty"`
+	Sort      string `json:"sort,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 	Offset    int    `json:"offset"`
 	HasMore   bool   `json:"hasMore"`
+}
+
+// NormalizeSort normalizes an asset list sort key ("" -> newest).
+func NormalizeSort(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "", "newest", "recent", "created-desc", "new":
+		return "newest"
+	case "oldest", "old", "created-asc":
+		return "oldest"
+	case "id", "name":
+		return "id"
+	default:
+		return ""
+	}
 }
 
 // MediaTypes are the library's asset categories, in display order.
@@ -61,13 +81,19 @@ func ValidMediaType(t string) bool {
 }
 
 // Search returns the assets matching opts.Query / opts.MediaType / opts.Kind,
-// newest first, paginated by opts.Limit/opts.Offset, with totals for paging.
+// sorted by opts.Sort (default newest first), paginated by opts.Limit/opts.Offset,
+// with totals for paging.
 func (s *Store) Search(opts ListOptions) (ListResult, error) {
+	sortBy := NormalizeSort(opts.Sort)
+	if sortBy == "" {
+		return ListResult{}, fmt.Errorf("unknown asset sort %q (use newest|oldest|id)", strings.TrimSpace(opts.Sort))
+	}
 	res := ListResult{
 		Categories: map[string]int{},
 		Query:      strings.TrimSpace(opts.Query),
 		MediaType:  NormalizeMediaType(opts.MediaType),
 		Kind:       strings.ToLower(strings.TrimSpace(opts.Kind)),
+		Sort:       sortBy,
 		Limit:      opts.Limit,
 		Offset:     opts.Offset,
 	}
@@ -97,6 +123,23 @@ func (s *Store) Search(opts ListOptions) (ListResult, error) {
 		matched = append(matched, a)
 	}
 	res.Total = len(matched)
+	sort.SliceStable(matched, func(i, j int) bool {
+		a, b := matched[i], matched[j]
+		switch sortBy {
+		case "oldest":
+			if !a.CreatedAt.Equal(b.CreatedAt) {
+				return a.CreatedAt.Before(b.CreatedAt)
+			}
+			return a.ID < b.ID
+		case "id":
+			return a.ID < b.ID
+		default: // newest
+			if !a.CreatedAt.Equal(b.CreatedAt) {
+				return a.CreatedAt.After(b.CreatedAt)
+			}
+			return a.ID > b.ID
+		}
+	})
 	page := matched
 	if res.Offset >= len(matched) {
 		page = []Asset{}

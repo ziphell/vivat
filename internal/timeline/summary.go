@@ -19,6 +19,9 @@ type Summary struct {
 	Tracks     []TrackSummary   `json:"tracks"`
 	Clips      []ClipSummary    `json:"clips"`
 	Overlays   []OverlaySummary `json:"overlays"`
+	// Masks is the document-level mask list (always an array, never null).
+	Masks   []Mask   `json:"masks"`
+	Markers []Marker `json:"markers,omitempty"`
 	// Filter echoes the narrowing applied by SummaryWithOptions (omitted for a
 	// plain state); ClipsTotal/OverlaysTotal are the match counts before Limit.
 	Filter            *SummaryFilter `json:"filter,omitempty"`
@@ -75,27 +78,59 @@ type TrackSummary struct {
 	Fade     *Fade    `json:"fade,omitempty"`
 }
 
-// ClipSummary is one clip row (id is what ops address).
+// ClipSummary is one clip row (id is what ops address). Fields that are
+// unset stay omitted; transition, effect, masks, keyframes and the other
+// picture/sound settings are echoed so state is a complete view (no need to
+// read the TLML source to confirm an op landed).
 type ClipSummary struct {
-	ID              string         `json:"id"`
-	Src             string         `json:"src"`
-	At              float64        `json:"at"`
-	In              float64        `json:"in,omitempty"`
-	For             float64        `json:"for"`
-	Track           int            `json:"track"`
-	Volume          *float64       `json:"volume,omitempty"`
-	Fade            *Fade          `json:"fade,omitempty"`
-	AudioTransition map[string]any `json:"audioTransition,omitempty"`
+	ID              string           `json:"id"`
+	Src             string           `json:"src"`
+	At              float64          `json:"at"`
+	In              float64          `json:"in,omitempty"`
+	For             float64          `json:"for"`
+	Track           int              `json:"track"`
+	Volume          *float64         `json:"volume,omitempty"`
+	Fade            *Fade            `json:"fade,omitempty"`
+	Muted           bool             `json:"muted,omitempty"`
+	Speed           float64          `json:"speed,omitempty"`
+	Freeze          bool             `json:"freeze,omitempty"`
+	Opacity         *float64         `json:"opacity,omitempty"`
+	BlendMode       string           `json:"blendMode,omitempty"`
+	Transform       map[string]any   `json:"transform,omitempty"`
+	Crop            map[string]any   `json:"crop,omitempty"`
+	Effect          map[string]any   `json:"effect,omitempty"`
+	AudioEffect     map[string]any   `json:"audioEffect,omitempty"`
+	Transition      map[string]any   `json:"transition,omitempty"`
+	AudioTransition map[string]any   `json:"audioTransition,omitempty"`
+	Keyframes       []map[string]any `json:"keyframes,omitempty"`
+	Masks           []Mask           `json:"masks,omitempty"`
 }
 
 // OverlaySummary is one overlay row.
 type OverlaySummary struct {
-	ID    string  `json:"id"`
-	Kind  string  `json:"kind"`
-	Text  string  `json:"text,omitempty"`
-	At    float64 `json:"at"`
-	For   float64 `json:"for"`
-	Track int     `json:"track"`
+	ID          string           `json:"id"`
+	Kind        string           `json:"kind"`
+	Text        string           `json:"text,omitempty"`
+	Src         string           `json:"src,omitempty"`
+	Preset      string           `json:"preset,omitempty"`
+	At          float64          `json:"at"`
+	For         float64          `json:"for"`
+	Track       int              `json:"track"`
+	Box         *Box             `json:"box,omitempty"`
+	Style       map[string]any   `json:"style,omitempty"`
+	Opacity     *float64         `json:"opacity,omitempty"`
+	BlendMode   string           `json:"blendMode,omitempty"`
+	Animation   map[string]any   `json:"animation,omitempty"`
+	Keyframes   []map[string]any `json:"keyframes,omitempty"`
+	Frame       map[string]any   `json:"frame,omitempty"`
+	ComponentID string           `json:"componentId,omitempty"`
+	Params      map[string]any   `json:"params,omitempty"`
+	Shape       string           `json:"shape,omitempty"`
+	Fill        string           `json:"fill,omitempty"`
+	Stroke      map[string]any   `json:"stroke,omitempty"`
+	Gradient    map[string]any   `json:"gradient,omitempty"`
+	Radius      *float64         `json:"radius,omitempty"`
+	Rotate      *float64         `json:"rotate,omitempty"`
 }
 
 // Summary projects the document for state answers.
@@ -165,6 +200,8 @@ func (d *Document) SummaryWithOptions(opts SummaryOptions) (Summary, error) {
 		Tracks:     make([]TrackSummary, 0, len(d.Tracks)),
 		Clips:      make([]ClipSummary, 0),
 		Overlays:   make([]OverlaySummary, 0),
+		Masks:      append([]Mask{}, d.Masks...),
+		Markers:    d.Markers,
 	}
 	for ti, t := range d.Tracks {
 		s.Tracks = append(s.Tracks, TrackSummary{
@@ -183,14 +220,24 @@ func (d *Document) SummaryWithOptions(opts SummaryOptions) (Summary, error) {
 			}
 			s.Clips = append(s.Clips, ClipSummary{
 				ID: c.ID, Src: c.Src, At: c.At, In: c.In, For: c.For, Track: ti,
-				Volume: c.Volume, Fade: c.Fade, AudioTransition: c.AudioTransition,
+				Volume: c.Volume, Fade: c.Fade, Muted: c.Muted, Speed: c.Speed, Freeze: c.Freeze,
+				Opacity: c.Opacity, BlendMode: c.BlendMode, Transform: c.Transform, Crop: c.Crop,
+				Effect: c.Effect, AudioEffect: c.AudioEffect, Transition: c.Transition,
+				AudioTransition: c.AudioTransition, Keyframes: c.Keyframes,
+				Masks: d.MasksForClip(c.ID),
 			})
 		}
 		for _, o := range t.Overlays {
 			if !overlapsWindow(o.At, o.For, opts.From, opts.To) {
 				continue
 			}
-			row := OverlaySummary{ID: o.ID, Kind: o.Kind, At: o.At, For: o.For, Track: ti}
+			row := OverlaySummary{
+				ID: o.ID, Kind: o.Kind, At: o.At, For: o.For, Track: ti,
+				Src: o.Src, Preset: o.Preset, Box: o.Box, Style: o.Style, Opacity: o.Opacity,
+				BlendMode: o.BlendMode, Animation: o.Animation, Keyframes: o.Keyframes, Frame: o.Frame,
+				ComponentID: o.ComponentID, Params: o.Params, Shape: o.Shape, Fill: o.Fill,
+				Stroke: o.Stroke, Gradient: o.Gradient, Radius: o.Radius, Rotate: o.Rotate,
+			}
 			if !opts.NoText {
 				row.Text = o.Text
 			}

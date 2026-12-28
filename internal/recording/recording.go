@@ -116,6 +116,16 @@ func frameFileExt(mime string) string {
 	return ".bin"
 }
 
+// imageOutExt reports whether path names an image file (not a directory), so
+// --out work/sheet.png can be honoured as an exact file path.
+func imageOutExt(path string) string {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	case ".png", ".jpg", ".jpeg", ".webp":
+		return strings.ToLower(filepath.Ext(strings.TrimSpace(path)))
+	}
+	return ""
+}
+
 // Sampling strategies for Frames.
 const (
 	SamplingAuto     = "auto"     // <60s window: timeline; >=60s: changes (auto falls back to timeline when too little moves)
@@ -713,6 +723,9 @@ type SheetOptions struct {
 	// file into OutDir (or a fresh directory under $VIVAT_HOME/tmp).
 	Save   bool
 	OutDir string
+	// OutFile, when set (scratch mode only), is the exact output file path
+	// — e.g. --out work/sheets/v1-base.png. Its parent directory is created.
+	OutFile string `json:"outFile,omitempty"`
 }
 
 // SheetResult is a stored contact sheet.
@@ -756,11 +769,31 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 	store := assets.NewStore(config.Home())
 	outDir := ""
 	if !opts.Save {
-		d, derr := config.ScratchDir(opts.OutDir, "sheet")
-		if derr != nil {
-			return nil, derr
+		switch {
+		case strings.TrimSpace(opts.OutFile) != "":
+			d := filepath.Dir(opts.OutFile)
+			if d != "" && d != "." {
+				if mkerr := os.MkdirAll(d, 0o700); mkerr != nil {
+					return nil, mkerr
+				}
+			}
+			outDir = d
+		case strings.TrimSpace(opts.OutDir) != "" && imageOutExt(opts.OutDir) != "":
+			// --out given a file name with an image extension: write exactly there.
+			opts.OutFile = opts.OutDir
+			if d := filepath.Dir(opts.OutFile); d != "" && d != "." {
+				if mkerr := os.MkdirAll(d, 0o700); mkerr != nil {
+					return nil, mkerr
+				}
+			}
+			outDir = filepath.Dir(opts.OutFile)
+		default:
+			d, derr := config.ScratchDir(opts.OutDir, "sheet")
+			if derr != nil {
+				return nil, derr
+			}
+			outDir = d
 		}
-		outDir = d
 	}
 	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
 		info, ierr := imageops.Inspect(local.Path)
@@ -834,7 +867,10 @@ func Sheet(ctx context.Context, host *render.Host, ref string, opts SheetOptions
 		return nil, err
 	}
 	if !opts.Save {
-		dst := filepath.Join(outDir, "sheet"+frameFileExt(res.Mime))
+		dst := strings.TrimSpace(opts.OutFile)
+		if dst == "" {
+			dst = filepath.Join(outDir, "sheet"+frameFileExt(res.Mime))
+		}
 		if werr := os.WriteFile(dst, res.Image, 0o644); werr != nil {
 			return nil, werr
 		}

@@ -356,6 +356,96 @@ func (u *Uploader) Expired(now time.Time) []IndexEntry {
 	return out
 }
 
+// ObjectView is one materialized object as shown by the management API.
+type ObjectView struct {
+	Key        string     `json:"key"`
+	UploadedAt time.Time  `json:"uploadedAt"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	Expired    bool       `json:"expired"`
+	URL        string     `json:"url,omitempty"`
+}
+
+// Objects lists this profile's remembered objects with their expiry state and
+// fetchable URL (signed when no public base URL is configured).
+func (u *Uploader) Objects(now time.Time) []ObjectView {
+	entries := u.Entries()
+	views := make([]ObjectView, 0, len(entries))
+	for _, e := range entries {
+		v := ObjectView{Key: e.Key, UploadedAt: e.UploadedAt, Expired: !u.fresh(e, now)}
+		if exp := u.ExpiresAt(e); !exp.IsZero() {
+			v.ExpiresAt = &exp
+		}
+		if url, err := u.ObjectURL(e.Key); err == nil {
+			v.URL = url
+		}
+		views = append(views, v)
+	}
+	return views
+}
+
+// Summary describes the configured object storage profile and its local
+// materialized-object index without exposing credentials.
+func (u *Uploader) Summary(now time.Time) map[string]any {
+	entries := u.Entries()
+	expired := 0
+	for _, e := range entries {
+		if !u.fresh(e, now) {
+			expired++
+		}
+	}
+	return map[string]any{
+		"configured":       true,
+		"provider":         u.Setting.Provider,
+		"bucket":           u.Setting.Bucket,
+		"region":           u.Setting.Region,
+		"endpoint":         u.Setting.Endpoint,
+		"pathPrefix":       u.Setting.PathPrefix,
+		"publicBaseUrl":    u.Setting.PublicBaseURL,
+		"objectTtl":        u.objectTTL.String(),
+		"objectTtlSeconds": int64(u.objectTTL / time.Second),
+		"entries":          len(entries),
+		"expired":          expired,
+		"indexPath":        u.indexPath,
+	}
+}
+
+// Delete removes one remembered object from the bucket and its index entries
+// for this profile. If the bucket delete fails the index entry is kept so the
+// caller can retry; it never touches the local asset library.
+func (u *Uploader) Delete(key string) (indexRemoved int, err error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return 0, errors.New("materialize: object key is required")
+	}
+	u.mu.Lock()
+	prefix := u.profile + "|"
+	matched := 0
+	for ck, entry := range u.index {
+		if strings.HasPrefix(ck, prefix) && entry.Key == key {
+			matched++
+		}
+	}
+	u.mu.Unlock()
+	if matched == 0 {
+		return 0, fmt.Errorf("object key %q is not tracked in the materialized index", key)
+	}
+	if derr := deleteObject(u.Setting, key); derr != nil {
+		return 0, fmt.Errorf("delete object %s: %w", key, derr)
+	}
+	u.mu.Lock()
+	for ck, entry := range u.index {
+		if strings.HasPrefix(ck, prefix) && entry.Key == key {
+			delete(u.index, ck)
+			indexRemoved++
+		}
+	}
+	if indexRemoved > 0 {
+		u.saveIndexLocked()
+	}
+	u.mu.Unlock()
+	return indexRemoved, nil
+}
+
 // GCResult reports what a GC pass found and did.
 type GCResult struct {
 	ObjectTTL time.Duration `json:"objectTtl"`

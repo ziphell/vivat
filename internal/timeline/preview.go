@@ -80,6 +80,9 @@ func Vocabulary() map[string]any {
 		"clipMarkerColors": sortedKeys(clipMarkerColors),
 		"duckingPresets":   []string{"subtle", "moderate", "aggressive", "podcast"},
 		"commandCatalog":   CommandCatalog(),
+		// reference is the prose reference: timing, transitions, chroma key,
+		// masks, keyframes, overlays, state/check/export behaviour.
+		"reference": ReferenceMarkdown(),
 		"ops": []string{
 			"add_track", "remove_track", "move_track", "set_track", "set_track_audio",
 			"add_clip", "move_clip", "trim_clip", "split_clip", "remove_clip", "duplicate_clip", "cut_at",

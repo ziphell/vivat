@@ -1,8 +1,10 @@
 package timeline
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 )
 
 // BeatPoint is one point on a fitted beat grid (time in source or timeline seconds).
@@ -10,6 +12,15 @@ type BeatPoint struct {
 	Time     float64 `json:"time"`
 	Strength float64 `json:"strength"`
 	Index    int     `json:"index"`
+}
+
+// BeatSection is a coarse energy section of the analysed audio (heuristic):
+// intro, build, drop, break, sustain or outro, in source seconds.
+type BeatSection struct {
+	Start  float64 `json:"start"`
+	End    float64 `json:"end"`
+	Label  string  `json:"label"`
+	Energy float64 `json:"energy"` // mean relative energy 0..1 in the section
 }
 
 // BeatAnalysis is the answer of AnalyzeBeats (and of `vivat timeline beats`).
@@ -20,6 +31,14 @@ type BeatAnalysis struct {
 	Onsets     []float64   `json:"onsets"`
 	Beats      []BeatPoint `json:"beats"`
 	Downbeats  []float64   `json:"downbeats"`
+	// Sections and Drops are a coarse energy segmentation (intro / build /
+	// drop / outro …) for placing cut points; they are heuristic hints.
+	Sections []BeatSection `json:"sections,omitempty"`
+	Drops    []float64     `json:"drops,omitempty"`
+	// Warning is set when onset detection was unreliable (e.g. dense vocals),
+	// the result came from the autocorrelation fallback, or the confidence is
+	// too low to trust the grid.
+	Warning string `json:"warning,omitempty"`
 }
 
 // BeatAnalyzeOptions tunes AnalyzeBeats; zero values pick the defaults.
@@ -143,52 +162,92 @@ func AnalyzeBeats(levels []float64, opts BeatAnalyzeOptions) BeatAnalysis {
 		onsets = append(onsets, float64(i)*step)
 		lastOnsetFrame = i
 	}
-	if len(onsets) < 4 {
-		out := empty(duration)
-		out.Onsets = onsets
-		return out
-	}
-
 	// Tempo vote: the most common gap, with half/double tempo weighted weaker.
 	minInterval := 60 / maxBPM
 	maxInterval := 60 / minBPM
-	votes := map[float64]float64{}
-	vote := func(bpm, weight float64) {
-		if math.IsNaN(bpm) || math.IsInf(bpm, 0) || bpm < minBPM || bpm > maxBPM {
-			return
+	bpm := 0.0
+	fallbackConfidence := 0.0
+	warning := ""
+	if len(onsets) >= 4 {
+		votes := map[float64]float64{}
+		vote := func(bpm, weight float64) {
+			if math.IsNaN(bpm) || math.IsInf(bpm, 0) || bpm < minBPM || bpm > maxBPM {
+				return
+			}
+			votes[bpm] += weight
 		}
-		votes[bpm] += weight
-	}
-	for i := 1; i < len(onsets); i++ {
-		gap := onsets[i] - onsets[i-1]
-		if gap < minInterval || gap > maxInterval {
-			continue
+		for i := 1; i < len(onsets); i++ {
+			gap := onsets[i] - onsets[i-1]
+			if gap < minInterval || gap > maxInterval {
+				continue
+			}
+			vote(math.Round(60/gap), 1)
+			vote(math.Round(120/gap), 0.5)
+			vote(math.Round(30/gap), 0.3)
 		}
-		vote(math.Round(60/gap), 1)
-		vote(math.Round(120/gap), 0.5)
-		vote(math.Round(30/gap), 0.3)
-	}
-	bpm, best := 0.0, 0.0
-	for candidate, score := range votes {
-		if score > best {
-			best = score
-			bpm = candidate
+		best := 0.0
+		for candidate, score := range votes {
+			if score > best {
+				best = score
+				bpm = candidate
+			}
 		}
 	}
 	if bpm == 0 {
-		out := empty(duration)
-		out.Onsets = onsets
-		return out
+		// Vocal-heavy or compressed music can hide clean onset peaks; fall back
+		// to autocorrelation of the smoothed RMS envelope instead of returning 0.
+		if fb, fc, ok := estimateTempoByAutocorrelation(smooth, step, minBPM, maxBPM); ok {
+			bpm = fb
+			fallbackConfidence = fc
+			warning = "no clear onsets detected; BPM estimated by autocorrelation fallback (approximate)"
+		} else {
+			out := empty(duration)
+			out.Onsets = onsets
+			out.Warning = "no clear beat detected (too few onsets and weak periodicity; try --sensitivity 0.7 or inspect the audio)"
+			return out
+		}
 	}
 
 	interval := 60 / bpm
-	first := onsets[0]
-	first -= math.Round(first/interval) * interval
-	for first < 0 {
-		first += interval
+	first := 0.0
+	if len(onsets) > 0 {
+		first = onsets[0]
+		first -= math.Round(first/interval) * interval
+		for first < 0 {
+			first += interval
+		}
+	} else {
+		first = bestBeatPhase(smooth, step, interval)
 	}
 	beats := make([]BeatPoint, 0)
 	cursor := 0
+	strengthAt := func(t float64, snapped bool) float64 {
+		idx := int(math.Round(t / step))
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= count {
+			idx = count - 1
+		}
+		val := smooth[idx]
+		for _, delta := range []int{-1, 1} {
+			if j := idx + delta; j >= 0 && j < count && smooth[j] > val {
+				val = smooth[j]
+			}
+		}
+		span := loudest - floor
+		if span <= 0 {
+			if snapped {
+				return 0.8
+			}
+			return 0.3
+		}
+		s := clampF((val-floor)/span, 0.02, 1)
+		if snapped && s < 0.15 {
+			s = 0.15
+		}
+		return math.Round(s*100) / 100
+	}
 	for i := 0; first+float64(i)*interval <= duration+1e-6; i++ {
 		at := first + float64(i)*interval
 		for cursor+1 < len(onsets) && onsets[cursor+1] <= at {
@@ -207,12 +266,13 @@ func AnalyzeBeats(levels []float64, opts BeatAnalyzeOptions) BeatAnalysis {
 				break
 			}
 		}
-		strength := 0.5
 		t := at
 		if found {
 			t = snapped
-			strength = 1
 		}
+		// Strength is a continuous 0..1 salience: the envelope level at the beat
+		// relative to the track's loudest smoothed peak (not a two-step flag).
+		strength := strengthAt(t, found)
 		beats = append(beats, BeatPoint{Time: t, Strength: strength, Index: i})
 	}
 	// bars: every fourth beat starting at the first strong beat
@@ -230,11 +290,243 @@ func AnalyzeBeats(levels []float64, opts BeatAnalyzeOptions) BeatAnalysis {
 		}
 	}
 	expected := duration * bpm / 60
-	confidence := 0.0
-	if expected > 0 {
+	confidence := fallbackConfidence
+	if confidence <= 0 && expected > 0 {
 		confidence = clampF(1-math.Abs(expected-float64(len(onsets)))/expected, 0, 1)
 	}
-	return BeatAnalysis{BPM: bpm, Confidence: confidence, Duration: duration, Onsets: onsets, Beats: beats, Downbeats: downbeats}
+	if warning != "" && confidence > 0.6 {
+		confidence = 0.6
+	}
+	if confidence < beatLowConfidence {
+		low := fmt.Sprintf("low beat confidence (%.2f): the detected tempo/grid may not match the music — verify against frames/onsets, try --sensitivity 0.7, or place cuts manually", confidence)
+		if warning == "" {
+			warning = low
+		} else if !strings.Contains(warning, "low beat confidence") {
+			warning += "; " + low
+		}
+	}
+	sections, drops := beatSections(smooth, step, downbeats, beats)
+	return BeatAnalysis{BPM: bpm, Confidence: confidence, Duration: duration, Onsets: onsets, Beats: beats, Downbeats: downbeats, Sections: sections, Drops: drops, Warning: warning}
+}
+
+// beatLowConfidence is the confidence below which the beat grid gets a warning.
+const beatLowConfidence = 0.35
+
+// beatSections splits the envelope into bar-sized energy buckets and labels
+// them coarsely: leading quiet bars are intro, bars that rise are build, bars
+// near the loudest level are drop, trailing quiet bars are outro. Labels are
+// heuristics (energy only); drops lists the start time of each drop section.
+func beatSections(levels []float64, step float64, downbeats []float64, beats []BeatPoint) ([]BeatSection, []float64) {
+	duration := float64(len(levels)) * step
+	if len(levels) == 0 || !(step > 0) || duration <= 0 {
+		return nil, nil
+	}
+	// Bar boundaries from downbeats (fall back to every 4th beat, then 2s).
+	var bounds []float64
+	if len(downbeats) >= 2 {
+		bounds = append(bounds, downbeats...)
+	} else if len(beats) >= 4 {
+		for i := 0; i+3 < len(beats); i += 4 {
+			bounds = append(bounds, beats[i].Time)
+		}
+	}
+	if len(bounds) < 2 {
+		stepBar := 2.0
+		bounds = bounds[:0]
+		for t := 0.0; t < duration-1e-9; t += stepBar {
+			bounds = append(bounds, t)
+		}
+	}
+	if len(bounds) < 2 {
+		return nil, nil
+	}
+	if bounds[0] > 1e-6 {
+		bounds = append([]float64{0}, bounds...)
+	}
+	bounds = append(bounds, duration)
+	energyAt := func(from, to float64) float64 {
+		i0 := int(math.Floor(from / step))
+		i1 := int(math.Ceil(to / step))
+		if i0 < 0 {
+			i0 = 0
+		}
+		if i1 > len(levels) {
+			i1 = len(levels)
+		}
+		if i1 <= i0 {
+			return 0
+		}
+		sum := 0.0
+		for i := i0; i < i1; i++ {
+			sum += levels[i]
+		}
+		return sum / float64(i1-i0)
+	}
+	energies := make([]float64, 0, len(bounds)-1)
+	peak := 0.0
+	for i := 0; i+1 < len(bounds); i++ {
+		e := energyAt(bounds[i], bounds[i+1])
+		energies = append(energies, e)
+		if e > peak {
+			peak = e
+		}
+	}
+	if peak <= 0 {
+		return nil, nil
+	}
+	norm := make([]float64, len(energies))
+	for i, e := range energies {
+		norm[i] = e / peak
+	}
+	labels := make([]string, len(norm))
+	firstDrop := -1
+	for i := range norm {
+		if norm[i] >= 0.8 {
+			firstDrop = i
+			break
+		}
+	}
+	lastDrop := -1
+	for i := range norm {
+		if norm[i] >= 0.8 {
+			lastDrop = i
+		}
+	}
+	prev := 0.0
+	for i, e := range norm {
+		switch {
+		case firstDrop >= 0 && i >= firstDrop && i <= lastDrop && e >= 0.8:
+			labels[i] = "drop"
+		case firstDrop < 0 || i < firstDrop:
+			if e >= 0.55 || (prev > 0 && e >= prev*1.25 && e >= 0.25) {
+				labels[i] = "build"
+			} else {
+				labels[i] = "intro"
+			}
+		case lastDrop >= 0 && i > lastDrop && e < 0.55:
+			labels[i] = "outro"
+		case e >= 0.6:
+			labels[i] = "sustain"
+		case prev > 0 && e >= prev*1.2:
+			labels[i] = "build"
+		case e < 0.55:
+			labels[i] = "break"
+		default:
+			labels[i] = "sustain"
+		}
+		prev = e
+	}
+	var sections []BeatSection
+	var drops []float64
+	for i := 0; i < len(labels); {
+		j := i
+		sum := 0.0
+		for j < len(labels) && labels[j] == labels[i] {
+			sum += norm[j]
+			j++
+		}
+		mean := math.Round(sum/float64(j-i)*100) / 100
+		sections = append(sections, BeatSection{Start: bounds[i], End: bounds[j], Label: labels[i], Energy: mean})
+		if labels[i] == "drop" {
+			drops = append(drops, math.Round(bounds[i]*100)/100)
+		}
+		i = j
+	}
+	return sections, drops
+}
+
+// estimateTempoByAutocorrelation finds the dominant periodicity of a smoothed
+// RMS envelope in the BPM range. It is used when onset peaks are too sparse or
+// noisy (e.g. dense vocal mixes).
+func estimateTempoByAutocorrelation(levels []float64, step, minBPM, maxBPM float64) (float64, float64, bool) {
+	n := len(levels)
+	if n < 16 || !(step > 0) || !(maxBPM > minBPM) {
+		return 0, 0, false
+	}
+	mean := 0.0
+	for _, v := range levels {
+		mean += v
+	}
+	mean /= float64(n)
+	x := make([]float64, n)
+	energy := 0.0
+	for i, v := range levels {
+		x[i] = v - mean
+		energy += x[i] * x[i]
+	}
+	if !(energy > 0) {
+		return 0, 0, false
+	}
+	minLag := int(math.Round((60 / maxBPM) / step))
+	maxLag := int(math.Round((60 / minBPM) / step))
+	if minLag < 1 {
+		minLag = 1
+	}
+	if maxLag > n/2 {
+		maxLag = n / 2
+	}
+	if maxLag <= minLag {
+		return 0, 0, false
+	}
+	bestLag, bestCorr := 0, 0.0
+	for lag := minLag; lag <= maxLag; lag++ {
+		sum, ea, eb := 0.0, 0.0, 0.0
+		limit := n - lag
+		for i := 0; i < limit; i++ {
+			a, b := x[i], x[i+lag]
+			sum += a * b
+			ea += a * a
+			eb += b * b
+		}
+		if ea <= 1e-12 || eb <= 1e-12 {
+			continue
+		}
+		corr := sum / math.Sqrt(ea*eb)
+		if corr > bestCorr {
+			bestCorr = corr
+			bestLag = lag
+		}
+	}
+	if bestLag == 0 || bestCorr < 0.12 {
+		return 0, 0, false
+	}
+	bpm := 60 / (float64(bestLag) * step)
+	if bpm < minBPM || bpm > maxBPM {
+		return 0, 0, false
+	}
+	return math.Round(bpm*10) / 10, clampF(bestCorr, 0, 1), true
+}
+
+// bestBeatPhase picks the phase (in seconds) whose beat grid has the highest
+// summed RMS energy when no clean onsets are available.
+func bestBeatPhase(levels []float64, step, interval float64) float64 {
+	if len(levels) == 0 || !(step > 0) || !(interval > 0) {
+		return 0
+	}
+	stepsPerBeat := interval / step
+	if stepsPerBeat < 1 {
+		return 0
+	}
+	maxOff := int(math.Ceil(stepsPerBeat))
+	if maxOff < 1 {
+		maxOff = 1
+	}
+	bestOff, bestScore := 0, math.Inf(-1)
+	for off := 0; off < maxOff; off++ {
+		score := 0.0
+		for k := 0; ; k++ {
+			idx := int(math.Round(float64(off) + float64(k)*stepsPerBeat))
+			if idx >= len(levels) {
+				break
+			}
+			score += levels[idx]
+		}
+		if score > bestScore {
+			bestScore = score
+			bestOff = off
+		}
+	}
+	return float64(bestOff) * step
 }
 
 func medianOf(values []float64, start, end int) float64 {

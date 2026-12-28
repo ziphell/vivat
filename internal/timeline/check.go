@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/vivat-ai/vivat/internal/imageops"
 )
 
 // CheckIssue is one problem found by CheckFile.
@@ -83,11 +85,26 @@ func CheckFile(arg string) *CheckReport {
 		clips := append([]Clip(nil), track.Clips...)
 		sort.SliceStable(clips, func(i, j int) bool { return clips[i].At < clips[j].At })
 		for i := 1; i < len(clips); i++ {
-			if clips[i].At < clips[i-1].At+clips[i-1].For-1e-6 {
-				addIssue("warning", "clip-overlap", fmt.Sprintf("track %d (%s): clip %s overlaps %s", ti, track.ID, clips[i].ID, clips[i-1].ID))
+			if overlap := clips[i-1].At + clips[i-1].For - clips[i].At; overlap > 1e-6 {
+				frames := 1
+				if doc.FPS > 0 {
+					if f := int(math.Round(overlap * doc.FPS)); f > 1 {
+						frames = f
+					}
+				}
+				unit := "frames"
+				if frames == 1 {
+					unit = "frame"
+				}
+				addIssue("warning", "clip-overlap", fmt.Sprintf("track %d (%s): clip %s overlaps %s by %d %s (%.3fs; %s ends %.4fs, %s starts %.4fs)",
+					ti, track.ID, clips[i].ID, clips[i-1].ID, frames, unit, overlap,
+					clips[i-1].ID, clips[i-1].At+clips[i-1].For, clips[i].ID, clips[i].At))
 			}
 		}
 		for i, clip := range clips {
+			if doc.Width > 0 && doc.Height > 0 && track.Kind != "audio" {
+				checkClipResolution(addIssue, dir, ti, track.ID, clip, doc.Width, doc.Height, doc.FPS)
+			}
 			if clip.AudioTransition == nil {
 				continue
 			}
@@ -337,4 +354,39 @@ func validateMotionParam(def map[string]any, raw any) string {
 		return "must be one of: " + strings.Join(names, ", ")
 	}
 	return ""
+}
+
+// checkClipResolution warns when a picture clip's source is smaller than the
+// composition (it will be upscaled and look softer than a native render) or
+// when a video source runs at a lower frame rate than the timeline.
+func checkClipResolution(addIssue func(severity, code, message string), dir string, ti int, trackID string, clip Clip, canvasW, canvasH int, canvasFPS float64) {
+	src := strings.TrimSpace(clip.Src)
+	if src == "" {
+		return
+	}
+	path := ResolveSrc(dir, src)
+	sw, sh := 0, 0
+	fps := 0.0
+	isImage := IsStill(path) || strings.HasPrefix(assetMimeOf(clip.Src), "image/")
+	if isImage {
+		if info, err := imageops.Inspect(path); err == nil {
+			sw, sh = info.Width, info.Height
+		}
+	} else {
+		probe := ProbeFile(path)
+		if probe.Width > 0 && probe.Height > 0 {
+			sw, sh, fps = probe.Width, probe.Height, probe.FPS
+		}
+	}
+	if sw > 0 && sh > 0 && (sw < canvasW || sh < canvasH) {
+		scale := math.Max(float64(canvasW)/float64(sw), float64(canvasH)/float64(sh))
+		addIssue("warning", "clip-upscale", fmt.Sprintf(
+			"track %d (%s): clip %s source %dx%d is below the canvas %dx%d (upscaled ×%.2f — the picture will be softer than a native render)",
+			ti, trackID, clip.ID, sw, sh, canvasW, canvasH, scale))
+	}
+	if fps > 0 && canvasFPS > 0 && fps < canvasFPS-0.5 {
+		addIssue("warning", "clip-low-fps", fmt.Sprintf(
+			"track %d (%s): clip %s source is %.2ffps on a %.0ffps timeline (frames will be repeated or dropped)",
+			ti, trackID, clip.ID, fps, canvasFPS))
+	}
 }

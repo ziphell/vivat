@@ -557,7 +557,7 @@ func manifestTranscription(template *ManifestTranscription, env map[string]any) 
 	return &TranscriptionResult{Segments: segments, Language: language}
 }
 
-// manifestSegmentsTranscription 读取影策主清单的 response.segments 形状：
+// manifestSegmentsTranscription 读取主清单的 response.segments 形状：
 // paths 依次尝试，取第一个非空数组；每项用 startPaths/endPaths/textPaths
 // 取值并按 unit 换算为毫秒。数组只取一个来源，避免顶层与嵌套同值别名重复段落。
 func manifestSegmentsTranscription(spec *ManifestSegments, payload map[string]any) *TranscriptionResult {

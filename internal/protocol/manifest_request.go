@@ -362,7 +362,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 }
 
 // manifestRequestExtra returns request.Extra with a synthesized audioSlots
-// list for 影策/MaaS-style manifests that read extra.audioSlots instead of
+// list for legacy/MaaS-style manifests that read extra.audioSlots instead of
 // request.audios (e.g. maas-seed-audio-1-5). Reference audio comes first,
 // then an optional voice (extra.audioVoice, speaker://<id>). An explicit
 // extra.audioSlots always wins.

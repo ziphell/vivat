@@ -88,7 +88,7 @@ type ManifestResponse struct {
 	SubtitlesSourceLegacy any                    `json:"subtitles_source,omitempty"`
 	Usage                 any                    `json:"usage,omitempty"`
 	Transcription         *ManifestTranscription `json:"transcription,omitempty"`
-	// Segments 兼容影策主清单的段落映射形态：paths 给出响应中段落数组的候选路径，
+	// Segments 兼容主清单的段落映射形态：paths 给出响应中段落数组的候选路径，
 	// startPaths/endPaths/textPaths 是每项内部字段的候选路径，unit 决定时间换算
 	// （milliseconds 默认 / seconds / centiseconds）。未声明 transcription 时由它归一。
 	Segments *ManifestSegments `json:"segments,omitempty"`
@@ -101,7 +101,7 @@ type ManifestTranscription struct {
 	Language any `json:"language,omitempty"`
 }
 
-// ManifestSegments 描述影策新版 main manifest 的 response.segments 形状。
+// ManifestSegments 描述新版 main manifest 的 response.segments 形状。
 // paths 是候选数组路径（取第一个非空数组，不合并，避免顶层平铺别名重复段落）；
 // startPaths/endPaths/textPaths 在每个段落内依次尝试；unit 缺省为 milliseconds。
 type ManifestSegments struct {

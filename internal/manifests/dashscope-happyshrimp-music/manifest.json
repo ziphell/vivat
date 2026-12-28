@@ -1,0 +1,353 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "dashscope-happyshrimp-music",
+  "name": "百炼 HappyShrimp Music",
+  "version": "1.0.0",
+  "author": "Alibaba Cloud / 影策",
+  "description": "阿里云百炼 HappyShrimp 音乐生成协议插件（文生音乐/参考生音乐/音乐编辑；需北京业务空间专属域名）。",
+  "documentation": "# 百炼 HappyShrimp Music\n\n该目录是独立官方协议插件源码。协议引擎从 `dashscope-happyshrimp-music.yingce-plugin` 加载，不依赖系统内置 `host:` 适配器。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# 百炼 HappyShrimp Music 接口字段\n\n## 协议身份\n\n- 插件 ID：`dashscope-happyshrimp-music`。\n- Provider ID：`dashscope-happyshrimp-music`。\n- 能力：`audio`（音乐生成：文生音乐 / 参考生音乐 / 音乐编辑）。\n- 默认 Base URL：空 —— **仅支持华北2（北京）业务空间专属域名** `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com`（不支持 `dashscope.aliyuncs.com`），通过 provider `--base-url` 配置。\n- 鉴权：`bearer`（`Authorization: Bearer <DASHSCOPE_API_KEY>`）；创建请求必须带 `X-DashScope-Async: enable`。\n- 创建：`POST /api/v1/services/aigc/music-generation/music-synthesis`。\n- 查询：`GET /api/v1/tasks/{{taskId}}`（任务 ID 用于轮询；结果 MP3/WAV 链接有效期 24 小时）。\n\n## 模型\n\n- `happyshrimp-2.0`：HappyShrimp 2.0，支持文生音乐、参考生音乐（1–3 条参考音频）和音乐编辑；生成 10 秒至 10 分钟、44.1 kHz 双声道音频，返回 MP3（`audio_url`）与 WAV（`raw_audio_url`）。\n\n## 配置\n\n```bash\nvivat provider add bailian-music \\\n  --protocol dashscope-happyshrimp-music \\\n  --key-env DASHSCOPE_API_KEY \\\n  --base-url https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com \\\n  --model happyshrimp-2.0\n\nvivat gen audio --provider bailian-music --model happyshrimp-2.0 \\\n  --prompt \"写一首轻快的中文民谣，木吉他指弹开场，女声演唱，副歌加入钢琴与轻鼓\" \\\n  --audio-ref ./reference.mp3 --json\n```\n\n## 请求字段\n\n- `input.prompt`（必填，≤5000 字符）：音乐主题、曲风、情绪、乐器、唱法、结构、期望时长与段落时间点；可用“音频1”“音频2”指代参考音频。\n- `input.lyrics`（可选，≤5000 字符）：自定义歌词，支持 `[Verse]` / `[Chorus]` 等段落标签；不传由模型创作。\n- `input.title`（可选，≤50 字符）：歌名；不传由模型生成。\n- `input.ref_audios`（可选，1–3 条）：参考音频，元素 `{url, tags?, start_ms?, end_ms?}`；`url` 支持公网 HTTP(S) URL 或 `data:{mime};base64,…` 数据 URI。音频 MP3/WAV、单条 10 秒–10 分钟、320 KB–25 MB、采样率 16–48 kHz。**本条插件通过 `audios/media[]` 传入的参考音频映射为 `ref_audios[].url`**，完整对象（`tags`、`start_ms`、`end_ms`）可用 `providerOptions.dashscope-happyshrimp-music.ref_audios` 覆盖。\n- `parameters.enable_aigc_watermark`（可选，默认 `true`）：是否在歌曲结尾添加可听 AIGC 水印。\n\n## 响应\n\n创建返回 `output.task_id` / `output.task_status`（通常为 `PENDING`）。查询状态：`PENDING` / `RUNNING` → `SUCCEEDED` / `FAILED` / `CANCELED` / `UNKNOWN`（`UNKNOWN` 视为 failed，任务 ID 不存在或已过查询有效期）。\n\n成功后 `output.audio_url` 为 MP3 链接、`output.raw_audio_url` 为 WAV 链接（同一首歌，均 24 小时有效）；`output.title` / `output.lyrics` / `output.timed_lyrics[]`（逐句歌词文本与起止毫秒）随人声歌曲返回，纯音乐不返回歌词；`usage` 含 `song_count`、`output_audio_duration`（秒）、`ref_audio_count`（0=文生音乐，1–3=参考生音乐）。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、查询、响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"dashscope-happyshrimp-music\",\n  \"name\": \"百炼 HappyShrimp Music\",\n  \"version\": \"1.0.0\",\n  \"author\": \"Alibaba Cloud / 影策\",\n  \"description\": \"阿里云百炼 HappyShrimp 音乐生成协议插件（文生音乐/参考生音乐/音乐编辑；需北京业务空间专属域名）。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"dashscope-happyshrimp-music\",\n        \"label\": \"DashScope HappyShrimp Music\",\n        \"capabilities\": [\n          \"audio\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"HappyShrimp 模型 ID，固定为 happyshrimp-2.0。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"input.prompt\",\n            \"description\": \"音乐创作提示词（≤5000 字符）：主题、曲风、情绪、乐器、唱法、结构、期望时长/段落时间点；可用“音频1”等指代参考音频。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.ref_audios[].url\",\n            \"description\": \"参考音频（1–3 条，MP3/WAV，单条 10 秒–10 分钟，≤25MB）：参考生音乐/音乐编辑；完整对象（tags/start_ms/end_ms）用 providerOptions.dashscope-happyshrimp-music.ref_audios。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"provider-specific fields\",\n            \"description\": \"命名空间 dashscope-happyshrimp-music 支持 lyrics（≤5000）、title（≤50）、ref_audios（完整数组）、enable_aigc_watermark（默认 true）。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$ref\": \"request.model\"\n                    }\n                  }\n                },\n                \"happyshrimp-2.0\"\n              ]\n            },\n            \"message\": \"HappyShrimp 仅支持模型 happyshrimp-2.0\"\n          },\n          {\n            \"assert\": {\n              \"$and\": [\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.prompt\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.prompt\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    5000\n                  ]\n                }\n              ]\n            },\n            \"message\": \"HappyShrimp 提示词不能为空且不能超过 5000 个字符\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.lyrics\"\n                      },\n                      \"\"\n                    ]\n                  }\n                },\n                5000\n              ]\n            },\n            \"message\": \"HappyShrimp 歌词不能超过 5000 个字符\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.title\"\n                      },\n                      \"\"\n                    ]\n                  }\n                },\n                50\n              ]\n            },\n            \"message\": \"HappyShrimp 歌名不能超过 50 个字符\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                3\n              ]\n            },\n            \"message\": \"HappyShrimp 最多支持 3 条参考音频\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/api/v1/services/aigc/music-generation/music-synthesis\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"input\": {\n              \"prompt\": {\n                \"$ref\": \"request.prompt\"\n              },\n              \"lyrics\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.lyrics\"\n                }\n              },\n              \"title\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.title\"\n                }\n              },\n              \"ref_audios\": {\n                \"$omitEmpty\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.ref_audios\"\n                    },\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.audios\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"url\": {\n                            \"$ref\": \"media.value\"\n                          }\n                        }\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"parameters\": {\n              \"enable_aigc_watermark\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.dashscope-happyshrimp-music.enable_aigc_watermark\"\n                  },\n                  true\n                ]\n              }\n            }\n          },\n          \"headers\": {\n            \"X-DashScope-Async\": \"enable\"\n          },\n          \"originPath\": true\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/api/v1/tasks/{{taskId}}\",\n          \"originPath\": true\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.output.task_id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$if\": {\n              \"condition\": {\n                \"$eq\": [\n                  {\n                    \"$lower\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"response.output.task_status\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  },\n                  \"unknown\"\n                ]\n              },\n              \"then\": \"failed\",\n              \"else\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"response.output.task_status\"\n                  },\n                  {\n                    \"$ref\": \"response.status\"\n                  },\n                  \"pending\"\n                ]\n              }\n            }\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.output.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.fail_reason\"\n              }\n            ]\n          },\n          \"audios\": {\n            \"$if\": {\n              \"condition\": {\n                \"$ref\": \"response.output.audio_url\"\n              },\n              \"then\": {\n                \"url\": {\n                  \"$ref\": \"response.output.audio_url\"\n                },\n                \"ephemeral\": true\n              },\n              \"else\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$ref\": \"response.output.raw_audio_url\"\n                  },\n                  \"then\": {\n                    \"url\": {\n                      \"$ref\": \"response.output.raw_audio_url\"\n                    },\n                    \"ephemeral\": true\n                  },\n                  \"else\": null\n                }\n              }\n            }\n          },\n          \"usage\": {\n            \"$ref\": \"response.usage\"\n          },\n          \"errorPaths\": [\n            \"code\",\n            \"output.code\"\n          ],\n          \"messagePaths\": [\n            \"message\",\n            \"output.message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "dashscope-happyshrimp-music",
+        "label": "DashScope HappyShrimp Music",
+        "capabilities": [
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "HappyShrimp 模型 ID，固定为 happyshrimp-2.0。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.prompt",
+            "description": "音乐创作提示词（≤5000 字符）：主题、曲风、情绪、乐器、唱法、结构、期望时长/段落时间点；可用“音频1”等指代参考音频。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.ref_audios[].url",
+            "description": "参考音频（1–3 条，MP3/WAV，单条 10 秒–10 分钟，≤25MB）：参考生音乐/音乐编辑；完整对象（tags/start_ms/end_ms）用 providerOptions.dashscope-happyshrimp-music.ref_audios。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "命名空间 dashscope-happyshrimp-music 支持 lyrics（≤5000）、title（≤50）、ref_audios（完整数组）、enable_aigc_watermark（默认 true）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                "happyshrimp-2.0"
+              ]
+            },
+            "message": "HappyShrimp 仅支持模型 happyshrimp-2.0"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.prompt"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.prompt"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    5000
+                  ]
+                }
+              ]
+            },
+            "message": "HappyShrimp 提示词不能为空且不能超过 5000 个字符"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.dashscope-happyshrimp-music.lyrics"
+                      },
+                      ""
+                    ]
+                  }
+                },
+                5000
+              ]
+            },
+            "message": "HappyShrimp 歌词不能超过 5000 个字符"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.dashscope-happyshrimp-music.title"
+                      },
+                      ""
+                    ]
+                  }
+                },
+                50
+              ]
+            },
+            "message": "HappyShrimp 歌名不能超过 50 个字符"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                3
+              ]
+            },
+            "message": "HappyShrimp 最多支持 3 条参考音频"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v1/services/aigc/music-generation/music-synthesis",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "prompt": {
+                "$ref": "request.prompt"
+              },
+              "lyrics": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-happyshrimp-music.lyrics"
+                }
+              },
+              "title": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-happyshrimp-music.title"
+                }
+              },
+              "ref_audios": {
+                "$omitEmpty": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-happyshrimp-music.ref_audios"
+                    },
+                    {
+                      "$map": {
+                        "from": {
+                          "$sortByOrder": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        "as": "media",
+                        "in": {
+                          "url": {
+                            "$ref": "media.value"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "parameters": {
+              "enable_aigc_watermark": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.dashscope-happyshrimp-music.enable_aigc_watermark"
+                  },
+                  true
+                ]
+              }
+            }
+          },
+          "headers": {
+            "X-DashScope-Async": "enable"
+          },
+          "originPath": true
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/api/v1/tasks/{{taskId}}",
+          "originPath": true
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.output.task_id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$lower": {
+                      "$coalesce": [
+                        {
+                          "$ref": "response.output.task_status"
+                        },
+                        ""
+                      ]
+                    }
+                  },
+                  "unknown"
+                ]
+              },
+              "then": "failed",
+              "else": {
+                "$coalesce": [
+                  {
+                    "$ref": "response.output.task_status"
+                  },
+                  {
+                    "$ref": "response.status"
+                  },
+                  "pending"
+                ]
+              }
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.output.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "audios": {
+            "$if": {
+              "condition": {
+                "$ref": "response.output.audio_url"
+              },
+              "then": {
+                "url": {
+                  "$ref": "response.output.audio_url"
+                },
+                "ephemeral": true
+              },
+              "else": {
+                "$if": {
+                  "condition": {
+                    "$ref": "response.output.raw_audio_url"
+                  },
+                  "then": {
+                    "url": {
+                      "$ref": "response.output.raw_audio_url"
+                    },
+                    "ephemeral": true
+                  },
+                  "else": null
+                }
+              }
+            }
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "code",
+            "output.code"
+          ],
+          "messagePaths": [
+            "message",
+            "output.message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

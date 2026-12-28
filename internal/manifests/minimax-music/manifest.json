@@ -1,0 +1,1724 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "minimax-music",
+  "name": "MiniMax Music",
+  "version": "1.0.0",
+  "author": "MiniMax / 影策",
+  "description": "MiniMax 音乐生成协议插件（music-3.0 / music-2.6 文生音乐、纯音乐与 music-cover 翻唱；历史付费用户可用）。",
+  "documentation": "# MiniMax Music\n\n该目录是独立官方协议插件源码。协议引擎从 `minimax-music.yingce-plugin` 加载，不依赖系统内置 `host:` 适配器。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# MiniMax Music 接口字段\n\n## 协议身份\n\n- 插件 ID：`minimax-music`。\n- Provider ID：`minimax-music`。\n- 能力：`audio`（音乐生成：文生音乐 / 纯音乐 / 翻唱）。\n- 默认 Base URL：`https://api.minimax.cn`。\n- 鉴权：`bearer`（`Authorization: Bearer <MINIMAX_API_KEY>`）。\n- 创建：`POST /v1/music_generation`（同步非流式，`stream: false`）。\n\n> 服务调整：自 2026 年 8 月 20 日起，MiniMax 音乐生成/歌词生成付费接口不再面向新用户开放，**历史付费用户可继续使用现有 API**；`music-3.0-free`、`music-2.6-free`、`music-cover-free` 已停止服务。本插件为仍在使用该接口的历史用户提供。\n\n## 模型\n\n- `music-3.0`：文本生成音乐（RPM 120），支持纯音乐（`is_instrumental: true`）与歌词优化（`lyrics_optimizer`）。\n- `music-2.6`：上一代文本生成音乐模型（RPM 120），字段约束同 `music-3.0`。\n- `music-cover`：基于参考音频生成翻唱（RPM 120）；需提供 `audio_url` / `audio_base64` / `cover_feature_id` 之一；`prompt` 10–300 字符，`lyrics` 可选（不传则由 ASR 从参考音频提取）。\n\n## 配置\n\n```bash\nvivat provider add minimax-music \\\n  --protocol minimax-music \\\n  --key-env MINIMAX_API_KEY \\\n  --model music-3.0\n\nvivat gen audio --provider minimax-music --model music-3.0 \\\n  --prompt \"独立民谣,忧郁,内省,渴望,独自漫步,咖啡馆\" \\\n  --opt minimax-music.lyrics=\"[verse]\\n街灯微亮晚风轻抚\\n影子拉长独自漫步\" \\\n  --json\n\n# 纯器乐：支持 --extra is_instrumental=true 或 --opt minimax-music.is_instrumental=true\nvivat gen audio --provider minimax-music --model music-3.0 \\\n  --prompt \"一段 2 分钟的钢琴纯音乐，温柔、缓慢\" \\\n  --extra is_instrumental=true --json\n\n# 翻唱（music-cover）：参考音频 URL 或本地文件\nvivat gen audio --provider minimax-music --model music-cover \\\n  --prompt \"改成轻快的民谣风格，加入木吉他和口琴\" --audio-ref ./reference.mp3 --json\n```\n\n## 请求字段\n\n- `model`（必填）：`music-3.0` | `music-2.6` | `music-cover`。\n- `prompt`：音乐描述。`music-3.0`/`music-2.6` 纯音乐（`is_instrumental: true`）必填 1–2000 字符，非纯音乐 0–2000 字符；`music-cover` 必填 10–300 字符。\n- `lyrics`：歌曲歌词，`\\n` 分隔，支持 `[Intro]` / `[Verse]` / `[Pre Chorus]` / `[Chorus]` / `[Interlude]` / `[Bridge]` / `[Outro]` / `[Post Chorus]` / `[Transition]` / `[Break]` / `[Hook]` / `[Build Up]` / `[Inst]` / `[Solo]` 等标签。`music-3.0`/`music-2.6` 非纯音乐必填 1–3500 字符（开启 `lyrics_optimizer` 且为空时自动生成歌词）；`music-cover` 可选 10–1000 字符（若传 `cover_feature_id` 则必填）。可用 `--opt minimax-music.lyrics=...` 或 `--extra lyrics=...` 传入。\n- `stream`：本插件固定 `false`（同步返回完整音频）；流式模式未启用。\n- `output_format`：`url`（本插件默认，24 小时有效）或 `hex`（十六进制音频数据，插件转换为内联 data URL）；`stream` 为 false 时两者均支持。\n- `audio_setting`：`format`（`mp3` 默认 / `wav` / `pcm`，也兼容 `--extra audioFormat=...`）、`sample_rate`（默认 44100；16000 / 24000 / 32000 / 44100）、`bitrate`（默认 256000；32000 / 64000 / 128000 / 256000）。用 `--opt minimax-music.audio_setting.format=wav` 形式覆盖。\n- `aigc_watermark`（可选，默认 false）：是否在音频末尾添加水印（仅非流式生效）。\n- `lyrics_optimizer`（可选，默认 false，仅 music-3.0/2.6）：为 true 且 `lyrics` 为空时根据 `prompt` 自动生成歌词。\n- `is_instrumental`（可选，默认 false，仅 music-3.0/2.6）：是否为纯音乐（无人声）；为 true 时 `lyrics` 非必填。支持 `--extra is_instrumental=true` 或 `--opt minimax-music.is_instrumental=true`。\n- `audio_url` / `audio_base64` / `cover_feature_id`（仅 `music-cover`，三者互斥）：参考音频 URL、Base64 音频或翻唱前处理特征 ID。本插件把 `audios[]` 的第一条参考音频映射为 `audio_url`（公网 URL）或 `audio_base64`（本地/内联文件）；也可用 `providerOptions.minimax-music.audio_url` / `audio_base64` / `cover_feature_id` 显式指定。\n\n## 响应\n\n`base_resp.status_code` 为 0 表示成功（非 0 为错误码：1002 限流、1004/2049 鉴权失败、1008 余额不足、1026 敏感内容、2013 参数异常等，详见 MiniMax 错误码列表）；`base_resp.status_msg` 为状态描述。\n\n成功时 `data.status` 为 2（1 表示合成中），`data.audio` 在 `output_format=url` 时为音频下载 URL（24 小时有效），在 `output_format=hex` 时为十六进制音频数据；`extra_info` 含 `music_duration`（毫秒）、`music_sample_rate`、`music_channel`、`bitrate`、`music_size`（字节）；`trace_id` 用于排查。本插件将 `output_format=url` 结果映射为临时音频资产（ephemeral，需及时下载），`hex` 结果按 `audio_setting.format` 转为内联 data URL 音频资产；`usage` 映射 `extra_info`。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"minimax-music\",\n  \"name\": \"MiniMax Music\",\n  \"version\": \"1.0.0\",\n  \"author\": \"MiniMax / 影策\",\n  \"description\": \"MiniMax 音乐生成协议插件（music-3.0 / music-2.6 文生音乐、纯音乐与 music-cover 翻唱；历史付费用户可用）。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"minimax-music\",\n        \"label\": \"MiniMax Music\",\n        \"capabilities\": [\n          \"audio\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://api.minimax.cn\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"MiniMax 音乐模型：music-3.0（文本生成音乐，RPM 120）、music-2.6（上一代文生音乐）、music-cover（基于参考音频翻唱，RPM 120）；均为历史付费用户可用接口。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"prompt\",\n            \"description\": \"音乐风格/情绪/场景描述：music-3.0/2.6 纯音乐必填 1–2000 字符、非纯音乐 0–2000 字符；music-cover 必填 10–300 字符。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"audio_url | audio_base64\",\n            \"description\": \"仅 music-cover：参考音频（6 秒–6 分钟，≤50MB；mp3/wav/flac 等）。公网 URL 映射为 audio_url，本地/内联文件映射为 audio_base64；与 cover_feature_id 互斥。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"provider-specific fields\",\n            \"description\": \"命名空间 minimax-music 支持 lyrics（≤3500/cover ≤1000）、is_instrumental、lyrics_optimizer、aigc_watermark、output_format（url 默认/hex）、audio_setting（format/sample_rate/bitrate）、audio_url、audio_base64、cover_feature_id；is_instrumental/lyrics_optimizer 也可通过 --extra 传入。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                [\n                  \"music-3.0\",\n                  \"music-2.6\",\n                  \"music-cover\"\n                ]\n              ]\n            },\n            \"message\": \"MiniMax 音乐仅支持模型 music-3.0、music-2.6 或 music-cover（均为历史付费用户可用接口）\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$eq\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.model\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    \"music-cover\"\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$len\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.prompt\"\n                                },\n                                \"\"\n                              ]\n                            }\n                          }\n                        },\n                        10\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.prompt\"\n                                },\n                                \"\"\n                              ]\n                            }\n                          }\n                        },\n                        300\n                      ]\n                    }\n                  ]\n                },\n                \"else\": {\n                  \"$and\": [\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.prompt\"\n                                },\n                                \"\"\n                              ]\n                            }\n                          }\n                        },\n                        2000\n                      ]\n                    },\n                    {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.providerOptions.minimax-music.is_instrumental\"\n                            },\n                            {\n                              \"$ref\": \"request.extra.is_instrumental\"\n                            },\n                            false\n                          ]\n                        },\n                        \"then\": {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.prompt\"\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        \"else\": true\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"message\": \"MiniMax 音乐 prompt 长度不合法：music-3.0/2.6 最多 2000 字符（纯音乐必填），music-cover 为 10–300 字符\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$eq\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.model\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    \"music-cover\"\n                  ]\n                },\n                \"then\": {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$or\": [\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.lyrics\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        }\n                      ]\n                    },\n                    \"then\": {\n                      \"$and\": [\n                        {\n                          \"$gte\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.lyrics\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            10\n                          ]\n                        },\n                        {\n                          \"$lte\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.lyrics\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            1000\n                          ]\n                        }\n                      ]\n                    },\n                    \"else\": true\n                  }\n                },\n                \"else\": {\n                  \"$and\": [\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                                    },\n                                    {\n                                      \"$ref\": \"request.extra.lyrics\"\n                                    },\n                                    \"\"\n                                  ]\n                                },\n                                \"\"\n                              ]\n                            }\n                          }\n                        },\n                        3500\n                      ]\n                    },\n                    {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$and\": [\n                            {\n                              \"$not\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$ref\": \"request.providerOptions.minimax-music.is_instrumental\"\n                                  },\n                                  {\n                                    \"$ref\": \"request.extra.is_instrumental\"\n                                  },\n                                  false\n                                ]\n                              }\n                            },\n                            {\n                              \"$not\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$ref\": \"request.providerOptions.minimax-music.lyrics_optimizer\"\n                                  },\n                                  {\n                                    \"$ref\": \"request.extra.lyrics_optimizer\"\n                                  },\n                                  false\n                                ]\n                              }\n                            },\n                            {\n                              \"$not\": {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                                              },\n                                              {\n                                                \"$ref\": \"request.extra.lyrics\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            }\n                          ]\n                        },\n                        \"then\": false,\n                        \"else\": true\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"message\": \"MiniMax 音乐歌词长度不合法：music-3.0/2.6 人声歌曲必填且 ≤3500 字符（纯音乐或开启 lyrics_optimizer 时可空），music-cover 若提供则 10–1000 字符\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$eq\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.model\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    \"music-cover\"\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"request.audios\"\n                              },\n                              []\n                            ]\n                          }\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$or\": [\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                        },\n                                        \"\"\n                                      ]\n                                    },\n                                    \"\"\n                                  ]\n                                }\n                              }\n                            },\n                            0\n                          ]\n                        },\n                        {\n                          \"$gt\": [\n                            {\n                              \"$len\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$ref\": \"request.audios\"\n                                  },\n                                  []\n                                ]\n                              }\n                            },\n                            0\n                          ]\n                        }\n                      ]\n                    },\n                    {\n                      \"$not\": {\n                        \"$or\": [\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          },\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          },\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          },\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.audios\"\n                                        },\n                                        []\n                                      ]\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          },\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.audios\"\n                                        },\n                                        []\n                                      ]\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          },\n                          {\n                            \"$and\": [\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$trim\": {\n                                        \"$coalesce\": [\n                                          {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                              },\n                                              \"\"\n                                            ]\n                                          },\n                                          \"\"\n                                        ]\n                                      }\n                                    }\n                                  },\n                                  0\n                                ]\n                              },\n                              {\n                                \"$gt\": [\n                                  {\n                                    \"$len\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.audios\"\n                                        },\n                                        []\n                                      ]\n                                    }\n                                  },\n                                  0\n                                ]\n                              }\n                            ]\n                          }\n                        ]\n                      }\n                    }\n                  ]\n                },\n                \"else\": {\n                  \"$and\": [\n                    {\n                      \"$not\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      }\n                    },\n                    {\n                      \"$not\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      }\n                    },\n                    {\n                      \"$not\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      }\n                    },\n                    {\n                      \"$not\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$ref\": \"request.audios\"\n                                },\n                                []\n                              ]\n                            }\n                          },\n                          0\n                        ]\n                      }\n                    }\n                  ]\n                }\n              }\n            },\n            \"message\": \"MiniMax 音乐参考素材不合法：music-cover 必须且只能提供 audios（audio_url/audio_base64）或 cover_feature_id 之一；其他模型不接受参考音频\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                        },\n                        {\n                          \"$ref\": \"request.extra.audioFormat\"\n                        },\n                        \"mp3\"\n                      ]\n                    }\n                  }\n                },\n                [\n                  \"mp3\",\n                  \"wav\",\n                  \"pcm\"\n                ]\n              ]\n            },\n            \"message\": \"MiniMax 音乐 audio_setting.format 仅支持 mp3 / wav / pcm\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$toInt\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.minimax-music.audio_setting.sample_rate\"\n                      },\n                      44100\n                    ]\n                  }\n                },\n                [\n                  16000,\n                  24000,\n                  32000,\n                  44100\n                ]\n              ]\n            },\n            \"message\": \"MiniMax 音乐 audio_setting.sample_rate 仅支持 16000 / 24000 / 32000 / 44100\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$toInt\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.minimax-music.audio_setting.bitrate\"\n                      },\n                      256000\n                    ]\n                  }\n                },\n                [\n                  32000,\n                  64000,\n                  128000,\n                  256000\n                ]\n              ]\n            },\n            \"message\": \"MiniMax 音乐 audio_setting.bitrate 仅支持 32000 / 64000 / 128000 / 256000\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.providerOptions.minimax-music.output_format\"\n                        },\n                        \"url\"\n                      ]\n                    }\n                  }\n                },\n                [\n                  \"url\",\n                  \"hex\"\n                ]\n              ]\n            },\n            \"message\": \"MiniMax 音乐 output_format 仅支持 url 或 hex\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/music_generation\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$omitEmpty\": {\n                \"$trim\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.prompt\"\n                    },\n                    \"\"\n                  ]\n                }\n              }\n            },\n            \"lyrics\": {\n              \"$omitEmpty\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.minimax-music.lyrics\"\n                  },\n                  {\n                    \"$ref\": \"request.extra.lyrics\"\n                  },\n                  \"\"\n                ]\n              }\n            },\n            \"stream\": false,\n            \"output_format\": {\n              \"$lower\": {\n                \"$trim\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.minimax-music.output_format\"\n                    },\n                    \"url\"\n                  ]\n                }\n              }\n            },\n            \"audio_setting\": {\n              \"format\": {\n                \"$lower\": {\n                  \"$trim\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                      },\n                      {\n                        \"$ref\": \"request.extra.audioFormat\"\n                      },\n                      \"mp3\"\n                    ]\n                  }\n                }\n              },\n              \"sample_rate\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.minimax-music.audio_setting.sample_rate\"\n                  },\n                  44100\n                ]\n              },\n              \"bitrate\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.providerOptions.minimax-music.audio_setting.bitrate\"\n                  },\n                  256000\n                ]\n              }\n            },\n            \"aigc_watermark\": {\n              \"$coalesce\": [\n                {\n                  \"$ref\": \"request.providerOptions.minimax-music.aigc_watermark\"\n                },\n                false\n              ]\n            },\n            \"lyrics_optimizer\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$eq\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.model\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    \"music-cover\"\n                  ]\n                },\n                \"then\": null,\n                \"else\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.minimax-music.lyrics_optimizer\"\n                    },\n                    {\n                      \"$ref\": \"request.extra.lyrics_optimizer\"\n                    },\n                    false\n                  ]\n                }\n              }\n            },\n            \"is_instrumental\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$eq\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.model\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    \"music-cover\"\n                  ]\n                },\n                \"then\": null,\n                \"else\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.minimax-music.is_instrumental\"\n                    },\n                    {\n                      \"$ref\": \"request.extra.is_instrumental\"\n                    },\n                    false\n                  ]\n                }\n              }\n            },\n            \"audio_url\": {\n              \"$omitEmpty\": {\n                \"$coalesce\": [\n                  {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.providerOptions.minimax-music.audio_url\"\n                          },\n                          \"\"\n                        ]\n                      },\n                      \"else\": null\n                    }\n                  },\n                  {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$first\": {\n                                      \"$map\": {\n                                        \"from\": {\n                                          \"$sortByOrder\": {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.audios\"\n                                              },\n                                              []\n                                            ]\n                                          }\n                                        },\n                                        \"as\": \"m\",\n                                        \"in\": {\n                                          \"$ref\": \"m.url\"\n                                        }\n                                      }\n                                    }\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$first\": {\n                          \"$map\": {\n                            \"from\": {\n                              \"$sortByOrder\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$ref\": \"request.audios\"\n                                  },\n                                  []\n                                ]\n                              }\n                            },\n                            \"as\": \"m\",\n                            \"in\": {\n                              \"$ref\": \"m.url\"\n                            }\n                          }\n                        }\n                      },\n                      \"else\": null\n                    }\n                  }\n                ]\n              }\n            },\n            \"audio_base64\": {\n              \"$omitEmpty\": {\n                \"$coalesce\": [\n                  {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$coalesce\": [\n                                      {\n                                        \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                                      },\n                                      \"\"\n                                    ]\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.providerOptions.minimax-music.audio_base64\"\n                          },\n                          \"\"\n                        ]\n                      },\n                      \"else\": null\n                    }\n                  },\n                  {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$trim\": {\n                                \"$coalesce\": [\n                                  {\n                                    \"$first\": {\n                                      \"$map\": {\n                                        \"from\": {\n                                          \"$sortByOrder\": {\n                                            \"$coalesce\": [\n                                              {\n                                                \"$ref\": \"request.audios\"\n                                              },\n                                              []\n                                            ]\n                                          }\n                                        },\n                                        \"as\": \"m\",\n                                        \"in\": {\n                                          \"$ref\": \"m.dataUrl\"\n                                        }\n                                      }\n                                    }\n                                  },\n                                  \"\"\n                                ]\n                              }\n                            }\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$dataPayload\": {\n                          \"$first\": {\n                            \"$map\": {\n                              \"from\": {\n                                \"$sortByOrder\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.audios\"\n                                    },\n                                    []\n                                  ]\n                                }\n                              },\n                              \"as\": \"m\",\n                              \"in\": {\n                                \"$ref\": \"m.dataUrl\"\n                              }\n                            }\n                          }\n                        }\n                      },\n                      \"else\": null\n                    }\n                  }\n                ]\n              }\n            },\n            \"cover_feature_id\": {\n              \"$omitEmpty\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$coalesce\": [\n                              {\n                                \"$coalesce\": [\n                                  {\n                                    \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                                  },\n                                  \"\"\n                                ]\n                              },\n                              \"\"\n                            ]\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.minimax-music.cover_feature_id\"\n                      },\n                      \"\"\n                    ]\n                  },\n                  \"else\": null\n                }\n              }\n            }\n          }\n        },\n        \"response\": {\n          \"status\": {\n            \"$if\": {\n              \"condition\": {\n                \"$eq\": [\n                  {\n                    \"$ref\": \"response.base_resp.status_code\"\n                  },\n                  0\n                ]\n              },\n              \"then\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$trim\": {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"response.data.audio\"\n                              },\n                              \"\"\n                            ]\n                          }\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": \"succeeded\",\n                  \"else\": \"failed\"\n                }\n              },\n              \"else\": \"failed\"\n            }\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.base_resp.status_msg\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$if\": {\n                  \"condition\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"response.base_resp.status_code\"\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": \"MiniMax 音乐生成未返回音频数据\",\n                  \"else\": null\n                }\n              }\n            ]\n          },\n          \"audios\": {\n            \"$if\": {\n              \"condition\": {\n                \"$gt\": [\n                  {\n                    \"$len\": {\n                      \"$trim\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"response.data.audio\"\n                          },\n                          \"\"\n                        ]\n                      }\n                    }\n                  },\n                  0\n                ]\n              },\n              \"then\": {\n                \"$if\": {\n                  \"condition\": {\n                    \"$eq\": [\n                      {\n                        \"$lower\": {\n                          \"$trim\": {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"request.providerOptions.minimax-music.output_format\"\n                              },\n                              \"url\"\n                            ]\n                          }\n                        }\n                      },\n                      \"hex\"\n                    ]\n                  },\n                  \"then\": {\n                    \"dataUrl\": {\n                      \"$concat\": [\n                        \"data:\",\n                        {\n                          \"$if\": {\n                            \"condition\": {\n                              \"$eq\": [\n                                {\n                                  \"$lower\": {\n                                    \"$trim\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.audioFormat\"\n                                        },\n                                        \"mp3\"\n                                      ]\n                                    }\n                                  }\n                                },\n                                \"wav\"\n                              ]\n                            },\n                            \"then\": \"audio/wav\",\n                            \"else\": {\n                              \"$if\": {\n                                \"condition\": {\n                                  \"$eq\": [\n                                    {\n                                      \"$lower\": {\n                                        \"$trim\": {\n                                          \"$coalesce\": [\n                                            {\n                                              \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                            },\n                                            {\n                                              \"$ref\": \"request.extra.audioFormat\"\n                                            },\n                                            \"mp3\"\n                                          ]\n                                        }\n                                      }\n                                    },\n                                    \"pcm\"\n                                  ]\n                                },\n                                \"then\": \"audio/pcm\",\n                                \"else\": \"audio/mpeg\"\n                              }\n                            }\n                          }\n                        },\n                        \";base64,\",\n                        {\n                          \"$hexToBase64\": {\n                            \"$ref\": \"response.data.audio\"\n                          }\n                        }\n                      ]\n                    },\n                    \"mimeType\": {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$eq\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                    },\n                                    {\n                                      \"$ref\": \"request.extra.audioFormat\"\n                                    },\n                                    \"mp3\"\n                                  ]\n                                }\n                              }\n                            },\n                            \"wav\"\n                          ]\n                        },\n                        \"then\": \"audio/wav\",\n                        \"else\": {\n                          \"$if\": {\n                            \"condition\": {\n                              \"$eq\": [\n                                {\n                                  \"$lower\": {\n                                    \"$trim\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.audioFormat\"\n                                        },\n                                        \"mp3\"\n                                      ]\n                                    }\n                                  }\n                                },\n                                \"pcm\"\n                              ]\n                            },\n                            \"then\": \"audio/pcm\",\n                            \"else\": \"audio/mpeg\"\n                          }\n                        }\n                      }\n                    }\n                  },\n                  \"else\": {\n                    \"url\": {\n                      \"$ref\": \"response.data.audio\"\n                    },\n                    \"mimeType\": {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$eq\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                    },\n                                    {\n                                      \"$ref\": \"request.extra.audioFormat\"\n                                    },\n                                    \"mp3\"\n                                  ]\n                                }\n                              }\n                            },\n                            \"wav\"\n                          ]\n                        },\n                        \"then\": \"audio/wav\",\n                        \"else\": {\n                          \"$if\": {\n                            \"condition\": {\n                              \"$eq\": [\n                                {\n                                  \"$lower\": {\n                                    \"$trim\": {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.minimax-music.audio_setting.format\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.audioFormat\"\n                                        },\n                                        \"mp3\"\n                                      ]\n                                    }\n                                  }\n                                },\n                                \"pcm\"\n                              ]\n                            },\n                            \"then\": \"audio/pcm\",\n                            \"else\": \"audio/mpeg\"\n                          }\n                        }\n                      }\n                    },\n                    \"ephemeral\": true\n                  }\n                }\n              },\n              \"else\": null\n            }\n          },\n          \"usage\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.extra_info\"\n              },\n              {\n                \"$ref\": \"response.usage\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"base_resp.status_code\"\n          ],\n          \"messagePaths\": [\n            \"base_resp.status_msg\",\n            \"message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "minimax-music",
+        "label": "MiniMax Music",
+        "capabilities": [
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.minimax.cn",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "MiniMax 音乐模型：music-3.0（文本生成音乐，RPM 120）、music-2.6（上一代文生音乐）、music-cover（基于参考音频翻唱，RPM 120）；均为历史付费用户可用接口。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": false,
+            "mapping": "prompt",
+            "description": "音乐风格/情绪/场景描述：music-3.0/2.6 纯音乐必填 1–2000 字符、非纯音乐 0–2000 字符；music-cover 必填 10–300 字符。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "audio_url | audio_base64",
+            "description": "仅 music-cover：参考音频（6 秒–6 分钟，≤50MB；mp3/wav/flac 等）。公网 URL 映射为 audio_url，本地/内联文件映射为 audio_base64；与 cover_feature_id 互斥。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "命名空间 minimax-music 支持 lyrics（≤3500/cover ≤1000）、is_instrumental、lyrics_optimizer、aigc_watermark、output_format（url 默认/hex）、audio_setting（format/sample_rate/bitrate）、audio_url、audio_base64、cover_feature_id；is_instrumental/lyrics_optimizer 也可通过 --extra 传入。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                [
+                  "music-3.0",
+                  "music-2.6",
+                  "music-cover"
+                ]
+              ]
+            },
+            "message": "MiniMax 音乐仅支持模型 music-3.0、music-2.6 或 music-cover（均为历史付费用户可用接口）"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.model"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "music-cover"
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.prompt"
+                                },
+                                ""
+                              ]
+                            }
+                          }
+                        },
+                        10
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.prompt"
+                                },
+                                ""
+                              ]
+                            }
+                          }
+                        },
+                        300
+                      ]
+                    }
+                  ]
+                },
+                "else": {
+                  "$and": [
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.prompt"
+                                },
+                                ""
+                              ]
+                            }
+                          }
+                        },
+                        2000
+                      ]
+                    },
+                    {
+                      "$if": {
+                        "condition": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.minimax-music.is_instrumental"
+                            },
+                            {
+                              "$ref": "request.extra.is_instrumental"
+                            },
+                            false
+                          ]
+                        },
+                        "then": {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.prompt"
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        "else": true
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "message": "MiniMax 音乐 prompt 长度不合法：music-3.0/2.6 最多 2000 字符（纯音乐必填），music-cover 为 10–300 字符"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.model"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "music-cover"
+                  ]
+                },
+                "then": {
+                  "$if": {
+                    "condition": {
+                      "$or": [
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.lyrics"
+                                        },
+                                        {
+                                          "$ref": "request.extra.lyrics"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    "then": {
+                      "$and": [
+                        {
+                          "$gte": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.lyrics"
+                                        },
+                                        {
+                                          "$ref": "request.extra.lyrics"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            10
+                          ]
+                        },
+                        {
+                          "$lte": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.lyrics"
+                                        },
+                                        {
+                                          "$ref": "request.extra.lyrics"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            1000
+                          ]
+                        }
+                      ]
+                    },
+                    "else": true
+                  }
+                },
+                "else": {
+                  "$and": [
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.providerOptions.minimax-music.lyrics"
+                                    },
+                                    {
+                                      "$ref": "request.extra.lyrics"
+                                    },
+                                    ""
+                                  ]
+                                },
+                                ""
+                              ]
+                            }
+                          }
+                        },
+                        3500
+                      ]
+                    },
+                    {
+                      "$if": {
+                        "condition": {
+                          "$and": [
+                            {
+                              "$not": {
+                                "$coalesce": [
+                                  {
+                                    "$ref": "request.providerOptions.minimax-music.is_instrumental"
+                                  },
+                                  {
+                                    "$ref": "request.extra.is_instrumental"
+                                  },
+                                  false
+                                ]
+                              }
+                            },
+                            {
+                              "$not": {
+                                "$coalesce": [
+                                  {
+                                    "$ref": "request.providerOptions.minimax-music.lyrics_optimizer"
+                                  },
+                                  {
+                                    "$ref": "request.extra.lyrics_optimizer"
+                                  },
+                                  false
+                                ]
+                              }
+                            },
+                            {
+                              "$not": {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.lyrics"
+                                              },
+                                              {
+                                                "$ref": "request.extra.lyrics"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        "then": false,
+                        "else": true
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "message": "MiniMax 音乐歌词长度不合法：music-3.0/2.6 人声歌曲必填且 ≤3500 字符（纯音乐或开启 lyrics_optimizer 时可空），music-cover 若提供则 10–1000 字符"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.model"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "music-cover"
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.audios"
+                              },
+                              []
+                            ]
+                          }
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$or": [
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.audio_url"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                        },
+                                        ""
+                                      ]
+                                    },
+                                    ""
+                                  ]
+                                }
+                              }
+                            },
+                            0
+                          ]
+                        },
+                        {
+                          "$gt": [
+                            {
+                              "$len": {
+                                "$coalesce": [
+                                  {
+                                    "$ref": "request.audios"
+                                  },
+                                  []
+                                ]
+                              }
+                            },
+                            0
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "$not": {
+                        "$or": [
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_url"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_url"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_url"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.audios"
+                                        },
+                                        []
+                                      ]
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.audios"
+                                        },
+                                        []
+                                      ]
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "$and": [
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$trim": {
+                                        "$coalesce": [
+                                          {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                              },
+                                              ""
+                                            ]
+                                          },
+                                          ""
+                                        ]
+                                      }
+                                    }
+                                  },
+                                  0
+                                ]
+                              },
+                              {
+                                "$gt": [
+                                  {
+                                    "$len": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.audios"
+                                        },
+                                        []
+                                      ]
+                                    }
+                                  },
+                                  0
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                },
+                "else": {
+                  "$and": [
+                    {
+                      "$not": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.providerOptions.minimax-music.audio_url"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    },
+                    {
+                      "$not": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    },
+                    {
+                      "$not": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    },
+                    {
+                      "$not": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.audios"
+                                },
+                                []
+                              ]
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            },
+            "message": "MiniMax 音乐参考素材不合法：music-cover 必须且只能提供 audios（audio_url/audio_base64）或 cover_feature_id 之一；其他模型不接受参考音频"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                        },
+                        {
+                          "$ref": "request.extra.audioFormat"
+                        },
+                        "mp3"
+                      ]
+                    }
+                  }
+                },
+                [
+                  "mp3",
+                  "wav",
+                  "pcm"
+                ]
+              ]
+            },
+            "message": "MiniMax 音乐 audio_setting.format 仅支持 mp3 / wav / pcm"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$toInt": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.minimax-music.audio_setting.sample_rate"
+                      },
+                      44100
+                    ]
+                  }
+                },
+                [
+                  16000,
+                  24000,
+                  32000,
+                  44100
+                ]
+              ]
+            },
+            "message": "MiniMax 音乐 audio_setting.sample_rate 仅支持 16000 / 24000 / 32000 / 44100"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$toInt": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.minimax-music.audio_setting.bitrate"
+                      },
+                      256000
+                    ]
+                  }
+                },
+                [
+                  32000,
+                  64000,
+                  128000,
+                  256000
+                ]
+              ]
+            },
+            "message": "MiniMax 音乐 audio_setting.bitrate 仅支持 32000 / 64000 / 128000 / 256000"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.minimax-music.output_format"
+                        },
+                        "url"
+                      ]
+                    }
+                  }
+                },
+                [
+                  "url",
+                  "hex"
+                ]
+              ]
+            },
+            "message": "MiniMax 音乐 output_format 仅支持 url 或 hex"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/music_generation",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$omitEmpty": {
+                "$trim": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.prompt"
+                    },
+                    ""
+                  ]
+                }
+              }
+            },
+            "lyrics": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.minimax-music.lyrics"
+                  },
+                  {
+                    "$ref": "request.extra.lyrics"
+                  },
+                  ""
+                ]
+              }
+            },
+            "stream": false,
+            "output_format": {
+              "$lower": {
+                "$trim": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.minimax-music.output_format"
+                    },
+                    "url"
+                  ]
+                }
+              }
+            },
+            "audio_setting": {
+              "format": {
+                "$lower": {
+                  "$trim": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                      },
+                      {
+                        "$ref": "request.extra.audioFormat"
+                      },
+                      "mp3"
+                    ]
+                  }
+                }
+              },
+              "sample_rate": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.minimax-music.audio_setting.sample_rate"
+                  },
+                  44100
+                ]
+              },
+              "bitrate": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.minimax-music.audio_setting.bitrate"
+                  },
+                  256000
+                ]
+              }
+            },
+            "aigc_watermark": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.minimax-music.aigc_watermark"
+                },
+                false
+              ]
+            },
+            "lyrics_optimizer": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.model"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "music-cover"
+                  ]
+                },
+                "then": null,
+                "else": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.minimax-music.lyrics_optimizer"
+                    },
+                    {
+                      "$ref": "request.extra.lyrics_optimizer"
+                    },
+                    false
+                  ]
+                }
+              }
+            },
+            "is_instrumental": {
+              "$if": {
+                "condition": {
+                  "$eq": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.model"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "music-cover"
+                  ]
+                },
+                "then": null,
+                "else": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.minimax-music.is_instrumental"
+                    },
+                    {
+                      "$ref": "request.extra.is_instrumental"
+                    },
+                    false
+                  ]
+                }
+              }
+            },
+            "audio_url": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.providerOptions.minimax-music.audio_url"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      "then": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.minimax-music.audio_url"
+                          },
+                          ""
+                        ]
+                      },
+                      "else": null
+                    }
+                  },
+                  {
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$first": {
+                                      "$map": {
+                                        "from": {
+                                          "$sortByOrder": {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.audios"
+                                              },
+                                              []
+                                            ]
+                                          }
+                                        },
+                                        "as": "m",
+                                        "in": {
+                                          "$ref": "m.url"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      "then": {
+                        "$first": {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$coalesce": [
+                                  {
+                                    "$ref": "request.audios"
+                                  },
+                                  []
+                                ]
+                              }
+                            },
+                            "as": "m",
+                            "in": {
+                              "$ref": "m.url"
+                            }
+                          }
+                        }
+                      },
+                      "else": null
+                    }
+                  }
+                ]
+              }
+            },
+            "audio_base64": {
+              "$omitEmpty": {
+                "$coalesce": [
+                  {
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$coalesce": [
+                                      {
+                                        "$ref": "request.providerOptions.minimax-music.audio_base64"
+                                      },
+                                      ""
+                                    ]
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      "then": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.minimax-music.audio_base64"
+                          },
+                          ""
+                        ]
+                      },
+                      "else": null
+                    }
+                  },
+                  {
+                    "$if": {
+                      "condition": {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$trim": {
+                                "$coalesce": [
+                                  {
+                                    "$first": {
+                                      "$map": {
+                                        "from": {
+                                          "$sortByOrder": {
+                                            "$coalesce": [
+                                              {
+                                                "$ref": "request.audios"
+                                              },
+                                              []
+                                            ]
+                                          }
+                                        },
+                                        "as": "m",
+                                        "in": {
+                                          "$ref": "m.dataUrl"
+                                        }
+                                      }
+                                    }
+                                  },
+                                  ""
+                                ]
+                              }
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      "then": {
+                        "$dataPayload": {
+                          "$first": {
+                            "$map": {
+                              "from": {
+                                "$sortByOrder": {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.audios"
+                                    },
+                                    []
+                                  ]
+                                }
+                              },
+                              "as": "m",
+                              "in": {
+                                "$ref": "m.dataUrl"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "else": null
+                    }
+                  }
+                ]
+              }
+            },
+            "cover_feature_id": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$coalesce": [
+                              {
+                                "$coalesce": [
+                                  {
+                                    "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                                  },
+                                  ""
+                                ]
+                              },
+                              ""
+                            ]
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.minimax-music.cover_feature_id"
+                      },
+                      ""
+                    ]
+                  },
+                  "else": null
+                }
+              }
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$if": {
+              "condition": {
+                "$eq": [
+                  {
+                    "$ref": "response.base_resp.status_code"
+                  },
+                  0
+                ]
+              },
+              "then": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$trim": {
+                            "$coalesce": [
+                              {
+                                "$ref": "response.data.audio"
+                              },
+                              ""
+                            ]
+                          }
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": "succeeded",
+                  "else": "failed"
+                }
+              },
+              "else": "failed"
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.base_resp.status_msg"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "response.base_resp.status_code"
+                      },
+                      0
+                    ]
+                  },
+                  "then": "MiniMax 音乐生成未返回音频数据",
+                  "else": null
+                }
+              }
+            ]
+          },
+          "audios": {
+            "$if": {
+              "condition": {
+                "$gt": [
+                  {
+                    "$len": {
+                      "$trim": {
+                        "$coalesce": [
+                          {
+                            "$ref": "response.data.audio"
+                          },
+                          ""
+                        ]
+                      }
+                    }
+                  },
+                  0
+                ]
+              },
+              "then": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.providerOptions.minimax-music.output_format"
+                              },
+                              "url"
+                            ]
+                          }
+                        }
+                      },
+                      "hex"
+                    ]
+                  },
+                  "then": {
+                    "dataUrl": {
+                      "$concat": [
+                        "data:",
+                        {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                        },
+                                        {
+                                          "$ref": "request.extra.audioFormat"
+                                        },
+                                        "mp3"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "wav"
+                              ]
+                            },
+                            "then": "audio/wav",
+                            "else": {
+                              "$if": {
+                                "condition": {
+                                  "$eq": [
+                                    {
+                                      "$lower": {
+                                        "$trim": {
+                                          "$coalesce": [
+                                            {
+                                              "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                            },
+                                            {
+                                              "$ref": "request.extra.audioFormat"
+                                            },
+                                            "mp3"
+                                          ]
+                                        }
+                                      }
+                                    },
+                                    "pcm"
+                                  ]
+                                },
+                                "then": "audio/pcm",
+                                "else": "audio/mpeg"
+                              }
+                            }
+                          }
+                        },
+                        ";base64,",
+                        {
+                          "$hexToBase64": {
+                            "$ref": "response.data.audio"
+                          }
+                        }
+                      ]
+                    },
+                    "mimeType": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                    },
+                                    {
+                                      "$ref": "request.extra.audioFormat"
+                                    },
+                                    "mp3"
+                                  ]
+                                }
+                              }
+                            },
+                            "wav"
+                          ]
+                        },
+                        "then": "audio/wav",
+                        "else": {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                        },
+                                        {
+                                          "$ref": "request.extra.audioFormat"
+                                        },
+                                        "mp3"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "pcm"
+                              ]
+                            },
+                            "then": "audio/pcm",
+                            "else": "audio/mpeg"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "url": {
+                      "$ref": "response.data.audio"
+                    },
+                    "mimeType": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                    },
+                                    {
+                                      "$ref": "request.extra.audioFormat"
+                                    },
+                                    "mp3"
+                                  ]
+                                }
+                              }
+                            },
+                            "wav"
+                          ]
+                        },
+                        "then": "audio/wav",
+                        "else": {
+                          "$if": {
+                            "condition": {
+                              "$eq": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.minimax-music.audio_setting.format"
+                                        },
+                                        {
+                                          "$ref": "request.extra.audioFormat"
+                                        },
+                                        "mp3"
+                                      ]
+                                    }
+                                  }
+                                },
+                                "pcm"
+                              ]
+                            },
+                            "then": "audio/pcm",
+                            "else": "audio/mpeg"
+                          }
+                        }
+                      }
+                    },
+                    "ephemeral": true
+                  }
+                }
+              },
+              "else": null
+            }
+          },
+          "usage": {
+            "$coalesce": [
+              {
+                "$ref": "response.extra_info"
+              },
+              {
+                "$ref": "response.usage"
+              }
+            ]
+          },
+          "errorPaths": [
+            "base_resp.status_code"
+          ],
+          "messagePaths": [
+            "base_resp.status_msg",
+            "message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

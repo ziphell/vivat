@@ -1,0 +1,806 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "dashscope-qwen-audio-generation",
+  "name": "百炼 Qwen Audio Generation",
+  "version": "1.0.0",
+  "author": "Alibaba Cloud / 影策",
+  "description": "阿里云百炼 Qwen-Audio 音频生成协议插件（qwen-audio-3.1-tts-next：多参考音频配音 / 参考视频旁白与配音；需业务空间专属域名）。",
+  "documentation": "# 百炼 Qwen Audio Generation\n\n该目录是独立官方协议插件源码。协议引擎从 `dashscope-qwen-audio-generation.yingce-plugin` 加载，不依赖系统内置 `host:` 适配器。\n\n完整接口见 [docs/interface.md](docs/interface.md)。\n\n---\n\n# 百炼 Qwen Audio Generation 接口字段\n\n## 协议身份\n\n- 插件 ID：`dashscope-qwen-audio-generation`。\n- Provider ID：`dashscope-qwen-audio-generation`。\n- 能力：`audio`（音频生成 / 多参考音频配音 / 参考视频旁白与配音；默认返回音频，可同时返回配音后的视频）。\n- 默认 Base URL：空 —— 需配置业务空间专属域名 `https://{WorkspaceId}.{region}.maas.aliyuncs.com`（文档示例为北京 `https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com`），通过 provider `--base-url` 配置。\n- 鉴权：`bearer`（`Authorization: Bearer <DASHSCOPE_API_KEY>`）。\n- 创建：`POST /api/v1/services/audio/tts/SpeechSynthesizer`（同步调用，最长可用 `--timeout 300s`）。\n\n## 模型\n\n- `qwen-audio-3.1-tts-next`：音频生成模型；支持文本提示词、最多 3 条参考音频（按顺序用 `@voice1`、`@voice2`、`@voice3` 引用）、最多 1 个参考视频；提供参考视频且 `additional_outputs` 包含 `\"video\"` 时，同时返回配音后的 MP4 视频。\n\n## 配置\n\n```bash\nvivat provider add bailian-audio-gen \\\n  --protocol dashscope-qwen-audio-generation \\\n  --key-env DASHSCOPE_API_KEY \\\n  --base-url https://<WorkspaceId>.cn-beijing.maas.aliyuncs.com \\\n  --model qwen-audio-3.1-tts-next\n\nvivat gen audio --provider bailian-audio-gen --model qwen-audio-3.1-tts-next \\\n  --prompt \"@voice1 说：“今天阳光很好，一起去散步吧。”@voice2 回答：“好啊，我们去公园。”\" \\\n  --audio-ref ./reference1.wav --audio-ref ./reference2.wav \\\n  --opt dashscope-qwen-audio-generation.format=wav \\\n  --json\n```\n\n## 请求字段\n\n- `input.text_prompt`（必填，≤10000 字符）：音频描述或待合成文本；参考音频按顺序用 `@voice1` / `@voice2` / `@voice3` 引用。\n- `input.references`（可选）：参考素材列表，每项只填一个字段；可同时提供最多 3 条音频和 1 个视频（每条音频 ≤30 秒、≤10 MB）；音频/视频支持公网 HTTPS URL 或 Base64 data URI（`data:audio/wav;base64,...` / `data:video/mp4;base64,...`）。本插件把 `audios[]` 映射为 `{audio: value}`、`videos[]` 映射为 `{video: value}`；完整数组可用 `providerOptions.dashscope-qwen-audio-generation.references` 覆盖。\n- `input.additional_outputs`（可选，默认 `[]`）：提供参考视频时设为 `[\"video\"]` 可同时返回配音后的 MP4 视频；本插件映射 `providerOptions.dashscope-qwen-audio-generation.additional_outputs`。\n- `input.format`（可选，默认 `wav`）：`wav` / `mp3` / `pcm`（不支持 Opus 输出）。\n- `input.sample_rate`（可选，默认 `48000`）：8000 / 16000 / 24000 / 44100 / 48000 Hz。\n- `input.channels`（可选，默认 `2`）：`1`（单声道）/ `2`（双声道）。\n- `input.volume`（可选，默认 50）：0–100；`input.rate`（可选，默认 1.0）：0.5–2.0；`input.seed`（可选，默认 42）：0–65535。\n- `input.enable_cbr`（可选，默认 false）：仅 MP3 生效；`input.bit_rate`（可选，默认 128，8–320 kbps）仅 MP3 CBR 生效；`input.quality`（可选，默认 5，0–9）仅 MP3 VBR 生效。\n- `input.enable_aigc_tag`（可选，默认 false）：是否在生成音频中添加 AIGC 标识水印。\n\n## 响应\n\n同步响应包含 `output.audio.url`（生成音频下载 URL，有效期 24 小时）、`output.audio.id`、`output.audio.expires_at`、`output.audio.duration`（秒）；提供参考视频且请求 `additional_outputs=[\"video\"]` 时还返回 `output.video.url`（配音后的视频，有效期 24 小时）、`output.video.id`、`output.video.expires_at`、`output.video.duration`；`output.finish_reason` 正常为 `\"stop\"`；`usage` 含 `input_tokens`、`output_tokens`、`total_tokens`、`duration`。错误响应使用 `code` / `message`（或 `output.code` / `output.message`）。本插件分别映射 `output.audio.url` 为音频资产、`output.video.url` 为视频资产，并标记为临时结果（ephemeral），有效期 24 小时。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"dashscope-qwen-audio-generation\",\n  \"name\": \"百炼 Qwen Audio Generation\",\n  \"version\": \"1.0.0\",\n  \"author\": \"Alibaba Cloud / 影策\",\n  \"description\": \"阿里云百炼 Qwen-Audio 音频生成协议插件（qwen-audio-3.1-tts-next：多参考音频配音 / 参考视频旁白与配音；需业务空间专属域名）。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"dashscope-qwen-audio-generation\",\n        \"label\": \"DashScope Qwen Audio Generation\",\n        \"capabilities\": [\n          \"audio\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"音频生成模型 ID，固定为 qwen-audio-3.1-tts-next。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"input.text_prompt\",\n            \"description\": \"音频描述或待合成文本（≤10000 字符）；参考音频按顺序用 @voice1、@voice2、@voice3 引用。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.references[].audio\",\n            \"description\": \"参考音频（最多 3 条，每条 ≤30 秒、≤10 MB；公网 HTTPS URL 或 Base64 data URI）；完整 references 可用 providerOptions.dashscope-qwen-audio-generation.references 覆盖。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"input.references[].video\",\n            \"description\": \"参考视频（最多 1 个；公网 HTTPS URL 或 Base64 data URI）；配合 additional_outputs=[\\\"video\\\"] 可同时返回配音后的 MP4。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"provider-specific fields\",\n            \"description\": \"命名空间 dashscope-qwen-audio-generation 支持 format（wav/mp3/pcm）、sample_rate、channels、volume、enable_cbr、bit_rate、quality、rate、seed、enable_aigc_tag、additional_outputs（[\\\"video\\\"]）、references（完整覆盖）。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$eq\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.model\"\n                        },\n                        \"\"\n                      ]\n                    }\n                  }\n                },\n                \"qwen-audio-3.1-tts-next\"\n              ]\n            },\n            \"message\": \"Qwen Audio Generation 仅支持模型 qwen-audio-3.1-tts-next\"\n          },\n          {\n            \"assert\": {\n              \"$and\": [\n                {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.prompt\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$lte\": [\n                    {\n                      \"$len\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.prompt\"\n                            },\n                            \"\"\n                          ]\n                        }\n                      }\n                    },\n                    10000\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Qwen Audio Generation text_prompt 不能为空且不能超过 10000 个字符\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.audios\"\n                  }\n                },\n                3\n              ]\n            },\n            \"message\": \"Qwen Audio Generation 最多支持 3 条参考音频\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$ref\": \"request.videos\"\n                  }\n                },\n                1\n              ]\n            },\n            \"message\": \"Qwen Audio Generation 最多支持 1 条参考视频\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.references\"\n                },\n                \"then\": true,\n                \"else\": {\n                  \"$and\": [\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.audios\"\n                          }\n                        },\n                        3\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        1\n                      ]\n                    }\n                  ]\n                }\n              }\n            },\n            \"message\": \"Qwen Audio Generation references 需满足最多 3 条音频与 1 条视频\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$coalesce\": [\n                          {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.additional_outputs\"\n                          },\n                          \"\"\n                        ]\n                      }\n                    },\n                    0\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$lte\": [\n                        {\n                          \"$len\": {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.additional_outputs\"\n                              },\n                              \"\"\n                            ]\n                          }\n                        },\n                        1\n                      ]\n                    },\n                    {\n                      \"$eq\": [\n                        {\n                          \"$lower\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$first\": {\n                                    \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.additional_outputs\"\n                                  }\n                                },\n                                \"\"\n                              ]\n                            }\n                          }\n                        },\n                        \"video\"\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation additional_outputs 仅支持 [\\\"video\\\"]\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$gt\": [\n                    {\n                      \"$len\": {\n                        \"$coalesce\": [\n                          {\n                            \"$coalesce\": [\n                              {\n                                \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.format\"\n                              },\n                              {\n                                \"$ref\": \"request.extra.audioFormat\"\n                              }\n                            ]\n                          },\n                          \"\"\n                        ]\n                      }\n                    },\n                    0\n                  ]\n                },\n                \"then\": {\n                  \"$in\": [\n                    {\n                      \"$lower\": {\n                        \"$trim\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.format\"\n                            },\n                            {\n                              \"$ref\": \"request.extra.audioFormat\"\n                            }\n                          ]\n                        }\n                      }\n                    },\n                    [\n                      \"wav\",\n                      \"mp3\",\n                      \"pcm\"\n                    ]\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation format 仅支持 wav / mp3 / pcm\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.sample_rate\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$in\": [\n                    {\n                      \"$toInt\": {\n                        \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.sample_rate\"\n                      }\n                    },\n                    [\n                      8000,\n                      16000,\n                      24000,\n                      44100,\n                      48000\n                    ]\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation sample_rate 仅支持 8000 / 16000 / 24000 / 44100 / 48000 Hz\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.channels\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$in\": [\n                    {\n                      \"$toInt\": {\n                        \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.channels\"\n                      }\n                    },\n                    [\n                      1,\n                      2\n                    ]\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation channels 仅支持 1 或 2\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.volume\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$toFloat\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.volume\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$toFloat\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.volume\"\n                          }\n                        },\n                        100\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation volume 取值范围为 0–100\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.rate\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$toFloat\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.rate\"\n                          }\n                        },\n                        0.5\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$toFloat\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.rate\"\n                          }\n                        },\n                        2.0\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation rate 取值范围为 0.5–2.0\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.quality\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.quality\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.quality\"\n                          }\n                        },\n                        9\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation quality 取值范围为 0–9\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.bit_rate\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.bit_rate\"\n                          }\n                        },\n                        8\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.bit_rate\"\n                          }\n                        },\n                        320\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation bit_rate 取值范围为 8–320\"\n          },\n          {\n            \"assert\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$ne\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.seed\"\n                    },\n                    null\n                  ]\n                },\n                \"then\": {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.seed\"\n                          }\n                        },\n                        0\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$toInt\": {\n                            \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.seed\"\n                          }\n                        },\n                        65535\n                      ]\n                    }\n                  ]\n                },\n                \"else\": true\n              }\n            },\n            \"message\": \"Qwen Audio Generation seed 取值范围为 0–65535\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/api/v1/services/audio/tts/SpeechSynthesizer\",\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"input\": {\n              \"text_prompt\": {\n                \"$ref\": \"request.prompt\"\n              },\n              \"references\": {\n                \"$omitEmpty\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.references\"\n                    },\n                    {\n                      \"$concatArrays\": [\n                        {\n                          \"$map\": {\n                            \"from\": {\n                              \"$sortByOrder\": {\n                                \"$ref\": \"request.audios\"\n                              }\n                            },\n                            \"as\": \"media\",\n                            \"in\": {\n                              \"audio\": {\n                                \"$ref\": \"media.value\"\n                              }\n                            }\n                          }\n                        },\n                        {\n                          \"$map\": {\n                            \"from\": {\n                              \"$sortByOrder\": {\n                                \"$ref\": \"request.videos\"\n                              }\n                            },\n                            \"as\": \"media\",\n                            \"in\": {\n                              \"video\": {\n                                \"$ref\": \"media.value\"\n                              }\n                            }\n                          }\n                        }\n                      ]\n                    }\n                  ]\n                }\n              },\n              \"additional_outputs\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.additional_outputs\"\n                }\n              },\n              \"format\": {\n                \"$omitEmpty\": {\n                  \"$coalesce\": [\n                    {\n                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.format\"\n                    },\n                    {\n                      \"$ref\": \"request.extra.audioFormat\"\n                    }\n                  ]\n                }\n              },\n              \"sample_rate\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.sample_rate\"\n                }\n              },\n              \"channels\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.channels\"\n                }\n              },\n              \"volume\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.volume\"\n                }\n              },\n              \"enable_cbr\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.enable_cbr\"\n                }\n              },\n              \"bit_rate\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.bit_rate\"\n                }\n              },\n              \"quality\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.quality\"\n                }\n              },\n              \"rate\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.rate\"\n                }\n              },\n              \"seed\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.seed\"\n                }\n              },\n              \"enable_aigc_tag\": {\n                \"$omitEmpty\": {\n                  \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.enable_aigc_tag\"\n                }\n              }\n            }\n          },\n          \"originPath\": true\n        },\n        \"response\": {\n          \"status\": \"succeeded\",\n          \"audios\": {\n            \"$if\": {\n              \"condition\": {\n                \"$ref\": \"response.output.audio.url\"\n              },\n              \"then\": {\n                \"url\": {\n                  \"$ref\": \"response.output.audio.url\"\n                },\n                \"mimeType\": {\n                  \"$if\": {\n                    \"condition\": {\n                      \"$eq\": [\n                        {\n                          \"$lower\": {\n                            \"$trim\": {\n                              \"$coalesce\": [\n                                {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.format\"\n                                    },\n                                    {\n                                      \"$ref\": \"request.extra.audioFormat\"\n                                    }\n                                  ]\n                                },\n                                \"wav\"\n                              ]\n                            }\n                          }\n                        },\n                        \"mp3\"\n                      ]\n                    },\n                    \"then\": \"audio/mpeg\",\n                    \"else\": {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$eq\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$coalesce\": [\n                                    {\n                                      \"$coalesce\": [\n                                        {\n                                          \"$ref\": \"request.providerOptions.dashscope-qwen-audio-generation.format\"\n                                        },\n                                        {\n                                          \"$ref\": \"request.extra.audioFormat\"\n                                        }\n                                      ]\n                                    },\n                                    \"wav\"\n                                  ]\n                                }\n                              }\n                            },\n                            \"pcm\"\n                          ]\n                        },\n                        \"then\": \"audio/pcm\",\n                        \"else\": \"audio/wav\"\n                      }\n                    }\n                  }\n                },\n                \"ephemeral\": true\n              },\n              \"else\": null\n            }\n          },\n          \"videos\": {\n            \"$if\": {\n              \"condition\": {\n                \"$ref\": \"response.output.video.url\"\n              },\n              \"then\": {\n                \"url\": {\n                  \"$ref\": \"response.output.video.url\"\n                },\n                \"ephemeral\": true\n              },\n              \"else\": null\n            }\n          },\n          \"usage\": {\n            \"$ref\": \"response.usage\"\n          },\n          \"errorPaths\": [\n            \"code\",\n            \"output.code\"\n          ],\n          \"messagePaths\": [\n            \"message\",\n            \"output.message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "dashscope-qwen-audio-generation",
+        "label": "DashScope Qwen Audio Generation",
+        "capabilities": [
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "",
+        "requiresPublicMediaUrls": false,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "音频生成模型 ID，固定为 qwen-audio-3.1-tts-next。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "input.text_prompt",
+            "description": "音频描述或待合成文本（≤10000 字符）；参考音频按顺序用 @voice1、@voice2、@voice3 引用。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references[].audio",
+            "description": "参考音频（最多 3 条，每条 ≤30 秒、≤10 MB；公网 HTTPS URL 或 Base64 data URI）；完整 references 可用 providerOptions.dashscope-qwen-audio-generation.references 覆盖。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "input.references[].video",
+            "description": "参考视频（最多 1 个；公网 HTTPS URL 或 Base64 data URI）；配合 additional_outputs=[\"video\"] 可同时返回配音后的 MP4。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "provider-specific fields",
+            "description": "命名空间 dashscope-qwen-audio-generation 支持 format（wav/mp3/pcm）、sample_rate、channels、volume、enable_cbr、bit_rate、quality、rate、seed、enable_aigc_tag、additional_outputs（[\"video\"]）、references（完整覆盖）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.model"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                "qwen-audio-3.1-tts-next"
+              ]
+            },
+            "message": "Qwen Audio Generation 仅支持模型 qwen-audio-3.1-tts-next"
+          },
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.prompt"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.prompt"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    10000
+                  ]
+                }
+              ]
+            },
+            "message": "Qwen Audio Generation text_prompt 不能为空且不能超过 10000 个字符"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.audios"
+                  }
+                },
+                3
+              ]
+            },
+            "message": "Qwen Audio Generation 最多支持 3 条参考音频"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "Qwen Audio Generation 最多支持 1 条参考视频"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.references"
+                },
+                "then": true,
+                "else": {
+                  "$and": [
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        3
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        },
+                        1
+                      ]
+                    }
+                  ]
+                }
+              }
+            },
+            "message": "Qwen Audio Generation references 需满足最多 3 条音频与 1 条视频"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.additional_outputs"
+                          },
+                          ""
+                        ]
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$lte": [
+                        {
+                          "$len": {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.providerOptions.dashscope-qwen-audio-generation.additional_outputs"
+                              },
+                              ""
+                            ]
+                          }
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$eq": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$first": {
+                                    "$ref": "request.providerOptions.dashscope-qwen-audio-generation.additional_outputs"
+                                  }
+                                },
+                                ""
+                              ]
+                            }
+                          }
+                        },
+                        "video"
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation additional_outputs 仅支持 [\"video\"]"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$coalesce": [
+                          {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.providerOptions.dashscope-qwen-audio-generation.format"
+                              },
+                              {
+                                "$ref": "request.extra.audioFormat"
+                              }
+                            ]
+                          },
+                          ""
+                        ]
+                      }
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.dashscope-qwen-audio-generation.format"
+                            },
+                            {
+                              "$ref": "request.extra.audioFormat"
+                            }
+                          ]
+                        }
+                      }
+                    },
+                    [
+                      "wav",
+                      "mp3",
+                      "pcm"
+                    ]
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation format 仅支持 wav / mp3 / pcm"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.sample_rate"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$in": [
+                    {
+                      "$toInt": {
+                        "$ref": "request.providerOptions.dashscope-qwen-audio-generation.sample_rate"
+                      }
+                    },
+                    [
+                      8000,
+                      16000,
+                      24000,
+                      44100,
+                      48000
+                    ]
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation sample_rate 仅支持 8000 / 16000 / 24000 / 44100 / 48000 Hz"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.channels"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$in": [
+                    {
+                      "$toInt": {
+                        "$ref": "request.providerOptions.dashscope-qwen-audio-generation.channels"
+                      }
+                    },
+                    [
+                      1,
+                      2
+                    ]
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation channels 仅支持 1 或 2"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.volume"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.volume"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.volume"
+                          }
+                        },
+                        100
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation volume 取值范围为 0–100"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.rate"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.rate"
+                          }
+                        },
+                        0.5
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.rate"
+                          }
+                        },
+                        2.0
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation rate 取值范围为 0.5–2.0"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.quality"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.quality"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.quality"
+                          }
+                        },
+                        9
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation quality 取值范围为 0–9"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.bit_rate"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.bit_rate"
+                          }
+                        },
+                        8
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.bit_rate"
+                          }
+                        },
+                        320
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation bit_rate 取值范围为 8–320"
+          },
+          {
+            "assert": {
+              "$if": {
+                "condition": {
+                  "$ne": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.seed"
+                    },
+                    null
+                  ]
+                },
+                "then": {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.seed"
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.dashscope-qwen-audio-generation.seed"
+                          }
+                        },
+                        65535
+                      ]
+                    }
+                  ]
+                },
+                "else": true
+              }
+            },
+            "message": "Qwen Audio Generation seed 取值范围为 0–65535"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/v1/services/audio/tts/SpeechSynthesizer",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "text_prompt": {
+                "$ref": "request.prompt"
+              },
+              "references": {
+                "$omitEmpty": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.references"
+                    },
+                    {
+                      "$concatArrays": [
+                        {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$ref": "request.audios"
+                              }
+                            },
+                            "as": "media",
+                            "in": {
+                              "audio": {
+                                "$ref": "media.value"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$ref": "request.videos"
+                              }
+                            },
+                            "as": "media",
+                            "in": {
+                              "video": {
+                                "$ref": "media.value"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "additional_outputs": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.additional_outputs"
+                }
+              },
+              "format": {
+                "$omitEmpty": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.format"
+                    },
+                    {
+                      "$ref": "request.extra.audioFormat"
+                    }
+                  ]
+                }
+              },
+              "sample_rate": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.sample_rate"
+                }
+              },
+              "channels": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.channels"
+                }
+              },
+              "volume": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.volume"
+                }
+              },
+              "enable_cbr": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.enable_cbr"
+                }
+              },
+              "bit_rate": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.bit_rate"
+                }
+              },
+              "quality": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.quality"
+                }
+              },
+              "rate": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.rate"
+                }
+              },
+              "seed": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.seed"
+                }
+              },
+              "enable_aigc_tag": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.dashscope-qwen-audio-generation.enable_aigc_tag"
+                }
+              }
+            }
+          },
+          "originPath": true
+        },
+        "response": {
+          "status": "succeeded",
+          "audios": {
+            "$if": {
+              "condition": {
+                "$ref": "response.output.audio.url"
+              },
+              "then": {
+                "url": {
+                  "$ref": "response.output.audio.url"
+                },
+                "mimeType": {
+                  "$if": {
+                    "condition": {
+                      "$eq": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$coalesce": [
+                                {
+                                  "$coalesce": [
+                                    {
+                                      "$ref": "request.providerOptions.dashscope-qwen-audio-generation.format"
+                                    },
+                                    {
+                                      "$ref": "request.extra.audioFormat"
+                                    }
+                                  ]
+                                },
+                                "wav"
+                              ]
+                            }
+                          }
+                        },
+                        "mp3"
+                      ]
+                    },
+                    "then": "audio/mpeg",
+                    "else": {
+                      "$if": {
+                        "condition": {
+                          "$eq": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$coalesce": [
+                                    {
+                                      "$coalesce": [
+                                        {
+                                          "$ref": "request.providerOptions.dashscope-qwen-audio-generation.format"
+                                        },
+                                        {
+                                          "$ref": "request.extra.audioFormat"
+                                        }
+                                      ]
+                                    },
+                                    "wav"
+                                  ]
+                                }
+                              }
+                            },
+                            "pcm"
+                          ]
+                        },
+                        "then": "audio/pcm",
+                        "else": "audio/wav"
+                      }
+                    }
+                  }
+                },
+                "ephemeral": true
+              },
+              "else": null
+            }
+          },
+          "videos": {
+            "$if": {
+              "condition": {
+                "$ref": "response.output.video.url"
+              },
+              "then": {
+                "url": {
+                  "$ref": "response.output.video.url"
+                },
+                "ephemeral": true
+              },
+              "else": null
+            }
+          },
+          "usage": {
+            "$ref": "response.usage"
+          },
+          "errorPaths": [
+            "code",
+            "output.code"
+          ],
+          "messagePaths": [
+            "message",
+            "output.message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}

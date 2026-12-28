@@ -21,11 +21,44 @@ vivat price test volcengine-ark-audio/doubao-seed-audio-1-5-261128 \
 vivat price test volcengine-ark-audio-separate/doubao-seed-audio-1-5-261128 \
   --usage '{"duration_ms":60000,"tracks":3}' --mode separate --json   # 3 tracks × 1 min × 0.35 = 1.05 元
 vivat price remove volcengine-ark-seed-audio
+vivat price rates                                     # primary currency + USD-based exchange rates
+vivat price currency CNY                              # primary currency (configure once; display/budgets follow)
+vivat price rate CNY 7.0                              # override a rate: 1 USD = 7.0 CNY
 vivat usage --month 2026-12 --json
 ```
 
 `vivat task show <id>` prints the job's `billing` line; `task list` adds
 `cost=` when a billing record exists.
+
+## Primary currency and exchange rates
+
+Price packs keep their own `currency` (default `CNY`); every quote and
+`job.billing` record keeps the native currency of the matched pack. Exchange
+rates are client-side and always **USD-anchored** (`1 USD = rates[X] X`), while
+`pricing.currency` chooses the primary currency (default `USD`) for default
+budgets, quote display equivalents and `vivat usage` totals:
+
+```json
+"pricing": { "currency": "CNY", "rates": { "CNY": 7.2 } }
+```
+
+- `currency` = primary currency (default `USD`); changing it never redefines or
+  inverts the rates.
+- `rates[X]` = units of `X` per 1 USD (`1 USD = 7.2 CNY`); USD is implicit 1.
+  Built-in reference: `CNY: 7.2`.
+- `vivat price currency CNY` sets the primary currency (fails if the currency
+  has no rate yet); `vivat price rate CNY 7.0` overrides a rate;
+  `vivat price rates [--json]` prints the effective table.
+- `--max-cost` / MCP `max_cost` / agent `--max-cost` default to the primary
+  currency; pass `--max-cost-currency <CODE>` / `max_cost_currency` to pin
+  another currency. The quote is converted through USD before comparing; a
+  missing rate fails closed (no silent 1:1).
+- `vivat usage` totals are in the primary currency; each item keeps its native
+  `currency`/`cost` plus `usdCost` and `baseCost` (primary), and `totals` gives
+  the per-native-currency breakdown. Currencies without a rate are listed in
+  `unconverted` and excluded from the total.
+- Exchange rates affect budgets and display/aggregated totals only; recorded
+  costs are never rewritten.
 
 ## Pack format (schemaVersion 1)
 
@@ -207,11 +240,18 @@ meters, e.g. Volcengine Seed Audio 1.5:
 ]
 ```
 
-`vivat gen … --max-cost <元>` is the budget gate: it refuses to run when the
-quote exceeds the limit (for `estimated` quotes the **high bound** is compared).
-A `partial` or `unknown` quote does not pass the gate — complete the price pack
-or omit `--max-cost`. The gate runs before any upstream request; a blocked
-attempt is recorded as a failed job with the error message.
+`vivat gen … --max-cost <amount>` is the budget gate: the quote is converted
+from its pack currency into the limit currency (`--max-cost-currency <CODE>`;
+default: the primary currency, see `vivat price rates`) through the USD anchor
+and compared with the limit (for `estimated` quotes the **high bound** is
+compared). The same applies to MCP `max_cost` / `max_cost_currency` and
+`vivat agent --max-cost` / `--max-cost-currency` (agent spec
+`limits.maxCostCurrency`). A `partial` or `unknown` quote, or a currency without
+a configured exchange rate, does not pass the gate — complete the price pack /
+configure the rate or omit `--max-cost`. The gate runs before any upstream
+request; a blocked attempt is recorded as a failed job with the error message.
+Quotes also carry `usdCost` and `baseCurrency` / `baseCost` alongside the native
+ones.
 
 After the job finishes, `job.billing` holds the measured cost and
 `task show` prints `variance: +x% vs quote`. The MCP `vivat_generate` tool
@@ -222,9 +262,10 @@ WebUI Tasks table shows the cost column.
 
 `vivat usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD]
 [--provider <id>] [--model <id>] [--json]` sums the local `job.billing` records:
-total cost, per provider/model rows, plus counts of partial / unpriced /
-no-billing succeeded jobs. It is computed from `$VIVAT_HOME/jobs` — no
-database, no server.
+total cost in the primary currency, per provider/model/currency rows (native
+cost plus `usdCost` and `baseCost`), the per-native-currency `totals`
+breakdown, plus counts of partial / unpriced / no-billing succeeded jobs. It is
+computed from `$VIVAT_HOME/jobs` — no database, no server.
 
 ## Out of scope (v1)
 

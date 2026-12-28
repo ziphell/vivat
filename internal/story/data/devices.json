@@ -1,0 +1,130 @@
+{
+  "devices": [
+    {
+      "id": "builtin/foreshadow",
+      "version": 1,
+      "category": "structure",
+      "label": "伏笔",
+      "when": "提前埋设一条后文要回收的信息，当下一笔带过不点破",
+      "guidance": "埋设时给出具体可回溯的物象/台词，不解释其含义；回收时必须让读者能对上号（payoff 节拍引用 setup 节拍）。",
+      "params": [
+        {"key": "subject", "label": "埋设对象", "type": "string", "default": "线索"}
+      ],
+      "beats": [
+        {"key": "setup", "role": "setup", "device": true, "summary": "伏笔：埋下「{subject}」的线索", "tags": ["foreshadow"], "payoffKey": "payoff"},
+        {"key": "payoff", "role": "payoff", "summary": "回收：揭示「{subject}」的含义"}
+      ]
+    },
+    {
+      "id": "builtin/reveal",
+      "version": 1,
+      "category": "reveal",
+      "label": "揭示",
+      "when": "把一条此前隐藏的事实摊到台面上，改变读者的理解",
+      "guidance": "揭示前要保证线索已经出现过（公平性）；在块上写 reveals 标注被揭示的事实 id 以便检查记账。",
+      "params": [
+        {"key": "fact", "label": "被揭示的真相", "type": "string", "default": "真相"}
+      ],
+      "beats": [
+        {"key": "reveal", "role": "reveal", "device": true, "summary": "揭示：{fact}"}
+      ]
+    },
+    {
+      "id": "builtin/reversal",
+      "version": 1,
+      "category": "structure",
+      "label": "反转",
+      "when": "让读者以为是 A 的事情翻成 B，推翻此前判断",
+      "guidance": "反转前需有可回看的伏笔；反转后角色的目标或关系要发生实际变化。",
+      "params": [
+        {"key": "turn", "label": "反转内容", "type": "string", "default": "局势翻转"}
+      ],
+      "beats": [
+        {"key": "reversal", "role": "turn", "device": true, "summary": "反转：{turn}"}
+      ]
+    },
+    {
+      "id": "builtin/cliffhanger",
+      "version": 1,
+      "category": "pacing",
+      "label": "断章/悬念",
+      "when": "一场或一集结尾留下悬而未决的问题，逼读者追下一段",
+      "guidance": "钩子要具体到人、事或倒计时，不要用泛泛的「接下来会怎样」。",
+      "params": [
+        {"key": "hook", "label": "悬念内容", "type": "string", "default": "门后的人是谁"}
+      ],
+      "beats": [
+        {"key": "cliffhanger", "role": "cliffhanger", "device": true, "summary": "断章：{hook}"}
+      ]
+    },
+    {
+      "id": "builtin/hook",
+      "version": 1,
+      "category": "pacing",
+      "label": "开场钩子",
+      "when": "开篇或场景前几秒立刻抛出一个问题/冲突抓住注意力",
+      "guidance": "钩子直接落在冲突或异常上，不要先铺垫背景。",
+      "params": [
+        {"key": "promise", "label": "承诺的问题", "type": "string", "default": "她为什么回来了"}
+      ],
+      "beats": [
+        {"key": "hook", "role": "hook", "device": true, "summary": "钩子：{promise}"}
+      ]
+    },
+    {
+      "id": "builtin/cold-open",
+      "version": 1,
+      "category": "structure",
+      "label": "冷开场",
+      "when": "正片之前先给一个脱离主线的短场景/意象，制造悬念或基调",
+      "guidance": "冷开场要短、能独立成画面，并在正片中给出回声。",
+      "params": [
+        {"key": "image", "label": "开场意象", "type": "string", "default": "雨夜里的空椅子"}
+      ],
+      "beats": [
+        {"key": "cold-open", "role": "hook", "device": true, "summary": "冷开场：{image}", "tags": ["cold-open"]}
+      ]
+    },
+    {
+      "id": "builtin/red-herring",
+      "version": 1,
+      "category": "reveal",
+      "label": "红鲱鱼（误导）",
+      "when": "故意放置一条看起来像答案的假线索，引导读者走向错误判断",
+      "guidance": "误导线索本身要真实可信地出现过；后文要说明它为什么不是答案。",
+      "params": [
+        {"key": "clue", "label": "误导线索", "type": "string", "default": "沾血的袖口"}
+      ],
+      "beats": [
+        {"key": "herring", "role": "setup", "device": true, "summary": "误导：{clue}（看似关键）", "tags": ["red-herring"]}
+      ]
+    },
+    {
+      "id": "builtin/montage",
+      "version": 1,
+      "category": "time",
+      "label": "蒙太奇/时间跳跃",
+      "when": "用一组短镜头略过一段时间或一连串日常动作",
+      "guidance": "明确跳跃的跨度与结果，避免让读者失去时间感。",
+      "params": [
+        {"key": "span", "label": "略过的跨度", "type": "string", "default": "三天"}
+      ],
+      "beats": [
+        {"key": "montage", "role": "develop", "device": true, "summary": "蒙太奇：略写「{span}」", "tags": ["montage"]}
+      ]
+    },
+    {
+      "id": "builtin/quest-chain",
+      "version": 1,
+      "category": "macro",
+      "label": "任务链（复合装置）",
+      "when": "一条有阶段推进的任务线：接取 → 推进（若干阶段）→ 结算",
+      "guidance": "阶段 2..N-1 为推进节拍，最后一拍为结算（完成或失败）；每一阶段必须有可见的状态变化，不要原地打转。",
+      "params": [
+        {"key": "subject", "label": "任务名/委托", "type": "string", "default": "委托"},
+        {"key": "stages", "label": "阶段数（2–6）", "type": "number", "default": 3, "min": 2, "max": 6}
+      ],
+      "beats": null
+    }
+  ]
+}

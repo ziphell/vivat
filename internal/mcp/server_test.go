@@ -69,7 +69,7 @@ func TestInitializeAndToolsListPackFiltered(t *testing.T) {
 		t.Fatalf("capabilities must not advertise resources: %v", caps)
 	}
 	list := msgs[1]["result"].(map[string]any)["tools"].([]any)
-	wantCore := 13 // generate, understand, ask, recording, image, video, ocr, task, asset, models, voices, timeline, project
+	wantCore := 14 // generate, understand, ask, recording, image, video, ocr, story, task, asset, models, voices, timeline, project
 	if len(list) != wantCore {
 		t.Fatalf("tools = %d, want %d (core pack)", len(list), wantCore)
 	}

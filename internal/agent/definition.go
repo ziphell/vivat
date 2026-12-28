@@ -33,7 +33,8 @@ const PolicyKindDeny = "deny"
 // structure serializes cleanly into a session composition record.
 type Limits struct {
 	MaxSteps            int     `json:"maxSteps,omitempty"`
-	MaxCost             float64 `json:"maxCost,omitempty"` // yuan (price-pack currency); 0 = no cap
+	MaxCost             float64 `json:"maxCost,omitempty"` // in MaxCostCurrency (default: primary currency); 0 = no cap
+	MaxCostCurrency     string  `json:"maxCostCurrency,omitempty"`
 	ContextBudgetTokens int     `json:"contextBudgetTokens,omitempty"`
 	ToolTimeoutSec      int     `json:"toolTimeoutSec,omitempty"`
 	StepTimeoutSec      int     `json:"stepTimeoutSec,omitempty"`

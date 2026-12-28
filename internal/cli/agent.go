@@ -206,6 +206,9 @@ func cmdAgent(e *env, args []string) int {
 			v := opts.maxCost
 			resOpts.MaxCost = &v
 		}
+		if opts.maxCostCurrency != "" {
+			resOpts.MaxCostCurrency = opts.maxCostCurrency
+		}
 		if opts.stepTimeoutSet {
 			resOpts.StepTimeout = *stepTimeout
 		}

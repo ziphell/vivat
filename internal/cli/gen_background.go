@@ -28,7 +28,7 @@ func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, sr
 			markJobFailed(req.JobID, err)
 		}
 		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": err.Error(), "job": resultJob(result)})
+			_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": err.Error(), "job": resultJob(result), "baseCurrency": currentCurrency()})
 		} else {
 			fmt.Fprintln(e.err, "error:", err)
 		}
@@ -41,7 +41,7 @@ func runGenAndPrint(e *env, cfg *config.Config, req gen.Request, asJSON bool, sr
 func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quiet bool) int {
 	if result.DryRun {
 		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-gen-plan@1", map[string]any{"plan": result.Plan})
+			_ = writeJSON(e.out, "vivat.cli-gen-plan@1", map[string]any{"plan": result.Plan, "baseCurrency": currentCurrency()})
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "plan: %s %s\n", result.Plan.Method, result.Plan.URL)
@@ -105,9 +105,10 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quie
 	}
 	if asJSON {
 		payload := map[string]any{
-			"status": string(result.Status),
-			"job":    result.Job,
-			"assets": result.Assets,
+			"status":       string(result.Status),
+			"job":          result.Job,
+			"assets":       result.Assets,
+			"baseCurrency": currentCurrency(),
 		}
 		if len(paths) > 0 {
 			payload["assetPaths"] = paths
@@ -133,6 +134,12 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quie
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
 		}
+		if len(result.Outputs) > 0 {
+			payload["outputs"] = result.Outputs
+		}
+		if len(result.Notes) > 0 {
+			payload["notes"] = result.Notes
+		}
 		_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
 		return ExitOK
 	}
@@ -146,15 +153,28 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quie
 			fmt.Fprintf(e.out, "job %s: %s\n", result.Job.ID, result.Status)
 		}
 	}
-	for _, a := range result.Assets {
+	for i, a := range result.Assets {
+		role := ""
+		if i < len(result.Outputs) && result.Outputs[i].AssetID == a.ID {
+			role = result.Outputs[i].Role
+		}
 		if p := paths[a.ID]; p != "" {
-			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s\n", a.ID, a.MediaType, a.Mime, a.Size, p)
+			if role != "" {
+				fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s  (%s)\n", a.ID, a.MediaType, a.Mime, a.Size, p, role)
+			} else {
+				fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s\n", a.ID, a.MediaType, a.Mime, a.Size, p)
+			}
+		} else if role != "" {
+			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  (%s)\n", a.ID, a.MediaType, a.Mime, a.Size, role)
 		} else {
 			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
 		}
 	}
 	if srtOut != "" {
 		fmt.Fprintf(e.out, "srt: %s\n", srtOut)
+	}
+	for _, n := range result.Notes {
+		fmt.Fprintf(e.out, "note: %s\n", n)
 	}
 	if tracePath != "" {
 		fmt.Fprintf(e.out, "trace: %s\n", tracePath)
@@ -306,6 +326,7 @@ func runGenFromRequestFile(e *env, capability protocol.Capability, requestPath, 
 		PollInterval:     pollInterval,
 		Timeout:          timeout,
 		MaxCostMicros:    spec.MaxCostMicros,
+		MaxCostCurrency:  spec.MaxCostCurrency,
 		JobID:            jobID,
 	}, asJSON, srtOut, false)
 }
@@ -384,12 +405,16 @@ func startGenTask(e *env, req gen.Request, spec genbg.Spec, asJSON bool, srtOut 
 		if asJSON {
 			payload := map[string]any{
 				"ok": true, "background": true, "status": jobs.StatusRunning,
-				"job": placeholder, "log": logPath,
+				"job": placeholder, "log": logPath, "baseCurrency": currentCurrency(),
 			}
 			if bgTrace != "" {
 				payload["trace"] = bgTrace
 			}
 			_ = writeJSON(e.out, "vivat.cli-gen@1", payload)
+			return ExitOK
+		}
+		if quiet {
+			fmt.Fprintln(e.out, jobID)
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "job %s: running (background) — %s/%s\n", jobID, req.ProviderID, req.Model)
@@ -425,7 +450,12 @@ func replayGenResult(e *env, req gen.Request, reservation *gen.IdempotencyReserv
 		if asJSON {
 			_ = writeJSON(e.out, "vivat.cli-gen@1", map[string]any{
 				"ok": true, "background": true, "replayed": true, "status": status, "job": job,
+				"baseCurrency": currentCurrency(),
 			})
+			return ExitOK
+		}
+		if quiet {
+			fmt.Fprintln(e.out, job.ID)
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "job %s: %s (replayed — idempotency key %s)\n", job.ID, status, reservation.Key)

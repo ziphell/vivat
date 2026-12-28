@@ -30,8 +30,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/modelview"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/pathx"
+	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/taskops"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/trace"
 	"github.com/vivat-ai/vivat/internal/vindex"
@@ -48,6 +50,7 @@ func BuildHandlers() map[string]Handler {
 		"vivat_image":      handleImage,
 		"vivat_video":      handleVideo,
 		"vivat_ocr":        handleOCR,
+		"vivat_story":      handleStory,
 		"vivat_task":       handleTask,
 		"vivat_asset":      handleAsset,
 		"vivat_models":     handleModels,
@@ -240,6 +243,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if maxCost < 0 {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "max_cost must be zero or positive"}), true
 	}
+	maxCostCurrency := strings.ToUpper(strings.TrimSpace(argString(args, "max_cost_currency")))
+	if maxCostCurrency != "" && !pricing.ValidCurrencyCode(maxCostCurrency) {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "max_cost_currency must be an ISO-style currency code like USD or CNY"}), true
+	}
 	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -264,6 +271,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		IdempotencyKey:   idempotencyKey,
 		DryRun:           dryRun,
 		MaxCostMicros:    int64(math.Round(maxCost * 1_000_000)),
+		MaxCostCurrency:  maxCostCurrency,
 		TranscriptFormat: argString(args, "transcript_format"),
 		Timeout:          timeout,
 	}
@@ -314,6 +322,8 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: req.TranscriptFormat,
 		TimeoutSeconds:   timeout.Seconds(),
+		MaxCostMicros:    req.MaxCostMicros,
+		MaxCostCurrency:  req.MaxCostCurrency,
 	}
 	store := jobs.NewStore(config.Home())
 	jobID := strings.TrimSpace(req.JobID)
@@ -529,17 +539,18 @@ func mcpTracePath(jobID string) string {
 // mcpTaskSummary is the compact task-list view: enough to find the job and
 // call vivat_task action=show for its full record.
 type mcpTaskSummary struct {
-	ID         string     `json:"id"`
-	Kind       string     `json:"kind,omitempty"`
-	Capability string     `json:"capability,omitempty"`
-	Status     string     `json:"status"`
-	Provider   string     `json:"provider,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	Stage      string     `json:"stage,omitempty"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	FinishedAt *time.Time `json:"finishedAt,omitempty"`
-	Assets     []string   `json:"assets,omitempty"`
-	Error      string     `json:"error,omitempty"`
+	ID         string            `json:"id"`
+	Kind       string            `json:"kind,omitempty"`
+	Capability string            `json:"capability,omitempty"`
+	Status     string            `json:"status"`
+	Provider   string            `json:"provider,omitempty"`
+	Model      string            `json:"model,omitempty"`
+	Stage      string            `json:"stage,omitempty"`
+	CreatedAt  time.Time         `json:"createdAt"`
+	FinishedAt *time.Time        `json:"finishedAt,omitempty"`
+	Assets     []string          `json:"assets,omitempty"`
+	Error      string            `json:"error,omitempty"`
+	Meta       map[string]string `json:"meta,omitempty"`
 }
 
 func summarizeTask(job jobs.Job) mcpTaskSummary {
@@ -547,6 +558,7 @@ func summarizeTask(job jobs.Job) mcpTaskSummary {
 		ID: job.ID, Kind: job.Kind, Capability: job.Capability, Status: job.Status,
 		Provider: job.Provider, Model: job.Model, Stage: job.Stage,
 		CreatedAt: job.CreatedAt, FinishedAt: job.FinishedAt, Assets: job.Assets, Error: job.Error,
+		Meta: job.Meta,
 	}
 }
 
@@ -604,6 +616,22 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 			}
 			return list[i].CreatedAt.After(list[j].CreatedAt)
 		})
+		if metaFilter := argStringMap(args, "meta"); len(metaFilter) > 0 {
+			filtered := list[:0]
+			for _, job := range list {
+				match := true
+				for k, v := range metaFilter {
+					if job.Meta[k] != v {
+						match = false
+						break
+					}
+				}
+				if match {
+					filtered = append(filtered, job)
+				}
+			}
+			list = filtered
+		}
 		if sinceRaw := strings.TrimSpace(argString(args, "since")); sinceRaw != "" {
 			since, serr := parseTaskSince(sinceRaw)
 			if serr != nil {
@@ -760,8 +788,25 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": xerr.Error()}), true
 		}
 		return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": true, "task": job}), false
+	case "prune":
+		older := strings.TrimSpace(argString(args, "older_than"))
+		if older == "" {
+			older = "7d"
+		}
+		age, aerr := taskops.ParseAge(older)
+		if aerr != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": aerr.Error()}), true
+		}
+		dryRun := argBool(args, "dry_run")
+		tasks, exports, perr := taskops.Prune(config.Home(), time.Now().Add(-age), dryRun)
+		if perr != nil {
+			return jsonPayload("vivat.mcp-task@1", map[string]any{"error": perr.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-task@1", map[string]any{
+			"ok": true, "olderThan": older, "dryRun": dryRun, "tasks": tasks, "exportJobs": exports,
+		}), false
 	default:
-		return jsonPayload("vivat.mcp-task@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show|wait|resume|cancel)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-task@1", map[string]any{"error": fmt.Sprintf("unknown action %q (list|show|wait|resume|cancel|prune)", argString(args, "action"))}), true
 	}
 }
 
@@ -966,7 +1011,7 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 					return opErr(ierr)
 				}
 				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true,
-					"note": "OCR models are installed; OCR never adds assets or builds the index automatically — run vivat_ocr on a video/image when needed"}), false
+					"note": "OCR models are installed; OCR never adds assets or builds the index automatically — run vivat_ocr on a video/image when needed, then vivat_asset action=index (or the WebUI button) to index OCR cues"}), false
 			default:
 				return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout | ocr)", target))
 			}

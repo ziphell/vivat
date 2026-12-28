@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
 	"github.com/vivat-ai/vivat/internal/skill"
@@ -382,6 +383,161 @@ func TestExtractCostMicros(t *testing.T) {
 		if got := extractCostMicros(tc.text); got != tc.want {
 			t.Errorf("extractCostMicros(%s) = %d, want %d", tc.text, got, tc.want)
 		}
+	}
+	if micros, cur := extractCost(`{"billing":{"costMicrocredits":500,"currency":"CNY"}}`); micros != 500 || cur != "CNY" {
+		t.Fatalf("extractCost = %d %q, want 500 CNY", micros, cur)
+	}
+}
+
+func TestLoopBudgetConvertsMixedCurrencies(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	run := func(billing string, maxMicros int64) int32 {
+		s, _ := CreateSession(home)
+		var execCount int32
+		spendTool := &ToolBinding{
+			Name:     "vivat_fake_spend",
+			Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
+			Execute: func(context.Context, map[string]any) (string, bool) {
+				atomic.AddInt32(&execCount, 1)
+				return `{"ok":true,"billing":` + billing + `}`, false
+			},
+		}
+		step := 0
+		fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
+			step++
+			if step <= 3 {
+				return toolCallResult("c", "vivat_fake_spend", `{}`, ""), nil
+			}
+			return &agentllm.Result{Text: "done"}, nil
+		}
+		r := &runner{
+			session:  s,
+			def:      &Definition{Provider: "p", Model: "m", Policy: Policy{Spend: "ask", Write: "ask"}},
+			opts:     Options{Session: s, Approver: AutoApprover{Allow: true}},
+			table:    map[string]*ToolBinding{"vivat_fake_spend": spendTool},
+			order:    []string{"vivat_fake_spend"},
+			maxSteps: 6, chatFn: fakeChat, providerID: "p", modelID: "m", maxMicros: maxMicros,
+		}
+		if _, err := r.loop(context.Background(), "sys"); err != nil {
+			t.Fatalf("loop: %v", err)
+		}
+		return atomic.LoadInt32(&execCount)
+	}
+
+	// ¥3.6 = $0.5 (built-in 1 USD = 7.2 CNY): a $0.6 budget allows two calls.
+	if got := run(`{"status":"computed","currency":"CNY","costMicrocredits":3600000}`, 600_000); got != 2 {
+		t.Fatalf("CNY spend exec count = %d, want 2", got)
+	}
+	// USD spend is compared directly against the base budget.
+	if got := run(`{"status":"computed","currency":"USD","costMicrocredits":400000}`, 1_000_000); got != 3 {
+		t.Fatalf("USD spend exec count = %d, want 3", got)
+	}
+	// A cost in a currency without an exchange rate exhausts the budget (fail closed).
+	if got := run(`{"status":"computed","currency":"EUR","costMicrocredits":100000}`, 1_000_000); got != 1 {
+		t.Fatalf("EUR spend exec count = %d, want 1", got)
+	}
+}
+
+func TestPromptMoneyContextIsCurrencyAgnostic(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	p := BuildSystemPrompt(PromptOptions{MaxCost: 1.5, Now: now})
+	for _, want := range []string{
+		"max cost: 1.5000 (primary currency; see baseCurrency in tool results)",
+		"Money: price packs keep their own currency",
+	} {
+		if !strings.Contains(p, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, p)
+		}
+	}
+	// The system prompt must not bake in the configured currency/rates:
+	// switching the primary currency keeps the prompt (and cached prefix)
+	// identical.
+	if strings.Contains(p, "CNY") || strings.Contains(p, "= 7.2") || strings.Contains(p, "base currency:") {
+		t.Fatalf("prompt must not embed currency config:\n%s", p)
+	}
+}
+
+func TestLoopFinalEventCarriesBaseCurrencyAndMaxCost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{Pricing: config.PricingConfig{
+		Currency: "CNY",
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := CreateSession(home)
+	var systemPrompt string
+	fakeChat := func(_ context.Context, req agentllm.Request) (*agentllm.Result, error) {
+		if len(req.Messages) > 0 {
+			systemPrompt = req.Messages[0].Content
+		}
+		return &agentllm.Result{Text: "done"}, nil
+	}
+	def := testDefinition(home, s, fakeChat, func(d *Definition) { d.Limits.MaxCost = 2 })
+	var events []Event
+	res, err := Run(context.Background(), Options{
+		Session: s, Definition: def,
+		Emit: func(ev Event) { events = append(events, ev) },
+	}, "hi")
+	if err != nil || res.Status != "ok" {
+		t.Fatalf("run = %+v err=%v", res, err)
+	}
+	if strings.Contains(systemPrompt, "CNY") {
+		t.Fatalf("system prompt should not embed the configured currency:\n%s", systemPrompt)
+	}
+	if len(events) == 0 {
+		t.Fatal("no events emitted")
+	}
+	final := events[len(events)-1]
+	if final.Type != "final" || final.BaseCurrency != "CNY" || final.MaxCost != 2 || final.MaxCostCurrency != "CNY" {
+		t.Fatalf("final event = %+v, want baseCurrency CNY maxCost 2 maxCostCurrency CNY", final)
+	}
+}
+
+func TestLoopMaxCostCurrencyIsConvertedToBase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	s, _ := CreateSession(home)
+	var execCount int32
+	spendTool := &ToolBinding{
+		Name:     "vivat_fake_spend",
+		Classify: func(map[string]any) toolbox.Kind { return toolbox.KindSpend },
+		Execute: func(context.Context, map[string]any) (string, bool) {
+			atomic.AddInt32(&execCount, 1)
+			return `{"ok":true,"billing":{"status":"computed","currency":"USD","costMicrocredits":400000}}`, false
+		},
+	}
+	step := 0
+	fakeChat := func(_ context.Context, _ agentllm.Request) (*agentllm.Result, error) {
+		step++
+		if step <= 3 {
+			return toolCallResult("c", "vivat_fake_spend", `{}`, ""), nil
+		}
+		return &agentllm.Result{Text: "done"}, nil
+	}
+	var events []Event
+	def := testDefinition(home, s, fakeChat, func(d *Definition) {
+		d.Tools = append(d.Tools, spendTool)
+		d.Limits.MaxCost = 3.6
+		d.Limits.MaxCostCurrency = "CNY"
+	})
+	res, err := Run(context.Background(), Options{
+		Session: s, Definition: def, Approver: AutoApprover{Allow: true},
+		Emit: func(ev Event) { events = append(events, ev) },
+	}, "spend")
+	if err != nil || res.Status != "ok" {
+		t.Fatalf("run = %+v err=%v", res, err)
+	}
+	// ¥3.6 / 7.2 = $0.5 (500000 micros). Each USD call spends $0.4: two calls
+	// pass (400k, then 800k), the third is blocked by the converted budget.
+	if got := atomic.LoadInt32(&execCount); got != 2 {
+		t.Fatalf("exec count = %d, want 2 (CNY max cost converted to USD base)", got)
+	}
+	final := events[len(events)-1]
+	if final.Type != "final" || final.BaseCurrency != "USD" || final.MaxCost != 3.6 || final.MaxCostCurrency != "CNY" {
+		t.Fatalf("final event = %+v, want baseCurrency USD maxCost 3.6 maxCostCurrency CNY", final)
 	}
 }
 

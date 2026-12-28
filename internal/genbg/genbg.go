@@ -61,6 +61,7 @@ type Spec struct {
 	TimeoutSeconds   float64                   `json:"timeout_seconds,omitempty"`
 	PollIntervalSecs float64                   `json:"poll_interval_seconds,omitempty"`
 	MaxCostMicros    int64                     `json:"max_cost_micros,omitempty"`
+	MaxCostCurrency  string                    `json:"max_cost_currency,omitempty"`
 }
 
 // Dir is where helper specs and logs live ($VIVAT_HOME/tmp, TTL-cleaned).

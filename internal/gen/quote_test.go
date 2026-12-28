@@ -122,6 +122,9 @@ func installSeedAudioPack(t *testing.T) {
 	}
 }
 
+// genUSD is the default base-currency table (base USD, built-in 1 USD = 7.2 CNY).
+func genUSD() pricing.Rates { return pricing.BuildRates("USD", nil) }
+
 func TestComputeQuoteTextOnlyEstimated(t *testing.T) {
 	installSeedAudioPack(t)
 	adapter, err := LoadAdapter("volcengine-ark-audio", protocol.CapabilityAudio)
@@ -137,14 +140,23 @@ func TestComputeQuoteTextOnlyEstimated(t *testing.T) {
 	if q.Microcredits != 16667 {
 		t.Fatalf("quote cost = %d (%s), want 16667", q.Microcredits, pricing.FormatYuan(q.Microcredits))
 	}
+	// 报价保留原生币种，并附带 USD 锚点与主币种折算：16667 / 7.2 ≈ 2315 microcredits
+	if q.Currency != "CNY" || q.USDMicrocredits != 2315 || q.USDCost != "0.002315" ||
+		q.BaseCurrency != "USD" || q.BaseMicrocredits != 2315 || q.BaseCost != "0.002315" {
+		t.Fatalf("quote equivalents = %+v", q)
+	}
 	if len(q.Components) != 1 || q.Components[0].Basis != "estimated" || q.Components[0].Meter != "audio_out_seconds" {
 		t.Fatalf("components = %+v", q.Components)
 	}
-	if err := checkBudget(q, 20000); err != nil {
+	// --max-cost 以基准币种 USD 计：$0.003 通过，$0.002 拒绝。
+	if err := checkBudget(q, 3000, "", genUSD()); err != nil {
 		t.Fatalf("budget within limit: %v", err)
 	}
-	if err := checkBudget(q, 10000); err == nil {
+	if err := checkBudget(q, 2000, "", genUSD()); err == nil {
 		t.Fatal("budget over limit should be rejected")
+	}
+	if err := checkBudget(q, 2000, "", pricing.BuildRates("CNY", nil)); err == nil {
+		t.Fatal("CNY base budget below the quote should be rejected")
 	}
 }
 
@@ -197,11 +209,11 @@ func TestComputeQuoteSeparateFromWAV(t *testing.T) {
 	if q.HighMicrocredits != 70000 {
 		t.Fatalf("high bound = %d, want 70000", q.HighMicrocredits)
 	}
-	// 闸门按上界比较
-	if err := checkBudget(q, 50000); err == nil {
+	// 闸门按上界比较（上限以基准币种 USD 计：上界 70000 CNY / 7.2 ≈ 9722 microcredits）
+	if err := checkBudget(q, 5000, "", genUSD()); err == nil {
 		t.Fatal("budget below the high bound should be rejected")
 	}
-	if err := checkBudget(q, 80000); err != nil {
+	if err := checkBudget(q, 10000, "", genUSD()); err != nil {
 		t.Fatalf("budget above the high bound: %v", err)
 	}
 }
@@ -227,7 +239,7 @@ func TestComputeQuoteTextMissingOutput(t *testing.T) {
 	if len(q.Missing) != 1 || q.Missing[0] != "outputPerMillion" {
 		t.Fatalf("missing = %v", q.Missing)
 	}
-	if err := checkBudget(q, 1000000); err == nil {
+	if err := checkBudget(q, 1000000, "", genUSD()); err == nil {
 		t.Fatal("partial quote should not pass --max-cost")
 	}
 
@@ -244,13 +256,48 @@ func TestComputeQuoteTextMissingOutput(t *testing.T) {
 }
 
 func TestCheckBudgetRejectsNilAndUnknown(t *testing.T) {
-	if err := checkBudget(nil, 1000); err == nil {
+	rates := genUSD()
+	if err := checkBudget(nil, 1000, "", rates); err == nil {
 		t.Fatal("nil quote should be rejected")
 	}
-	if err := checkBudget(&pricing.QuoteResult{Status: pricing.QuoteUnknown}, 1000); err == nil {
+	if err := checkBudget(&pricing.QuoteResult{Status: pricing.QuoteUnknown}, 1000, "", rates); err == nil {
 		t.Fatal("unknown quote should be rejected")
 	}
-	if err := checkBudget(&pricing.QuoteResult{Status: pricing.QuoteExact, Microcredits: 500}, 0); err != nil {
+	if err := checkBudget(&pricing.QuoteResult{Status: pricing.QuoteExact, Microcredits: 500}, 0, "", rates); err != nil {
 		t.Fatalf("zero limit disables the gate: %v", err)
+	}
+	// A currency with no exchange rate fails closed instead of assuming parity.
+	eur := &pricing.QuoteResult{Status: pricing.QuoteExact, Currency: "EUR", Microcredits: 100}
+	if err := checkBudget(eur, 1_000_000, "", rates); err == nil || !strings.Contains(err.Error(), "no exchange rate") {
+		t.Fatalf("missing rate error = %v", err)
+	}
+	if err := checkBudget(eur, 1_000_000, "CNY", rates); err == nil || !strings.Contains(err.Error(), "no exchange rate for EUR") {
+		t.Fatalf("missing EUR rate for CNY limit = %v", err)
+	}
+	// An explicit --max-cost-currency converts the quote (through base) into it.
+	quoteCNY := &pricing.QuoteResult{Status: pricing.QuoteExact, Currency: "CNY", Microcredits: 7_200_000}
+	if err := checkBudget(quoteCNY, 1_000_000, "USD", rates); err != nil {
+		t.Fatalf("CNY quote vs USD limit: %v", err)
+	}
+	if err := checkBudget(quoteCNY, 999_999, "USD", rates); err == nil {
+		t.Fatal("USD limit below the CNY quote should be rejected")
+	}
+	if err := checkBudget(quoteCNY, 7_200_000, "CNY", rates); err != nil {
+		t.Fatalf("CNY quote vs CNY limit: %v", err)
+	}
+	if err := checkBudget(quoteCNY, 7_199_999, "CNY", rates); err == nil {
+		t.Fatal("CNY limit below the CNY quote should be rejected")
+	}
+	if err := checkBudget(quoteCNY, 1_000_000, "EUR", rates); err == nil || !strings.Contains(err.Error(), "no exchange rate for EUR") {
+		t.Fatalf("missing target EUR rate = %v", err)
+	}
+	// User overrides change the conversion.
+	q := &pricing.QuoteResult{Status: pricing.QuoteExact, Currency: "CNY", Microcredits: 70_000, HighMicrocredits: 70_000}
+	// 70000 CNY / 7.0 = 10000 USD microcredits
+	if err := checkBudget(q, 10_000, "", pricing.BuildRates("USD", map[string]float64{"CNY": 7.0})); err != nil {
+		t.Fatalf("override rate budget: %v", err)
+	}
+	if err := checkBudget(q, 9_999, "", pricing.BuildRates("USD", map[string]float64{"CNY": 7.0})); err == nil {
+		t.Fatal("override rate budget below the quote should be rejected")
 	}
 }

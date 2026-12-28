@@ -160,8 +160,9 @@ func timelineVocabulary(e *env, args []string) int {
 		}
 	}
 	if catalog, ok := vocab["commandCatalog"].([]map[string]any); ok {
-		fmt.Fprintf(e.out, "commandCatalog: %d ops with fields, ranges and examples (--json)\n", len(catalog))
+		fmt.Fprintf(e.out, "commandCatalog: %d ops with fields, ranges, examples and notes (--json)\n", len(catalog))
 	}
+	fmt.Fprintln(e.out, "reference: TLML semantics (timing, transitions, chroma key, masks, keyframes, overlays) in --json \"reference\" or docs/tlml-reference.md")
 	return ExitOK
 }
 
@@ -296,6 +297,9 @@ func timelineBeats(e *env, args []string) int {
 	}
 	fmt.Fprintf(e.out, "bpm=%.0f confidence=%.2f duration=%.2fs onsets=%d beats=%d downbeats=%d\n",
 		analysis.BPM, analysis.Confidence, analysis.Duration, len(analysis.Onsets), len(analysis.Beats), len(analysis.Downbeats))
+	if strings.TrimSpace(analysis.Warning) != "" {
+		fmt.Fprintln(e.err, "warning:", analysis.Warning)
+	}
 	if len(analysis.Downbeats) > 0 {
 		parts := make([]string, 0, min(12, len(analysis.Downbeats)))
 		for i, t := range analysis.Downbeats {
@@ -305,6 +309,20 @@ func timelineBeats(e *env, args []string) int {
 			parts = append(parts, fmt.Sprintf("%.2fs", t))
 		}
 		fmt.Fprintln(e.out, "downbeats:", strings.Join(parts, " "))
+	}
+	if len(analysis.Sections) > 0 {
+		parts := make([]string, 0, len(analysis.Sections))
+		for _, s := range analysis.Sections {
+			parts = append(parts, fmt.Sprintf("%s %.2f-%.2fs (e=%.2f)", s.Label, s.Start, s.End, s.Energy))
+		}
+		fmt.Fprintln(e.out, "sections (heuristic):", strings.Join(parts, " · "))
+	}
+	if len(analysis.Drops) > 0 {
+		parts := make([]string, 0, len(analysis.Drops))
+		for _, t := range analysis.Drops {
+			parts = append(parts, fmt.Sprintf("%.2fs", t))
+		}
+		fmt.Fprintln(e.out, "drops:", strings.Join(parts, " "))
 	}
 	return ExitOK
 }

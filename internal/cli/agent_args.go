@@ -12,22 +12,23 @@ import (
 
 // agentCLIOptions holds the parsed `vivat agent` flags.
 type agentCLIOptions struct {
-	agent         string
-	session       string
-	provider      string
-	model         string
-	resume        bool
-	newSession    bool
-	yes           bool
-	asJSON        bool
-	quiet         bool
-	help          bool
-	maxSteps      int
-	maxCost       float64
-	timeout       time.Duration
-	stepTimeout   time.Duration
-	toolTimeout   time.Duration
-	contextBudget int
+	agent           string
+	session         string
+	provider        string
+	model           string
+	resume          bool
+	newSession      bool
+	yes             bool
+	asJSON          bool
+	quiet           bool
+	help            bool
+	maxSteps        int
+	maxCost         float64
+	maxCostCurrency string
+	timeout         time.Duration
+	stepTimeout     time.Duration
+	toolTimeout     time.Duration
+	contextBudget   int
 
 	// Explicitly-set flags (defaults here never override a spec's limits).
 	maxStepsSet      bool
@@ -51,7 +52,8 @@ Flags (may appear anywhere; --flag value or --flag=value; use -- to end flags):
   --provider <id>         text provider (default: models.defaults.text)
   --model <id>            text model id, <provider>://<model>
   --max-steps <n>         hard cap on model steps per prompt (default 30)
-  --max-cost <yuan>       run budget for paid tool calls (0 = no cap; generation needs a matching price pack)
+  --max-cost <amount>     run budget (0 = no cap; generation needs a matching price pack)
+  --max-cost-currency <CODE>  currency of --max-cost (e.g. USD or CNY; default: the primary currency)
   --timeout <dur>         overall timeout for the whole invocation, e.g. 10m
   --step-timeout <dur>    timeout for one model call (default 5m)
   --tool-timeout <dur>    timeout for one tool execution (default 30m)
@@ -64,6 +66,7 @@ Flags (may appear anywhere; --flag value or --flag=value; use -- to end flags):
 A multi-line prompt can be piped on stdin or written in a quoted argument.
 In the REPL, end a line with a backslash to continue on the next line.
 `)
+	fmt.Fprintf(w, "\ncurrent --max-cost currency: %s (primary currency; change: vivat price currency <CODE>; table: vivat price rates --json)\n", currentCurrency())
 }
 
 // parseAgentArgs parses flags anywhere in the argument list (Go's flag package
@@ -173,6 +176,16 @@ func parseAgentArgs(args []string) (agentCLIOptions, []string, error) {
 				} else {
 					opts.maxCost = f
 					opts.maxCostSet = true
+				}
+			}
+		case "--max-cost-currency":
+			var v string
+			if v, err = takeValue(name, inline, &i); err == nil {
+				code := strings.ToUpper(strings.TrimSpace(v))
+				if !validCurrencyCode(code) {
+					err = fmt.Errorf("flag --max-cost-currency: invalid currency code %q (want e.g. USD or CNY)", v)
+				} else {
+					opts.maxCostCurrency = code
 				}
 			}
 		case "--timeout":

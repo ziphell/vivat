@@ -79,9 +79,51 @@ func printTaskLine(e *env, j jobs.Job) {
 	fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s%s\n", j.ID, j.Status, capability, providerModel, strings.Join(j.Assets, ","), cost, stage)
 }
 
+func filterTaskList(list []jobs.Job, statusFilter, providerFilter, modelFilter, capabilityFilter string) []jobs.Job {
+	statuses := map[string]bool{}
+	for _, s := range strings.Split(statusFilter, ",") {
+		s = strings.ToLower(strings.TrimSpace(s))
+		if s != "" && s != "all" {
+			statuses[s] = true
+		}
+	}
+	provider := strings.TrimSpace(providerFilter)
+	model := strings.TrimSpace(modelFilter)
+	capability := strings.ToLower(strings.TrimSpace(capabilityFilter))
+	if len(statuses) == 0 && provider == "" && model == "" && capability == "" {
+		return list
+	}
+	out := make([]jobs.Job, 0, len(list))
+	for _, j := range list {
+		if len(statuses) > 0 && !statuses[strings.ToLower(string(j.Status))] {
+			continue
+		}
+		if provider != "" && !strings.EqualFold(j.Provider, provider) {
+			continue
+		}
+		if model != "" && !strings.EqualFold(j.Model, model) {
+			continue
+		}
+		capOf := j.Capability
+		if j.Kind == "export" {
+			capOf = "export"
+		}
+		if capability != "" && !strings.EqualFold(capOf, capability) {
+			continue
+		}
+		out = append(out, j)
+	}
+	return out
+}
+
 func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	fs := newFlagSet("task list")
 	kind := fs.String("kind", "all", "task kind: all | generate | export | index")
+	statusFilter := fs.String("status", "", "only tasks with this status (comma-separated, e.g. running,failed; all = any)")
+	providerFilter := fs.String("provider", "", "only tasks from this provider id")
+	modelFilter := fs.String("model", "", "only tasks with this model id")
+	capabilityFilter := fs.String("capability", "", "only tasks with this capability (text|image|video|audio|transcription|export)")
+	limit := fs.Int("limit", 0, "maximum number of newest tasks to return (0 = all)")
 	var metaFilter stringList
 	fs.Var(&metaFilter, "meta", "only tasks whose job meta matches key=value (repeatable, all pairs must match)")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -93,7 +135,11 @@ func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	switch k {
 	case "", "all", "generate", "export", "index":
 	default:
-		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--meta k=v]... [--json]")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--status s1,s2] [--provider id] [--model id] [--capability c] [--limit N] [--meta k=v]... [--json]")
+		return ExitUsage
+	}
+	if *limit < 0 {
+		fmt.Fprintln(e.err, "--limit must be >= 0")
 		return ExitUsage
 	}
 	metaPairs, merr := parseMetaPairs(metaFilter)
@@ -109,11 +155,16 @@ func taskListCmd(e *env, store *jobs.Store, args []string) int {
 	if len(metaPairs) > 0 {
 		list = filterJobsByMeta(list, metaPairs)
 	}
+	list = filterTaskList(list, *statusFilter, *providerFilter, *modelFilter, *capabilityFilter)
+	total := len(list)
+	if *limit > 0 && len(list) > *limit {
+		list = list[:*limit]
+	}
 	if list == nil {
 		list = []jobs.Job{}
 	}
 	if *asJSON {
-		_ = writeJSON(e.out, "vivat.cli-task-list@1", map[string]any{"count": len(list), "tasks": list})
+		_ = writeJSON(e.out, "vivat.cli-task-list@1", map[string]any{"count": len(list), "total": total, "tasks": list, "baseCurrency": currentCurrency()})
 		return ExitOK
 	}
 	if len(list) == 0 {
@@ -134,7 +185,7 @@ func taskShowExport(e *env, id string, asJSON bool) (int, bool) {
 	}
 	task := exportjob.TaskFromRecord(rec)
 	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-task@1", map[string]any{"task": task, "export": rec})
+		_ = writeJSON(e.out, "vivat.cli-task@1", map[string]any{"task": task, "export": rec, "id": task.ID, "status": task.Status, "kind": "export", "capability": "export"})
 		return ExitOK, true
 	}
 	fmt.Fprintf(e.out, "id:         %s\nkind:       export\nstatus:     %s\npreset:     %s\n", task.ID, task.Status, task.Preset)

@@ -68,9 +68,14 @@ type Request struct {
 	Meta   map[string]string
 	DryRun bool
 	// MaxCostMicros, when > 0, refuses to run the request if the pre-execution
-	// cost quote (high bound for estimated quotes) exceeds this amount. The
-	// gate requires a complete quote from an installed price pack.
+	// cost quote (high bound for estimated quotes) exceeds this amount in
+	// MaxCostCurrency (or the primary currency when empty). The gate requires a
+	// complete quote from an installed price pack.
 	MaxCostMicros int64
+	// MaxCostCurrency is the currency code of MaxCostMicros (e.g. USD or CNY);
+	// empty uses the primary currency (config pricing.currency, default USD).
+	// It pins the budget currency regardless of local config.
+	MaxCostCurrency string
 	// IdempotencyKey is sent to the provider as request.extra.idempotencyKey
 	// for protocols that declare an idempotency / cache key header or field.
 	// The special value "auto" derives a stable key from the request content
@@ -138,6 +143,58 @@ type Result struct {
 	// Transcription is the timed transcript of a transcription request; its
 	// segments are also stored as an SRT asset (assets.MimeSRT).
 	Transcription *protocol.TranscriptionResult `json:"transcription,omitempty"`
+	// Outputs annotates each stored asset with its role: the first image /
+	// video / audio output is "main", any further outputs of the same kind are
+	// "variant" (some providers return an extra near-identical picture when a
+	// request asked for one image); text outputs are "text" / "subtitles".
+	Outputs []Output `json:"outputs,omitempty"`
+	// Notes carries caller-visible adjustments made after the upstream call
+	// (e.g. audio trimmed locally to a requested --duration).
+	Notes []string `json:"notes,omitempty"`
+}
+
+// Output is one generated asset with its role in the result.
+type Output struct {
+	AssetID   string `json:"assetId"`
+	Role      string `json:"role"` // main | variant | text | subtitles | extra
+	MediaType string `json:"mediaType,omitempty"`
+	Mime      string `json:"mime,omitempty"`
+}
+
+// BuildOutputs assigns roles to stored assets in result order (first asset of
+// a media kind is main, later ones of the same kind are variants).
+func BuildOutputs(list []assets.Asset) []Output {
+	if len(list) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	out := make([]Output, 0, len(list))
+	for _, a := range list {
+		role := "main"
+		switch a.MediaType {
+		case "image", "video", "audio":
+			if seen[a.MediaType] {
+				role = "variant"
+			} else {
+				seen[a.MediaType] = true
+			}
+		case "text":
+			low := strings.ToLower(a.Mime)
+			switch {
+			case strings.Contains(low, "subrip"), strings.Contains(low, "srt"):
+				role = "subtitles"
+			case seen["text"]:
+				role = "variant"
+			default:
+				seen["text"] = true
+				role = "text"
+			}
+		default:
+			role = "extra"
+		}
+		out = append(out, Output{AssetID: a.ID, Role: role, MediaType: a.MediaType, Mime: a.Mime})
+	}
+	return out
 }
 
 // LoadAdapter loads the bundled protocol manifest for protocolID and returns
@@ -719,6 +776,21 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		if inlineProblem != "" {
 			plan.Notes = append(plan.Notes, inlineProblem)
 		}
+		if req.Capability == protocol.CapabilityAudio && req.Duration > 0 && !protocolSupportsDuration(md) {
+			plan.Notes = append(plan.Notes, fmt.Sprintf("protocol %s has no duration field: the upstream output length is model-decided; --duration %ds will be applied by trimming the returned audio locally (mp3) after generation", md.ID, req.Duration))
+		}
+		if len(req.ProviderOptions) > 0 {
+			namespaces := make([]string, 0, len(req.ProviderOptions))
+			for ns := range req.ProviderOptions {
+				namespaces = append(namespaces, ns)
+			}
+			sort.Strings(namespaces)
+			for _, ns := range namespaces {
+				if ns != md.ID {
+					plan.Notes = append(plan.Notes, fmt.Sprintf("providerOptions namespace %q does not match protocol %q and will be ignored (use --opt %s.<key>=<value>)", ns, md.ID, md.ID))
+				}
+			}
+		}
 		for _, group := range []struct {
 			kind string
 			refs []protocol.MediaReference
@@ -745,7 +817,7 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	// Pre-execution quote: record it on the job and enforce --max-cost before
 	// any upstream call is made.
 	quote := computeQuote(req, adapter, time.Now())
-	if err := checkBudget(quote, req.MaxCostMicros); err != nil {
+	if err := checkBudget(quote, req.MaxCostMicros, req.MaxCostCurrency, pricing.LoadRates(config.Home())); err != nil {
 		return fail(err)
 	}
 	if quote != nil {
@@ -916,6 +988,13 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	// often come back as text/plain while the protocol mapping already knows
 	// the file is an SRT (application/x-subrip).
 	var files []string
+	var notes []string
+	// Music models (e.g. minimax-music) have no duration field upstream; when the
+	// caller asked for --duration we trim the returned audio locally and say so.
+	trimAudioTo := 0
+	if req.Capability == protocol.CapabilityAudio && req.Duration > 0 && !protocolSupportsDuration(adapter.Metadata()) {
+		trimAudioTo = req.Duration
+	}
 	storeWith := func(refs []protocol.MediaReference, preferDeclared bool, source assets.Source) error {
 		for _, ref := range refs {
 			data, mimeType, err := h.ReferenceBytes(ctx, ref)
@@ -924,6 +1003,15 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 			if (preferDeclared && ref.MIMEType != "") || mimeType == "" {
 				mimeType = ref.MIMEType
+			}
+			if trimAudioTo > 0 && ref.Kind == "audio" {
+				trimmed, outMime, original, did, terr := trimAudioBytes(ctx, data, mimeType, trimAudioTo)
+				if terr != nil {
+					notes = append(notes, fmt.Sprintf("requested %ds but protocol %s has no duration field and the local trim failed: %v (kept the full output)", trimAudioTo, adapter.Metadata().ID, terr))
+				} else if did {
+					data, mimeType = trimmed, outMime
+					notes = append(notes, fmt.Sprintf("requested %ds: protocol %s has no duration field — upstream returned %.1fs, trimmed locally to %ds (mp3)", trimAudioTo, adapter.Metadata().ID, original, trimAudioTo))
+				}
 			}
 			if req.NoAssets {
 				outDir := strings.TrimSpace(req.OutputDir)
@@ -1021,7 +1109,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 			}
 		}
 	}
-	out := &Result{Status: outcome.Status, Assets: stored, Files: files, Usage: outcome.Usage, Transcription: transcription}
+	out := &Result{Status: outcome.Status, Assets: stored, Files: files, Usage: outcome.Usage, Transcription: transcription, Outputs: BuildOutputs(stored), Notes: notes}
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning
@@ -1037,6 +1125,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		"reasoning":     out.Reasoning,
 		"transcription": out.Transcription,
 		"usage":         out.Usage,
+		"notes":         out.Notes,
 	}); merr == nil {
 		job.Result = data
 	}

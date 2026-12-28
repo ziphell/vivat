@@ -42,10 +42,40 @@ func capabilityForGenKind(kind string) (protocol.Capability, bool) {
 	}
 }
 
+const genUsageText = `usage: vivat gen image|video|audio|transcription|text [flags]
+
+Generate media, speech, transcripts or text through a configured provider.
+Target: --provider <id> --model <model> (or --action <name>).
+
+Examples:
+  vivat gen image --provider ark --model seedream-5-lite --prompt "a cat" --aspect-ratio 9:16 --json
+  vivat gen image --provider google --model gemini-3-pro-image --prompt "..." --ref ref.png --count 2 --json
+  vivat gen video --provider ark --model seedance-2-0 --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json
+  vivat gen video --provider ark --model seedance-2-0 --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt "..." --dry-run --json
+  vivat gen audio --provider minimax-music --model music-3.0 --prompt "upbeat" --duration 18 --json
+  vivat gen transcription --provider ark --model doubao-seed-asr --audio-ref voice.mp3 --format srt --json
+
+Common flags:
+  --provider <id>  --model <model>  --action <name>
+  --prompt "..." | --prompt-file <file>  --system "..."
+  --ref <path|URL|asset:<id>>  (repeatable; role prefix first_frame= last_frame= reference_image=)
+  --first-frame <ref>  --last-frame <ref>  --video-ref <ref>  --audio-ref <ref>  --srt-ref <ref>
+  --aspect-ratio/--size  --resolution  --quality  --duration  --count  --generate-audio
+  --opt <protocol-id>.<key>=<value>  --extra k=v  --meta k=v
+  --dry-run  --json  --quiet  --background  --idempotency-key  --max-cost  --max-cost-currency  --timeout  --trace
+
+Every flag for a capability is listed by: vivat gen <image|video|audio|transcription|text> --help
+`
+
 func cmdGen(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat gen image|video|audio|transcription|text [flags]")
+		fmt.Fprint(e.err, genUsageText)
 		return ExitUsage
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Fprint(e.out, genUsageText)
+		return ExitOK
 	}
 	capability, ok := capabilityForGenKind(args[0])
 	if !ok {
@@ -76,15 +106,17 @@ func cmdGen(e *env, args []string) int {
 	fs.StringVar(&transcriptFormat, "format", "", "transcription output artifacts: both (default: text asset + SRT asset) | text | srt")
 	fs.StringVar(&transcriptFormat, "transcript-format", "", "alias of --format")
 	asJSON := fs.Bool("json", false, "JSON output")
-	quiet := fs.Bool("quiet", false, "print only the result: answer text for text requests, otherwise one asset id per line")
+	quiet := fs.Bool("quiet", false, "print only the result: answer text for text requests, otherwise one asset id per line; with --background prints only the job id")
 	background := fs.Bool("background", false, "return the job id immediately instead of waiting for the result (the helper keeps running; use `vivat task wait <id>` or `vivat task show <id>`)")
 	idempotencyKey := fs.String("idempotency-key", "", "idempotency key: the same key + same request replays the existing job locally (7d) and is sent as request.extra.idempotencyKey where the protocol supports it; a different request with the same key fails; 'auto' derives a stable key from the request content; omit to always run a new job")
 	jobIDFlag := fs.String("job-id", "", "")
 	requestFile := fs.String("request-file", "", "")
 	_ = fs.Bool("wait", false, "accepted for compatibility (local runs wait by default)")
 	timeout := fs.Duration("timeout", 0, "overall timeout for the upstream call (default 30m, minimum 30m is recommended), e.g. 45m")
-	maxCost := fs.Float64("max-cost", 0, "refuse to run if the pre-execution cost quote exceeds this amount (pack currency, e.g. CNY 元); requires a complete quote from an installed price pack")
+	maxCost := fs.Float64("max-cost", 0, "refuse to run if the pre-execution cost quote exceeds this amount (in --max-cost-currency, default the primary currency; see `vivat price rates`); requires a complete quote from an installed price pack")
+	maxCostCurrency := fs.String("max-cost-currency", "", "currency code of --max-cost (e.g. USD or CNY); omit to use the primary currency")
 	traceFlag := fs.Bool("trace", false, "write redacted raw upstream request/response trace JSONL to $VIVAT_HOME/traces/<job>.jsonl (same as VIVAT_TRACE=1)")
+	traceMedia := fs.String("trace-media", "", "with --trace/VIVAT_TRACE=1: media payload mode full (default) | summary | omit (or env VIVAT_TRACE_MEDIA)")
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs []string
 	var videoRefs, audioRefs, srtRefs, opts, extras, metaList stringList
@@ -95,14 +127,44 @@ func cmdGen(e *env, args []string) int {
 	fs.Var(&audioRefs, "audio-ref", "audio reference: path | URL | asset:<id> (repeatable)")
 	fs.Var(&srtRefs, "srt-ref", "subtitle reference (SRT): path | URL | asset:<id> (repeatable; materialized to a public URL for protocols that need it)")
 	fs.Var(&srtRefs, "subtitle-ref", "alias of --srt-ref")
-	fs.Var(&opts, "opt", "provider option ns.key=value (repeatable)")
+	fs.Var(&opts, "opt", "provider option <protocol-id>.<key>=<value> (repeatable; namespace must match the protocol, e.g. --opt vivat-api-minimax-video.prompt_expansion_mode=disabled)")
 	fs.Var(&extras, "extra", "request extra k=v (repeatable; a dotted key like dubbing.targetLanguage=en builds nested objects)")
 	fs.Var(&metaList, "meta", "job metadata key=value persisted on the task record (repeatable; never sent to the provider), e.g. --meta batch=rain --meta scene=alley")
+	printHelp := func() {
+		fs.SetOutput(e.out)
+		fmt.Fprintf(e.out, "usage: vivat gen %s [flags]\n\nExamples:\n", args[0])
+		switch capability {
+		case protocol.CapabilityImage:
+			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"a cat\" --aspect-ratio 9:16 --json")
+			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"...\" --ref ref.png --count 2 --dry-run --json")
+		case protocol.CapabilityVideo:
+			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json")
+			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt \"...\" --dry-run --json")
+			fmt.Fprintln(e.out, "  (relative paths in --first-frame/--last-frame/--ref resolve against the current directory, like gen image --ref)")
+		case protocol.CapabilityAudio:
+			fmt.Fprintln(e.out, "  vivat gen audio --provider <id> --model <model> --prompt \"upbeat synth\" --duration 18 --json")
+			fmt.Fprintln(e.out, "  (when a protocol has no duration field upstream, --duration trims the returned audio locally)")
+		case protocol.CapabilityTranscription:
+			fmt.Fprintln(e.out, "  vivat gen transcription --provider <id> --model <model> --audio-ref voice.mp3 --format srt --json")
+		case protocol.CapabilityText:
+			fmt.Fprintln(e.out, "  vivat gen text --provider <id> --model <model> --prompt \"...\" --json")
+		}
+		fmt.Fprintln(e.out, "\nFlags:")
+		fs.PrintDefaults()
+		fmt.Fprintf(e.out, "\n--max-cost currency: %s (primary currency; change: vivat price currency <CODE>; table: vivat price rates)\n", currentCurrency())
+	}
+	for _, a := range args[1:] {
+		if a == "--" {
+			break
+		}
+		if a == "-h" || a == "--help" || a == "-help" {
+			printHelp()
+			return ExitOK
+		}
+	}
 	if err := parseFlagSet(fs, args[1:]); err != nil {
 		if err == flag.ErrHelp {
-			fs.SetOutput(e.out)
-			fmt.Fprintf(e.out, "usage: vivat gen %s [flags]\n", args[0])
-			fs.PrintDefaults()
+			printHelp()
 			return ExitOK
 		}
 		fmt.Fprintln(e.err, err)
@@ -114,6 +176,16 @@ func cmdGen(e *env, args []string) int {
 	}
 	if *traceFlag {
 		_ = os.Setenv("VIVAT_TRACE", "1")
+	}
+	if strings.TrimSpace(*traceMedia) != "" {
+		mode := strings.ToLower(strings.TrimSpace(*traceMedia))
+		switch mode {
+		case "full", "summary", "omit":
+			_ = os.Setenv("VIVAT_TRACE_MEDIA", mode)
+		default:
+			fmt.Fprintln(e.err, "--trace-media must be full, summary, or omit")
+			return ExitUsage
+		}
 	}
 	if *background && *dryRun {
 		fmt.Fprintln(e.err, "--dry-run cannot be combined with --background")
@@ -128,6 +200,11 @@ func cmdGen(e *env, args []string) int {
 	}
 	if *maxCost < 0 {
 		fmt.Fprintln(e.err, "--max-cost must be zero or positive")
+		return ExitUsage
+	}
+	maxCostCur := strings.ToUpper(strings.TrimSpace(*maxCostCurrency))
+	if maxCostCur != "" && !validCurrencyCode(maxCostCur) {
+		fmt.Fprintf(e.err, "--max-cost-currency %q is invalid (want an ISO-style currency code like USD or CNY)\n", *maxCostCurrency)
 		return ExitUsage
 	}
 	if *background && *jobIDFlag != "" {
@@ -222,6 +299,7 @@ func cmdGen(e *env, args []string) int {
 		IdempotencyKey:   strings.TrimSpace(*idempotencyKey),
 		DryRun:           *dryRun,
 		MaxCostMicros:    int64(math.Round(*maxCost * 1_000_000)),
+		MaxCostCurrency:  maxCostCur,
 		TranscriptFormat: transcriptFormat,
 		PollInterval:     *pollInterval,
 		Timeout:          *timeout,
@@ -260,8 +338,8 @@ func cmdGen(e *env, args []string) int {
 		Capability: string(capability), Surface: surface.Active(), Protocol: protocolID,
 		Provider: providerID, Model: modelID,
 		Prompt: text, Instructions: strings.TrimSpace(*system),
-		ImageRefs: refs, VideoRefs: []string(videoRefs),
-		AudioRefs: []string(audioRefs), SrtRefs: []string(srtRefs),
+		ImageRefs: gen.AbsRefPaths(refs), VideoRefs: gen.AbsRefPaths([]string(videoRefs)),
+		AudioRefs: gen.AbsRefPaths([]string(audioRefs)), SrtRefs: gen.AbsRefPaths([]string(srtRefs)),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Trace: req.Trace,
@@ -270,7 +348,7 @@ func cmdGen(e *env, args []string) int {
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
 		TimeoutSeconds: timeout.Seconds(), PollIntervalSecs: pollInterval.Seconds(),
-		MaxCostMicros: req.MaxCostMicros,
+		MaxCostMicros: req.MaxCostMicros, MaxCostCurrency: req.MaxCostCurrency,
 	}
 	return startGenTask(e, req, spec, *asJSON, *srtOut, *background, *quiet)
 }
@@ -302,11 +380,11 @@ func parseProviderOptions(values []string) (map[string]map[string]any, error) {
 	for _, raw := range values {
 		key, value, ok := strings.Cut(raw, "=")
 		if !ok {
-			return nil, fmt.Errorf("invalid --opt %q (want ns.key=value)", raw)
+			return nil, fmt.Errorf("invalid --opt %q (want <protocol-id>.<key>=<value>, e.g. --opt vivat-api-minimax-video.prompt_expansion_mode=disabled)", raw)
 		}
 		ns, name, ok := strings.Cut(key, ".")
 		if !ok || strings.TrimSpace(ns) == "" || strings.TrimSpace(name) == "" {
-			return nil, fmt.Errorf("invalid --opt %q (want ns.key=value)", raw)
+			return nil, fmt.Errorf("invalid --opt %q (want <protocol-id>.<key>=<value>; namespace is required and must match the protocol id, e.g. --opt vivat-api-minimax-video.prompt_expansion_mode=disabled)", raw)
 		}
 		if out[ns] == nil {
 			out[ns] = map[string]any{}
@@ -356,7 +434,7 @@ func parseExtra(values []string) (map[string]any, error) {
 
 func cmdTask(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index]|show <id>|wait <id>|resume <id>|cancel <id>|prune [--older-than 7d]")
+		fmt.Fprintln(e.err, "usage: vivat task list [--kind all|generate|export|index] [--status ...] [--provider id] [--model id] [--capability c] [--limit N] [--meta k=v]... [--json]|show <id>|wait <id>|resume <id>|cancel <id>|prune [--older-than 7d]")
 		return ExitUsage
 	}
 	if args[0] == "prune" {
@@ -381,7 +459,11 @@ func cmdTask(e *env, args []string) int {
 			return ExitError
 		}
 		if asJSON {
-			_ = writeJSON(e.out, "vivat.cli-task@1", map[string]any{"task": job})
+			_ = writeJSON(e.out, "vivat.cli-task@1", map[string]any{
+				"task": job, "id": job.ID, "status": job.Status,
+				"capability": job.Capability, "provider": job.Provider, "model": job.Model,
+				"baseCurrency": currentCurrency(),
+			})
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "id:         %s\nstatus:     %s\ncapability: %s\nprovider:   %s\nmodel:      %s\nassets:     %s\n",
@@ -573,7 +655,7 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json] | search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json] | show|get <id> [--out <path>] | delete <id> | add <file> [--mime <type>] | url <id>")
+		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--sort newest|oldest|id] [--limit N] [--offset N] [--json] | search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json] | show|get <id> [--out <path>] | delete <id> | add <file> [--mime <type>] | url <id>")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
@@ -586,6 +668,7 @@ func cmdAsset(e *env, args []string) int {
 		mediaType := fs.String("type", "", "category filter: image|video|audio|text|other")
 		fs.StringVar(mediaType, "category", "", "alias of --type")
 		kind := fs.String("kind", "", "source kind filter: generate|upload|render|recording|cutout|...")
+		sortBy := fs.String("sort", "newest", "sort order: newest | oldest | id")
 		limit := fs.Int("limit", 0, "page size (0 = all)")
 		offset := fs.Int("offset", 0, "page offset")
 		asJSON := fs.Bool("json", false, "JSON output")
@@ -595,7 +678,12 @@ func cmdAsset(e *env, args []string) int {
 			return ExitUsage
 		}
 		if len(rest) > 0 {
-			fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--limit N] [--offset N] [--json]")
+			fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--sort newest|oldest|id] [--limit N] [--offset N] [--json]")
+			return ExitUsage
+		}
+		normalizedSort := assets.NormalizeSort(*sortBy)
+		if normalizedSort == "" {
+			fmt.Fprintf(e.err, "unknown sort %q (use newest|oldest|id)\n", strings.TrimSpace(*sortBy))
 			return ExitUsage
 		}
 		mt := assets.NormalizeMediaType(*mediaType)
@@ -603,7 +691,7 @@ func cmdAsset(e *env, args []string) int {
 			fmt.Fprintf(e.err, "unknown category %q (use image|video|audio|text|other)\n", strings.TrimSpace(*mediaType))
 			return ExitUsage
 		}
-		res, err := store.Search(assets.ListOptions{Query: *query, MediaType: mt, Kind: *kind, Limit: *limit, Offset: *offset})
+		res, err := store.Search(assets.ListOptions{Query: *query, MediaType: mt, Kind: *kind, Sort: normalizedSort, Limit: *limit, Offset: *offset})
 		if err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
@@ -611,7 +699,7 @@ func cmdAsset(e *env, args []string) int {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-asset-list@1", map[string]any{
 				"count": len(res.Assets), "total": res.Total, "offset": res.Offset, "limit": res.Limit,
-				"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind,
+				"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind, "sort": res.Sort,
 				"categories": res.Categories, "assets": res.Assets,
 			})
 			return ExitOK
@@ -628,7 +716,11 @@ func cmdAsset(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, a := range res.Assets {
-			fmt.Fprintf(e.out, "%-26s %-6s %-16s %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+			created := ""
+			if !a.CreatedAt.IsZero() {
+				created = "  " + a.CreatedAt.Local().Format("2006-01-02 15:04:05")
+			}
+			fmt.Fprintf(e.out, "%-26s %-6s %-16s %d bytes%s\n", a.ID, a.MediaType, a.Mime, a.Size, created)
 		}
 		if filtered {
 			end := res.Offset + len(res.Assets)

@@ -19,7 +19,7 @@ const projectUsage = `usage: vivat project create <name> [--width 1920 --height 
        vivat project timeline rename <name> <id|name> --name N [--json]
        vivat project timeline remove <name> <id|name> [--json]
        vivat project timeline move <name> <id|name> --to <index> [--json]
-       vivat project export <name> <timeline...> [--all] [--container mp4|webm|mp3] [--preset project|vertical|vertical-lite|square|landscape] [--out PATH] [--background] [--json]
+       vivat project export <name> <timeline...> [--all] [--container mp4|webm|mp3|gif|webp] [--preset project|vertical|vertical-lite|square|landscape|sticker|sticker-small] [--loudness LUFS] [--transparent] [--out PATH] [--background] [--json]
 
 Projects live in $VIVAT_HOME/projects and are addressed only by their name or id:
 --project <name>, project timeline ... <name>, project export <name> ..., MCP project: "<name>",

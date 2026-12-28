@@ -49,7 +49,7 @@ func TestTimelineCreateAutoProjectAndResolution(t *testing.T) {
 	// A bare name creates a single-timeline project with a generated opaque timeline id.
 	created := runJSON("timeline", "create", "预告", "--width", "1080", "--height", "1920", "--json")
 	firstID, _ := created["id"].(string)
-	if created["createdProject"] != true || created["project"] != "预告" || len(firstID) != 8 || !strings.HasPrefix(firstID, "t") || created["name"] != "时间线 01" {
+	if created["createdProject"] != true || created["project"] != "预告" || len(firstID) != 8 || !strings.HasPrefix(firstID, "t") || created["name"] != "预告" {
 		t.Fatalf("create project payload = %v", created)
 	}
 	// Bare project name resolves to its default timeline; qualified project/timeline resolves by id.

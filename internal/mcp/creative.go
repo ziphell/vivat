@@ -326,12 +326,13 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		defer host.Close()
 		analysis, err := recording.Analyze(ctx, host, ref, recording.MotionOptions{
-			FPS:       argFloat(args, "fps", 0),
-			Start:     argFloat(args, "from", 0),
-			End:       argFloat(args, "to", 0),
-			MaxEdge:   argInt(args, "max_edge"),
-			Threshold: argFloat(args, "threshold", 0),
-			Timeout:   timeoutSecondsFrom(args, 0),
+			FPS:        argFloat(args, "fps", 0),
+			Start:      argFloat(args, "from", 0),
+			End:        argFloat(args, "to", 0),
+			MaxEdge:    argInt(args, "max_edge"),
+			Threshold:  argFloat(args, "threshold", 0),
+			MaxSamples: argInt(args, "max_samples"),
+			Timeout:    timeoutSecondsFrom(args, 0),
 		})
 		if err != nil {
 			return fail(err)
@@ -423,6 +424,29 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			payload["asset"] = res.Asset
 		}
 		return jsonPayload("vivat.mcp-recording@1", payload), false
+	case "loudness":
+		host, herr := withHost()
+		if herr != nil {
+			return fail(herr)
+		}
+		defer host.Close()
+		res, err := recording.Loudness(ctx, host, ref, timeline.LoudnessOptions{
+			From: argFloat(args, "from", 0),
+			To:   argFloat(args, "to", 0),
+		})
+		if err != nil {
+			return fail(err)
+		}
+		payload := map[string]any{"ok": true, "action": "loudness", "media": ref, "duration": res.Duration}
+		if res.Loudness != nil {
+			payload["integratedLufs"] = res.Loudness.IntegratedLufs
+			payload["maxMomentaryLufs"] = res.Loudness.MaxMomentaryLufs
+			payload["maxShortTermLufs"] = res.Loudness.MaxShortTermLufs
+			payload["loudnessRangeLu"] = res.Loudness.LoudnessRangeLu
+			payload["truePeakDbtp"] = res.Loudness.TruePeakDbtp
+			payload["samplePeakDbfs"] = res.Loudness.SamplePeakDbfs
+		}
+		return jsonPayload("vivat.mcp-recording@1", payload), false
 	case "beats":
 		host, herr := withHost()
 		if herr != nil {
@@ -437,7 +461,7 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "beats", "media": ref, "duration": res.Duration, "analysis": res.Analysis,
 		}), false
 	default:
-		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|analyze|sheet|beats; legacy aliases: audio, mute)", action)}), true
+		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": fmt.Sprintf("unknown action %q (probe|frames|analyze|sheet|beats|loudness; legacy aliases: audio, mute)", action)}), true
 	}
 }
 

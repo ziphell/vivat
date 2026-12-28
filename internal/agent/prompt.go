@@ -20,7 +20,7 @@ type PromptOptions struct {
 	Provider     string
 	Surface      string
 	MaxSteps     int
-	MaxCost      float64 // yuan; 0 = no cap
+	MaxCost      float64 // primary-currency units; 0 = no cap
 	Now          time.Time
 }
 
@@ -40,6 +40,7 @@ func BuildSystemPrompt(opts PromptOptions) string {
 	b.WriteString("- Assets are the currency: every generated or imported media item is an asset id (asset_<hex>). Pass media as `asset:<id>` (never paste bytes or URLs).\n")
 	b.WriteString("- Use the tools to check before you act: `vivat_models` for configured `<provider>://<model>` refs (including `usageSkills` and `limitations`), `vivat_asset` list/show for existing assets, `vivat_task` for background jobs.\n")
 	b.WriteString("- Paid generation (vivat_generate, vivat_understand, vivat_ask) and writes (timeline apply, config changes) may need approval. Respect `max_cost`; do not try to route around a budget or a refusal.\n")
+	b.WriteString("- Money: price packs keep their own currency; quote/billing fields carry the native `currency` (quotes also carry `usdCost` and `baseCurrency`/`baseCost` in the user's primary currency). `max_cost`, the run max cost and usage totals default to the primary currency; read `baseCurrency` from tool results (no restart needed when the user changes it; exchange rates are USD-based).\n")
 	b.WriteString("- For long jobs (video generation, long transcription) pass `background: true` to `vivat_generate` and follow the job with `vivat_task` action `wait` or `show` instead of blocking; always reuse asset/job ids from tool results.\n")
 	b.WriteString("- Never invent asset ids, job ids, costs, durations or tool output. If a tool fails, read the error and adjust.\n")
 	b.WriteString("- Before using a model whose `vivat_models` entry names `usageSkills`, load that skill with the `skill` tool — it carries model/provider-specific usage (modes, prompt conventions, required inputs).\n")
@@ -106,7 +107,11 @@ func BuildSystemPrompt(opts PromptOptions) string {
 		fmt.Fprintf(&b, "max steps: %d\n", opts.MaxSteps)
 	}
 	if opts.MaxCost > 0 {
-		fmt.Fprintf(&b, "max cost: %.4f CNY\n", opts.MaxCost)
+		// The currency code is deliberately not baked into the prompt: the
+		// system prompt stays stable across base-currency switches (prompt-cache
+		// friendly); the active baseCurrency is reported in tool results and the
+		// final event.
+		fmt.Fprintf(&b, "max cost: %.4f (primary currency; see baseCurrency in tool results)\n", opts.MaxCost)
 	}
 	return b.String()
 }

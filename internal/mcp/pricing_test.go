@@ -72,6 +72,31 @@ func TestGenerateQuoteAndMaxCostMCP(t *testing.T) {
 		t.Fatal("--max-cost path must refuse before calling the provider")
 	}
 
+	// max_cost_currency pins the budget currency: CNY 0.001 < quote 0.002001 CNY.
+	args = base()
+	args["max_cost"] = float64(0.001)
+	args["max_cost_currency"] = "CNY"
+	if text, isErr := handleGenerate(context.Background(), args); !isErr || !strings.Contains(text, "exceeds the limit 0.001 CNY") {
+		t.Fatalf("low CNY max_cost = %s", text)
+	}
+	// Missing exchange rate fails closed before any provider call.
+	args = base()
+	args["max_cost"] = float64(1)
+	args["max_cost_currency"] = "EUR"
+	if text, isErr := handleGenerate(context.Background(), args); !isErr || !strings.Contains(text, "no exchange rate") {
+		t.Fatalf("missing rate max_cost = %s", text)
+	}
+	// Invalid code is rejected as an argument error.
+	args = base()
+	args["max_cost"] = float64(1)
+	args["max_cost_currency"] = "cny1"
+	if text, isErr := handleGenerate(context.Background(), args); !isErr || !strings.Contains(text, "max_cost_currency") {
+		t.Fatalf("invalid max_cost_currency = %s", text)
+	}
+	if atomic.LoadInt32(&hits) != 0 {
+		t.Fatal("refused max_cost_currency calls must not call the provider")
+	}
+
 	// sufficient max_cost lets the request run; the job carries quote + billing.
 	args = base()
 	args["max_cost"] = float64(1)

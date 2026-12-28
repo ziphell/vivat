@@ -9,7 +9,7 @@ import (
 )
 
 // SchemaFor emits the object boundary for typed tool arguments. Cross-field
-// business rules still run in the executor; this does not replace Pi validation.
+// business rules still run in the executor; this is shape validation only.
 func SchemaFor[T any]() json.RawMessage {
 	typ := reflect.TypeFor[T]()
 	if typ.Kind() != reflect.Struct {

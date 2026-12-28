@@ -19,10 +19,13 @@ func computeBilling(req Request, adapter protocol.Adapter, job *jobs.Job, usage 
 		return nil
 	}
 	ix := pricing.Load(config.Home())
-	if len(ix.Packs()) == 0 {
+	if ix.Empty() {
 		return nil
 	}
 	u := pricing.NormalizeUsage(usage)
+	if req.Capability == protocol.CapabilityVideo && u.VideoOutSeconds == 0 && req.Duration > 0 {
+		u.VideoOutSeconds = float64(req.Duration)
+	}
 	if u.IsZero() {
 		return nil
 	}
@@ -42,7 +45,7 @@ func computeBilling(req Request, adapter protocol.Adapter, job *jobs.Job, usage 
 	if job != nil && !job.CreatedAt.IsZero() {
 		at = job.CreatedAt
 	}
-	res := ix.Evaluate(keys, mode, at, u)
+	res := ix.EvaluateWithContext(keys, mode, at, u, selectorContext(req, mode))
 	if res == nil {
 		return nil
 	}

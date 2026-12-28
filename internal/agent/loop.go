@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/agentllm"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/host"
 	"github.com/vivat-ai/vivat/internal/pricing"
@@ -81,16 +83,18 @@ type runner struct {
 	chatFn   ModelFunc
 	scope    func(context.Context) context.Context
 
-	providerID     string
-	modelID        string
-	maxMicros      int64
-	spentMicro     int64
-	steps          int
-	toolCalls      int
-	reported       *reportOutcome
-	usageInput     int64
-	usageOutput    int64
-	usageEstimated bool
+	providerID      string
+	modelID         string
+	rates           pricing.Rates
+	maxCostCurrency string
+	maxMicros       int64
+	spentMicro      int64
+	steps           int
+	toolCalls       int
+	reported        *reportOutcome
+	usageInput      int64
+	usageOutput     int64
+	usageEstimated  bool
 }
 
 // Run executes one user prompt against the session: model step → tool calls
@@ -130,8 +134,32 @@ func Run(ctx context.Context, opts Options, prompt string) (*Result, error) {
 	if r.chatFn == nil {
 		return nil, errors.New("agent definition has no model caller")
 	}
+	if r.rates.Primary == "" && len(r.rates.PerUSD) == 0 {
+		r.rates = pricing.LoadRates(config.Home())
+	}
+	primary := r.rates.Currency()
+	budgetCurrency := strings.ToUpper(strings.TrimSpace(def.Limits.MaxCostCurrency))
+	if budgetCurrency == "" {
+		budgetCurrency = primary
+	}
+	r.maxCostCurrency = budgetCurrency
+	// MaxCost is in MaxCostCurrency (default: the user's primary currency). Tool
+	// costs in any pack currency are converted to primary before accumulating
+	// spentMicro, so the budget is converted to primary once here.
 	if def.Limits.MaxCost > 0 {
-		r.maxMicros = int64(def.Limits.MaxCost * 1_000_000)
+		if _, ok := r.rates.Rate(budgetCurrency); !ok {
+			return nil, fmt.Errorf("max cost currency %s has no exchange rate (rates are USD-based); configure it with `vivat price rate %s <units per USD>`", budgetCurrency, budgetCurrency)
+		}
+		micros := int64(math.Round(def.Limits.MaxCost * 1_000_000))
+		baseMicros, ok := r.rates.ConvertTo(micros, budgetCurrency, primary)
+		if !ok {
+			return nil, fmt.Errorf("no exchange rate to convert max cost from %s to primary currency %s; configure it with `vivat price rate %s <units per USD>`", budgetCurrency, primary, budgetCurrency)
+		}
+		r.maxMicros = baseMicros
+	}
+	promptMaxCost := 0.0
+	if r.maxMicros > 0 {
+		promptMaxCost = float64(r.maxMicros) / 1_000_000
 	}
 
 	systemPrompt := opts.FixedPrompt
@@ -147,7 +175,7 @@ func Run(ctx context.Context, opts Options, prompt string) (*Result, error) {
 			Provider:     def.Provider,
 			Surface:      def.Surface,
 			MaxSteps:     maxSteps,
-			MaxCost:      def.Limits.MaxCost,
+			MaxCost:      promptMaxCost,
 			Now:          time.Now(),
 		})
 	}
@@ -346,6 +374,10 @@ func (r *runner) finish(status, text string) *Result {
 		Type: "final", Format: "vivat.cli-agent@1", Session: res.SessionID, Status: status,
 		Text: text, Steps: res.Steps, ToolCallsN: res.ToolCalls, Provider: res.Provider, Model: res.Model,
 		ReportStatus: res.ReportStatus, Totals: res.Usage,
+		BaseCurrency: r.rates.Currency(), MaxCost: r.def.Limits.MaxCost,
+	}
+	if r.def.Limits.MaxCost > 0 {
+		ev.MaxCostCurrency = r.maxCostCurrency
 	}
 	r.opts.Emit.emit(ev)
 	return res
@@ -524,8 +556,15 @@ func (r *runner) executeOne(ctx context.Context, call agentllm.ToolCall, args ma
 		content = jsonError(fmt.Sprintf("tool %s timed out after %s: %s", call.Name, toolTimeout, clipRunes(content, 300)))
 	}
 	if kind == toolbox.KindSpend && !isError && !isDryRun(call.Name, args) {
-		if micros := extractCostMicros(content); micros > 0 {
-			r.spentMicro += micros
+		if micros, currency := extractCost(content); micros > 0 {
+			if base, ok := r.rates.Convert(micros, currency); ok {
+				r.spentMicro += base
+			} else {
+				// Fail closed: a cost in an unconvertible currency cannot be
+				// measured against the base-currency budget, so treat the budget
+				// as exhausted rather than under-counting it.
+				r.spentMicro = r.maxMicros
+			}
 		}
 	}
 	return content, isError
@@ -593,45 +632,56 @@ func clipRunes(s string, max int) string {
 	return string(r[:max]) + "\n…[truncated]"
 }
 
-func extractCostMicros(text string) int64 {
+// extractCost returns the recorded cost in microcredits and its currency from
+// a tool result JSON (billing preferred over quote). An empty currency means
+// the caller treats it as the primary currency (legacy/fake results).
+func extractCost(text string) (int64, string) {
 	var v any
 	if json.Unmarshal([]byte(text), &v) != nil {
-		return 0
+		return 0, ""
 	}
 	return costFromValue(v, 0)
 }
 
-func costFromValue(v any, depth int) int64 {
+// extractCostMicros keeps the legacy microcredits-only helper.
+func extractCostMicros(text string) int64 {
+	micros, _ := extractCost(text)
+	return micros
+}
+
+func costFromValue(v any, depth int) (int64, string) {
 	if depth > 4 {
-		return 0
+		return 0, ""
 	}
 	switch m := v.(type) {
 	case map[string]any:
 		if b, ok := m["billing"].(map[string]any); ok {
 			if n, ok := b["costMicrocredits"].(float64); ok && n > 0 {
-				return int64(n)
+				currency, _ := b["currency"].(string)
+				return int64(n), currency
 			}
 		}
 		if q, ok := m["quote"].(map[string]any); ok {
 			if n, ok := q["microcredits"].(float64); ok && n > 0 {
-				return int64(n)
+				currency, _ := q["currency"].(string)
+				return int64(n), currency
 			}
 		}
 		for _, key := range []string{"job", "task", "result"} {
 			if sub, ok := m[key]; ok {
-				if n := costFromValue(sub, depth+1); n > 0 {
-					return n
+				if n, cur := costFromValue(sub, depth+1); n > 0 {
+					return n, cur
 				}
 			}
 		}
 	case []any:
 		for _, it := range m {
-			if n := costFromValue(it, depth+1); n > 0 {
-				return n
+			if n, cur := costFromValue(it, depth+1); n > 0 {
+				return n, cur
 			}
 		}
 	}
-	return 0
+	return 0, ""
 }
 
 // callModel runs one model call with one retry for transient failures

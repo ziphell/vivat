@@ -614,6 +614,9 @@ func resolveLimits(spec *Spec, opts ResolveOptions) agent.Limits {
 		if sl.MaxCost != nil {
 			l.MaxCost = *sl.MaxCost
 		}
+		if sl.MaxCostCurrency != nil {
+			l.MaxCostCurrency = strings.ToUpper(strings.TrimSpace(*sl.MaxCostCurrency))
+		}
 		if sl.ContextBudgetTokens != nil {
 			l.ContextBudgetTokens = *sl.ContextBudgetTokens
 		}
@@ -629,6 +632,9 @@ func resolveLimits(spec *Spec, opts ResolveOptions) agent.Limits {
 	}
 	if opts.MaxCost != nil {
 		l.MaxCost = *opts.MaxCost
+	}
+	if strings.TrimSpace(opts.MaxCostCurrency) != "" {
+		l.MaxCostCurrency = strings.ToUpper(strings.TrimSpace(opts.MaxCostCurrency))
 	}
 	if opts.ContextBudgetTokens > 0 {
 		l.ContextBudgetTokens = opts.ContextBudgetTokens

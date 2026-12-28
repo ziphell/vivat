@@ -27,12 +27,12 @@ func projectExport(e *env, args []string) int {
 	pos, vals, bools, err := parseProjectFlags(args,
 		map[string]bool{
 			"container": true, "quality": true, "video-bitrate": true, "preset": true,
-			"width": true, "height": true, "fps": true, "bitrate": true,
+			"width": true, "height": true, "fps": true, "bitrate": true, "loudness": true,
 			"from": true, "to": true, "out": true, "timeout": true,
 		},
 		map[string]bool{
 			"json": true, "all": true, "audio-only": true, "allow-font-fallback": true,
-			"background": true, "save": true,
+			"background": true, "save": true, "transparent": true,
 		})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -61,7 +61,7 @@ func projectExport(e *env, args []string) int {
 	}
 
 	if len(pos) == 0 {
-		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3] [--preset ...] [--out PATH] [--background] [--json]")
+		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3|gif|webp] [--preset ...] [--transparent] [--out PATH] [--background] [--json]")
 	}
 	root := strings.TrimSpace(pos[0])
 	if _, perr := project.ResolveStoredProject(root); perr != nil {
@@ -72,7 +72,7 @@ func projectExport(e *env, args []string) int {
 		return failUsage("pass timeline names or --all, not both")
 	}
 	if !bools["all"] && len(names) == 0 {
-		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3] [--preset ...] [--out PATH] [--background] [--json]")
+		return failUsage("usage: vivat project export <project> <timeline...> [--all] [--container mp4|webm|mp3|gif|webp] [--preset ...] [--transparent] [--out PATH] [--background] [--json]")
 	}
 	refs, warnings, nerr := project.ResolveNamedTimelines(root, names, bools["all"])
 	if nerr != nil {
@@ -111,15 +111,18 @@ func projectExport(e *env, args []string) int {
 		bitrate           float64
 		videoBitrate      int
 		quality           string
+		loudness          float64
 		hasWidth          bool
 		hasHeight         bool
 		hasFPS            bool
 		hasBitrate        bool
 		hasVideoBitrate   bool
 		hasQuality        bool
+		hasLoudness       bool
 		from, to          float64
 		hasFrom, hasTo    bool
 		audioOnly         bool
+		transparent       bool
 		allowFontFallback bool
 		background        bool
 		save              bool
@@ -129,6 +132,7 @@ func projectExport(e *env, args []string) int {
 	var ov exportOverrides
 	ov.out = strings.TrimSpace(vals["out"])
 	ov.audioOnly = bools["audio-only"]
+	ov.transparent = bools["transparent"]
 	ov.allowFontFallback = bools["allow-font-fallback"]
 	ov.background = bools["background"]
 	ov.save = bools["save"]
@@ -188,6 +192,13 @@ func projectExport(e *env, args []string) int {
 		}
 		ov.quality, ov.hasQuality = q, true
 	}
+	if raw, ok := vals["loudness"]; ok {
+		v, perr := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+		if perr != nil || math.IsNaN(v) || v < -40 || v > -5 {
+			return failUsage("--loudness is an integrated loudness target in LUFS, between -40 and -5 (e.g. -14)")
+		}
+		ov.loudness, ov.hasLoudness = v, true
+	}
 	if raw, ok := vals["from"]; ok {
 		v, perr := strconv.ParseFloat(strings.TrimSpace(raw), 64)
 		if perr != nil || v < 0 {
@@ -221,16 +232,25 @@ func projectExport(e *env, args []string) int {
 	container := strings.ToLower(strings.TrimSpace(vals["container"]))
 	if container == "" {
 		ext := strings.ToLower(filepath.Ext(ov.out))
-		if singleResult && !outIsDir && (ext == ".webm" || ext == ".mp3") {
+		if singleResult && !outIsDir && (ext == ".webm" || ext == ".mp3" || ext == ".gif" || ext == ".webp") {
 			container = strings.TrimPrefix(ext, ".")
 		} else {
 			container = "mp4"
 		}
 	}
-	if container != "mp4" && container != "webm" && container != "mp3" {
-		return failUsage("--container must be mp4, webm or mp3")
+	if container != "mp4" && container != "webm" && container != "mp3" && container != "gif" && container != "webp" {
+		return failUsage("--container must be mp4, webm, mp3, gif or webp")
 	}
 	audioOnlyEffective := ov.audioOnly || container == "mp3"
+	if (container == "gif" || container == "webp") && audioOnlyEffective {
+		return failUsage("--container " + container + " renders a picture; drop --audio-only")
+	}
+	if ov.transparent && container != "webm" {
+		if container == "gif" || container == "webp" {
+			return failUsage("--container " + container + " is already transparent — drop --transparent")
+		}
+		return failUsage("--transparent keeps alpha — export with --container webm (VP9/VP8 alpha); MP4 has no alpha channel")
+	}
 	if audioOnlyEffective && container == "webm" {
 		container = "mp4"
 	}
@@ -300,8 +320,14 @@ func projectExport(e *env, args []string) int {
 		if ov.hasQuality {
 			common = append(common, "--quality", ov.quality)
 		}
+		if ov.hasLoudness {
+			common = append(common, "--loudness", strconv.FormatFloat(ov.loudness, 'f', -1, 64))
+		}
 		if audioOnlyEffective {
 			common = append(common, "--audio-only")
+		}
+		if ov.transparent {
+			common = append(common, "--transparent")
 		}
 		if ov.timeout > 0 {
 			common = append(common, "--timeout", ov.timeout.String())
@@ -390,6 +416,9 @@ func projectExport(e *env, args []string) int {
 			if ov.hasQuality {
 				settings.Quality = ov.quality
 			}
+			if ov.hasLoudness {
+				settings.LoudnessTarget = ov.loudness
+			}
 			tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
 			if terr != nil {
 				return fail(terr.Error())
@@ -400,6 +429,7 @@ func projectExport(e *env, args []string) int {
 				Settings:          settings,
 				Range:             ranges[ref.Entry.ID],
 				AudioOnly:         audioOnlyEffective,
+				Transparent:       ov.transparent,
 				Timeout:           ov.timeout,
 				AllowFontFallback: ov.allowFontFallback,
 				OutFile:           tmpPath,
@@ -453,6 +483,12 @@ func projectExport(e *env, args []string) int {
 			}
 			if res.Quality != "" {
 				entry["quality"] = res.Quality
+			}
+			if res.Loudness != nil {
+				entry["loudness"] = res.Loudness
+			}
+			if len(res.Warnings) > 0 {
+				entry["warnings"] = res.Warnings
 			}
 			if outPath != "" {
 				entry["out"] = outPath

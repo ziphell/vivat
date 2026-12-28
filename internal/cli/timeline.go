@@ -26,6 +26,7 @@ import (
 const timelineUsage = `target: <dir|index.tlml.html>, project/timeline, a unique timeline id/name, or a project name (its default timeline); timelines live inside projects in $VIVAT_HOME/projects (see "vivat project list")
    or: --project <name> --timeline <id|name>
 usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]
+         (creates a single-timeline project named <name> whose timeline is also named <name>; --name overrides the timeline name)
        vivat timeline create --project <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]
        vivat timeline state <dir|index.tlml.html> [--track <id|index>] [--kind <track-kind>] [--from S] [--to S] [--limit N] [--no-text] [--json]
        vivat timeline read <dir|index.tlml.html> <id> [--json]
@@ -238,12 +239,12 @@ func cmdTimeline(e *env, args []string) int {
 func timelineCreate(e *env, args []string) int {
 	fs := newFlagSet("timeline create")
 	projectFlag := fs.String("project", "", "add the timeline to this existing project name/id")
-	timelineName := fs.String("name", "", "timeline name (default: next unused 时间线 NN; for a new project overrides the initial name)")
+	timelineName := fs.String("name", "", "timeline name (with --project: default next unused 时间线 NN; without --project: default = <name>, the auto-created project's initial timeline)")
 	width := fs.Int("width", 1920, "frame width in pixels")
 	height := fs.Int("height", 1080, "frame height in pixels")
 	fps := fs.Float64("fps", 30, "frames per second")
 	asJSON := fs.Bool("json", false, "JSON output")
-	usage := "usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]\n       vivat timeline create --project <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]"
+	usage := "usage: vivat timeline create <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]\n         (project and its initial timeline are both named <name>; --name overrides the timeline name)\n       vivat timeline create --project <name> [--name N] [--width 1920] [--height 1080] [--fps 30] [--json]"
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -280,8 +281,8 @@ func timelineCreate(e *env, args []string) int {
 		fmt.Fprintln(e.err, usage)
 		return ExitUsage
 	}
-	// A timeline created on its own becomes a single-timeline project; the project name is the
-	// globally unique key while timeline ids are generated and scoped inside their project.
+	// A timeline created on its own becomes a single-timeline project: both the project
+	// and its initial timeline take the given name (--name overrides the timeline name).
 	if existing, rerr := project.ResolveTimelineSpec(name); rerr == nil {
 		fmt.Fprintf(e.err, "a timeline or project named %q already exists (%s at %s); pick another name, or add a timeline with: vivat timeline create --project <name> --name \"<name>\"\n",
 			name, existing.Qualified(), existing.SourcePath())
@@ -307,6 +308,12 @@ func timelineCreate(e *env, args []string) int {
 			return projectExitFor(rerr)
 		}
 		info = renamed
+	} else if strings.TrimSpace(info.Name) != name {
+		// The auto-created project's initial timeline is named after the timeline name given
+		// on the command line (timeline create 色卡变装 → project 色卡变装 with timeline 色卡变装).
+		if renamed, rerr := project.RenameTimeline(p.Root, info.ID, name); rerr == nil {
+			info = renamed
+		}
 	}
 	if _, rerr := timeline.WriteRuntimeFile(info.Dir); rerr != nil {
 		fmt.Fprintln(e.err, rerr)
@@ -340,7 +347,7 @@ func timelinePositionalTargetIndex(sub string, subArgs []string) int {
 	switch sub {
 	case "state", "apply", "storyboard", "sheet", "analyze", "export", "render", "bake",
 		"snapshot", "shot", "poster", "subtitles", "check", "validate", "preview", "fcpxml",
-		"jianying", "jianying-otio", "jianying_otio", "read", "grep", "at", "refs":
+		"jianying", "jianying-otio", "jianying_otio", "read", "grep", "at", "refs", "components", "component":
 		if len(subArgs) > 0 {
 			return 0
 		}
@@ -433,16 +440,98 @@ func timelineState(e *env, args []string) int {
 		fmt.Fprintf(e.out, "  track %d %-9s clips=%d overlays=%d hidden=%v\n", ti, t.Kind, t.Clips, t.Overlays, t.Hidden)
 	}
 	for _, c := range sum.Clips {
-		fmt.Fprintf(e.out, "    clip %-10s at=%gs for=%gs src=%s\n", c.ID, c.At, c.For, c.Src)
+		line := fmt.Sprintf("    clip %-10s at=%gs for=%gs src=%s", c.ID, c.At, c.For, c.Src)
+		if len(c.Transition) > 0 {
+			line += "  transition=" + describeTransition(c.Transition)
+		}
+		if len(c.Effect) > 0 {
+			parts := make([]string, 0, len(c.Effect))
+			for _, k := range []string{"preset", "key", "outline", "brightness", "contrast", "saturation", "blur", "regions"} {
+				if v, ok := c.Effect[k]; ok && v != nil {
+					parts = append(parts, k+"="+shortJSONValue(v))
+				}
+			}
+			if len(parts) == 0 {
+				parts = append(parts, shortJSONValue(c.Effect))
+			}
+			line += "  effect=" + strings.Join(parts, ",")
+		}
+		if len(c.Masks) > 0 {
+			line += fmt.Sprintf("  masks=%d", len(c.Masks))
+		}
+		if len(c.Keyframes) > 0 {
+			line += fmt.Sprintf("  keyframes=%d", len(c.Keyframes))
+		}
+		if c.Speed > 0 && c.Speed != 1 {
+			line += fmt.Sprintf("  speed=%g", c.Speed)
+		}
+		if c.Freeze {
+			line += "  frozen"
+		}
+		if c.Muted {
+			line += "  muted"
+		}
+		fmt.Fprintln(e.out, line)
 	}
 	for _, o := range sum.Overlays {
 		line := fmt.Sprintf("    %s %-10s at=%gs for=%gs", o.Kind, o.ID, o.At, o.For)
 		if o.Text != "" {
 			line += fmt.Sprintf(" %q", o.Text)
 		}
+		if o.Box != nil {
+			line += fmt.Sprintf(" box=%.3f,%.3f,%.3f,%.3f", o.Box.X, o.Box.Y, o.Box.W, o.Box.H)
+		}
+		if len(o.Animation) > 0 {
+			line += "  animated"
+		}
+		if len(o.Keyframes) > 0 {
+			line += fmt.Sprintf("  keyframes=%d", len(o.Keyframes))
+		}
 		fmt.Fprintln(e.out, line)
 	}
 	return ExitOK
+}
+
+// describeTransition renders a clip transition map compactly ("wipe-left 0.3s").
+func describeTransition(m map[string]any) string {
+	kind, _ := m["kind"].(string)
+	if kind == "" {
+		return shortJSONValue(m)
+	}
+	if d, ok := m["duration"]; ok {
+		if f, ok := toFloatAny(d); ok {
+			return fmt.Sprintf("%s %gs", kind, f)
+		}
+	}
+	return kind
+}
+
+// shortJSONValue renders a compact one-line JSON value for state text output.
+func shortJSONValue(v any) string {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	s := string(b)
+	if len(s) > 64 {
+		s = s[:61] + "…"
+	}
+	return s
+}
+
+func toFloatAny(v any) (float64, bool) {
+	switch t := v.(type) {
+	case float64:
+		return t, true
+	case int:
+		return float64(t), true
+	case int64:
+		return float64(t), true
+	case json.Number:
+		f, err := t.Float64()
+		return f, err == nil
+	}
+	return 0, false
 }
 
 func timelineCapabilities() []string {
@@ -1176,6 +1265,9 @@ func timelineExport(e *env, args []string) int {
 			if o.Result.Loudness != nil {
 				payload["loudness"] = o.Result.Loudness
 			}
+			if len(o.Result.Warnings) > 0 {
+				payload["warnings"] = o.Result.Warnings
+			}
 			if exportRange != nil {
 				payload["range"] = exportRange
 			}
@@ -1213,6 +1305,9 @@ func timelineExport(e *env, args []string) int {
 			if o.Result.Loudness != nil {
 				entry["loudness"] = o.Result.Loudness
 			}
+			if len(o.Result.Warnings) > 0 {
+				entry["warnings"] = o.Result.Warnings
+			}
 			list = append(list, entry)
 		}
 		if *jobFile != "" {
@@ -1248,7 +1343,17 @@ func timelineExport(e *env, args []string) int {
 			if l.SamplePeakDbfs != nil {
 				peak = fmt.Sprintf(", peak %.1f dBFS", *l.SamplePeakDbfs)
 			}
-			fmt.Fprintf(e.out, "  loudness: target %v LUFS, actual %s%s\n", trimFloatCLI(l.Target), actual, peak)
+			if l.TruePeakDbtp != nil {
+				peak += fmt.Sprintf(", true peak %+.1f dBTP", *l.TruePeakDbtp)
+			}
+			if l.Target != 0 {
+				fmt.Fprintf(e.out, "  loudness: target %v LUFS, actual %s%s\n", trimFloatCLI(l.Target), actual, peak)
+			} else {
+				fmt.Fprintf(e.out, "  loudness: measured %s%s\n", actual, peak)
+			}
+		}
+		for _, w := range o.Result.Warnings {
+			fmt.Fprintln(e.out, "  warning:", w)
 		}
 		if o.Out != "" {
 			fmt.Fprintf(e.out, "  out: %s\n", o.Out)
@@ -1286,6 +1391,28 @@ func trimFloatCLI(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)
 }
 
+// timelineAnalyzeMediaHint points a media file at `recording analyze`: timeline
+// analyze reads a timeline source (index.tlml.html), and a video passed by
+// mistake would otherwise only say "no <script type="text/tlml"> block found".
+func timelineAnalyzeMediaHint(arg string) string {
+	path := pathx.Normalize(strings.TrimSpace(arg))
+	info, err := os.Stat(path)
+	if err != nil || info.IsDir() {
+		return ""
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	switch ext {
+	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".mpg", ".mpeg", ".gif", ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg":
+		return fmt.Sprintf("timeline analyze reads a timeline source (index.tlml.html), not a media file: %s is a %s file — use `vivat recording analyze %s` (or `vivat recording frames`) instead", path, strings.TrimPrefix(ext, "."), arg)
+	case ".html", ".htm":
+		return ""
+	}
+	if data, rerr := os.ReadFile(path); rerr == nil && !strings.Contains(string(data), "text/tlml") {
+		return fmt.Sprintf("timeline analyze reads a timeline source (index.tlml.html): %s has no <script type=\"text/tlml\"> block — for a media file use `vivat recording analyze %s`", path, arg)
+	}
+	return ""
+}
+
 func timelineAnalyze(e *env, args []string) int {
 	fs := newFlagSet("timeline analyze")
 	var from, to float64
@@ -1310,6 +1437,14 @@ func timelineAnalyze(e *env, args []string) int {
 	samples := *maxSamples
 	if *maxAlias > 0 {
 		samples = *maxAlias
+	}
+	if msg := timelineAnalyzeMediaHint(rest[0]); msg != "" {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-timeline-analyze@1", map[string]any{"ok": false, "error": msg})
+		} else {
+			fmt.Fprintln(e.err, msg)
+		}
+		return ExitUsage
 	}
 	host, err := render.New()
 	if err != nil {

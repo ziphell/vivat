@@ -84,17 +84,29 @@ func cmdUsage(e *env, args []string) int {
 	if *asJSON {
 		items := make([]any, 0, len(report.Items))
 		for _, item := range report.Items {
-			items = append(items, map[string]any{
+			entry := map[string]any{
 				"key": item.Key, "provider": item.Provider, "model": item.Model,
-				"jobs": item.Jobs, "partial": item.Partial,
+				"currency": item.Currency,
+				"jobs":     item.Jobs, "partial": item.Partial,
 				"costMicrocredits": item.CostMicrocredits, "cost": item.Cost,
-			})
+				"usdMicrocredits":  item.USDMicrocredits,
+				"baseMicrocredits": item.BaseMicrocredits,
+			}
+			if item.USDCost != "" {
+				entry["usdCost"] = item.USDCost
+			}
+			if item.BaseCost != "" {
+				entry["baseCost"] = item.BaseCost
+			}
+			items = append(items, entry)
 		}
-		_ = writeJSON(e.out, "vivat.cli-usage@1", map[string]any{
+		payload := map[string]any{
 			"window":            report.Window,
 			"currency":          report.Currency,
+			"baseCurrency":      report.Currency,
 			"totalMicrocredits": report.TotalMicrocredits,
 			"totalCost":         report.TotalCost,
+			"totals":            report.Totals,
 			"jobs":              report.Jobs,
 			"succeeded":         report.Succeeded,
 			"priced":            report.Priced,
@@ -102,7 +114,14 @@ func cmdUsage(e *env, args []string) int {
 			"unpriced":          report.Unpriced,
 			"unbilled":          report.Unbilled,
 			"items":             items,
-		})
+		}
+		if len(report.Unconverted) > 0 {
+			payload["unconverted"] = report.Unconverted
+		}
+		if report.Unpriced > 0 || report.Unbilled > 0 {
+			payload["hint"] = "some succeeded jobs have no price entry; vivat-api models use the price snapshot from vivat connect (useful refresh: vivat price refresh vivat-api), for other providers add a price pack: vivat price add <pack.json>"
+		}
+		_ = writeJSON(e.out, "vivat.cli-usage@1", payload)
 		return ExitOK
 	}
 
@@ -115,13 +134,24 @@ func cmdUsage(e *env, args []string) int {
 		if item.Partial > 0 {
 			suffix = fmt.Sprintf("  (%d partial)", item.Partial)
 		}
-		fmt.Fprintf(e.out, "  %-44s %4d jobs  %10s %s%s\n", item.Key, item.Jobs, item.Cost, report.Currency, suffix)
+		costText := fmt.Sprintf("%s %s", item.Cost, item.Currency)
+		if item.Currency != report.Currency {
+			if item.BaseCost != "" {
+				costText += fmt.Sprintf(" (≈ %s %s)", item.BaseCost, report.Currency)
+			} else {
+				costText += fmt.Sprintf(" (no rate to %s)", report.Currency)
+			}
+		}
+		fmt.Fprintf(e.out, "  %-44s %4d jobs  %10s%s\n", item.Key, item.Jobs, costText, suffix)
+	}
+	if len(report.Unconverted) > 0 {
+		fmt.Fprintf(e.out, "unconverted: %s (no exchange rate to %s; set it with `vivat price rate <CODE> <units per %s>`)\n", strings.Join(report.Unconverted, ", "), report.Currency, report.Currency)
 	}
 	if report.Unpriced > 0 || report.Partial > 0 || report.Unbilled > 0 {
 		fmt.Fprintf(e.out, "unpriced: %d · partial: %d · no billing record: %d\n", report.Unpriced, report.Partial, report.Unbilled)
 	}
 	if report.Unbilled > 0 {
-		fmt.Fprintln(e.out, "hint: succeeded jobs without billing have no matching price entry; add a price pack: vivat price add <pack.json>")
+		fmt.Fprintln(e.out, "hint: succeeded jobs without billing have no matching price entry (vivat-api models use the price snapshot from vivat connect; run vivat price refresh vivat-api; for other providers add a price pack: vivat price add <pack.json>)")
 	}
 	return ExitOK
 }

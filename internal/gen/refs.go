@@ -118,6 +118,46 @@ func ResolveMediaRef(raw, kind string) (protocol.MediaReference, error) {
 	return ref, nil
 }
 
+// AbsRefPath rewrites a reference's local relative path to an absolute one,
+// keeping its optional role prefix ("first_frame=work/a.png" becomes
+// "first_frame=C:\\...\\work\\a.png"). URLs, asset:<id> references and bare
+// asset ids are returned unchanged. Resolving references once at the boundary
+// (the CLI) means a later stage — the detached helper, a worker whose working
+// directory differs — can never re-resolve a relative path against anything
+// else and prefix it twice.
+func AbsRefPath(raw string) string {
+	role, value, err := splitMediaRefRole(raw)
+	if err != nil {
+		return raw
+	}
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || strings.HasPrefix(trimmed, "asset:") || isBareAssetID(trimmed) ||
+		strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") ||
+		strings.HasPrefix(trimmed, "data:") {
+		return raw
+	}
+	abs, aerr := pathx.Abs(trimmed)
+	if aerr != nil {
+		return raw
+	}
+	if role != "" {
+		return role + "=" + abs
+	}
+	return abs
+}
+
+// AbsRefPaths maps AbsRefPath over a list of references.
+func AbsRefPaths(values []string) []string {
+	if len(values) == 0 {
+		return values
+	}
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = AbsRefPath(v)
+	}
+	return out
+}
+
 func resolveMediaRefValue(value, kind string) (protocol.MediaReference, error) {
 	if strings.HasPrefix(value, "asset:") || isBareAssetID(value) {
 		id := strings.TrimPrefix(value, "asset:")
@@ -138,6 +178,9 @@ func resolveMediaRefValue(value, kind string) (protocol.MediaReference, error) {
 		return ref, nil
 	}
 	value = pathx.Normalize(value)
+	if abs, aerr := pathx.Abs(value); aerr == nil {
+		value = abs
+	}
 	data, err := os.ReadFile(value)
 	if err != nil {
 		return protocol.MediaReference{}, err

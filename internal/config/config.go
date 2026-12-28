@@ -36,6 +36,21 @@ type Config struct {
 	// Embed configures the local semantic index (a resource cache). Indexing is
 	// explicit by default; Embed.AutoIndex is an opt-in for the HTTP server.
 	Embed EmbedConfig `json:"embed,omitempty"`
+	// Pricing configures the local primary currency and USD-anchored exchange
+	// rates used for budget gates (--max-cost / max_cost), quote equivalents and
+	// aggregated usage totals. Recorded job costs always keep the currency of
+	// the matched price pack.
+	Pricing PricingConfig `json:"pricing,omitempty"`
+}
+
+// PricingConfig holds the client-side primary currency (default USD) and
+// USD-anchored exchange rates: Currency is used for default budgets, quote
+// display equivalents and usage totals; Rates[X] is how many units of X equal
+// 1 USD (e.g. "CNY": 7.2 means 1 USD = 7.2 CNY). Changing Currency never
+// redefines or inverts the rates.
+type PricingConfig struct {
+	Currency string             `json:"currency,omitempty"`
+	Rates    map[string]float64 `json:"rates,omitempty"`
 }
 
 // EmbedConfig configures the local embedding index.
@@ -107,7 +122,7 @@ type ToolsConfig struct {
 	AllowConfig bool `json:"allowConfig,omitempty"`
 }
 
-// Provider is a configured provider instance (影策 "channel"): a user-chosen id
+// Provider is a configured provider instance: a user-chosen id
 // bound to a protocol manifest, credentials and an optional model allowlist.
 type Provider struct {
 	Protocol  string            `json:"protocol,omitempty"`
@@ -201,13 +216,21 @@ func Home() string {
 	return filepath.Join(h, ".vivat")
 }
 
-// Path returns the config file path.
-func Path() string { return filepath.Join(Home(), "config.json") }
+// Path returns the config file path for the current home.
+func Path() string { return PathAt(Home()) }
+
+// PathAt returns the config file path for a specific vivat home.
+func PathAt(home string) string { return filepath.Join(home, "config.json") }
 
 // Load reads the configuration. A missing file is not an error: the returned
 // config is empty.
-func Load() (*Config, error) {
-	data, err := os.ReadFile(Path())
+func Load() (*Config, error) { return LoadAt(Home()) }
+
+// LoadAt reads the configuration from a specific vivat home. A missing file is
+// not an error: the returned config is empty.
+func LoadAt(home string) (*Config, error) {
+	path := PathAt(home)
+	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return &Config{}, nil
 	}
@@ -216,7 +239,7 @@ func Load() (*Config, error) {
 	}
 	var cfg Config
 	if err := json.Unmarshal(data, &cfg); err != nil {
-		return nil, fmt.Errorf("parse %s: %w", Path(), err)
+		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return &cfg, nil
 }
@@ -262,6 +285,7 @@ func (c *Config) Redacted() *Config {
 	out.Models = c.Models
 	out.Storage = c.Storage
 	out.Cutout = c.Cutout
+	out.Pricing = c.Pricing
 	if out.Storage.OSS != nil {
 		oss := *out.Storage.OSS
 		if oss.AccessKeySecret != "" {

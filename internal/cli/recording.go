@@ -39,7 +39,7 @@ func cmdRecording(e *env, args []string) int {
 	tileWidth := fs.Int("tile-width", 320, "sheet tile width (sheet)")
 	bucket := fs.Float64("bucket", 0.02, "beat analysis bucket seconds (beats)")
 	sensitivity := fs.Float64("sensitivity", 0.5, "beat sensitivity 0-1 (beats)")
-	outPath := fs.String("out", "", "frames/sheet: write files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); mute: also write the muted video to this path (it is stored as an asset either way)")
+	outPath := fs.String("out", "", "frames/sheet: write files into this directory (scratch, not the asset library; default a new dir under $VIVAT_HOME/tmp); sheet also accepts an exact .png/.jpg/.jpeg/.webp file path; mute: also write the muted video to this path (it is stored as an asset either way)")
 	saveFrames := fs.Bool("save", false, "frames/sheet/audio/mute: store the output in the asset library (default: scratch files only, not added to the library)")
 	container := fs.String("container", "", "mute: output container mp4 | webm (default: keep the source container family)")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -381,10 +381,14 @@ func cmdRecording(e *env, args []string) int {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-recording-beats@1", map[string]any{
 				"ok": true, "media": ref, "duration": res.Duration, "analysis": res.Analysis,
+				"bpm": res.Analysis.BPM, "confidence": res.Analysis.Confidence, "warning": res.Analysis.Warning,
 			})
 		} else {
 			fmt.Fprintf(e.out, "bpm=%.1f confidence=%.2f duration=%.2fs beats=%d downbeats=%d\n",
 				res.Analysis.BPM, res.Analysis.Confidence, res.Duration, len(res.Analysis.Beats), len(res.Analysis.Downbeats))
+			if res.Analysis.Warning != "" {
+				fmt.Fprintln(e.err, "warning:", res.Analysis.Warning)
+			}
 		}
 		return ExitOK
 	case "loudness":
@@ -401,9 +405,20 @@ func cmdRecording(e *env, args []string) int {
 			return fail(lerr)
 		}
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-recording-loudness@1", map[string]any{
+			payload := map[string]any{
 				"ok": true, "action": "loudness", "media": ref, "duration": res.Duration, "loudness": res.Loudness,
-			})
+			}
+			if raw, jerr := json.Marshal(res.Loudness); jerr == nil {
+				var flat map[string]any
+				if json.Unmarshal(raw, &flat) == nil {
+					for k, v := range flat {
+						if _, exists := payload[k]; !exists {
+							payload[k] = v
+						}
+					}
+				}
+			}
+			_ = writeJSON(e.out, "vivat.cli-recording-loudness@1", payload)
 		} else {
 			fmt.Fprintln(e.out, describeLoudness(res.Loudness))
 		}

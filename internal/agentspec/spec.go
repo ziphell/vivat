@@ -18,6 +18,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/pricing"
 )
 
 // ModelSpec optionally pins the agent's driver model (text capability).
@@ -61,6 +62,7 @@ func (s SkillsSpec) Empty() bool {
 type LimitsSpec struct {
 	MaxSteps            *int     `json:"maxSteps,omitempty"`
 	MaxCost             *float64 `json:"maxCost,omitempty"`
+	MaxCostCurrency     *string  `json:"maxCostCurrency,omitempty"`
 	ContextBudgetTokens *int     `json:"contextBudgetTokens,omitempty"`
 	ToolTimeoutSec      *int     `json:"toolTimeoutSec,omitempty"`
 	StepTimeoutSec      *int     `json:"stepTimeoutSec,omitempty"`
@@ -180,6 +182,12 @@ func Validate(spec *Spec) error {
 		if l.MaxCost != nil && *l.MaxCost < 0 {
 			return fmt.Errorf("agent %q: limits.maxCost must be >= 0", spec.ID)
 		}
+		if l.MaxCostCurrency != nil {
+			code := strings.TrimSpace(*l.MaxCostCurrency)
+			if code != "" && !pricing.ValidCurrencyCode(code) {
+				return fmt.Errorf("agent %q: limits.maxCostCurrency %q is invalid (want an ISO-style currency code like USD or CNY)", spec.ID, *l.MaxCostCurrency)
+			}
+		}
 		if l.ContextBudgetTokens != nil && *l.ContextBudgetTokens < 0 {
 			return fmt.Errorf("agent %q: limits.contextBudgetTokens must be >= 0", spec.ID)
 		}
@@ -263,6 +271,7 @@ func mergeSpec(parent, child Spec) Spec {
 			out.Limits = &LimitsSpec{
 				MaxSteps:            cloneInt(p.MaxSteps),
 				MaxCost:             cloneFloat(p.MaxCost),
+				MaxCostCurrency:     cloneString(p.MaxCostCurrency),
 				ContextBudgetTokens: cloneInt(p.ContextBudgetTokens),
 				ToolTimeoutSec:      cloneInt(p.ToolTimeoutSec),
 				StepTimeoutSec:      cloneInt(p.StepTimeoutSec),
@@ -274,6 +283,9 @@ func mergeSpec(parent, child Spec) Spec {
 		}
 		if c.MaxCost != nil {
 			out.Limits.MaxCost = cloneFloat(c.MaxCost)
+		}
+		if c.MaxCostCurrency != nil {
+			out.Limits.MaxCostCurrency = cloneString(c.MaxCostCurrency)
 		}
 		if c.ContextBudgetTokens != nil {
 			out.Limits.ContextBudgetTokens = cloneInt(c.ContextBudgetTokens)
@@ -318,6 +330,14 @@ func cloneFloat(v *float64) *float64 {
 	return &n
 }
 
+func cloneString(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	n := *v
+	return &n
+}
+
 // specDigest is a short stable digest of the merged spec.
 func specDigest(spec Spec) string {
 	data, _ := json.Marshal(spec)
@@ -338,6 +358,7 @@ type ResolveOptions struct {
 	Model               string
 	MaxSteps            int
 	MaxCost             *float64
+	MaxCostCurrency     string
 	ContextBudgetTokens int
 	ToolTimeoutSec      int
 	StepTimeoutSec      int

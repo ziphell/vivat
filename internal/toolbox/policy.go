@@ -98,6 +98,18 @@ var toolPolicies = map[string]Policy{
 			"export":             KindWrite,
 		},
 	},
+	"vivat_story": {
+		Kind: KindWrite,
+		ActionKinds: map[string]Kind{
+			"show":         KindRead,
+			"check":        KindRead,
+			"pov":          KindRead,
+			"devices":      KindRead,
+			"device":       KindRead,
+			"kernel_show":  KindRead,
+			"kernel_check": KindRead,
+		},
+	},
 	"vivat_timeline": {
 		Kind: KindRead,
 		ActionKinds: map[string]Kind{

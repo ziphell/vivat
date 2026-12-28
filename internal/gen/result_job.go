@@ -22,6 +22,7 @@ func ResultFromJob(job jobs.Job) (*Result, error) {
 			Reasoning     string                        `json:"reasoning"`
 			Transcription *protocol.TranscriptionResult `json:"transcription"`
 			Usage         map[string]any                `json:"usage"`
+			Notes         []string                      `json:"notes"`
 		}
 		if err := json.Unmarshal(job.Result, &stored); err != nil {
 			return nil, fmt.Errorf("decode job result: %w", err)
@@ -33,6 +34,7 @@ func ResultFromJob(job jobs.Job) (*Result, error) {
 		out.Reasoning = stored.Reasoning
 		out.Transcription = stored.Transcription
 		out.Usage = stored.Usage
+		out.Notes = stored.Notes
 	}
 	if len(out.Usage) == 0 {
 		out.Usage = job.Usage
@@ -46,6 +48,7 @@ func ResultFromJob(job jobs.Job) (*Result, error) {
 			}
 			out.Assets = append(out.Assets, asset)
 		}
+		out.Outputs = BuildOutputs(out.Assets)
 	}
 	return out, nil
 }

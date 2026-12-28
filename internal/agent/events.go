@@ -34,6 +34,12 @@ type Event struct {
 	UsageSource  string         `json:"usageSource,omitempty"`
 	Totals       map[string]any `json:"totals,omitempty"`
 	ReportStatus string         `json:"reportStatus,omitempty"`
+	// Money context of the run (final event): the primary currency that tool
+	// costs were accounted in, and the run's max cost with its currency (empty
+	// MaxCostCurrency means the primary currency).
+	BaseCurrency    string  `json:"baseCurrency,omitempty"`
+	MaxCost         float64 `json:"maxCost,omitempty"`
+	MaxCostCurrency string  `json:"maxCostCurrency,omitempty"`
 }
 
 // EventCall is one tool call inside an assistant event.

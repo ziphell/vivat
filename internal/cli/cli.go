@@ -96,6 +96,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return cmdStatus(e, args[1:])
 	case "init", "setup":
 		return cmdInit(e, args[1:])
+	case "connect", "login":
+		return cmdConnect(e, args[1:])
 	case "skill":
 		return cmdSkill(e, args[1:])
 	case "protocol":
@@ -124,6 +126,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return cmdProject(e, args[1:])
 	case "timeline":
 		return cmdTimeline(e, args[1:])
+	case "story":
+		return cmdStory(e, args[1:])
 	case "motion":
 		return cmdMotion(e, args[1:])
 	case "storage":
@@ -197,9 +201,10 @@ Core commands:
   doctor [--json]           Check the local environment and report problems
   status [--json]           Summary of version, config, providers and the three dimensions (assets / tasks / resources)
   init [--non-interactive]  Initialize ~/.vivat and optionally configure a provider
+  connect [vivat-api]      Connect a catalog provider: browser approval (or --key), verify key, import models + defaults
   config show|get|set|path  Inspect or edit the redacted local config
   skill print|install|list|show [name]|new <name>   Print/install the vivat SKILL.md for coding agents; list/show/new manage catalog skills ($VIVAT_HOME/skills + bundled)
-  agent [prompt...] [--agent <id|file.json>] [--session id|--resume|--new] [--provider p --model m] [--max-steps N] [--max-cost x] [--yes] [--json]   Built-in media agent (one-shot, or interactive REPL when no prompt)
+  agent [prompt...] [--agent <id|file.json>] [--session id|--resume|--new] [--provider p --model m] [--max-steps N] [--max-cost x] [--max-cost-currency CODE] [--yes] [--json]   Built-in media agent (one-shot, or interactive REPL when no prompt)
   agents ls|show <id>|new <id> [--from id]|explain [<id|file>]|rm <id>   Agent definitions ($VIVAT_HOME/agents/*.json: tools/skills/instructions/limits/policy; built-in default, editor, analyst)
   capabilities ls|show <name> [--kind tool|skill|model] [--available] [--for <provider>://<model>] [--json]   Discover tools, skills and configured models with source, policy, availability and reasons
   session list|show|tree|resume|fork|clone|rm   Inspect and branch local agent sessions ($VIVAT_HOME/sessions)
@@ -214,16 +219,17 @@ Core commands:
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   project create|list|show|timeline ...|export   Manage named vivat projects ($VIVAT_HOME/projects; address by name: --project <name>, project timeline <name> ..., project export <name> ...)
   timeline create|state|apply|snapshot|storyboard|export|bake|srt|check|vocabulary|preview|probe|beats|loudness|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export/bake, subtitles, validate, preview, probe/beats/loudness, templates/fonts, FCPXML, draft/OTIO
+  story create|show|apply|check|export <dir|script.xml> [--form script|novel|storyboard]   Edit a script-source@1 story document (scenes → beats → typed blocks: prose/action/dialogue/shot) with ops+CAS; check plot rules; export Fountain/novel/storyboard views
   motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
   storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
-  models list [--json]      List models available on configured providers (local model status/actions via MCP vivat_models or asr|embed|cutout commands)
+  models list [--full|--brief] [--json]  List models on configured providers (compact by default: no protocolParams; --full adds protocol metadata, --brief keeps provider://model + capability)
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
-  task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, transcription, export, index; --kind all|generate|export|index): status/stage/progress/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it (index syncs stop cooperatively); prune removes finished task records older than --older-than (default 7d); tasks own no files
+  task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, transcription, export, index; --kind all|generate|export|index, --status, --provider, --model, --capability, --limit): status/stage/progress/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it (index syncs stop cooperatively); prune removes finished task records older than --older-than (default 7d); tasks own no files
   understand <media> [prompt...]   High-level media understanding: probe + sampled frames + ASR + vision analysis (default: structured replication plan)
   ask <prompt...> [--thread <handle>]   Ask a secondary text/vision model over text files + images; answers carry a thread handle for follow-ups
   recording probe|frames|analyze|sheet|beats|loudness <media>   Inspect source media: metadata, frames, measured picture-change analysis, contact sheet, beat analysis, loudness measurement (independent of understand); legacy aliases: audio, mute (prefer vivat video extract-audio / mute)
@@ -236,7 +242,7 @@ Core commands:
   embed query|text|image|search   Embed text/image or run semantic search (alias of vivat asset search; --image for 以图搜图, --hybrid/--min-score)
   video probe|trim|split|compress|crop|mute|extract-audio <media>   Single-file media transforms: trim/split (lossless packet copy by default), compress, crop, mute, extract-audio; outputs are scratch files by default (--out writes a file only; --save stores library assets)
   asset ls|search|show|get|add|delete|url|index   Asset library — explicit works & references only: ls (keyword filter/paging), search (semantic: query or --image, --kind/--min-score/--hybrid), show/get, add, delete (also prunes vector records), url (materialize to object storage), index (explicit embedding index sync)
-  price list|show|validate|add|remove|dir|test   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit (task show shows the cost)
+  price list|show|validate|add|remove|dir|test|refresh|rates|rate|currency   Manage local price packs ($VIVAT_HOME/prices) for per-job cost audit; refresh pulls the vivat-api snapshot online; rates/rate/currency manage USD-anchored exchange rates and the primary display/budget currency
   usage [--month YYYY-MM] [--since YYYY-MM-DD] [--until YYYY-MM-DD] [--provider id] [--model id] [--json]   Sum the local job billing records (cost audit report)
   help                      Show this help
 

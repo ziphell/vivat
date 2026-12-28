@@ -64,7 +64,7 @@ func builtinCatalog() []Tool {
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider and return stored asset ids; text requests also return the model output in `text`; transcription returns timed segments and stores text + SRT assets by default (transcript_format: both|text|srt). " +
 				"Inspect the model first with vivat_models (protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool — model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys) lives there. " +
 				"Non-dry-run calls run as a detached job and wait by default (background=true returns the job id immediately; vivat_task show/wait/resume/cancel manages it). dry_run=true returns the request plan without sending. " +
-				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records upstream JSONL (credentials redacted; media data URLs/base64 kept verbatim) to $VIVAT_HOME/traces/<job>.jsonl. meta attaches caller string metadata to the job record only (never sent upstream) — e.g. batch or scene tags for filtering with vivat_task list --meta.",
+				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records upstream JSONL (credentials redacted; media data URLs/base64 kept verbatim) to $VIVAT_HOME/traces/<job>.jsonl. meta attaches caller string metadata to the job record only (never sent upstream) — e.g. shot production tags {shot, script, requirement} so the job becomes a take (see vivat_story shots_* / shots_attach), or batch/scene tags for filtering with vivat_task list --meta.",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
 				"provider":          str("provider instance id (optional if model is <provider>://<model> or unambiguous)"),
@@ -89,13 +89,14 @@ func builtinCatalog() []Tool {
 				"mute_video_refs":   boolProp("strip audio from reference videos before sending (lossless remux; use when the reference video's original speech must not be reproduced)"),
 				"provider_options":  map[string]any{"type": "object", "description": "provider-specific options: {<provider>: {<key>: value}}"},
 				"extra":             map[string]any{"type": "object", "description": "extra request fields (request.extra.*); nested objects are allowed (CLI --extra also accepts dotted keys like a.b=c); which keys a model reads is in vivat_models or its usage skill"},
-				"meta":              map[string]any{"type": "object", "description": "job metadata key → string persisted on the task record (never sent to the provider); filter tasks with vivat_task list meta={key:value}"},
+				"meta":              map[string]any{"type": "object", "description": "job metadata key → string persisted on the task record (never sent to the provider); shot production passes {\"shot\":\"s1\",\"script\":\"<abs script.xml>\",\"requirement\":\"<fingerprint>\"} so shots.xml takes can be derived; filter tasks with vivat_task list meta={key:value}"},
 				"dry_run":           boolProp("return the request plan without sending it"),
 				"transcript_format": str("for transcription: artifacts to store — both (default: text asset + SRT asset), text (text asset only) or srt (SRT asset only)"),
 				"idempotency_key":   str("local + upstream idempotency key: same key + request replays the existing job (7d); a different request under the same key is rejected; \"auto\" derives a stable key from the request content"),
 				"background":        boolProp("return the running job id immediately instead of waiting"),
 				"timeout_seconds":   map[string]any{"type": "number", "description": "upstream request timeout in seconds (default 1800 = 30m)"},
-				"max_cost":          map[string]any{"type": "number", "description": "budget gate: refuse if the pre-call quote (high bound for estimated quotes) exceeds this amount in the price-pack currency; needs a complete quote from an installed price pack; dry_run returns plan.quote"},
+				"max_cost":          map[string]any{"type": "number", "description": "budget gate: refuse if the pre-call quote (high bound for estimated quotes) exceeds this amount in max_cost_currency (default: the user's primary currency, e.g. USD; active rates are USD-based and shown via `vivat price rates --json`; quotes in other pack currencies are converted; a missing rate fails closed); needs a complete quote from an installed price pack; dry_run returns plan.quote"},
+				"max_cost_currency": str("optional currency code of max_cost (e.g. USD or CNY); omit to use the primary currency; lets a caller pin the budget currency regardless of local config"),
 			}, "capability"),
 		},
 		{
@@ -516,6 +517,65 @@ func builtinCatalog() []Tool {
 			}, "action"),
 		},
 		{
+			Name:  "vivat_story",
+			Pack:  "story",
+			Title: "Write and check story / script documents (script-source@1) and the IP kernel",
+			Description: "Write, check, navigate and produce story documents. Files in one episode directory: script.xml (script-source@1: scenes → beats → blocks — prose = novel, action/dialogue/transition = script, shot = storyboard; global stable ids, symbolic storyTime), ip.xml (ip-source@1 canon, optional), series.xml (series-source@1 ordered episodes) and shots.xml (shots-source@1 shot production ledger). Sources are XML; every edit is an atomic ops batch with revision CAS (expected_revision) returning notes; apply also returns changed + a line-level diff (dry_run gives the same without writing). " +
+				"Authoring & checks: create (path, name?, form=script|novel|storyboard, force?), show (path, full?, depth?, from?, limit? → summary: revision, counts, outline scene window; full=true → the whole document), apply (path, ops = array | {ops:[...]} | single op | JSON string, expected_revision?, dry_run?), check (path, runtime_scenes? → ok, errors/warnings, issues, runtime {totalSeconds, pages, targetSeconds, issues}; runtime_scenes=true adds the per-scene list), pov (path, scene, character? → scene packet: scene card, cast, knows + learns, red-line secrets capped at 30 most relevant + secretsTotal (all_secrets=true for the full list), audience + irony, memories, relations, state, arcs; unknown facts never appear in knows), export (path, form?, out?). " +
+				"Ops (apply): set_meta (name/form/ip/omits/adds/targetSeconds, pacing coefficients dialogueCps/actionCps/sceneBaseSeconds/shotSeconds); add/update/remove_scene|beat|block (scene card goal/conflict/outcome/valueShift + targetSeconds; beat roles setup|develop|obstacle|complication|decision|turn|reversal|reveal|payoff|hook|cliffhanger|resolve; dialogue intent; shot framing/movement/durationSec/ref); move_scene|move_beat|move_block (after|index; ids and anchors unchanged); add/update/remove_character (core want/need/lie/truth/wound)|fact|flag|memory|state|arc|relation|knowledge (knowledge resolved per beat, several entries per fact allowed — the latest anchor at or before a point wins; beat when/sets/clears + characters; arc core fields inherit the character core; memory stream includes beat-derived memories). simulate (path → flag replay: precondition_unmet, quest_chain_deadlock, flag_never_set, arc turn replay, steps, final state). " +
+				"Checks & scans: check runs plot/writing rules (heading, POV/speaker cast, scene_spine_missing, scene turn function, foreshadow/payoff, storyboard shot coverage, knowledge_leak, reveal accounting, cast_unknown, state_without_cause/relation_without_cause, arc_core_conflict, memory_without_witness/conflict, device rules, kernel anchoring, flag replay; pacing episode_runtime / opening_hook_missing / ending_hook_missing / scene_over_target when targets are set) and folds shotsCoverage in when a sibling shots.xml exists (shot_unproduced / shot_stale / shot_asset_missing / shot_block_missing / shot_not_shot_block; an invalid ledger is the error shots_invalid). leakscan (path, scene?, provider?, model?, min_confidence? default 0.75, temperature?, refresh? → advisory LLM leak scan, issue knowledge_leak_llm) and personascan (path, scene?, provider?, model?, min_confidence? default 0.6, temperature?, refresh? → advisory persona_drift scan; skips one-field NPCs) send temperature 0 by default and cache the report per (unit prompts/content, provider, model, temperature, min_confidence, scene) in $VIVAT_HOME/cache/story-scan — a repeat returns the stored report (cached:true, cacheKey) without a model call; refresh=true recomputes. " +
+				"Navigation (read a big script like a code repository): outline (depth scene|beat, scene?, from?, limit?, seconds? → counts, cast, scene window with scene card + optional beats + estimated seconds; truncated/nextFrom page on), read (id → scene/beat/block/character/fact/flag/arc with containing scene card and prev/next ids), grep (pattern, scene?, what?, case_sensitive?, limit? → literal matches with locators; what filters one kind scene|beat|block|character|fact|flag|memory|state|relation|arc), refs (id → find-references: cast, pov, dialogue, knowledge, mentions, reveals, state, relation, memory, arcTurn, payoffBy, when, sets, clears; anchored entries in discourse order). " +
+				"IP kernel (ip-source@1, ip.xml): kernel_create (path, name?, force?), kernel_show, kernel_apply (path, ops, expected_revision?, dry_run?), kernel_check — characters/facts/events (canon + variant routes, requires). Kernel facts are inherited without re-declaring; inside a series kernel coverage is graded across the whole series. " +
+				"Series (series-source@1, series.xml): series_create (path, name?, force?), series_show, series_apply (ops set_meta name, add_episode path [id] [title] [after|index], update_episode, move_episode, remove_episode), series_check (every episode in order), series_outline (one line per episode: counts + seconds), series_grep (path, pattern → search across episodes, matches tagged with their episode). An episode listed in a series.xml (beside it or in a parent directory) inherits earlier episodes ending ledgers on load — knowledge, last state, relations, memories, audience, facts. " +
+				"Devices (narrative catalog + installed packs under $VIVAT_HOME/devices/*.json): devices (category?, source?), device (device id), instantiate (path, scene, device, params, expected_revision?, dry_run?) — catalog: foreshadow, reveal, reversal, cliffhanger, hook, cold-open, red-herring, montage, quest-chain. " +
+				"Shots production ledger (shots-source@1, shots.xml beside script.xml; keyed by shot block ids; decisions only — selected/approved takes, requirement overrides prompt/refs/provider/model/durationSec, explicit takes, style anchors stylePrompt/styleRefs + default provider/model; requirement fingerprints, takes, staleness and coverage are derived): shots_create (path, name?, force?), shots_show (path, block?, from?, limit? → board: per shot status unproduced|available|selected|approved, fingerprint, takes from jobs tagged meta shot/script/requirement plus ledger-linked jobs/assets, inflight/failed, stale/missing/dangling; block → derived requirement + genPrompt + meta + entry), shots_apply (path, ops: set_meta; add/update/remove_shot block [selected, approved, prompt, refs, provider, model, durationSec, note]; add_take block asset|job [requirement] [note]; remove_take block asset|job; expected_revision?, dry_run? → notes, changed, diff), shots_attach (path, block, job?|asset?, note?, expected_revision?, dry_run? → link an ordinary generation job as a take after the fact — provenance from the job record, requirement fingerprint recorded at attach time so later script edits mark it stale — or attach an asset without a job), shots_check (path, require?=approved → counts, issues, unmet list), shots_produce (path, block, capability?=video|image, provider?, model?, image_refs?, dry_run?, background? → builds the generation from the derived requirement — prompt GenPrompt, refs = entry refs + style refs, duration, provider/model — and tags the job meta {shot, script, requirement} so the finished job becomes a take; same semantics as vivat_generate; dry_run returns the plan). to_timeline --refs auto picks shots.xml selected → shot.ref → text card (ledger durationSec override applies); story check folds shotsCoverage in when shots.xml exists; the WebUI Story page has a Shots tab (board, takes, select/approve, produce). " +
+				"When writing or revising a story/script, load the story-writing skill (POV packet → write → check → revise).",
+			InputSchema: schema(object{
+				"action":            map[string]any{"type": "string", "enum": []string{"create", "show", "apply", "check", "simulate", "leakscan", "personascan", "pov", "outline", "read", "grep", "refs", "export", "to_timeline", "instantiate", "devices", "device", "kernel_create", "kernel_show", "kernel_apply", "kernel_check", "series_create", "series_show", "series_apply", "series_check", "series_outline", "series_grep", "shots_create", "shots_show", "shots_apply", "shots_attach", "shots_check", "shots_produce"}, "description": "what to do"},
+				"path":              str("script directory or script.xml (kernel: kernel dir or ip.xml; series: dir or series.xml; shots: the same dir/script.xml)"),
+				"name":              str("create / kernel_create / series_create / shots_create: document name (default: directory name)"),
+				"form":              map[string]any{"type": "string", "enum": []string{"script", "novel", "storyboard"}, "description": "create: primary form (default script); export: surface form to render (default: document form)"},
+				"force":             boolProp("create / kernel_create / series_create / shots_create / to_timeline: overwrite an existing file"),
+				"runtime_scenes":    boolProp("check: include the per-scene runtime breakdown (runtime.scenes)"),
+				"seconds":           boolProp("outline: add the estimated screen time of each scene"),
+				"full":              boolProp("show: return the whole document instead of the summary (counts + outline window)"),
+				"all_secrets":       boolProp("pov: return the full red-line list instead of the capped view"),
+				"what":              str("grep: restrict to one match kind — scene|beat|block|character|fact|flag|memory|state|relation|arc"),
+				"ops":               map[string]any{"description": "apply / kernel_apply / series_apply / shots_apply: operations as an array, {\"ops\":[...]}, a single op object, or a JSON string"},
+				"expected_revision": intProp("apply / kernel_apply / series_apply / shots_apply / shots_attach / instantiate: abort unless the file is at this revision"),
+				"dry_run":           boolProp("apply / kernel_apply / series_apply / shots_apply / shots_attach / instantiate: compute without writing; shots_produce: print the plan without sending"),
+				"scene":             str("pov / instantiate / leakscan / personascan / outline / grep: scene id (pov and the scans also accept a beat id; outline limits to it; grep restricts to it)"),
+				"character":         str("pov: character id (default: the scene's pov)"),
+				"block":             str("shots_show / shots_attach / shots_produce: shot block id"),
+				"job":               str("shots_attach: existing job id to attach as a take (an ordinary generation linked after the fact)"),
+				"asset":             str("shots_attach: asset ref (asset:<id> or path) to attach as an explicit take"),
+				"note":              str("shots_attach: note on the attached take"),
+				"capability":        map[string]any{"type": "string", "enum": []string{"video", "image"}, "description": "shots_produce: generation capability (default video)"},
+				"image_refs":        arrOf("string", "shots_produce: extra image references appended to the requirement refs (entry refs + style refs)"),
+				"require":           str("shots_check: gate — \"approved\" fails while any shot block is not approved"),
+				"out":               str("export: write the text to this file only; to_timeline: output timeline directory (required)"),
+				"width":             intProp("to_timeline: frame width in pixels (default 1080)"),
+				"height":            intProp("to_timeline: frame height in pixels (default 1920)"),
+				"fps":               map[string]any{"type": "number", "description": "to_timeline: frames per second (default 30)"},
+				"shot_seconds":      map[string]any{"type": "number", "description": "to_timeline: default duration for a shot without durationSec (default 2)"},
+				"refs":              map[string]any{"type": "string", "enum": []string{"auto", "off"}, "description": "to_timeline: shot.ref handling (default auto: existing image/video asset or file → real TLML clip, else text card; off: always text cards)"},
+				"device":            str("device / instantiate: device id (e.g. foreshadow, builtin/reveal, quest-chain)"),
+				"params":            map[string]any{"type": "object", "description": "instantiate: device parameters (key → value; e.g. subject=密信 or stages=4)"},
+				"category":          str("devices: filter by category structure|reveal|pacing|time|macro"),
+				"provider":          str("leakscan / personascan: text provider (default: models.defaults.text); shots_produce: override the requirement provider (default: requirement provider, then model defaults)"),
+				"model":             str("leakscan / personascan: text model id; shots_produce: override the requirement model (default: requirement model, then model defaults)"),
+				"min_confidence":    map[string]any{"type": "number", "description": "leakscan / personascan: drop findings below this confidence (leakscan default 0.75, personascan 0.6)"},
+				"temperature":       map[string]any{"type": "number", "description": "leakscan / personascan: sampling temperature sent to the model (default 0 = as deterministic as the provider allows; -1 = provider default)"},
+				"refresh":           boolProp("leakscan / personascan: ignore the cached report for the same content + parameters and call the model again"),
+				"id":                str("read / refs: entity id (scene, beat, block, character, fact, flag, arc)"),
+				"pattern":           str("grep: literal text to search (case-insensitive unless case_sensitive)"),
+				"depth":             map[string]any{"type": "string", "enum": []string{"scene", "beat"}, "description": "outline: scene (default, one line per scene) | beat (list beats under each scene)"},
+				"from":              intProp("outline / shots_show: 1-based first row index (default 1)"),
+				"limit":             intProp("outline / grep / shots_show: max rows (outline default 200, grep default 50 max 500, shots_show default all)"),
+				"case_sensitive":    boolProp("grep: case-sensitive match"),
+			}, "action"),
+		},
+		{
 			Name:        "vivat_doctor",
 			Pack:        "doctor",
 			Title:       "Diagnose environment",
@@ -539,15 +599,16 @@ var corePacks = map[string][]string{
 	"models":     {"vivat_models", "vivat_voices"},
 	"config":     {"vivat_config"},
 	"timeline":   {"vivat_timeline", "vivat_project"},
+	"story":      {"vivat_story"},
 	"doctor":     {"vivat_doctor"},
 }
 
 // CompositePacks bundle core packs. "all" and "*" expand to every core pack.
 var compositePacks = map[string][]string{
-	"core":         {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline"},
+	"core":         {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story"},
 	"image-studio": {"generate", "understand", "ask", "image", "tasks", "assets", "models"},
-	"video-editor": {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "doctor"},
-	"all":          {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "config", "doctor"},
+	"video-editor": {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "doctor"},
+	"all":          {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "config", "doctor"},
 }
 
 // DefaultPlatformPacks is the default pack list per entry point.

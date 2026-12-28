@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -62,6 +63,12 @@ func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
 	if req.ImageCount > 0 {
 		out.usage.Images = int64(req.ImageCount)
 		out.basis["images"] = "input"
+	}
+	// Video output duration is chosen by the request (--duration), so per-second
+	// video pricing can be quoted up front.
+	if req.Capability == protocol.CapabilityVideo && req.Duration > 0 {
+		out.usage.VideoOutSeconds = float64(req.Duration)
+		out.basis["video_out_seconds"] = "input"
 	}
 
 	// Input media durations are probed from local/inlined references.
@@ -125,43 +132,135 @@ func quoteKeys(req Request, adapter protocol.Adapter) []string {
 	return keys
 }
 
+// selectorContext exposes request-derived facts to selector-based price tiers
+// (built-in provider catalog: vquality, videoSeconds, mode, …).
+func selectorContext(req Request, mode string) map[string]string {
+	ctx := map[string]string{}
+	if m := strings.TrimSpace(mode); m != "" {
+		ctx["mode"] = m
+	}
+	if r := strings.ToLower(strings.TrimSpace(req.Resolution)); r != "" {
+		ctx["vquality"] = r
+		ctx["resolution"] = r
+	}
+	if req.Duration > 0 {
+		ctx["videoSeconds"] = strconv.Itoa(req.Duration)
+	}
+	if q := strings.ToLower(strings.TrimSpace(req.Quality)); q != "" {
+		ctx["quality"] = q
+	}
+	if req.ImageCount > 0 {
+		ctx["imageCount"] = strconv.Itoa(req.ImageCount)
+	}
+	if len(req.Images) > 0 {
+		ctx["referenceImages"] = strconv.Itoa(len(req.Images))
+	}
+	if req.GenerateAudio != nil {
+		ctx["videoGenerateAudio"] = strconv.FormatBool(*req.GenerateAudio)
+	}
+	return ctx
+}
+
 // computeQuote prices a request before it runs, from predicted usage. It
 // returns nil when no pack is installed or no entry matches.
 func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.QuoteResult {
 	ix := pricing.Load(config.Home())
-	if len(ix.Packs()) == 0 {
+	if ix.Empty() {
 		return nil
 	}
 	est := estimateRequest(req, adapter)
-	return ix.Quote(quoteKeys(req, adapter), pricing.QuoteInput{
-		Mode:    est.mode,
-		Usage:   est.usage,
-		Basis:   est.basis,
-		High:    est.high,
-		Unknown: est.unknown,
+	q := ix.Quote(quoteKeys(req, adapter), pricing.QuoteInput{
+		Mode:     est.mode,
+		Usage:    est.usage,
+		Basis:    est.basis,
+		High:     est.high,
+		Unknown:  est.unknown,
+		Selector: selectorContext(req, est.mode),
 	}, at)
+	applyBaseQuote(q, pricing.LoadRates(config.Home()))
+	return q
 }
 
-// checkBudget enforces a --max-cost limit (microcredits) against the pre-run
-// quote. The gate only trusts complete quotes: exact or estimated.
-func checkBudget(quote *pricing.QuoteResult, limitMicros int64) error {
+// applyBaseQuote attaches the USD-anchor and primary-currency equivalents of a
+// quote so agents can compare across providers regardless of each pack's
+// currency.
+func applyBaseQuote(q *pricing.QuoteResult, rates pricing.Rates) {
+	if q == nil {
+		return
+	}
+	q.BaseCurrency = rates.Currency()
+	if q.Status == pricing.QuoteUnknown {
+		return
+	}
+	if usd, ok := rates.ConvertTo(q.Microcredits, q.Currency, pricing.AnchorCurrency); ok {
+		q.USDMicrocredits = usd
+		q.USDCost = pricing.FormatYuan(usd)
+	}
+	if base, ok := rates.Convert(q.Microcredits, q.Currency); ok {
+		q.BaseMicrocredits = base
+		q.BaseCost = pricing.FormatYuan(base)
+	}
+}
+
+// checkBudget enforces a --max-cost limit against the pre-run quote. The limit
+// is expressed in limitCurrency when given (any currency with a USD-anchored
+// rate) or in the user's primary currency (config pricing.currency, default
+// USD) otherwise; the quote keeps the native pack currency and is converted to
+// the limit currency through the USD anchor before comparing. The gate only
+// trusts complete quotes: exact or estimated.
+func checkBudget(quote *pricing.QuoteResult, limitMicros int64, limitCurrency string, rates pricing.Rates) error {
 	if limitMicros <= 0 {
 		return nil
+	}
+	primary := rates.Currency()
+	target := strings.ToUpper(strings.TrimSpace(limitCurrency))
+	if target == "" {
+		target = primary
+	}
+	if _, ok := rates.Rate(target); !ok {
+		return fmt.Errorf("--max-cost: %s", rateError(target, target, primary))
 	}
 	if quote == nil || quote.Status == pricing.QuoteUnknown {
 		return fmt.Errorf("--max-cost: no usable cost quote for this request (install a price pack with `vivat price add` and make sure the model/mode matches a tier, or omit --max-cost)")
 	}
 	if quote.Status == pricing.QuotePartial {
-		return fmt.Errorf("--max-cost: price quote is incomplete (missing %s); cannot guarantee the cost stays under %s (complete the price pack or omit --max-cost)", strings.Join(quote.Missing, ", "), pricing.FormatYuan(limitMicros))
+		return fmt.Errorf("--max-cost: price quote is incomplete (missing %s); cannot guarantee the cost stays under %s %s (complete the price pack or omit --max-cost)", strings.Join(quote.Missing, ", "), pricing.FormatYuan(limitMicros), target)
 	}
-	estimate := quote.Microcredits
-	if quote.HighMicrocredits > estimate {
-		estimate = quote.HighMicrocredits
+	native := quote.Currency
+	if native == "" {
+		native = primary
+	}
+	estimate, ok := rates.ConvertTo(quote.Microcredits, quote.Currency, target)
+	if !ok {
+		return fmt.Errorf("--max-cost: %s", rateError(native, target, primary))
+	}
+	if quote.HighMicrocredits > quote.Microcredits {
+		high, ok := rates.ConvertTo(quote.HighMicrocredits, quote.Currency, target)
+		if !ok {
+			return fmt.Errorf("--max-cost: %s", rateError(native, target, primary))
+		}
+		if high > estimate {
+			estimate = high
+		}
 	}
 	if estimate > limitMicros {
-		return fmt.Errorf("--max-cost: estimated cost %s %s (%s) exceeds the limit %s %s", pricing.FormatYuan(estimate), quote.Currency, quote.Status, pricing.FormatYuan(limitMicros), quote.Currency)
+		if native == target {
+			return fmt.Errorf("--max-cost: estimated cost %s %s exceeds the limit %s %s (%s)", pricing.FormatYuan(quote.Microcredits), native, pricing.FormatYuan(limitMicros), target, quote.Status)
+		}
+		return fmt.Errorf("--max-cost: estimated cost %s %s (≈ %s %s) exceeds the limit %s %s (%s)", pricing.FormatYuan(quote.Microcredits), native, pricing.FormatYuan(estimate), target, pricing.FormatYuan(limitMicros), target, quote.Status)
 	}
 	return nil
+}
+
+// rateError explains a missing exchange rate for currency (needed to compare a
+// quote in another currency against target). It never assumes parity; rates are
+// always expressed per 1 USD.
+func rateError(currency, target, primary string) string {
+	msg := fmt.Sprintf("no exchange rate for %s (rates are USD-based: 1 USD = ? %s)", currency, currency)
+	if target != "" && target != primary && currency != target {
+		msg += fmt.Sprintf(" needed to compare with the %s limit", target)
+	}
+	return msg + fmt.Sprintf("; configure it with `vivat price rate %s <units per USD>` in %s", currency, config.Path())
 }
 
 // inputMediaSeconds sums the durations of local references whose container

@@ -95,13 +95,23 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 	if container == "" {
 		container = "mp4"
 	}
-	if container != "mp4" && container != "webm" && container != "mp3" {
-		return fail("container must be mp4, webm or mp3")
+	if container != "mp4" && container != "webm" && container != "mp3" && container != "gif" && container != "webp" {
+		return fail("container must be mp4, webm, mp3, gif or webp")
 	}
 	if q := strings.ToLower(strings.TrimSpace(argString(args, "quality"))); q != "" && q != "low" && q != "medium" && q != "high" && q != "very-high" {
 		return fail("quality must be low, medium, high or very-high")
 	}
 	audioOnly := argBool(args, "audio_only") || container == "mp3"
+	if (container == "gif" || container == "webp") && audioOnly {
+		return fail("container " + container + " renders a picture; drop audio_only")
+	}
+	transparent := argBool(args, "transparent")
+	if transparent && container != "webm" {
+		if container == "gif" || container == "webp" {
+			return fail("container " + container + " is already transparent; drop transparent")
+		}
+		return fail("transparent keeps alpha — use container webm (VP9/VP8 alpha); MP4 has no alpha channel")
+	}
 	if audioOnly && container == "webm" {
 		container = "mp4"
 	}
@@ -170,6 +180,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 	bitrate := argFloat(args, "bitrate", 0)
 	videoBitrate := argInt(args, "video_bitrate")
 	quality := strings.ToLower(strings.TrimSpace(argString(args, "quality")))
+	loudness := argFloat(args, "loudness", 0)
 	_, hasWidth := args["width"]
 	_, hasHeight := args["height"]
 	_, hasFPS := args["fps"]
@@ -207,8 +218,14 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 		if quality != "" {
 			common = append(common, "--quality", quality)
 		}
+		if loudness != 0 {
+			common = append(common, "--loudness", strconv.FormatFloat(loudness, 'f', -1, 64))
+		}
 		if audioOnly {
 			common = append(common, "--audio-only")
+		}
+		if transparent {
+			common = append(common, "--transparent")
 		}
 		if allowFontFallback {
 			common = append(common, "--allow-font-fallback")
@@ -276,6 +293,9 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 			if quality != "" {
 				settings.Quality = quality
 			}
+			if loudness != 0 {
+				settings.LoudnessTarget = loudness
+			}
 			tmpPath, terr := timeline.NewExportTempPath(filepath.Join(config.Home(), "tmp"))
 			if terr != nil {
 				return fail(terr.Error())
@@ -286,6 +306,7 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 				Settings:          settings,
 				Range:             ranges[ref.Entry.ID],
 				AudioOnly:         audioOnly,
+				Transparent:       transparent,
 				Timeout:           30 * time.Minute,
 				AllowFontFallback: allowFontFallback,
 				OutFile:           tmpPath,
@@ -336,6 +357,9 @@ func handleProjectExport(ctx context.Context, root string, args map[string]any) 
 			}
 			if res.Quality != "" {
 				entry["quality"] = res.Quality
+			}
+			if res.Loudness != nil {
+				entry["loudness"] = res.Loudness
 			}
 			if outPath != "" {
 				entry["out"] = outPath

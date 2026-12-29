@@ -1,4 +1,4 @@
-## 0.2.0 (2026-12-28)
+## 0.2.1 (2026-12-29)
 
 - **导出修复：随机坏帧 + 素材留黑边**：
   - **随机块状坏帧（P0）**：导出页编码器（`CanvasSource`）与 `getFirstEncodableVideoCodec` 探测都显式传 `hardwareAcceleration: "prefer-software"`（Craft `export-core.ts` 源头修改并重建 `timeline-export-page.js` / `timeline-snapshot-page.js` / `timeline-runtime.js`，保留 `/bundle/` 素材根标记）。根因：Windows headless Edge/Chromium 默认选择 Media Foundation 硬件 H.264 编码器，该编码器本身在本机偶发算错宏块（输入帧正确、码流合法、`ffmpeg` 无解码错误，画面左缘随机 8×8 黑色/垃圾块，每次导出位置不同）。已排除「canvas→VideoFrame 帧生命周期/复写竞态」：把每帧画布先拷贝到独立 `OffscreenCanvas` 再创建 `VideoFrame` 仍 3/3 复现，强制 `prefer-software` 后 3/3 零坏帧；15.5s 竖版短片软件出片约 16s，与硬件同量级。
@@ -11,6 +11,8 @@
   - `gen --ref` 支持 kind 前缀 `image=` / `video=` / `audio=` / `srt=`（`reference_video=` / `reference_audio=` 角色前缀自动路由到对应 kind），继续兼容现有 `--ref` / `--first-frame` / `--last-frame` / `--video-ref` / `--audio-ref`；帮助与 `vivat-workflow` 技能更新。
 
 - **understand 线程追问可以追加新媒体（跨轮前缀稳定）**：`vivat_understand` / `vivat understand` / `understand.Run` 允许 `thread` 同时带 media（及 `mode`/`sampling`/`fps`/`from`/`to`/`frames`/`audio` 媒体选项）：按本次指定的媒体（同一录制的另一个窗口、另一个文件或另一张图）重新准备证据，作为该线程的下一轮追加；线程的 provider/model/instructions 仍固定，旧节点与分支不变。线程节点 `data.source` 记录最近读取的媒体引用，只带媒体选项不带 media 时重读该源（无记录源的旧线程仍要求补 media，报 `no recorded source`）。每轮把实际发送的用户消息（prompt 文本 + 已解析的帧/音频/视频引用）冻结写到节点目录 `turn.json`，追问与追加时沿 `parentId` 链把之前各轮按真实消息（`user` 用冻结的原消息，`assistant` 用原回答）重放到 `gen.Request.History` → `protocol.GenerationRequest.History` → manifest `request.messages`/`textMessages`，因此新请求的前缀与上一轮逐字节一致、前缀缓存可跨轮命中，且不依赖 prepared 证据缓存（清掉 `threads/prepared` 仍可重放；无 `turn.json` 的旧线程回退为原来的文本化 `Earlier in this thread` 历史）。native-video 的 `fps` 是请求级参数（`request.videoFps` / `textInput.videoFps` / `textMessages[].parts[].fps` 取当前请求），线程内改 fps 与切换模型同类，不承诺与上一轮前缀一致。CLI 追加写法：`vivat understand --thread <handle> <media> --prompt "<question>" [--from --to --fps --frames]`、`vivat understand --thread <handle> --from … --to … --prompt "<question>"` 重读线程源；MCP 在 `thread` 外直接传 `media`/`timeline`。测试覆盖 understand 包（逐字节前缀比对、源重读、清理缓存后重放、无源拒绝）、protocol 历史消息重放、CLI、MCP 的追加与拒绝路径。
+
+## 0.2.0 (2026-12-28)
 
 - **CLI 反馈修复（全流程实测：gen image → gen video → gen audio → timeline → export）**：
   - 媒体引用相对路径：`gen` 的 `--first-frame` / `--last-frame` / `--ref` / `--video-ref` / `--audio-ref` / `--srt-ref` 在 CLI 边界统一解析为绝对路径（含写入后台 helper 的请求文件），`ResolveMediaRef` 同样以绝对路径读文件——修复相对路径被重复拼接（`work/img/work/img/00a.png`）。

@@ -42,8 +42,7 @@ const only = argValue('--only', '')
   .filter(Boolean);
 const skipBuild = args.includes('--skip-build');
 const partialMain = args.includes('--partial-main');
-const prerelease = version.includes('-');
-const publishTag = prerelease ? 'next' : 'latest';
+const publishTag = 'latest';
 
 const targets = [
   { platform: 'win32-x64', os: 'win32', cpu: 'x64', goos: 'windows', goarch: 'amd64', exe: 'vivat.exe' },
@@ -173,7 +172,7 @@ const names = targets.map((t) => ({ dir: `vivat-${t.platform}`, pkg: `vivat-${t.
 console.log(`\nbuilt npm packages in ${path.relative(root, dist)} (version ${version}):`);
 console.log(`  platform: ${names.map((n) => n.pkg).join(', ')}`);
 console.log(`  main:     vivat-cli`);
-console.log('\nPublish (platform packages first, then main; use --tag next for prereleases):');
+console.log('\nPublish (platform packages first, then main; npm publishes to latest):');
 for (const n of names) {
   console.log(`  (cd ${path.relative(root, path.join(dist, n.dir))} && npm publish --access public --tag ${publishTag})`);
 }

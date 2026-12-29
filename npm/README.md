@@ -56,12 +56,12 @@ packages (later a full release with all six platforms should use a new version):
 ```bash
 node scripts/build-npm.mjs --only win32-x64,win32-arm64 --partial-main --version 0.1.0-win-preview.1
 npm login
-(cd npm/dist/vivat-win32-x64 && npm publish --access public --tag next)
-(cd npm/dist/vivat-win32-arm64 && npm publish --access public --tag next)
-(cd npm/dist/vivat && npm publish --access public --tag next)
+(cd npm/dist/vivat-win32-x64 && npm publish --access public --tag latest)
+(cd npm/dist/vivat-win32-arm64 && npm publish --access public --tag latest)
+(cd npm/dist/vivat && npm publish --access public --tag latest)
 ```
 
-Install the preview on Windows with `npm install -g vivat-cli@next`.
+Install the preview on Windows with `npm install -g vivat-cli`.
 
 ## Publish
 
@@ -69,14 +69,14 @@ Install the preview on Windows with `npm install -g vivat-cli@next`.
 npm login                      # or set NODE_AUTH_TOKEN / NPM_TOKEN in CI
 # 1) platform packages first (each has its own name/version)
 for d in npm/dist/vivat-*; do
-  (cd "$d" && npm publish --access public --tag next)   # omit --tag next for a stable release
+  (cd "$d" && npm publish --access public --tag latest)
 done
 # 2) main package last (its optionalDependencies are pinned to the same version)
-(cd npm/dist/vivat && npm publish --access public --tag next)
+(cd npm/dist/vivat && npm publish --access public --tag latest)
 ```
 
-Stable versions use the default `latest` tag; prerelease versions such as
-`0.1.0-dev` must use `--tag next` (the build script prints the exact commands).
+All versions — including prereleases such as `0.1.0-dev` — are published to the
+`latest` tag; npm no longer uses a `next` dist-tag (the build script prints the exact commands).
 
 ## Verify locally before publishing
 

@@ -142,8 +142,7 @@ Notes: `vivat agent` records its text-step token usage on sessions (`vivat sessi
 
 ```bash
 # npm
-npm install -g vivat-cli          # stable
-npm install -g vivat-cli@next     # prerelease / next channel
+npm install -g vivat-cli
 
 # one-line installers (binaries + update manifest served from dl.vivat-ai.com)
 curl -fsSL https://vivat-ai.com/install.sh | sh          # macOS / Linux -> ~/.local/bin

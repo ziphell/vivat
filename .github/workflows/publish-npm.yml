@@ -46,7 +46,6 @@ jobs:
         run: |
           set -e
           TAG="latest"
-          case "$VERSION" in *-*) TAG="next" ;; esac
           for d in npm/dist/vivat-*; do
             case "$(basename "$d")" in vivat) continue ;; esac
             echo "publishing $(basename "$d")@$VERSION ($TAG)"

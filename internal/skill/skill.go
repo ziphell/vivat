@@ -118,7 +118,7 @@ vivat price test <provider>://<model> --usage '{"duration_ms":90000}' --mode vid
 # price pack schema: entries["<protocol>/<model>" | "<model>"] → {tiers, estimateTiers?}
 #   tiers         = 成本/结算公式（vivat-api 快照里就是网关售价，本地成本 == 网关售价；不是上游成本）
 #   estimateTiers = 可选估价公式（仅 dry-run / --max-cost / 展示，按请求输入估算）；缺省时估价沿用 tiers
-#   tier fields: selector / match.mode, perRequest, inputPerMillion + cached/output rates, meter + unit + unitPrice, inputImagePrice + freeInputImages
+#   tier fields: selector / match.mode, currency (optional per-tier override so estimateTiers and tiers may use different currencies), perRequest, inputPerMillion + cached/output rates, meter + unit + unitPrice, inputImagePrice + freeInputImages
 #   meters: audio_out_seconds, audio_in_seconds, video_in_seconds, video_out_seconds, video_total_seconds, track_seconds, images, chars, tts_chars (unit per_second|per_minute|per_item)
 #   full reference: docs/pricing-packs/README.md; vivat connect / price refresh snapshots /api/catalog tiers (售价) + estimateTiers (估价)
 vivat price rates                                     # primary currency (default USD) + USD-based rates (built-in 1 USD = 7.2 CNY)

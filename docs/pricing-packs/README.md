@@ -95,6 +95,13 @@ budgets, quote display equivalents and `vivat usage` totals:
 
 ### Tier fields (monetary values in `currency`, 元 by default)
 
+Each tier may also set its own `currency` (ISO code) to override the pack-level
+`currency`; this lets `estimateTiers` and `tiers` use different native
+currencies (for example estimate in CNY while cost/settlement is USD). The
+matched quote keeps the estimate tier's currency and `job.billing` keeps the
+cost tier's currency; USD-anchor and primary-currency equivalents are computed
+through `pricing.rates` (a missing rate leaves the equivalent unconverted).
+
 Token rates are 元 per **million tokens**:
 
 | field | meaning |

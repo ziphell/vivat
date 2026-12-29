@@ -117,10 +117,14 @@ type TimeWindow struct {
 	TZ    string `json:"tz,omitempty"`
 }
 
-// Tier is one price tier. All monetary values are 元 in the pack currency.
+// Tier is one price tier. All monetary values are in the effective currency:
+// the tier's own Currency when set, otherwise the pack currency.
 type Tier struct {
-	Match *Match `json:"match,omitempty"`
-	When  *When  `json:"when,omitempty"`
+	// Currency optionally overrides the pack currency for this tier, so
+	// estimateTiers and tiers (cost/settlement) can use different currencies.
+	Currency string `json:"currency,omitempty"`
+	Match    *Match `json:"match,omitempty"`
+	When     *When  `json:"when,omitempty"`
 	// Selector matches request-derived facts (vquality, videoSeconds, mode, …)
 	// by exact (case-insensitive) value; "*" matches any value. Used by the
 	// built-in provider catalog price tiers.
@@ -241,6 +245,13 @@ var meterUnits = map[string][]string{
 }
 
 func validateTier(t *Tier) error {
+	if t.Currency != "" {
+		c := strings.ToUpper(strings.TrimSpace(t.Currency))
+		if !ValidCurrencyCode(c) {
+			return fmt.Errorf("currency %q is invalid", t.Currency)
+		}
+		t.Currency = c
+	}
 	rates := []struct {
 		name  string
 		value *float64
@@ -508,6 +519,7 @@ func (ix *Index) EvaluateWithContext(keys []string, mode string, at time.Time, u
 		}
 		micro, missing := tierCost(tier, u)
 		res.Tier = i + 1
+		res.Currency = effectiveTierCurrency(pack.Currency, tier.Currency)
 		res.Microcredits = micro
 		res.Missing = missing
 		res.Status = StatusComputed
@@ -517,6 +529,13 @@ func (ix *Index) EvaluateWithContext(keys []string, mode string, at time.Time, u
 		return res
 	}
 	return res
+}
+
+func effectiveTierCurrency(packCurrency, tierCurrency string) string {
+	if c := strings.ToUpper(strings.TrimSpace(tierCurrency)); c != "" {
+		return c
+	}
+	return packCurrency
 }
 
 func tierMatches(t *Tier, mode string, at time.Time, u Usage, selector map[string]string) bool {

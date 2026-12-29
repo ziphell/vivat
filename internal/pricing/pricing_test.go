@@ -419,6 +419,28 @@ func TestEstimateTiersSeparateFromCostTiers(t *testing.T) {
 	}
 }
 
+func TestEstimateAndCostCanUseDifferentCurrencies(t *testing.T) {
+	pack := `{"schemaVersion":1,"name":"two-currencies","currency":"USD","entries":{"p/video":{
+		"tiers":[{"currency":"USD","perRequest":1.0}],
+		"estimateTiers":[{"currency":"CNY","perRequest":7.25}]
+	}}}`
+	ix := mustIndex(t, pack)
+	quote := ix.Quote([]string{"p/video"}, QuoteInput{Usage: Usage{}}, time.Now())
+	if quote == nil || quote.Currency != "CNY" || quote.Microcredits != 7_250_000 {
+		t.Fatalf("quote = %+v, want CNY 7250000", quote)
+	}
+	cost := ix.Evaluate([]string{"p/video"}, "", time.Now(), Usage{})
+	if cost == nil || cost.Currency != "USD" || cost.Microcredits != 1_000_000 {
+		t.Fatalf("cost = %+v, want USD 1000000", cost)
+	}
+	// Tiers without an explicit currency inherit the pack currency.
+	plain := mustIndex(t, `{"schemaVersion":1,"name":"inherit","currency":"CNY","entries":{"p/m":{"tiers":[{"perRequest":1.0}]}}}`)
+	res := plain.Evaluate([]string{"p/m"}, "", time.Now(), Usage{})
+	if res == nil || res.Currency != "CNY" {
+		t.Fatalf("inherited currency result = %+v", res)
+	}
+}
+
 func TestImageInputFeeAndFreeAllowance(t *testing.T) {
 	pack := `{"schemaVersion":1,"name":"image-input","entries":{"img/edit":{
 		"tiers":[{"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1}]

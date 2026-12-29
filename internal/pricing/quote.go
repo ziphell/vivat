@@ -135,6 +135,7 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 		}
 		components, total, missing := tierBreakdown(tier, in.Usage)
 		out.Tier = i + 1
+		out.Currency = effectiveTierCurrency(pack.Currency, tier.Currency)
 		out.Microcredits = ceilMicrocredits(total)
 		out.Missing = append(out.Missing, missing...)
 		for _, meter := range in.Unknown {

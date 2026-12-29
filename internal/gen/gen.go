@@ -70,6 +70,10 @@ type Request struct {
 	// modeApplied records the preset values ApplyModePreset filled (dry-run notes).
 	modeApplied     []string
 	ProviderOptions map[string]map[string]any
+	// ImageParameters carries provider-declared image options (for example
+	// layerDecomposition / maxImages / sequential) mapped through the protocol
+	// manifest's imageParameters bindings.
+	ImageParameters map[string]any
 	Extra           map[string]any
 	// Meta is caller-supplied string metadata persisted on the job record
 	// (jobs.Job.Meta) — never sent to the provider. Shot production tags a job
@@ -498,6 +502,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		Watermark:       req.Watermark,
 		Operation:       req.Mode,
 		ProviderOptions: req.ProviderOptions,
+		ImageParameters: req.ImageParameters,
 		Extra:           req.Extra,
 		BaseURL:         baseURL,
 		InterfaceType:   adapter.Metadata().ID,
@@ -685,6 +690,13 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		APIKey:     p.APIKey,
 		SecretKey:  p.SecretKey,
 		Headers:    p.Headers,
+	}
+	// Probe local/inline input references once and cache media metadata
+	// (duration/resolution/aspect/fps/hasAudio) before materialization replaces
+	// data URLs; pricing and manifest limit validation reuse it.
+	annotateInputMediaMetadata(&req)
+	if err := validateReferenceLimits(req, md); err != nil {
+		return fail(err)
 	}
 	// Optional host-level preprocessing: strip audio tracks from inline video
 	// references before building the request (SeedAudio TV2A/TAV2A otherwise
@@ -977,6 +989,7 @@ func requestContentKey(req Request) string {
 		Watermark       bool
 		Mode            string
 		ProviderOptions map[string]map[string]any
+		ImageParameters map[string]any
 		Extra           map[string]any
 	}{
 		Capability: string(req.Capability), ProviderID: req.ProviderID, Model: req.Model,
@@ -986,7 +999,7 @@ func requestContentKey(req Request) string {
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, ImageCount: req.ImageCount, VideoFPS: req.VideoFPS,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode,
-		ProviderOptions: req.ProviderOptions, Extra: extra,
+		ProviderOptions: req.ProviderOptions, ImageParameters: req.ImageParameters, Extra: extra,
 	}
 	data, _ := json.Marshal(canonical)
 	sum := sha256.Sum256(data)

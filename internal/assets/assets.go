@@ -48,6 +48,9 @@ type Asset struct {
 	Sha256    string    `json:"sha256"`
 	CreatedAt time.Time `json:"createdAt"`
 	Source    Source    `json:"source"`
+	// Media holds probed duration/resolution/fps/codec/hasAudio metadata
+	// (persisted at ingest; lazily backfilled for older assets).
+	Media *MediaInfo `json:"media,omitempty"`
 }
 
 // Store is the local asset library.
@@ -154,14 +157,28 @@ func (s *Store) finishMeta(id, sha string, size int64, mimeType string, src Sour
 		CreatedAt: time.Now().UTC(),
 		Source:    src,
 	}
-	data, err := json.MarshalIndent(asset, "", "  ")
-	if err != nil {
-		return Asset{}, err
-	}
-	if err := os.WriteFile(s.metaPath(id), append(data, 10), 0o600); err != nil {
+	asset.Media = probeAssetMedia(s.blobPath(sha), mimeType, asset.MediaType)
+	if err := s.writeMeta(asset); err != nil {
 		return Asset{}, err
 	}
 	return asset, nil
+}
+
+// writeMeta persists an asset metadata record atomically (temp + rename).
+func (s *Store) writeMeta(asset Asset) error {
+	data, err := json.MarshalIndent(asset, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(s.Root, "meta"), 0o700); err != nil {
+		return err
+	}
+	path := s.metaPath(asset.ID)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, append(data, 10), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // PutFile imports the file at path without loading it into memory: it streams
@@ -266,6 +283,13 @@ func (s *Store) Get(id string) (Asset, error) {
 	if err := json.Unmarshal(data, &asset); err != nil {
 		return Asset{}, fmt.Errorf("parse asset %s: %w", id, err)
 	}
+	asset.CreatedAt = asset.CreatedAt.UTC()
+	if asset.Media == nil {
+		if media := probeAssetMedia(s.blobPath(asset.Sha256), asset.Mime, asset.MediaType); media != nil {
+			asset.Media = media
+			_ = s.writeMeta(asset)
+		}
+	}
 	return asset, nil
 }
 
@@ -326,6 +350,12 @@ func (s *Store) List() ([]Asset, error) {
 		}
 		var a Asset
 		if json.Unmarshal(data, &a) == nil {
+			if a.Media == nil {
+				if media := probeAssetMedia(s.blobPath(a.Sha256), a.Mime, a.MediaType); media != nil {
+					a.Media = media
+					_ = s.writeMeta(a)
+				}
+			}
 			out = append(out, a)
 		}
 	}

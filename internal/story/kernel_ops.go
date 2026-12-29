@@ -139,7 +139,7 @@ func applyKernelOne(k *Kernel, name string, op Op, notes *[]string) error {
 	case "remove_event":
 		return kernelRemoveEvent(k, op, notes)
 	}
-	return fmt.Errorf("unknown op %q", name)
+	return UnknownOpError("kernel", name)
 }
 
 func kernelAddCharacter(k *Kernel, op Op, notes *[]string) error {

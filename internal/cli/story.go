@@ -10,9 +10,10 @@ import (
 	"github.com/vivat-ai/vivat/internal/story"
 )
 
-const storyUsage = `usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--force] [--json]
+const storyUsage = `usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]
        vivat story show <dir|script.xml> [--full] [--depth scene|beat] [--from N] [--limit N] [--json]
        vivat story apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
+       vivat story schema [--set script|shots|kernel|series|all] [--op <name>] [--json]
        vivat story check <dir|script.xml> [--runtime-scenes] [--json]
        vivat story simulate <dir|script.xml> [--json]
        vivat story export <dir|script.xml> [--form script|novel|storyboard] [--out <file>] [--json]
@@ -32,6 +33,7 @@ const storyUsage = `usage: vivat story create <dir|script.xml> [--name <name>] [
 
        vivat story leakscan <dir|script.xml> [--scene <id>] [--provider p --model m] [--min-confidence 0.75] [--temperature 0] [--refresh] [--timeout 2m] [--json]
        vivat story personascan <dir|script.xml> [--scene <id>] [--provider p --model m] [--min-confidence 0.6] [--temperature 0] [--refresh] [--timeout 2m] [--json]
+       vivat story plausibilityscan <dir|script.xml> [--scene <id>] [--provider p --model m] [--min-confidence 0.7] [--temperature 0] [--refresh] [--timeout 2m] [--json]
 
        vivat story kernel create|show|apply|check <dir|ip.xml> [--json]
        vivat story series create|show|apply|check|outline|grep <dir|series.xml> [--json]
@@ -45,6 +47,9 @@ script-source@1 — the story/script document (one episode per file): scenes →
   blocks are typed by surface form: prose (novel) · action/dialogue/transition (script) · shot (storyboard).
   the primary form is the one written directly; the other forms are views of the same units (ids).
   edits go through atomic ops + revision CAS (like timeline apply); no rendering host is needed.
+  op vocabulary: «vivat story schema [--set script|shots|kernel|series] [--op name] --json» lists every
+  op with its fields, types, required flags and enums; «vivat story apply --help» prints the same
+  ops list beside the flags. Workflows and examples live in «vivat skill show story-writing».
   large ops batches: pass --ops @file.json — on Windows inline JSON beyond ~30 KB
   exceeds the OS command-line limit (CreateProcess error 206) and is refused.
   the optional characters / facts / knowledge sections are the knowledge ledger: truth facts plus
@@ -106,11 +111,17 @@ script-source@1 — the story/script document (one episode per file): scenes →
   leakscan is an advisory LLM text-level leak scan (needs a configured text model): for each
   (scene, knower) it checks whether a block reveals or acts on a fact the character does not
   know yet — issue code knowledge_leak_llm; complements the deterministic knowledge_leak.
-  leakscan / personascan send temperature 0 by default («--temperature», -1 = provider default)
-  and cache the report per (content/unit prompts, provider, model, temperature, min-confidence,
-  scene) under «$VIVAT_HOME/cache/story-scan»: repeating the same scan returns the stored report
-  (cached: true) without a model call, so the same revision answers the same; «--refresh»
-  recomputes it.
+  plausibilityscan is an advisory LLM plausibility scan (needs a configured text model): per scene
+  it reports concrete real-world hard errors — physics/technical function of objects and devices
+  (a SIM card cannot store recorded audio, incompatible batteries), anachronism against the
+  story's established period/place (scene headings, storyTime, expression, facts), and internal
+  logic/continuity contradictions — issue code plausibility_llm; deliberate speculative/fantasy
+  premises are left to the author. It runs separately from the deterministic «story check».
+  leakscan / personascan / plausibilityscan send temperature 0 by default («--temperature»,
+  -1 = provider default) and cache the report per (content/unit prompts, provider, model,
+  temperature, min-confidence, scene) under «$VIVAT_HOME/cache/story-scan»: repeating the same
+  scan returns the stored report (cached: true) without a model call, so the same revision
+  answers the same; «--refresh» recomputes it.
   shots: shots.xml (shots-source@1, «vivat story shots --help») is the shot production ledger
   beside script.xml — decisions only (selected/approved takes, requirement overrides, explicit
   takes) plus style anchors; requirement fingerprints, takes (jobs tagged meta shot/script/
@@ -141,6 +152,8 @@ func cmdStory(e *env, args []string) int {
 		return storyShow(e, args[1:])
 	case "apply":
 		return storyApply(e, args[1:])
+	case "schema", "ops":
+		return storySchemaCommand(e, args[1:])
 	case "check", "validate":
 		return storyCheck(e, args[1:])
 	case "simulate":
@@ -149,6 +162,8 @@ func cmdStory(e *env, args []string) int {
 		return storyLeakscan(e, args[1:])
 	case "personascan", "persona-scan":
 		return storyPersonascan(e, args[1:])
+	case "plausibilityscan", "plausibility-scan":
+		return storyPlausibilityscan(e, args[1:])
 	case "pov":
 		return storyPOV(e, args[1:])
 	case "series":
@@ -199,6 +214,7 @@ func storyCreate(e *env, args []string) int {
 	fs := newFlagSet("story create")
 	name := fs.String("name", "", "document name (default: directory/file name)")
 	form := fs.String("form", story.FormScript, "primary form: script|novel|storyboard")
+	expression := fs.String("expression", "", "one sentence: why this story must be told (stored as script meta expression)")
 	force := fs.Bool("force", false, "overwrite an existing document")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
@@ -207,7 +223,7 @@ func storyCreate(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--force] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]")
 		return ExitUsage
 	}
 	formVal := strings.ToLower(strings.TrimSpace(*form))
@@ -234,6 +250,7 @@ func storyCreate(e *env, args []string) int {
 		docName = storyDefaultName(file)
 	}
 	doc := story.New(docName, formVal)
+	doc.Expression = strings.TrimSpace(*expression)
 	if err := story.SaveFile(file, doc); err != nil {
 		msg := err.Error()
 		if *asJSON {
@@ -245,7 +262,7 @@ func storyCreate(e *env, args []string) int {
 	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-story-create@1", map[string]any{
-			"ok": true, "path": file, "name": doc.Name, "form": doc.Form, "revision": doc.Revision,
+			"ok": true, "path": file, "name": doc.Name, "form": doc.Form, "expression": doc.Expression, "revision": doc.Revision,
 		})
 		return ExitOK
 	}
@@ -287,7 +304,7 @@ func storyShow(e *env, args []string) int {
 	if *full {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-story-show@1", map[string]any{
-				"ok": true, "path": file, "counts": doc.Counts(), "document": doc,
+				"ok": true, "path": file, "expression": doc.Expression, "counts": doc.Counts(), "document": doc,
 			})
 			return ExitOK
 		}
@@ -329,7 +346,7 @@ func storyShow(e *env, args []string) int {
 	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-story-show@1", map[string]any{
-			"ok": true, "path": file, "revision": doc.Revision, "counts": doc.Counts(), "outline": ol,
+			"ok": true, "path": file, "expression": doc.Expression, "revision": doc.Revision, "counts": doc.Counts(), "outline": ol,
 		})
 		return ExitOK
 	}
@@ -381,13 +398,17 @@ func storyApply(e *env, args []string) int {
 	expected := fs.Int("expected-revision", -1, "abort unless the file is at this revision")
 	dryRun := fs.Bool("dry-run", false, "apply in memory without writing the file")
 	asJSON := fs.Bool("json", false, "JSON output")
+	const applyUsage = "usage: vivat story apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]"
+	if hasHelpFlag(args) {
+		return emitStoryApplyHelp(e, fs, "script", applyUsage, args)
+	}
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if len(rest) != 1 || strings.TrimSpace(*opsFlag) == "" {
-		fmt.Fprintln(e.err, "usage: vivat story apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]")
+		fmt.Fprintln(e.err, applyUsage)
 		return ExitUsage
 	}
 	file, _, rerr := story.ResolveSource(rest[0])

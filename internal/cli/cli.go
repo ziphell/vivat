@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
@@ -57,6 +58,16 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 	// (everything after "--" is left alone).
 	surfaceFlag, rest := surface.FromArgs(args)
 	args = rest
+	// --utc / --timezone are global too: they only change human-readable text
+	// timestamps (machine output is always UTC).
+	timeFlag, rest := extractTimeFlags(args)
+	args = rest
+	prevTime := timefmt.Snapshot()
+	defer timefmt.Restore(prevTime)
+	if err := applyTimePolicy(timeFlag); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
 	if len(args) == 0 {
 		printHelp(e.err)
 		return ExitUsage
@@ -88,6 +99,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return ExitOK
 	case "version", "-v", "--version":
 		return cmdVersion(e, args[1:])
+	case "time":
+		return cmdTime(e, args[1:])
 	case "update":
 		return cmdUpdate(e, args[1:])
 	case "doctor":
@@ -197,6 +210,7 @@ Dimensions:
 
 Core commands:
   version [--json]          Print version information
+  time [--json]             Print the CLI's now (UTC) and display time zone — for "today/yesterday" reasoning
   update [--check]          Self-update from dl.vivat-ai.com (--channel stable|next, --json)
   doctor [--json]           Check the local environment and report problems
   status [--json]           Summary of version, config, providers and the three dimensions (assets / tasks / resources)
@@ -219,7 +233,7 @@ Core commands:
   browser status|path|smoke|shot|install   Resolve/probe the system Chromium, render HTML to an image, or download CfT
   project create|list|show|timeline ...|export   Manage named vivat projects ($VIVAT_HOME/projects; address by name: --project <name>, project timeline <name> ..., project export <name> ...)
   timeline create|state|apply|snapshot|storyboard|export|bake|srt|check|vocabulary|preview|probe|beats|loudness|templates|fonts|fcpxml|jianying|jianying-otio|components|subtitles <dir>|--project DIR --timeline ID   Edit a TLML timeline, render/export/bake, subtitles, validate, preview, probe/beats/loudness, templates/fonts, FCPXML, draft/OTIO
-  story create|show|apply|check|export <dir|script.xml> [--form script|novel|storyboard]   Edit a script-source@1 story document (scenes → beats → typed blocks: prose/action/dialogue/shot) with ops+CAS; check plot rules; export Fountain/novel/storyboard views
+  story create|show|apply|schema|check|export <dir|script.xml> [--form script|novel|storyboard] [--expression <text>]   Edit a script-source@1 story document (scenes → beats → typed blocks: prose/action/dialogue/shot) with ops+CAS; «story schema --json» lists every op with fields/types/required/enums; check plot rules; export Fountain/novel/storyboard views
   motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
   storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
@@ -249,6 +263,15 @@ Core commands:
 Environment:
   VIVAT_HOME              Data directory (default ~/.vivat)
   VIVAT_SURFACE           Surface bound to this invocation (same as --surface <name>)
+  VIVAT_TZ                Display time zone for text output: local | utc | IANA name (e.g. Asia/Shanghai)
+
+Global flags (anywhere on the command line):
+  --utc                   Render text timestamps in UTC (default: local zone); --json is always UTC
+  --timezone <zone>       Display zone for text timestamps: local | utc | IANA name (alias: --tz)
+
+Time rules: machine output (--json, MCP) and records on disk are always UTC RFC 3339
+(2026-12-29T07:00:00Z); timestamps passed to flags must carry an explicit offset
+(2026-12-29T15:00:00+08:00 or 2026-12-29T07:00:00Z) — bare local times are refused.
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 auth, 4 approval, 5 timeout, 6 capability
 `)

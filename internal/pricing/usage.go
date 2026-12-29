@@ -25,10 +25,15 @@ type Usage struct {
 	AudioInSeconds    float64 `json:"audioInSeconds,omitempty"`
 	VideoInSeconds    float64 `json:"videoInSeconds,omitempty"`
 	VideoOutSeconds   float64 `json:"videoOutSeconds,omitempty"`
+	VideoTotalSeconds float64 `json:"videoTotalSeconds,omitempty"`
 	TrackSeconds      float64 `json:"trackSeconds,omitempty"`
 	Tracks            int     `json:"tracks,omitempty"`
 	Images            int64   `json:"images,omitempty"`
+	InputImages       int64   `json:"inputImages,omitempty"`
 	Chars             int64   `json:"chars,omitempty"`
+	// TTSChars is the weighted TTS character count: Han characters ×2, all
+	// other runes ×1 (matching vivat-maas billing unit `ttschar` / TTS 3.0).
+	TTSChars int64 `json:"ttsChars,omitempty"`
 }
 
 // TotalInputTokens is the token count tier ranges are matched against: every
@@ -41,8 +46,8 @@ func (u Usage) TotalInputTokens() int64 {
 func (u Usage) IsZero() bool {
 	return u.TotalInputTokens() == 0 && u.OutputTokens == 0 &&
 		u.AudioOutSeconds == 0 && u.AudioInSeconds == 0 &&
-		u.VideoInSeconds == 0 && u.VideoOutSeconds == 0 &&
-		u.TrackSeconds == 0 && u.Tracks == 0 && u.Images == 0 && u.Chars == 0
+		u.VideoInSeconds == 0 && u.VideoOutSeconds == 0 && u.VideoTotalSeconds == 0 &&
+		u.TrackSeconds == 0 && u.Tracks == 0 && u.Images == 0 && u.InputImages == 0 && u.Chars == 0 && u.TTSChars == 0
 }
 
 // MeterValue returns the value of a unit-priced meter.
@@ -56,12 +61,19 @@ func (u Usage) MeterValue(meter string) (float64, bool) {
 		return u.VideoInSeconds, true
 	case "video_out_seconds":
 		return u.VideoOutSeconds, true
+	case "video_total_seconds":
+		if u.VideoTotalSeconds > 0 {
+			return u.VideoTotalSeconds, true
+		}
+		return u.VideoInSeconds + u.VideoOutSeconds, true
 	case "track_seconds":
 		return u.TrackSeconds, true
 	case "images":
 		return float64(u.Images), true
 	case "chars":
 		return float64(u.Chars), true
+	case "tts_chars":
+		return float64(u.TTSChars), true
 	}
 	return 0, false
 }
@@ -106,14 +118,51 @@ func NormalizeUsage(raw map[string]any) Usage {
 	if v, ok := numberAt(raw, "input_audio_seconds", "audio_in_seconds"); ok {
 		u.AudioInSeconds = v
 	}
-	if ms, ok := numberAt(raw, "input_video_ms", "video_in_ms"); ok {
-		u.VideoInSeconds = ms / 1000
+	var vin, vout, vtotal float64
+	vinKnown, voutKnown, totalKnown := false, false, false
+	if ms, ok := numberAt(raw, "input_video_ms", "video_in_ms"); ok && ms > 0 {
+		vin, vinKnown = ms/1000, true
 	}
-	if v, ok := numberAt(raw, "input_video_seconds", "video_in_seconds"); ok {
-		u.VideoInSeconds = v
+	if v, ok := numberAt(raw, "input_video_seconds", "video_in_seconds", "input_video_duration", "input_seconds"); ok && v > 0 {
+		vin, vinKnown = v, true
 	}
-	if v, ok := numberAt(raw, "output_video_seconds", "video_out_seconds"); ok {
-		u.VideoOutSeconds = v
+	if ms, ok := numberAt(raw, "output_video_ms", "video_out_ms"); ok && ms > 0 {
+		vout, voutKnown = ms/1000, true
+	}
+	if v, ok := numberAt(raw, "output_video_seconds", "video_out_seconds", "output_video_duration", "output_seconds"); ok && v > 0 {
+		vout, voutKnown = v, true
+	}
+	if v, ok := numberAt(raw, "total_seconds"); ok && v > 0 {
+		vtotal, totalKnown = v, true
+	}
+	// DashScope video usage reports `duration` as the billable total seconds
+	// (input reference video + output). Only treat bare `duration` as video
+	// when the usage carries other video markers; audio usage uses duration_ms.
+	videoMarkers := vinKnown || voutKnown || totalKnown
+	if _, ok := numberAt(raw, "video_count"); ok {
+		videoMarkers = true
+	}
+	if v, ok := numberAt(raw, "duration"); ok && v > 0 && videoMarkers && !totalKnown {
+		vtotal, totalKnown = v, true
+	}
+	if vinKnown {
+		u.VideoInSeconds = vin
+	}
+	if voutKnown {
+		u.VideoOutSeconds = vout
+	}
+	switch {
+	case totalKnown:
+		u.VideoTotalSeconds = vtotal
+		if !vinKnown && !voutKnown {
+			u.VideoOutSeconds = vtotal
+		} else if vinKnown && !voutKnown && vtotal > vin {
+			u.VideoOutSeconds = vtotal - vin
+		} else if !vinKnown && voutKnown && vtotal > vout {
+			u.VideoInSeconds = vtotal - vout
+		}
+	case vinKnown && voutKnown:
+		u.VideoTotalSeconds = vin + vout
 	}
 	if v, ok := numberAt(raw, "track_seconds", "audio_track_seconds"); ok {
 		u.TrackSeconds = v
@@ -121,11 +170,19 @@ func NormalizeUsage(raw map[string]any) Usage {
 	if v, ok := numberAt(raw, "tracks", "audio_tracks"); ok && v > 0 {
 		u.Tracks = int(math.Round(v))
 	}
-	if v, ok := numberAt(raw, "image_count", "images"); ok && v > 0 {
+	if v, ok := numberAt(raw, "generated_images", "generatedImages"); ok && v > 0 {
 		u.Images = int64(math.Round(v))
+	} else if v, ok := numberAt(raw, "image_count", "images"); ok && v > 0 {
+		u.Images = int64(math.Round(v))
+	}
+	if v, ok := numberAt(raw, "input_images", "inputImages"); ok && v > 0 {
+		u.InputImages = int64(math.Round(v))
 	}
 	if v, ok := numberAt(raw, "characters", "chars"); ok && v > 0 {
 		u.Chars = int64(math.Round(v))
+	}
+	if v, ok := numberAt(raw, "tts_characters", "tts_chars", "weighted_characters", "weighted_chars"); ok && v > 0 {
+		u.TTSChars = int64(math.Round(v))
 	}
 
 	// Token usage.
@@ -136,6 +193,17 @@ func NormalizeUsage(raw map[string]any) Usage {
 		normalizeOpenAIStyle(&u, raw, hit+miss)
 	} else if v, ok := numberAt(raw, "input_tokens"); ok {
 		normalizeAnthropicStyle(&u, raw, v)
+	}
+	// Video providers may report only output tokens (completion_tokens) or a
+	// single total_tokens field with no prompt/input counterpart.
+	if u.OutputTokens == 0 {
+		if v, ok := numberAt(raw, "completion_tokens", "completionTokens"); ok && v > 0 {
+			u.OutputTokens = int64(math.Round(v))
+		} else if u.TotalInputTokens() == 0 {
+			if v, ok := numberAt(raw, "total_tokens", "totalTokens"); ok && v > 0 {
+				u.OutputTokens = int64(math.Round(v))
+			}
+		}
 	}
 	return u
 }
@@ -277,4 +345,27 @@ func toFloat(v any) (float64, bool) {
 		return f, err == nil
 	}
 	return 0, false
+}
+
+// isHan reports whether r is a Han ideograph (the weighting set used by
+// vivat-maas CountTts3Chars: CJK Unified Ideographs + extensions A–G and
+// compatibility ideographs).
+func isHan(r rune) bool {
+	return r >= 0x3400 && r <= 0x4dbf || r >= 0x4e00 && r <= 0x9fff || r >= 0xf900 && r <= 0xfaff ||
+		r >= 0x20000 && r <= 0x2ebef || r >= 0x30000 && r <= 0x323af
+}
+
+// CountTTSChars counts TTS-weighted characters: every Han character counts 2,
+// every other rune counts 1 (matching Doubao TTS 3.0 billing and vivat-maas
+// billing unit ttschar).
+func CountTTSChars(text string) int {
+	n := 0
+	for _, r := range text {
+		if isHan(r) {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	return n
 }

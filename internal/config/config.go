@@ -41,6 +41,15 @@ type Config struct {
 	// aggregated usage totals. Recorded job costs always keep the currency of
 	// the matched price pack.
 	Pricing PricingConfig `json:"pricing,omitempty"`
+	// Time controls how human-readable CLI output renders timestamps. Machine
+	// output (--json, MCP, records on disk) is always UTC and ignores it.
+	Time TimeConfig `json:"time,omitempty"`
+}
+
+// TimeConfig holds the CLI display zone: "local" (default), "utc", or an IANA
+// name such as "Asia/Shanghai". Overridden by --utc / --timezone and VIVAT_TZ.
+type TimeConfig struct {
+	Timezone string `json:"timezone,omitempty"`
 }
 
 // PricingConfig holds the client-side primary currency (default USD) and

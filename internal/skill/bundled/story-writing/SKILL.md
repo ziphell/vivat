@@ -13,6 +13,15 @@ blindly. Every unit has a stable id.
 
 CLI: `vivat story …` · MCP: `vivat_story` (same actions) · HTTP: `/api/story/*`.
 
+## Op and field reference
+
+Every atomic op, field name, type, required flag and enum is machine-readable — do not
+guess or grep the binary: `vivat story schema --json` (script.xml; add
+`--set shots|kernel|series|all` for the other documents), one op with every field on
+its own line via `vivat story schema --op <name>`, and the same op list beside the
+flags via `vivat story apply --help [--json]` (also `shots|kernel|series apply
+--help`). An unknown op error names the closest valid op and lists every valid op.
+
 ## The loop
 
 1. **Read state.** `vivat story show <dir> --json` (or MCP `vivat_story action=show`) → note
@@ -48,9 +57,11 @@ CLI: `vivat story …` · MCP: `vivat_story` (same actions) · HTTP: `/api/story
    - **Episode pacing (optional).** For a short-drama / fixed-length episode set the budget once:
      `{"op":"set_meta","targetSeconds":90}` (and per scene `{"op":"update_scene","scene":"sc3","targetSeconds":20}`
      when a scene has a slot). `check` then reports the estimated runtime and enforces the
-     pacing rules (see step 4). If your show reads slower or needs per-scene staging time,
-     tune the estimate with `set_meta` `dialogueCps` / `actionCps` / `sceneBaseSeconds` /
-     `shotSeconds` (defaults 5 / 8 / 0 / 2).
+     pacing rules (see step 4). Defaults are `dialogueCps` 4 (chars/second), `actionCps` 8,
+     `sceneBaseSeconds` 0, `shotSeconds` 2 — tuned for short-drama dialogue with pauses; if
+     your lines land slow or the first draft keeps going 30%+ over, lower `dialogueCps` further
+     with `set_meta` (e.g. 3–3.5) or add `sceneBaseSeconds` for staging time. The estimate
+     counts written words only, so a read-through usually runs a little longer — not shorter.
    - **Large ops batches:** write the ops to a JSON file and pass `--ops @file.json` — inline
      JSON beyond ~30 KB exceeds the Windows command-line limit.
 2. **Load the POV packet before writing a scene.**
@@ -82,6 +93,11 @@ CLI: `vivat story …` · MCP: `vivat_story` (same actions) · HTTP: `/api/story
    - A scene that turns uses `turn` / `reversal` / `reveal` / `payoff`; a scene that needs a
      push gives the beat a `decision` or `obstacle` role — the role is what `check` grades the
      scene's function on (`scene_no_turn`).
+   - **Foreshadow → payoff direction:** the `payoff` field lives on the **setup/foreshadow beat**
+     and points forward to the **payoff beat**: `{"op":"add_beat","scene":"sc1","id":"b1","role":"setup","summary":"埋下密信","device":"foreshadow","payoff":"b2"}`,
+     then `{"op":"add_beat","scene":"sc1","id":"b2","role":"payoff","summary":"回收密信"}`.
+     Do not put `payoff` on the payoff beat pointing back at the setup — that is
+     `payoff_before_setup` (a beat must point to a later beat, never itself or an earlier one).
    - `dialogue` needs `character` (must be in the scene cast) and accepts `intent` — what the
      speaker is after with the line (the subtext, never spoken; metadata only, not exported);
      narration/action/shot blocks are filtered through the scene `pov`.
@@ -98,7 +114,10 @@ CLI: `vivat story …` · MCP: `vivat_story` (same actions) · HTTP: `/api/story
      scene cast.
    - `reveal_not_recorded` — a `reveals` fact a present character has no knowledge entry for.
    - `scene_spine_missing` — a scene without goal / conflict / outcome: fill its scene card.
-   - `scene_no_turn`, `scene_empty`, `heading_missing`, `foreshadow_unpaid` / `payoff_missing` /
+   - `story_empty` (error: the document has no scenes at all — an empty script never passes
+     check; add a scene with `add_scene` first), `kernel_empty` (error: no canon characters /
+     facts / events), `series_empty` (error: no episodes), `scene_no_turn`, `scene_empty`,
+     `heading_missing`, `foreshadow_unpaid` / `payoff_missing` /
      `payoff_before_setup`, storyboard `shot_coverage`; device rules (`beat_unknown_device`,
      `device_reveal_unrecorded`, quest chain); kernel anchoring (`kernel_uncovered`,
      `kernel_unknown_event`, …) and the flag replay (`precondition_unmet`,
@@ -113,13 +132,66 @@ CLI: `vivat story …` · MCP: `vivat_story` (same actions) · HTTP: `/api/story
    - Character ledgers: `state_without_cause` / `relation_without_cause` (the change has no
      cause of their own in the scene), `arc_turn_idle` (a declared arc turn changes nothing),
      `arc_turn_missing`, `arc_core_conflict`, `memory_without_witness`, `memory_conflict`.
-   - Optional deeper scan: `vivat story leakscan <dir> --json` (LLM text-level leak scan; advisory; default `--min-confidence 0.75` — lower it to ~0.6 to also surface inferential warnings) — catches implied leaks where no `mentions` was declared. `vivat story personascan` skips one-field NPCs (needs at least two core constants or a state). Both scans send temperature 0 by default and cache their report per content + parameters (`--refresh` rescans), so the same revision answers the same — safe to re-run before committing.
+   - Optional deeper scans (run separately from the deterministic `check`; temperature 0 by default; cached per content + parameters — `--refresh` rescans):
+     - `vivat story leakscan <dir> --json` — LLM text-level leak scan, issue `knowledge_leak_llm`, default `--min-confidence 0.75` (lower to ~0.6 for inferential warnings); catches implied leaks where no `mentions` was declared.
+     - `vivat story personascan <dir> --json` — character consistency scan, issue `persona_drift`; skips one-field NPCs (needs at least two core constants or a state).
+     - `vivat story plausibilityscan <dir> --json` — real-world plausibility scan, issue `plausibility_llm`, default `--min-confidence 0.7`: per scene it checks **physics/technical function** (a SIM card cannot store recorded audio, incompatible batteries, a device doing what it cannot), **anachronism** against the story's established period/place (scene headings, `storyTime`, `expression`, facts), and **internal logic/continuity** contradictions. It checks against real-world physics and the period/place the story establishes; deliberate speculative/fantasy premises, metaphors and taste calls are left to the author; `--scene <id>` narrows to one scene (a beat id works too). Use it before finalizing a prop or a historical setting — treat findings as questions for a human/creative decision.
 5. **Revise with small CAS batches**: `{op:"update_block", block:"l1", text:"…"}`,
    `{op:"update_beat", …}`, `{op:"remove_block", block:"…"}` … then check again. Use
    `--dry-run` to preview a batch; on a revision conflict re-read state and retry.
    To reorder without losing ids or anchors use `{op:"move_scene", scene:"sc3", after:"sc1"}`
    (or `index`), `{op:"move_beat", beat:"b4", after:"b2"}` (add `"scene":"sc2"` to move it to
    another scene), `{op:"move_block", block:"a1", beat:"b2", index:0}`.
+
+## Craft notes
+
+Structural green (`errors=0, warnings=0`) is the floor; the notes below speak to the work
+above it. They are written mainly for grounded, character-driven narrative. Every piece has
+its own contract — realism, fable/allegory/parable, genre/procedural, absurdist/satire,
+magical realism, formal experiment. Read these notes through that contract and explore them
+as questions with the author; the author's chosen form sets the direction.
+
+- **Expression is a common entry point.** `表达 → 形式 → 材料` suits expression-led work: one
+  sentence the author must say, recorded before the form is fixed. When the author offers one,
+  put it in script meta: `vivat story create <dir> --expression "删除一个东西，和失去一个人不是一回事。"`
+  or `{"op":"set_meta","expression":"…"}`. A story can equally start from a form, a genre
+  frame, a commission, a piece of news, a person, a scene or an image. `expression` is
+  optional.
+- **The human often owns expression; you often own form.** Asking the user what they cannot
+  stop thinking about / what irritates them usually yields more than inventing a theme and
+  filling a template. If they ask you to draft end-to-end, do it and name the choices. When
+  the user pushes back ("why a convenience store?", "this name sounds AI", "a SIM card can't
+  store audio"), let their reaction steer the next pass of the form.
+- **Scene clichés are pre-compiled emotion packs.** In grounded work, for loneliness/redemption
+  AI reaches for convenience stores, 2 a.m., warm milk, oden. Ask what space *this* story's
+  characters would actually occupy (their job, their commute, their debts) before choosing the
+  obvious one. Genre and trope-based work often uses a familiar setting as convention or
+  deliberate irony; match the setting to the work's contract.
+- **Names: grounded texture or deliberate symbol.** In grounded/realist work a name carries
+  family expectation, class and era (招娣 / 耀祖 / 建军 / 梓涵); low-frequency surname + poetic
+  character combinations (宋晚 / 陆川 / 小陆) can sound like theme labels placed on top of a
+  person. Fable, allegory, satire, stylized genre and expressionist work can use symbolic
+  names on purpose; match the name style to the work's contract.
+- **Props: real-world function comes first in realism.** Validate the object's real function
+  before building a scene on it; avoid inventing a device or habit just because the plot needs
+  a symbol (voice saved on a SIM card, two phones sharing a battery, a stuck play button that
+  loops forever). Speculative, fantasy, absurdist, dream-logic and magical-realist premises
+  can break physics on purpose: the work's contract, `expression` and scene notes tell you
+  which rules apply. `vivat story plausibilityscan` offers optional findings to discuss.
+- **Characters: independent want or deliberate function.** In character-driven work, ask:
+  removing the theme, does the character still have a want? `want` / `need` / `lie` / `truth` /
+  `wound` should hold up on their own, and a scene `goal` should grow from the character's
+  want. Fable, allegory, morality plays and absurdist theatre often use types or functions by
+  design; make want/need/lie/truth/wound meaningful for the form you are writing.
+- **Form choice is a risk judgement.** Today's models have uneven access to lived texture:
+  realism (loneliness, mother-daughter, working-class lives) carries a higher risk of feeling
+  second-hand, while design-forward forms (fable, sci-fi, genre, structural experiments) often
+  fit better. This capability observation shifts as models change. When the user wants
+  realism, write it, keep the design modest, and say where lived detail needs the author's own
+  material.
+- **Start from anything.** A story can start from a person, a scene, an image, a piece of news,
+  a relationship, a genre frame, a constraint, or a theme. Build the initial structure around
+  what the user brings.
 
 ## Shot production (shots.xml)
 
@@ -155,7 +227,7 @@ Shot blocks can be produced between writing and editing. `shots.xml` sits beside
 
 ## Building the world before the scene
 
-- Characters: `{"op":"add_character","id":"lin","name":"林","goal":"查清真相","voice":"冷硬","want":"查清家变真相","need":"学会信任别人","lie":"只能靠自己","truth":"有人值得托付","wound":"被父亲抛弃过"}` (core constants); dynamic state ledger `{"op":"add_state","character":"lin","at":"sc1","goal":"…","mask":"…","tension":"嘴硬心软"}`; growth arc `{"op":"add_arc","id":"lin-growth","character":"lin","from":"谁也不信","to":"愿意托付","turns":["b2","b5"]}` (an arc inherits the character core for any want/need/lie/truth left empty; an override that differs from a set core field is an `arc_core_conflict` warning) — pov returns core + the state effective at the scene + the character's arcs, and check warns `arc_turn_missing` / `arc_core_conflict` / `state_without_cause` (cause is scoped to the character's own beats, knowledge, memory and arc turns)
+- Characters (in grounded/realist work pick a name with family/class/era texture): `{"op":"add_character","id":"lin","name":"林","goal":"查清真相","voice":"冷硬","want":"查清家变真相","need":"学会信任别人","lie":"只能靠自己","truth":"有人值得托付","wound":"被父亲抛弃过"}` (core constants); dynamic state ledger `{"op":"add_state","character":"lin","at":"sc1","goal":"…","mask":"…","tension":"嘴硬心软"}`; growth arc `{"op":"add_arc","id":"lin-growth","character":"lin","from":"谁也不信","to":"愿意托付","turns":["b2","b5"]}` (an arc inherits the character core for any want/need/lie/truth left empty; an override that differs from a set core field is an `arc_core_conflict` warning) — pov returns core + the state effective at the scene + the character's arcs, and check warns `arc_turn_missing` / `arc_core_conflict` / `state_without_cause` (cause is scoped to the character's own beats, knowledge, memory and arc turns)
 - Facts: `{"op":"add_fact","id":"fact:betray","text":"莫家已叛变"}` (add `"public":true` for common knowledge). `reveals` on blocks is how the audience learns a fact. Facts defined by the IP kernel are inherited (no local copy needed); a fact only declared in an earlier episode also resolves through the series carry.
 - Scene: `{"op":"add_scene","id":"sc1","intExt":"INT","location":"茶楼","timeOfDay":"NIGHT","pov":"lin","characters":["lin","mo"],"storyTime":"三年前","goal":"…","conflict":"…","outcome":"…","valueShift":"…"}`. Beats may list their own cast: `{"op":"add_beat","scene":"sc1","id":"b1","role":"turn","summary":"…","characters":["lin","mo"]}`.
 - Symbolic time only (`storyTime`); real seconds appear only in `to-timeline` (and in the pacing estimate).

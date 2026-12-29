@@ -171,13 +171,17 @@ func kernelApply(e *env, args []string) int {
 	expected := fs.Int("expected-revision", -1, "abort unless the file is at this revision")
 	dryRun := fs.Bool("dry-run", false, "apply in memory without writing the file")
 	asJSON := fs.Bool("json", false, "JSON output")
+	const applyUsage = "usage: vivat story kernel apply <dir|ip.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]"
+	if hasHelpFlag(args) {
+		return emitStoryApplyHelp(e, fs, "kernel", applyUsage, args)
+	}
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if len(rest) != 1 || strings.TrimSpace(*opsFlag) == "" {
-		fmt.Fprintln(e.err, "usage: vivat story kernel apply <dir|ip.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]")
+		fmt.Fprintln(e.err, applyUsage)
 		return ExitUsage
 	}
 	file, _, rerr := story.ResolveKernelSource(rest[0])

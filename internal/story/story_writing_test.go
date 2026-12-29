@@ -209,7 +209,7 @@ func TestPOVSceneCardCastAndLearns(t *testing.T) {
 }
 
 func TestPacingReport(t *testing.T) {
-	long := strings.Repeat("一", 60) // 60 chars of dialogue → 12 s
+	long := strings.Repeat("一", 60) // 60 chars of dialogue → 15 s (default 4 cps)
 	doc := New("节奏", FormScript)
 	doc = mustApply(t, doc,
 		Op{"op": "add_scene", "id": "sc1", "intExt": "INT", "location": "屋", "timeOfDay": "NIGHT",
@@ -219,22 +219,22 @@ func TestPacingReport(t *testing.T) {
 	)
 	// No targetSeconds → estimate only, no pacing issues.
 	r0 := EstimateRuntime(doc)
-	if r0.TotalSeconds != 12 || r0.Pages != 0.2 || len(r0.Issues) != 0 || r0.Scenes[0].Seconds != 12 {
+	if r0.TotalSeconds != 15 || r0.Pages != 0.25 || len(r0.Issues) != 0 || r0.Scenes[0].Seconds != 15 {
 		t.Fatalf("un-targeted runtime = %+v", r0)
 	}
-	// Target 12 s, deviation 0 → clean; opening and ending hook present (same scene).
-	onTarget := mustApply(t, doc, Op{"op": "set_meta", "targetSeconds": 12})
+	// Target 15 s, deviation 0 → clean; opening and ending hook present (same scene).
+	onTarget := mustApply(t, doc, Op{"op": "set_meta", "targetSeconds": 15})
 	r1 := EstimateRuntime(onTarget)
 	if len(r1.Issues) != 0 {
 		t.Fatalf("on-target issues = %+v", r1.Issues)
 	}
-	// Target 8 s → 12 s is 50% over → episode_runtime.
-	over := mustApply(t, doc, Op{"op": "set_meta", "targetSeconds": 8})
+	// Target 10 s → 15 s is 50% over → episode_runtime.
+	over := mustApply(t, doc, Op{"op": "set_meta", "targetSeconds": 10})
 	codes := simCodes(&SimulationReport{Issues: EstimateRuntime(over).Issues})
 	if codes["episode_runtime"] != 1 {
 		t.Fatalf("expected episode_runtime: %+v", EstimateRuntime(over).Issues)
 	}
-	// A scene target of 5 s → 12 s > 5*1.25 → scene_over_target.
+	// A scene target of 5 s → 15 s > 5*1.25 → scene_over_target.
 	sceneTarget := mustApply(t, onTarget, Op{"op": "update_scene", "scene": "sc1", "targetSeconds": 5})
 	rt := EstimateRuntime(sceneTarget)
 	codes = simCodes(&SimulationReport{Issues: rt.Issues})
@@ -271,7 +271,7 @@ func TestPacingReport(t *testing.T) {
 		Op{"op": "add_beat", "scene": "sc1", "id": "b2", "role": "develop", "summary": "镜头"},
 		Op{"op": "add_block", "beat": "b2", "id": "s1", "kind": "shot", "text": "雨落在瓦上。", "framing": "特写", "durationSec": 3.5},
 	)
-	if rt := EstimateRuntime(shotDoc); rt.TotalSeconds <= 12+3.5-0.001 {
+	if rt := EstimateRuntime(shotDoc); rt.TotalSeconds <= 15+3.5-0.001 {
 		t.Fatalf("shot duration should add to the estimate: %+v", rt)
 	}
 }

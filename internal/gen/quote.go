@@ -29,14 +29,9 @@ type estimateInput struct {
 	unknown []string
 }
 
-// estimateRequest predicts the billable usage of a request from its inputs:
-// prompt text, requested counts, probed input-media durations and the mode's
-// manifest estimate rules. It never calls a provider.
-func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
-	md := adapter.Metadata()
-	mode, estimate := protocol.ResolveModeWithEstimate(md.Modes, buildGenerationRequest(req, adapter, ""))
-	out := estimateInput{mode: mode, basis: map[string]string{}}
-
+// requestPromptText returns the prompt text used for char/token estimation
+// (prompt plus instruction text when present).
+func requestPromptText(req Request) string {
 	text := strings.TrimSpace(req.Prompt)
 	if instr := strings.TrimSpace(req.Instructions); instr != "" {
 		if text != "" {
@@ -44,13 +39,158 @@ func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
 		}
 		text += instr
 	}
-	if runes := int64(utf8.RuneCountInString(text)); runes > 0 {
-		out.usage.Chars = runes
+	return text
+}
+
+// inputDerivedUsage returns meter values determined by the request itself:
+// prompt characters (plain and TTS-weighted), requested counts/durations, and
+// probed local/inlined input-media durations. Manifest mode `estimate`
+// mappings are pre-run predictions only and are applied in estimateRequest;
+// they never settle a finished job.
+func inputDerivedUsage(req Request) pricing.Usage {
+	var u pricing.Usage
+	text := requestPromptText(req)
+	if text != "" {
+		if runes := int64(utf8.RuneCountInString(text)); runes > 0 {
+			u.Chars = runes
+		}
+		if weighted := int64(pricing.CountTTSChars(text)); weighted > 0 {
+			u.TTSChars = weighted
+		}
+	}
+	if req.Capability == protocol.CapabilityImage && len(req.Images) > 0 {
+		u.InputImages = int64(len(req.Images))
+	}
+	if req.Capability == protocol.CapabilityVideo && req.Duration > 0 {
+		u.VideoOutSeconds = float64(req.Duration)
+	}
+	videoSeconds := inputMediaSeconds(req.Videos)
+	audioSeconds := inputMediaSeconds(req.Audios)
+	if videoSeconds > 0 {
+		u.VideoInSeconds = videoSeconds
+	}
+	if audioSeconds > 0 {
+		u.AudioInSeconds = audioSeconds
+	}
+	return u
+}
+
+// estimateInputMediaTokens mirrors the gateway's coarse media input token
+// estimates (images 520, audio 256, video 8192) so local text quotes include
+// input-dependent media usage. Provider usage remains authoritative at billing.
+func estimateInputMediaTokens(req Request) int64 {
+	return int64(len(req.Images))*520 + int64(len(req.Audios))*256 + int64(len(req.Videos))*8192
+}
+
+// effectiveImageModeCount returns the reservation upper bound for layer
+// decomposition or sequential group mode, or 0 when neither mode is enabled.
+func effectiveImageModeCount(req Request) int64 {
+	if req.Capability != protocol.CapabilityImage || req.ImageParameters == nil {
+		return 0
+	}
+	layer, _ := req.ImageParameters["layerDecomposition"].(bool)
+	sequential, _ := req.ImageParameters["sequential"].(bool)
+	if !layer && !sequential {
+		return 0
+	}
+	switch v := req.ImageParameters["maxImages"].(type) {
+	case int:
+		if v > 0 {
+			return int64(v)
+		}
+	case int64:
+		if v > 0 {
+			return v
+		}
+	case float64:
+		if v >= 1 {
+			return int64(math.Round(v))
+		}
+	case json.Number:
+		if n, err := v.Int64(); err == nil && n > 0 {
+			return n
+		}
+	case string:
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 {
+			return n
+		}
+	}
+	if layer {
+		return 30
+	}
+	return 15
+}
+
+// estimateRequest predicts the billable usage of a request from its inputs:
+// prompt text, requested counts, probed input-media durations and the mode's
+// manifest estimate rules. It never calls a provider.
+func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
+	md := adapter.Metadata()
+	mode, estimate := protocol.ResolveModeWithEstimate(md.Modes, buildGenerationRequest(req, adapter, ""))
+	out := estimateInput{mode: mode, basis: map[string]string{}}
+	out.usage = inputDerivedUsage(req)
+	out.basis["perRequest"] = "input"
+	if out.usage.Chars > 0 {
 		out.basis["chars"] = "input"
 	}
-	if req.Capability == protocol.CapabilityText && text != "" {
-		if toks := estimateTextTokens(text); toks > 0 {
-			out.usage.InputTextTokens = toks
+	if out.usage.TTSChars > 0 {
+		out.basis["tts_chars"] = "input"
+	}
+	if out.usage.InputImages > 0 {
+		out.basis["inputImages"] = "input"
+	}
+	// Output image count is output-dependent and settled from the response or
+	// stored output assets; the request count / maxImages is only a quote
+	// prediction and never locks final cost.
+	if req.Capability == protocol.CapabilityImage {
+		predicted := int64(req.ImageCount)
+		if n := effectiveImageModeCount(req); n > 0 {
+			predicted = n
+		} else if predicted <= 0 {
+			predicted = 1
+		}
+		out.usage.Images = predicted
+		out.basis["images"] = "estimated"
+	}
+	if out.usage.VideoOutSeconds > 0 {
+		out.basis["video_out_seconds"] = "input"
+	}
+	if out.usage.VideoInSeconds > 0 {
+		out.basis["video_in_seconds"] = "input"
+	}
+	if out.usage.AudioInSeconds > 0 {
+		out.basis["audio_in_seconds"] = "input"
+	}
+	// Manifest `estimate` mappings predict output-dependent meters from input
+	// media duration for quotes only. They are marked "estimated" so the quote
+	// never locks the final cost; settlement uses provider usage / output probe.
+	videoSeconds := out.usage.VideoInSeconds
+	audioSeconds := out.usage.AudioInSeconds
+	for target, source := range estimate {
+		switch {
+		case target == "audio_out_seconds" && source == "video_in_seconds" && videoSeconds > 0:
+			out.usage.AudioOutSeconds = videoSeconds
+			out.basis[target] = "estimated"
+		case target == "audio_out_seconds" && source == "audio_in_seconds" && audioSeconds > 0:
+			out.usage.AudioOutSeconds = audioSeconds
+			out.basis[target] = "estimated"
+		case target == "video_out_seconds" && source == "video_in_seconds" && videoSeconds > 0 && out.usage.VideoOutSeconds == 0:
+			out.usage.VideoOutSeconds = videoSeconds
+			out.basis[target] = "estimated"
+		case target == "video_out_seconds" && source == "audio_in_seconds" && audioSeconds > 0 && out.usage.VideoOutSeconds == 0:
+			out.usage.VideoOutSeconds = audioSeconds
+			out.basis[target] = "estimated"
+		}
+	}
+	text := requestPromptText(req)
+	if req.Capability == protocol.CapabilityText {
+		inputTokens := int64(0)
+		if text != "" {
+			inputTokens = estimateTextTokens(text)
+		}
+		inputTokens += estimateInputMediaTokens(req)
+		if inputTokens > 0 {
+			out.usage.InputTextTokens = inputTokens
 			out.basis["inputPerMillion"] = "estimated"
 		}
 		if max := maxTokensHint(req); max > 0 {
@@ -60,42 +200,11 @@ func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
 			out.unknown = append(out.unknown, "outputPerMillion")
 		}
 	}
-	if req.ImageCount > 0 {
-		out.usage.Images = int64(req.ImageCount)
-		out.basis["images"] = "input"
-	}
-	// Video output duration is chosen by the request (--duration), so per-second
-	// video pricing can be quoted up front.
-	if req.Capability == protocol.CapabilityVideo && req.Duration > 0 {
-		out.usage.VideoOutSeconds = float64(req.Duration)
-		out.basis["video_out_seconds"] = "input"
-	}
 
-	// Input media durations are probed from local/inlined references.
-	videoSeconds := inputMediaSeconds(req.Videos)
-	audioSeconds := inputMediaSeconds(req.Audios)
-	if videoSeconds > 0 {
-		out.usage.VideoInSeconds = videoSeconds
-		out.basis["video_in_seconds"] = "input"
-	}
-	if audioSeconds > 0 {
-		out.usage.AudioInSeconds = audioSeconds
-		out.basis["audio_in_seconds"] = "input"
-	}
-
-	// Manifest-declared mode estimates (e.g. dubbing: audio_out_seconds ←
-	// video_in_seconds; audio separation: track_seconds ← audio_in_seconds).
+	// Manifest-declared track estimates (audio separation: track_seconds ←
+	// audio_in_seconds): central one track, high bound six tracks.
 	for target, source := range estimate {
-		switch {
-		case target == "audio_out_seconds" && source == "video_in_seconds" && videoSeconds > 0:
-			out.usage.AudioOutSeconds = videoSeconds
-			out.basis[target] = "input"
-		case target == "audio_out_seconds" && source == "audio_in_seconds" && audioSeconds > 0:
-			out.usage.AudioOutSeconds = audioSeconds
-			out.basis[target] = "input"
-		case target == "track_seconds" && source == "audio_in_seconds" && audioSeconds > 0:
-			// Central: one output track; high bound: six tracks (the
-			// protocol's documented maximum for audio separation).
+		if target == "track_seconds" && source == "audio_in_seconds" && audioSeconds > 0 {
 			out.usage.AudioOutSeconds = audioSeconds
 			out.usage.Tracks = 1
 			out.usage.TrackSeconds = audioSeconds
@@ -276,6 +385,11 @@ func inputMediaSeconds(refs []protocol.MediaReference) float64 {
 }
 
 func probeRefSeconds(ref protocol.MediaReference) (float64, bool) {
+	if ref.Metadata != nil {
+		if v, ok := ref.Metadata[protocol.MediaDurationSecondsKey].(float64); ok && v > 0 {
+			return v, true
+		}
+	}
 	if !strings.HasPrefix(ref.DataURL, "data:") {
 		return 0, false
 	}

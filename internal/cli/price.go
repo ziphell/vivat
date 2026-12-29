@@ -18,6 +18,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/onboard"
 	"github.com/vivat-ai/vivat/internal/pricing"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 const priceUsage = "usage: vivat price list|show [<key>]|validate <file|dir>|add <file|dir>|remove <name>|dir|test <key> --usage <json|@file> [--mode <mode>] [--at <rfc3339>]|refresh [vivat-api] [--base-url <url>]|rates|rate <CODE> <units per USD>|currency <CODE> [--json]"
@@ -584,7 +585,7 @@ func priceTest(e *env, args []string) int {
 	fs := newFlagSet("price test")
 	usageArg := fs.String("usage", "", "raw usage JSON (or @file)")
 	mode := fs.String("mode", "", "task mode for tier match")
-	at := fs.String("at", "", "RFC3339 time for when.time tiers (default now)")
+	at := fs.String("at", "", "RFC 3339 instant for when.time tiers, with an explicit offset, e.g. 2026-12-29T15:00:00+08:00 or 2026-12-29T07:00:00Z (default now)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
@@ -612,9 +613,9 @@ func priceTest(e *env, args []string) int {
 	}
 	when := time.Now()
 	if strings.TrimSpace(*at) != "" {
-		parsed, perr := time.Parse(time.RFC3339, strings.TrimSpace(*at))
+		parsed, perr := timefmt.Parse(*at)
 		if perr != nil {
-			fmt.Fprintf(e.err, "invalid --at (want RFC3339): %v\n", perr)
+			fmt.Fprintf(e.err, "--at: %v\n", perr)
 			return ExitUsage
 		}
 		when = parsed
@@ -625,7 +626,7 @@ func priceTest(e *env, args []string) int {
 	res := ix.Evaluate([]string{key}, *mode, when, vector)
 	if res == nil {
 		if *asJSON {
-			_ = writeJSON(e.out, "vivat.cli-price-test@1", map[string]any{"ok": false, "key": key, "error": "no installed price entry matches", "usage": vector})
+			_ = writeJSON(e.out, "vivat.cli-price-test@1", map[string]any{"ok": false, "key": key, "error": "no installed price entry matches", "usage": vector, "at": timefmt.RFC3339(when)})
 		} else {
 			fmt.Fprintf(e.err, "no installed price entry matches %q\n", key)
 		}
@@ -634,10 +635,11 @@ func priceTest(e *env, args []string) int {
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-price-test@1", map[string]any{
 			"ok": res.Status != pricing.StatusUnpriced, "key": key, "result": res, "usage": vector,
+			"at": timefmt.RFC3339(when),
 		})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "%s  status=%s  cost=%s %s  tier=%d  pack=%s%s\n", key, res.Status, pricing.FormatYuan(res.Microcredits), res.Currency, res.Tier, res.Pack, priceModeSuffix(res.Mode))
+	fmt.Fprintf(e.out, "%s  status=%s  cost=%s %s  tier=%d  pack=%s%s  at=%s\n", key, res.Status, pricing.FormatYuan(res.Microcredits), res.Currency, res.Tier, res.Pack, priceModeSuffix(res.Mode), timefmt.RFC3339(when))
 	if len(res.Missing) > 0 {
 		fmt.Fprintf(e.out, "missing rates: %s\n", strings.Join(res.Missing, ", "))
 	}
@@ -666,6 +668,9 @@ func formatJobBilling(b *jobs.Billing) string {
 		parts = append(parts, "unpriced (no tier matched)")
 	default:
 		parts = append(parts, b.Status)
+	}
+	if b.Locked {
+		parts = append(parts, "locked")
 	}
 	if b.Mode != "" {
 		parts = append(parts, "mode "+b.Mode)

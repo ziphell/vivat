@@ -97,9 +97,13 @@ func FormValid(form string) bool {
 // ledger: truth facts plus what each character knows, when they learned it and
 // what they (possibly wrongly) believe.
 type Document struct {
-	Version    int         `json:"version"`
-	Name       string      `json:"name,omitempty"`
-	Form       string      `json:"form,omitempty"` // primary form: script (default) | novel | storyboard
+	Version int    `json:"version"`
+	Name    string `json:"name,omitempty"`
+	Form    string `json:"form,omitempty"` // primary form: script (default) | novel | storyboard
+	// Expression is the story's reason to exist — one sentence the author
+	// says they must say (the first cause). Optional; recorded as script meta
+	// so checks and later readers know what the form is serving.
+	Expression string      `json:"expression,omitempty"`
 	Revision   int         `json:"revision,omitempty"`
 	Characters []Character `json:"characters,omitempty"`
 	Facts      []Fact      `json:"facts,omitempty"`
@@ -121,9 +125,10 @@ type Document struct {
 	// hook, ending hook).
 	TargetSeconds float64 `json:"targetSeconds,omitempty"`
 	// Pacing coefficients for the runtime estimate (0 = default): DialogueCPS
-	// chars/second for dialogue (default 5), ActionCPS for action/prose (default
+	// chars/second for dialogue (default 4; slow short-drama speech with pauses), ActionCPS for action/prose (default
 	// 8), SceneBaseSeconds added to every scene that has written content
-	// (default 0), ShotSeconds for a shot without durationSec (default 2).
+	// (default 0), ShotSeconds for a shot without durationSec (default 2). Lower dialogueCps
+	// (e.g. 3–3.5) when dialogue needs pauses and reactions.
 	DialogueCPS      float64 `json:"dialogueCps,omitempty"`
 	ActionCPS        float64 `json:"actionCps,omitempty"`
 	SceneBaseSeconds float64 `json:"sceneBaseSeconds,omitempty"`

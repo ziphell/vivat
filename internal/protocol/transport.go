@@ -32,6 +32,34 @@ const MediaContentSHA256Key = "contentSha256"
 // back to the source media asset).
 const MediaAssetIDKey = "assetId"
 
+// MediaDurationSecondsKey is the MediaReference.Metadata key caching a probed
+// input media duration (seconds) so pricing can use it after transport
+// materialization replaces the inline data URL with a public URL.
+const MediaDurationSecondsKey = "durationSeconds"
+
+// Other probed media metadata keys cached on MediaReference.Metadata from
+// asset records / container probes for preflight validation and request
+// planning.
+const (
+	MediaWidthKey         = "width"
+	MediaHeightKey        = "height"
+	MediaAspectRatioKey   = "aspectRatio"
+	MediaFPSKey           = "fps"
+	MediaHasAudioKey      = "hasAudio"
+	MediaOrientationKey   = "orientation"
+	MediaSizeBytesKey     = "sizeBytes"
+	MediaHasAlphaKey      = "hasAlpha"
+	MediaHasVideoKey      = "hasVideo"
+	MediaContainerKey     = "container"
+	MediaRotationKey      = "rotation"
+	MediaSampleRateKey    = "sampleRate"
+	MediaChannelsKey      = "channels"
+	MediaAudioCodecKey    = "audioCodec"
+	MediaBitrateKbpsKey   = "bitrateKbps"
+	MediaBitDepthKey      = "bitDepth"
+	MediaColorTransferKey = "colorTransfer"
+)
+
 // MediaTransportKey is the MediaReference.Metadata key carrying the resolved
 // transport for the current request ("inline" | "url" | "upload"). Hosts use
 // it to decide whether the native upload step applies to a reference.

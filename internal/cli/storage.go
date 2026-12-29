@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/materialize"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 const storageUsage = `usage: vivat storage status [--json]
@@ -102,7 +103,7 @@ func storageStatus(e *env, args []string) int {
 		if v.Expired {
 			state = "expired"
 		}
-		fmt.Fprintf(e.out, "  %-9s %s  uploaded %s\n", state, v.Key, v.UploadedAt.Format(time.RFC3339))
+		fmt.Fprintf(e.out, "  %-9s %s  uploaded %s\n", state, v.Key, timefmt.Full(v.UploadedAt))
 	}
 	printLocalStats(e, local)
 	return ExitOK

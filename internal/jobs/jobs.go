@@ -114,6 +114,9 @@ type Billing struct {
 	PriceUpdatedAt string         `json:"priceUpdatedAt,omitempty"`
 	Missing        []string       `json:"missing,omitempty"`
 	Usage          *pricing.Usage `json:"usage,omitempty"`
+	// Locked marks a cost locked from an exact input-derived quote at
+	// submission; provider usage did not reprice it.
+	Locked bool `json:"locked,omitempty"`
 }
 
 // Store keeps job records as JSON files.
@@ -187,6 +190,9 @@ func (s *Store) loadFile(path string) (Job, error) {
 	if err := json.Unmarshal(data, &job); err != nil {
 		return Job{}, err
 	}
+	// Records on disk always carry UTC timestamps, whatever zone wrote them.
+	job.CreatedAt = job.CreatedAt.UTC()
+	job.UpdatedAt = job.UpdatedAt.UTC()
 	return job, nil
 }
 
@@ -197,6 +203,9 @@ func (s *Store) writeLocked(path string, job Job) error {
 	if job.CreatedAt.IsZero() {
 		job.CreatedAt = job.UpdatedAt
 	}
+	// Never persist a non-UTC offset: the same instant must serialize to the
+	// same bytes on every machine (idempotency fingerprints, byte-stable JSON).
+	job.CreatedAt = job.CreatedAt.UTC()
 	data, err := json.MarshalIndent(job, "", "  ")
 	if err != nil {
 		return err

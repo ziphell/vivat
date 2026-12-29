@@ -28,6 +28,11 @@ const cliPricePack = `{
       "tiers": [
         {"match": {"mode": "separate"}, "meter": "track_seconds", "unit": "per_minute", "unitPrice": 0.35}
       ]
+    },
+    "volcengine-ark-video-dubbing/doubao-seed-audio-1-5-261128": {
+      "tiers": [
+        {"match": {"mode": "dubbing"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 4.0}
+      ]
     }
   }
 }`
@@ -50,7 +55,7 @@ func TestPriceCommands(t *testing.T) {
 			Tiers int    `json:"tiers"`
 		} `json:"packs"`
 	}
-	if err := json.Unmarshal(out.Bytes(), &validated); err != nil || !validated.OK || len(validated.Packs) != 1 || validated.Packs[0].Tiers != 3 {
+	if err := json.Unmarshal(out.Bytes(), &validated); err != nil || !validated.OK || len(validated.Packs) != 1 || validated.Packs[0].Tiers != 4 {
 		t.Fatalf("validate payload = %s (err %v)", out.String(), err)
 	}
 

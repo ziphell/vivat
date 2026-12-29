@@ -180,7 +180,7 @@ func ParseDocumentXML(src []byte) (*Document, error) {
 	if root.name != "script" {
 		return nil, fmt.Errorf("root element is <%s>, want <script>", root.name)
 	}
-	if err := checkXMLAttrs(root, "version", "name", "form", "revision", "ip", "omits", "adds", "targetSeconds", "dialogueCps", "actionCps", "sceneBaseSeconds", "shotSeconds"); err != nil {
+	if err := checkXMLAttrs(root, "version", "name", "form", "expression", "revision", "ip", "omits", "adds", "targetSeconds", "dialogueCps", "actionCps", "sceneBaseSeconds", "shotSeconds"); err != nil {
 		return nil, err
 	}
 	if err := requireContainerText(root); err != nil {
@@ -198,13 +198,14 @@ func ParseDocumentXML(src []byte) (*Document, error) {
 		return nil, fmt.Errorf("<script>: revision: %w", err)
 	}
 	doc := &Document{
-		Version:  version,
-		Name:     strings.TrimSpace(root.attrs["name"]),
-		Form:     strings.ToLower(strings.TrimSpace(root.attrs["form"])),
-		Revision: revision,
-		IP:       strings.TrimSpace(root.attrs["ip"]),
-		Omits:    xmlCSV(root.attrs["omits"]),
-		Adds:     xmlCSV(root.attrs["adds"]),
+		Version:    version,
+		Name:       strings.TrimSpace(root.attrs["name"]),
+		Form:       strings.ToLower(strings.TrimSpace(root.attrs["form"])),
+		Expression: strings.TrimSpace(root.attrs["expression"]),
+		Revision:   revision,
+		IP:         strings.TrimSpace(root.attrs["ip"]),
+		Omits:      xmlCSV(root.attrs["omits"]),
+		Adds:       xmlCSV(root.attrs["adds"]),
 	}
 	targetSeconds, err := xmlFloat(root.attrs["targetSeconds"])
 	if err != nil {
@@ -756,6 +757,7 @@ func PrintXML(doc *Document) string {
 	}
 	root.add("form", form)
 	root.addAlways("revision", strconv.Itoa(doc.Revision))
+	root.add("expression", doc.Expression)
 	root.add("ip", doc.IP)
 	root.addCSV("omits", doc.Omits)
 	root.addCSV("adds", doc.Adds)

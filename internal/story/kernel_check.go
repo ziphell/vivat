@@ -246,6 +246,10 @@ func CheckKernel(k *Kernel, path string) *KernelCheckReport {
 	if err := k.Validate(); err != nil {
 		report.addIssue("error", "invalid", err.Error())
 	}
+	if len(k.Characters) == 0 && len(k.Facts) == 0 && len(k.Events) == 0 {
+		report.addIssue("error", "kernel_empty",
+			"kernel has no characters, facts or events (empty document); add canon with add_character, add_fact or add_event before checking")
+	}
 	for i := range k.Events {
 		if strings.TrimSpace(k.Events[i].Title) == "" {
 			report.addIssue("warning", "event_untitled", fmt.Sprintf("event %s: no title", k.Events[i].ID))

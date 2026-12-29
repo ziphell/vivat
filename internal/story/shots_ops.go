@@ -281,7 +281,7 @@ func applyShotsOp(s *Shots, script *Document, name string, op Op, notes *[]strin
 		*notes = append(*notes, fmt.Sprintf("removed take %s from shot %s", what, block))
 		return nil
 	}
-	return fmt.Errorf("unknown op %q", name)
+	return UnknownOpError("shots", name)
 }
 
 // applyShotEntryFields applies the entry fields present in op (add: absent

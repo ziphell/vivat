@@ -6,7 +6,7 @@
       "category": "structure",
       "label": "伏笔",
       "when": "提前埋设一条后文要回收的信息，当下一笔带过不点破",
-      "guidance": "埋设时给出具体可回溯的物象/台词，不解释其含义；回收时必须让读者能对上号（payoff 节拍引用 setup 节拍）。",
+      "guidance": "埋设时给出具体可回溯的物象/台词，不解释其含义；回收时必须让读者能对上号（payoff 字段写在 setup 节拍上、指向后面 payoff 节拍的 id：setup → payoff；不要反过来在 payoff 节拍上指向 setup）。",
       "params": [
         {"key": "subject", "label": "埋设对象", "type": "string", "default": "线索"}
       ],

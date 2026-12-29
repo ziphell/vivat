@@ -160,7 +160,7 @@ func TestComputeQuoteTextOnlyEstimated(t *testing.T) {
 	}
 }
 
-func TestComputeQuoteVideoRefExactFromProbe(t *testing.T) {
+func TestComputeQuoteVideoRefEstimatedFromProbe(t *testing.T) {
 	installSeedAudioPack(t)
 	adapter, err := LoadAdapter("volcengine-ark-audio", protocol.CapabilityAudio)
 	if err != nil {
@@ -173,14 +173,16 @@ func TestComputeQuoteVideoRefExactFromProbe(t *testing.T) {
 		Videos: []protocol.MediaReference{{Kind: "video", DataURL: encodeQuoteDataURL("video/mp4", video)}},
 	}
 	q := computeQuote(req, adapter, time.Now())
-	if q == nil || q.Status != pricing.QuoteExact || q.Mode != "video_ref" {
+	if q == nil || q.Status != pricing.QuoteEstimated || q.Mode != "video_ref" {
 		t.Fatalf("quote = %+v", q)
 	}
 	// 6 元/分钟 × 5 秒 = 0.5 元 = 500000 microcredits
 	if q.Microcredits != 500000 || q.HighMicrocredits != 500000 {
 		t.Fatalf("quote cost = %d..%d, want 500000", q.LowMicrocredits, q.HighMicrocredits)
 	}
-	if len(q.Components) != 1 || q.Components[0].Basis != "input" {
+	// Input video duration only predicts output audio duration; it must not
+	// produce an exact locked quote.
+	if len(q.Components) != 1 || q.Components[0].Basis != "estimated" {
 		t.Fatalf("components = %+v", q.Components)
 	}
 }

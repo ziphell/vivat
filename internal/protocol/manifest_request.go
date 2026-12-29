@@ -357,31 +357,32 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	}
 	alias := manifestSeedAudioMP3Alias(request)
 	return map[string]any{
-		"textMessages":    textMessages,
-		"textInput":       textInput,
-		"capability":      request.Capability,
-		"model":           request.Model,
-		"prompt":          request.Prompt,
-		"instructions":    request.Instructions,
-		"messages":        messages,
-		"inputs":          manifestMediaValues(inputs, alias),
-		"images":          manifestMediaValues(request.Images, alias),
-		"videos":          manifestMediaValues(request.Videos, alias),
-		"audios":          manifestMediaValues(request.Audios, alias),
-		"subtitles":       manifestMediaValues(request.Subtitles, alias),
-		"imageCount":      request.ImageCount,
-		"videoFps":        optionalFloatValue(request.VideoFPS),
-		"duration":        request.Duration,
-		"aspectRatio":     request.AspectRatio,
-		"resolution":      request.Resolution,
-		"quality":         request.Quality,
-		"generateAudio":   optionalBoolValue(request.GenerateAudio),
-		"watermark":       request.Watermark,
-		"operation":       request.Operation,
-		"output":          outputValue,
-		"providerOptions": providerOptionsValue,
-		"extra":           manifestRequestExtra(request),
-		"dryRun":          request.DryRun,
+		"textMessages":          textMessages,
+		"textInput":             textInput,
+		"capability":            request.Capability,
+		"model":                 request.Model,
+		"prompt":                request.Prompt,
+		"instructions":          request.Instructions,
+		"messages":              messages,
+		"inputs":                manifestMediaValues(inputs, alias),
+		"images":                manifestMediaValues(request.Images, alias),
+		"videos":                manifestMediaValues(request.Videos, alias),
+		"audios":                manifestMediaValues(request.Audios, alias),
+		"subtitles":             manifestMediaValues(request.Subtitles, alias),
+		"imageCount":            request.ImageCount,
+		"referenceVideoSeconds": manifestReferenceVideoSeconds(request.Videos),
+		"videoFps":              optionalFloatValue(request.VideoFPS),
+		"duration":              request.Duration,
+		"aspectRatio":           request.AspectRatio,
+		"resolution":            request.Resolution,
+		"quality":               request.Quality,
+		"generateAudio":         optionalBoolValue(request.GenerateAudio),
+		"watermark":             request.Watermark,
+		"operation":             request.Operation,
+		"output":                outputValue,
+		"providerOptions":       providerOptionsValue,
+		"extra":                 manifestRequestExtra(request),
+		"dryRun":                request.DryRun,
 	}
 }
 
@@ -525,6 +526,49 @@ func manifestSeedAudioMP3Alias(request GenerationRequest) bool {
 
 // manifestDataURL rewrites MP3 data-URI headers to audio/mp3 when the
 // protocol wants that alias. Media keeps the IANA type audio/mpeg internally.
+// manifestReferenceVideoSeconds returns the total reference-video duration in
+// seconds when every reference video carries a known positive duration; nil
+// otherwise. It is an estimate/pre-authorization hint only, never settlement
+// evidence (the gateway ignores it for final billing and strips it upstream).
+func manifestReferenceVideoSeconds(values []MediaReference) any {
+	if len(values) == 0 {
+		return nil
+	}
+	total := 0.0
+	for _, value := range values {
+		if value.Metadata == nil {
+			return nil
+		}
+		var duration float64
+		switch d := value.Metadata[MediaDurationSecondsKey].(type) {
+		case float64:
+			duration = d
+		case float32:
+			duration = float64(d)
+		case int:
+			duration = float64(d)
+		case int64:
+			duration = float64(d)
+		case json.Number:
+			parsed, err := d.Float64()
+			if err != nil {
+				return nil
+			}
+			duration = parsed
+		default:
+			return nil
+		}
+		if duration <= 0 {
+			return nil
+		}
+		total += duration
+	}
+	if total <= 0 {
+		return nil
+	}
+	return total
+}
+
 func manifestDataURL(value string, mp3Alias bool) string {
 	if !mp3Alias {
 		return value

@@ -1,3 +1,21 @@
+## Unreleased
+
+- **新增 `vivat story plausibilityscan`（物理 / 时代 / 逻辑硬伤的 advisory LLM 扫描）**：按 scene 分 unit（上下文带 `expression`、全部场景标题 / `storyTime`、既定事实、场景卡、cast、beat 摘要与 blocks；`--scene <id|beat id>` 可限定单场），输出 finding（`issue: physics|anachronism|logic`，含 quote / reason / confidence），成为 warning issue `plausibility_llm`（独立于确定性 `story check` 运行）；prompt 明确排除类型片/幻想/科幻设定、隐喻与审美问题，不确定即省略；默认 `--min-confidence 0.7`、temperature 0，报告按内容+参数缓存到 `$VIVAT_HOME/cache/story-scan`（`--refresh` 重算）；支持 `--provider/--model/--temperature/--timeout/--json`。CLI 帮助、MCP `vivat_story action=plausibilityscan`（含 toolbox 工具描述）、主 SKILL 与 `story-writing` 技能同步；测试覆盖 story 单元（prompt 内容、过滤、缓存）、CLI 与 MCP 路径。
+
+- **story 实战反馈：payoff 方向、语速默认值、expression meta 与剧作指引**：
+  - **payoff 方向修正**：`payoff` 字段写在 setup/foreshadow 节拍上并向前指向 payoff 节拍（方向：setup → payoff）。修正 `story device foreshadow` 的 guidance 文案（原写「payoff 节拍引用 setup 节拍」与实现相反）；`check` 的 `foreshadow_unpaid` / `payoff_missing` / `payoff_before_setup` 报错直接给出正确写法与方向；`story schema` 的 payoff 字段说明与 `story-writing` 技能示例同步（附正反例）。
+  - **时长估算默认语速**：`dialogueCps` 默认由 5 调为 4（中文短剧含停顿/反应的语速），`actionCps` 8 / `sceneBaseSeconds` 0 / `shotSeconds` 2 不变；`set_meta` 字段说明与 `story-writing` 技能注明「初稿常超 30%+，可再降到 3–3.5 或加 sceneBaseSeconds」。
+  - **`expression` meta（表达确认）**：新增可选脚本字段 `expression`（XML `<script expression="...">`，`set_meta expression`，`vivat story create --expression "…"`），`story show --json` 回显，`story schema` 列出；用于记录「这个故事非讲不可的一句话」（表达 → 形式 → 材料）。
+  - **`story-writing` 技能新增 Craft notes（AI 写作通病）**：表达先于形式与材料、人做表达/AI 做形式、场景俗套（便利店/深夜/牛奶/关东煮）、人物名字带时代/家庭质感、道具先服从物理常识、人物欲望独立于主题、形式选型（寓言/科幻/类型片 vs 现实主义）、多种起手式；`add_character.name` / `want` 字段说明同步。Craft notes 按作品契约组织（写实/寓言/类型/荒诞/实验），列出各契约下的合法选择（符号化名字、类型化人物、物理例外、形式/材料起手），`expression` 为可选入口，AI 形式选型作为风险判断，作者意图优先。
+
+- **空文档 check 不再静默通过**：`vivat story check` 对没有任何场景的文档报 `story_empty`（error → `ok: false`、退出码 1），文本输出 `FAIL`，不再给出一份零 issue 的全绿报告；同类空状态一并堵上：`story kernel check` 对无 characters/facts/events 的内核报 `kernel_empty`，`story series check` 对无 episodes 的系列报 `series_empty`（均为 error）。带空场景（有 scene 但无 beats/blocks/summary）仍由原有的 `scene_empty` warning 提示；`story-writing` 技能与主 SKILL.md 同步列出新规则。
+
+- **story 工具面可发现性：机读 op schema + 富帮助 + 错误引导**：
+  - 新增 `vivat story schema [--set script|shots|kernel|series|all] [--op <name>] [--json]`（`story ops` 同义）：`script.xml`（`story apply`）、`shots.xml`（`story shots apply`）、`ip.xml`（`story kernel apply`）、`series.xml`（`story series apply`）四套文档的完整 op 词汇表——op 名、一句摘要、字段名/类型（`string|string[]|number|integer|boolean`）/是否必填/枚举/字段说明；`--op` 按单 op 逐行展示，`--json` 输出 `vivat.cli-story-schema@1`（`--set all` 为 `sets` 数组）。
+  - `story apply --help`（以及 `story shots|kernel|series apply --help`）不再只列 flag：附带该文档全部 op 的字段摘要行（必填字段标 `*`，枚举写 `{a|b}`），`--help --json` 输出 `vivat.cli-story-apply-help@1`（usage + flags + ops）。
+  - 未知 op 报错改为 `unknown op "…" (did you mean "…"?)` + 全部合法 op 列表 + 指引 `vivat story schema --set <set>` / `vivat skill show story-writing`（四套 apply 共用；剧本类 typo 如 `add_charcter` 会提示 `add_character`）。
+  - `vivat skill --help` 不再报 `unknown skill subcommand "--help"`（输出完整用法）；新增 `skill ls` 别名；`vivat story --help` / 顶层 `vivat --help` / 主 SKILL.md 与 `story-writing` 技能开头都指向 `story schema`。
+
 ## 0.2.2 (2026-12-29)
 
 - **默认画面适配改回 `contain`（标准 NLE 行为）**：clip `fit` 默认恢复为 `contain`（等比缩入画布，素材比例不符时留黑边，与 Premiere / Final Cut Pro / DaVinci Resolve / 剪映的 fit-to-frame 默认一致）；`cover`（等比铺满裁切溢出）与 `fill`（拉伸）仍可逐 clip 显式选择（TLML `<clip fit="cover|fill">`、`add_clip` / `set_transform` 的 `fit`、WebUI Inspector）。默认 `contain` 不写盘、不打印 `fit`，`RenderClips` 默认不带 `fit` 字段，只有 `cover` / `fill` 才输出；`timeline check` 的 `clip-letterbox` 警告改为对任何留黑边的 clip（默认或显式 `contain`）且素材与画布比例不符时提示（附黑边像素与改 `fit="cover"` 建议）。`timeline vocabulary` / `docs/tlml-reference.md` / commands.json 同步；合成器 `canvas-compositor.ts`、三个内嵌页面（`timeline-runtime.js` / `timeline-export-page.js` / `timeline-snapshot-page.js`）与 WebUI 预览/Inspector 默认值同步并重建。

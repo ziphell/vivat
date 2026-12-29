@@ -225,11 +225,11 @@ func isBareAssetID(value string) bool {
 
 func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 	store := assets.NewStore(config.Home())
-	data, err := store.Read(id)
+	asset, err := store.Get(id)
 	if err != nil {
 		return protocol.MediaReference{}, err
 	}
-	asset, err := store.Get(id)
+	data, err := store.Read(id)
 	if err != nil {
 		return protocol.MediaReference{}, err
 	}
@@ -242,6 +242,62 @@ func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 		name += ext
 	}
 	meta := map[string]any{protocol.MediaAssetIDKey: asset.ID}
+	if asset.Media != nil {
+		if asset.Media.DurationSeconds != nil && *asset.Media.DurationSeconds > 0 {
+			meta[protocol.MediaDurationSecondsKey] = *asset.Media.DurationSeconds
+		}
+		if asset.Media.Width > 0 {
+			meta[protocol.MediaWidthKey] = float64(asset.Media.Width)
+		}
+		if asset.Media.Height > 0 {
+			meta[protocol.MediaHeightKey] = float64(asset.Media.Height)
+		}
+		if asset.Media.AspectRatio > 0 {
+			meta[protocol.MediaAspectRatioKey] = asset.Media.AspectRatio
+		}
+		if asset.Media.FPS > 0 {
+			meta[protocol.MediaFPSKey] = asset.Media.FPS
+		}
+		if asset.Media.HasAudio != nil {
+			meta[protocol.MediaHasAudioKey] = *asset.Media.HasAudio
+		}
+		if asset.Media.Orientation != nil {
+			meta[protocol.MediaOrientationKey] = float64(*asset.Media.Orientation)
+		}
+		if asset.Media.HasAlpha != nil {
+			meta[protocol.MediaHasAlphaKey] = *asset.Media.HasAlpha
+		}
+		if asset.Media.HasVideo != nil {
+			meta[protocol.MediaHasVideoKey] = *asset.Media.HasVideo
+		}
+		if asset.Media.Container != "" {
+			meta[protocol.MediaContainerKey] = asset.Media.Container
+		}
+		if asset.Media.Rotation > 0 {
+			meta[protocol.MediaRotationKey] = float64(asset.Media.Rotation)
+		}
+		if asset.Media.SampleRate > 0 {
+			meta[protocol.MediaSampleRateKey] = float64(asset.Media.SampleRate)
+		}
+		if asset.Media.Channels > 0 {
+			meta[protocol.MediaChannelsKey] = float64(asset.Media.Channels)
+		}
+		if asset.Media.AudioCodec != "" {
+			meta[protocol.MediaAudioCodecKey] = asset.Media.AudioCodec
+		}
+		if asset.Media.BitrateKbps > 0 {
+			meta[protocol.MediaBitrateKbpsKey] = float64(asset.Media.BitrateKbps)
+		}
+		if asset.Media.BitDepth > 0 {
+			meta[protocol.MediaBitDepthKey] = float64(asset.Media.BitDepth)
+		}
+		if asset.Media.ColorTransfer != "" {
+			meta[protocol.MediaColorTransferKey] = asset.Media.ColorTransfer
+		}
+	}
+	if asset.Size > 0 {
+		meta[protocol.MediaSizeBytesKey] = float64(asset.Size)
+	}
 	if asset.Sha256 != "" {
 		meta[protocol.MediaContentSHA256Key] = asset.Sha256
 	} else {

@@ -11,6 +11,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/pricing"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 // unifiedTasks merges generation/transcription jobs (kind "generate"),
@@ -76,7 +77,7 @@ func printTaskLine(e *env, j jobs.Job) {
 			providerModel += " → " + j.Out
 		}
 	}
-	fmt.Fprintf(e.out, "%-28s %-11s %-8s %-24s %s%s%s\n", j.ID, j.Status, capability, providerModel, strings.Join(j.Assets, ","), cost, stage)
+	fmt.Fprintf(e.out, "%s  %-28s %-11s %-8s %-24s %s%s%s\n", timefmt.Short(j.CreatedAt), j.ID, j.Status, capability, providerModel, strings.Join(j.Assets, ","), cost, stage)
 }
 
 func filterTaskList(list []jobs.Job, statusFilter, providerFilter, modelFilter, capabilityFilter string) []jobs.Job {

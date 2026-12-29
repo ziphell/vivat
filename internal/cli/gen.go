@@ -22,6 +22,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 	"github.com/vivat-ai/vivat/internal/vindex"
 )
 
@@ -50,6 +51,8 @@ Target: --provider <id> --model <model> (or --action <name>).
 Examples:
   vivat gen image --provider ark --model seedream-5-lite --prompt "a cat" --aspect-ratio 9:16 --json
   vivat gen image --provider google --model gemini-3-pro-image --prompt "..." --ref ref.png --count 2 --json
+  vivat gen image --provider <id> --model <model> --prompt "..." --layer-decomposition --layer-size 2K --max-images 8 --json
+  vivat gen image --provider <id> --model <model> --prompt "..." --sequential --max-images 4 --json
   vivat gen video --provider ark --model seedance-2-0 --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json
   vivat gen video --provider ark --model seedance-2-0 --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt "..." --dry-run --json
   vivat gen video --provider <id> --model <model> --mode edit --video-ref clip.mp4 --prompt "change the sign" --json
@@ -63,6 +66,7 @@ Common flags:
   --ref <path|URL|asset:<id>>  (repeatable; kind prefix image= video= audio= srt= or role prefix first_frame= last_frame= reference_image=)
   --first-frame <ref>  --last-frame <ref>  --video-ref <ref>  --audio-ref <ref>  --srt-ref <ref>
   --aspect-ratio/--size  --resolution  --quality  --duration  --count  --generate-audio
+  --layer-decomposition  --layer-size  --max-images  --sequential/--group  --text-recognition
   --mode <auto|generate|reference|edit|extend>  task mode: the protocol fills mode defaults
       (e.g. edit → reference_task_type=edit, duration=-1, ratio=adaptive) and validates constraints
   --opt <protocol-id>.<key>=<value>  --extra k=v  --meta k=v
@@ -99,6 +103,12 @@ func cmdGen(e *env, args []string) int {
 	quality := fs.String("quality", "", "quality tier (protocol-specific)")
 	duration := fs.Int("duration", 0, "video/audio duration in seconds (-1 = smart duration where the protocol supports it)")
 	count := fs.Int("count", 0, "image count")
+	layerDecomposition := fs.Bool("layer-decomposition", false, "image: enable layer decomposition (图层拆分); requires protocol/model support")
+	sequential := fs.Bool("sequential", false, "image: enable sequential group image generation (组图模式); requires protocol/model support")
+	fs.BoolVar(sequential, "group", false, "alias of --sequential")
+	maxImages := fs.Int("max-images", 0, "image: maximum output images for layer decomposition or group mode")
+	layerSize := fs.String("layer-size", "", "image: layer decomposition output size (1K / 1.5K / 2K / auto)")
+	textRecognition := fs.Bool("text-recognition", false, "image: recognize text while decomposing layers")
 	mode := fs.String("mode", "", "task mode (auto | generate | reference | edit | extend ...); protocols declare mode presets (e.g. edit fills reference_task_type=edit, duration=-1, ratio=adaptive) and validate constraints before sending; see `vivat models list --json` modes")
 	var generateAudio *bool
 	fs.Var(optBoolFlag{value: &generateAudio}, "generate-audio", "generate audio track (video): omit to use the protocol/upstream default, --generate-audio or =true enables, =false disables")
@@ -142,6 +152,8 @@ func cmdGen(e *env, args []string) int {
 		case protocol.CapabilityImage:
 			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"a cat\" --aspect-ratio 9:16 --json")
 			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"...\" --ref ref.png --count 2 --dry-run --json")
+			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"...\" --layer-decomposition --layer-size 2K --max-images 8 --json")
+			fmt.Fprintln(e.out, "  vivat gen image --provider <id> --model <model> --prompt \"...\" --sequential --max-images 4 --json")
 		case protocol.CapabilityVideo:
 			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json")
 			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt \"...\" --dry-run --json")
@@ -208,6 +220,26 @@ func cmdGen(e *env, args []string) int {
 	}
 	if *maxCost < 0 {
 		fmt.Fprintln(e.err, "--max-cost must be zero or positive")
+		return ExitUsage
+	}
+	if *layerDecomposition && *sequential {
+		fmt.Fprintln(e.err, "--layer-decomposition and --sequential cannot be combined")
+		return ExitUsage
+	}
+	if *maxImages < 0 {
+		fmt.Fprintln(e.err, "--max-images must be zero or positive")
+		return ExitUsage
+	}
+	if *textRecognition && !*layerDecomposition {
+		fmt.Fprintln(e.err, "--text-recognition requires --layer-decomposition")
+		return ExitUsage
+	}
+	if strings.TrimSpace(*layerSize) != "" && !*layerDecomposition {
+		fmt.Fprintln(e.err, "--layer-size requires --layer-decomposition")
+		return ExitUsage
+	}
+	if capability != protocol.CapabilityImage && (*layerDecomposition || *sequential || *maxImages > 0 || strings.TrimSpace(*layerSize) != "" || *textRecognition) {
+		fmt.Fprintln(e.err, "--layer-decomposition/--sequential/--max-images/--layer-size/--text-recognition require the image capability")
 		return ExitUsage
 	}
 	maxCostCur := strings.ToUpper(strings.TrimSpace(*maxCostCurrency))
@@ -307,6 +339,26 @@ func cmdGen(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	imageParams := map[string]any{}
+	if *layerDecomposition {
+		imageParams["layerDecomposition"] = true
+	}
+	if *sequential {
+		imageParams["sequential"] = true
+	}
+	if *maxImages > 0 {
+		imageParams["maxImages"] = *maxImages
+	}
+	if v := strings.TrimSpace(*layerSize); v != "" {
+		imageParams["layerSize"] = v
+	}
+	if *textRecognition {
+		imageParams["textRecognition"] = true
+	}
+	var imageParameters map[string]any
+	if len(imageParams) > 0 {
+		imageParameters = imageParams
+	}
 	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -326,6 +378,7 @@ func cmdGen(e *env, args []string) int {
 		Watermark:        *watermark,
 		Mode:             strings.TrimSpace(*mode),
 		ProviderOptions:  providerOptions,
+		ImageParameters:  imageParameters,
 		Extra:            extra,
 		Meta:             meta,
 		IdempotencyKey:   strings.TrimSpace(*idempotencyKey),
@@ -382,7 +435,7 @@ func cmdGen(e *env, args []string) int {
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode, Trace: req.Trace,
-		ProviderOptions: providerOptions, Extra: extra,
+		ProviderOptions: providerOptions, ImageParameters: imageParameters, Extra: extra,
 		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: transcriptFormat, SrtOut: *srtOut,
@@ -507,6 +560,7 @@ func cmdTask(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "id:         %s\nstatus:     %s\ncapability: %s\nprovider:   %s\nmodel:      %s\nassets:     %s\n",
 			job.ID, job.Status, job.Capability, job.Provider, job.Model, strings.Join(job.Assets, ", "))
+		fmt.Fprintf(e.out, "created:    %s\nupdated:    %s\n", timefmt.Full(job.CreatedAt), timefmt.Full(job.UpdatedAt))
 		if job.Billing != nil {
 			fmt.Fprintf(e.out, "billing:    %s\n", formatJobBilling(job.Billing))
 		}
@@ -757,7 +811,7 @@ func cmdAsset(e *env, args []string) int {
 		for _, a := range res.Assets {
 			created := ""
 			if !a.CreatedAt.IsZero() {
-				created = "  " + a.CreatedAt.Local().Format("2006-01-02 15:04:05")
+				created = "  " + timefmt.Full(a.CreatedAt)
 			}
 			fmt.Fprintf(e.out, "%-26s %-6s %-16s %d bytes%s\n", a.ID, a.MediaType, a.Mime, a.Size, created)
 		}

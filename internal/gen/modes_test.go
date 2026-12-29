@@ -69,6 +69,55 @@ func TestModePresetRejectsConflictingExplicitFlags(t *testing.T) {
 	}
 }
 
+func TestVivatAPISeedanceEditModeBillingHint(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"maas-video": {Protocol: "vivat-api-seedance", BaseURL: "https://api.vivat-ai.com", Models: []string{"volcengine/doubao-seedance-2-5-260628"}},
+	}}
+	req := Request{
+		Capability: protocol.CapabilityVideo, ProviderID: "maas-video", Model: "volcengine/doubao-seedance-2-5-260628",
+		Prompt: "edit the sign", Mode: "edit", DryRun: true,
+		Videos: []protocol.MediaReference{{
+			URL: "https://media.vivat-ai.com/in.mp4", Kind: "video", Role: "reference_video",
+			Metadata: map[string]any{protocol.MediaDurationSecondsKey: 12.5},
+		}},
+	}
+	if err := ApplyRequestDefaults(cfg, &req); err != nil {
+		t.Fatalf("ApplyRequestDefaults: %v", err)
+	}
+	if req.Duration != -1 || req.AspectRatio != "adaptive" || req.ProviderOptions["vivat-api-seedance"]["omni_reference_task_type"] != "edit" {
+		t.Fatalf("seedance edit preset = %+v / %+v", req, req.ProviderOptions)
+	}
+	res, err := Run(context.Background(), cfg, req)
+	if err != nil || res == nil || res.Plan == nil {
+		t.Fatalf("edit dry-run: res=%+v err=%v", res, err)
+	}
+	raw, _ := json.Marshal(res.Plan.Body)
+	for _, want := range []string{`"duration":-1`, `"ratio":"adaptive"`, `"omni_reference_task_type":"edit"`, `"reference_video_duration":12.5`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("edit plan body missing %s: %s", want, raw)
+		}
+	}
+	// Extend keeps the caller's extension duration and only adds the mode flag.
+	ext := req
+	ext.Mode = "extend"
+	ext.Duration = 5
+	ext.ProviderOptions = nil
+	ext.DryRun = true
+	if err := ApplyRequestDefaults(cfg, &ext); err != nil {
+		t.Fatalf("extend defaults: %v", err)
+	}
+	res, err = Run(context.Background(), cfg, ext)
+	if err != nil || res == nil || res.Plan == nil {
+		t.Fatalf("extend dry-run: res=%+v err=%v", res, err)
+	}
+	raw, _ = json.Marshal(res.Plan.Body)
+	for _, want := range []string{`"duration":5`, `"ratio":"adaptive"`, `"omni_reference_task_type":"extend"`, `"reference_video_duration":12.5`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("extend plan body missing %s: %s", want, raw)
+		}
+	}
+}
+
 func TestApplyModePresetHappyWanReferenceExtendAndGenerate(t *testing.T) {
 	cfg := happyWanTestConfig()
 	cases := []struct {

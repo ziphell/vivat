@@ -107,6 +107,11 @@ const doubaoLitePack = `{
       "tiers": [
         {"match": {"mode": "separate"}, "meter": "track_seconds", "unit": "per_minute", "unitPrice": 0.35}
       ]
+    },
+    "volcengine-ark-video-dubbing/doubao-seed-audio-1-5-261128": {
+      "tiers": [
+        {"match": {"mode": "dubbing"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 4.0}
+      ]
     }
   }
 }`
@@ -178,6 +183,10 @@ func TestEvaluateModeTiers(t *testing.T) {
 	res = ix.Evaluate([]string{key}, "unknown_mode", time.Now(), u)
 	if res == nil || res.Status != StatusUnpriced || res.Tier != 0 {
 		t.Fatalf("unknown mode result = %+v", res)
+	}
+	dub := ix.Evaluate([]string{"volcengine-ark-video-dubbing/doubao-seed-audio-1-5-261128"}, "dubbing", time.Now(), u)
+	if dub == nil || dub.Status != StatusComputed || dub.Microcredits != 6000000 {
+		t.Fatalf("dubbing result = %+v", dub)
 	}
 }
 
@@ -264,7 +273,7 @@ func TestStoreInstallListRemove(t *testing.T) {
 		t.Fatalf("pack=%v path=%s", pack, path)
 	}
 	list := List(home)
-	if len(list) != 1 || list[0].Error != "" || list[0].Entries != 3 {
+	if len(list) != 1 || list[0].Error != "" || list[0].Entries != 4 {
 		t.Fatalf("list = %+v", list)
 	}
 	if _, err := Remove(home, "volcengine-ark"); err != nil {
@@ -386,6 +395,45 @@ func TestQuotePartialAndUnknown(t *testing.T) {
 	}
 }
 
+func TestEstimateTiersSeparateFromCostTiers(t *testing.T) {
+	pack := `{"schemaVersion":1,"name":"two-formulas","entries":{"p/video":{
+		"tiers":[{"outputPerMillion":4.0}],
+		"estimateTiers":[{"meter":"video_total_seconds","unit":"per_second","unitPrice":0.5}]
+	}}}`
+	ix := mustIndex(t, pack)
+	// Estimate uses estimateTiers: (input 7.5s + output 5s) × 0.5 元/s = 6.25 元.
+	quote := ix.Quote([]string{"p/video"}, QuoteInput{
+		Usage: Usage{VideoInSeconds: 7.5, VideoOutSeconds: 5},
+		Basis: map[string]string{"video_total_seconds": "input"},
+	}, time.Now())
+	if quote == nil || quote.EstimateRule != true || quote.Microcredits != 6_250_000 {
+		t.Fatalf("quote = %+v", quote)
+	}
+	if quote.Status != QuoteEstimated {
+		t.Fatalf("estimate-rule quote status = %s, want estimated (never locked as exact cost)", quote.Status)
+	}
+	// Actual cost settles with tiers against provider usage: 200000 tokens × 4 元/M = 0.8 元.
+	cost := ix.Evaluate([]string{"p/video"}, "", time.Now(), Usage{OutputTokens: 200_000})
+	if cost == nil || cost.Microcredits != 800_000 || cost.Status != StatusComputed {
+		t.Fatalf("cost = %+v", cost)
+	}
+}
+
+func TestImageInputFeeAndFreeAllowance(t *testing.T) {
+	pack := `{"schemaVersion":1,"name":"image-input","entries":{"img/edit":{
+		"tiers":[{"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1}]
+	}}}`
+	ix := mustIndex(t, pack)
+	// 3 input images minus 1 free = 2×0.05; 2 output images ×0.13 => 0.36 元.
+	q := ix.Quote([]string{"img/edit"}, QuoteInput{
+		Usage: Usage{Images: 2, InputImages: 3},
+		Basis: map[string]string{"images": "reported", "inputImages": "input"},
+	}, time.Now())
+	if q == nil || q.Microcredits != 360_000 || q.Status != QuoteEstimated {
+		t.Fatalf("quote = %+v", q)
+	}
+}
+
 func TestQuotePerRequestTierIsExact(t *testing.T) {
 	pack := `{"schemaVersion":1,"name":"per-request","entries":{"p/img":{"tiers":[{"perRequest":0.5}]}}}`
 	ix := mustIndex(t, pack)
@@ -407,5 +455,95 @@ func TestQuoteBasisDefaultsToEstimated(t *testing.T) {
 	res := ix.Quote([]string{"p/img"}, QuoteInput{Usage: Usage{Images: 2}}, time.Now())
 	if res.Status != QuoteEstimated {
 		t.Fatalf("status = %s, want estimated when basis is not declared", res.Status)
+	}
+}
+
+func TestCountTTSCharsWeightsHanTwice(t *testing.T) {
+	cases := map[string]int{
+		"":       0,
+		"hello":  5,
+		"你好":     4,
+		"你a!":    4,
+		"你好，abc": 8, // 2 Han ×2 + ，1 + abc 3 = 8
+		"𠀀":      2, // CJK Extension B counts as Han
+	}
+	for text, want := range cases {
+		if got := CountTTSChars(text); got != want {
+			t.Errorf("CountTTSChars(%q) = %d, want %d", text, got, want)
+		}
+	}
+}
+
+func TestNormalizeUsageWeightedTTSChars(t *testing.T) {
+	u := NormalizeUsage(map[string]any{"tts_characters": float64(4)})
+	if u.TTSChars != 4 || u.Chars != 0 {
+		t.Fatalf("tts_characters usage = %+v", u)
+	}
+	u = NormalizeUsage(map[string]any{"characters": float64(6)})
+	if u.Chars != 6 || u.TTSChars != 0 {
+		t.Fatalf("plain characters usage = %+v", u)
+	}
+	u = NormalizeUsage(map[string]any{"weighted_chars": float64(7)})
+	if u.TTSChars != 7 {
+		t.Fatalf("weighted_chars usage = %+v", u)
+	}
+	if v, ok := (Usage{TTSChars: 4}).MeterValue("tts_chars"); !ok || v != 4 {
+		t.Fatalf("MeterValue(tts_chars) = %v %v", v, ok)
+	}
+}
+
+func TestEvaluateTTSCharsMeter(t *testing.T) {
+	const pack = `{
+  "schemaVersion": 1,
+  "name": "tts-weighted-chars",
+  "currency": "CNY",
+  "entries": {
+    "vivat-api-ark-tts-3-0/doubao-seed-tts-3.0": {
+      "tiers": [
+        {"meter": "tts_chars", "unit": "per_item", "unitPrice": 0.0001}
+      ]
+    }
+  }
+}`
+	ix := mustIndex(t, pack)
+	res := ix.Evaluate([]string{"vivat-api-ark-tts-3-0/doubao-seed-tts-3.0"}, "", time.Now(), Usage{TTSChars: 4})
+	if res == nil || res.Status != StatusComputed {
+		t.Fatalf("result = %+v", res)
+	}
+	// 4 weighted chars × 0.0001 元 = 0.0004 元 = 400 microcredits
+	if res.Microcredits != 400 {
+		t.Fatalf("microcredits = %d, want 400", res.Microcredits)
+	}
+}
+
+func TestNormalizeUsageVideoImageAndOutputTokens(t *testing.T) {
+	// DashScope HappyWan: duration = input + output.
+	u := NormalizeUsage(map[string]any{
+		"duration": float64(12.5), "video_count": float64(1),
+		"input_video_duration": float64(7.5), "output_video_duration": float64(5),
+	})
+	if u.VideoTotalSeconds != 12.5 || u.VideoInSeconds != 7.5 || u.VideoOutSeconds != 5 {
+		t.Fatalf("happywan usage = %+v", u)
+	}
+	if v, ok := u.MeterValue("video_total_seconds"); !ok || v != 12.5 {
+		t.Fatalf("video_total_seconds = %v %v", v, ok)
+	}
+	// DashScope response exposing only usage.duration still maps to total seconds.
+	u = NormalizeUsage(map[string]any{"duration": float64(8), "video_count": float64(1)})
+	if u.VideoTotalSeconds != 8 || u.VideoOutSeconds != 8 {
+		t.Fatalf("duration-only video usage = %+v", u)
+	}
+	// Image output count and token-only video usage.
+	u = NormalizeUsage(map[string]any{"generated_images": float64(3), "input_images": float64(2)})
+	if u.Images != 3 || u.InputImages != 2 {
+		t.Fatalf("image usage = %+v", u)
+	}
+	u = NormalizeUsage(map[string]any{"completion_tokens": float64(200000), "total_tokens": float64(200000)})
+	if u.OutputTokens != 200000 {
+		t.Fatalf("completion-only usage = %+v", u)
+	}
+	u = NormalizeUsage(map[string]any{"total_tokens": float64(100000)})
+	if u.OutputTokens != 100000 {
+		t.Fatalf("total-only usage = %+v", u)
 	}
 }

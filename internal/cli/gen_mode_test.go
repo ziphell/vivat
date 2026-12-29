@@ -29,6 +29,66 @@ type genPlanPayload struct {
 	Error string `json:"error"`
 }
 
+func vivatAPIImageCLIConfig(t *testing.T) {
+	t.Helper()
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"maas": {Protocol: "vivat-api-image", APIKey: "k", BaseURL: "https://api.vivat-ai.com", Models: []string{"volcengine/doubao-seedream-5-5-261028"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGenImageLayerDecompositionAndGroupDryRun(t *testing.T) {
+	vivatAPIImageCLIConfig(t)
+	runDry := func(args ...string) (genPlanPayload, string, int) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		code := run(append([]string{"gen", "image", "--provider", "maas", "--model", "volcengine/doubao-seedream-5-5-261028"}, args...), &out, &errb)
+		var p genPlanPayload
+		_ = json.Unmarshal(out.Bytes(), &p)
+		return p, out.String() + errb.String(), code
+	}
+
+	p, raw, code := runDry("--prompt", "split the poster", "--layer-decomposition", "--layer-size", "2K", "--max-images", "8", "--text-recognition", "--dry-run", "--json")
+	if code != ExitOK {
+		t.Fatalf("layer dry-run code=%d out=%s", code, raw)
+	}
+	layerOpts, _ := p.Plan.Body["layer_decomposition_options"].(map[string]any)
+	if p.Plan.Body["layer_decomposition"] != true || p.Plan.Body["size"] != "2K" || layerOpts["max_images"] != float64(8) || layerOpts["text_recognition"] != true {
+		t.Fatalf("layer plan body = %#v", p.Plan.Body)
+	}
+	if _, exists := p.Plan.Body["sequential_image_generation"]; exists {
+		t.Fatalf("layer plan should not send sequential fields: %#v", p.Plan.Body)
+	}
+
+	p, raw, code = runDry("--prompt", "storyboard", "--sequential", "--max-images", "4", "--dry-run", "--json")
+	if code != ExitOK {
+		t.Fatalf("group dry-run code=%d out=%s", code, raw)
+	}
+	seqOpts, _ := p.Plan.Body["sequential_image_generation_options"].(map[string]any)
+	if p.Plan.Body["sequential_image_generation"] != "auto" || seqOpts["max_images"] != float64(4) {
+		t.Fatalf("group plan body = %#v", p.Plan.Body)
+	}
+	if _, exists := p.Plan.Body["layer_decomposition"]; exists {
+		t.Fatalf("group plan should not send layer fields: %#v", p.Plan.Body)
+	}
+
+	// --group is an alias of --sequential.
+	p, raw, code = runDry("--prompt", "storyboard", "--group", "--max-images", "3", "--dry-run", "--json")
+	if code != ExitOK || p.Plan.Body["sequential_image_generation"] != "auto" {
+		t.Fatalf("group alias plan = code %d body %#v out=%s", code, p.Plan.Body, raw)
+	}
+
+	if _, raw, code = runDry("--prompt", "x", "--layer-decomposition", "--sequential", "--dry-run", "--json"); code != ExitUsage || !strings.Contains(raw, "cannot be combined") {
+		t.Fatalf("both modes should fail: code=%d out=%s", code, raw)
+	}
+	if _, raw, code = runDry("--prompt", "x", "--max-images", "4", "--text-recognition", "--dry-run", "--json"); code != ExitUsage || !strings.Contains(raw, "--text-recognition requires --layer-decomposition") {
+		t.Fatalf("text-recognition without layer should fail: code=%d out=%s", code, raw)
+	}
+}
+
 func TestGenModeEditDryRunAndErrors(t *testing.T) {
 	happyWanCLIConfig(t)
 	var out, errb bytes.Buffer

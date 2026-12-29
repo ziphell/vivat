@@ -8,6 +8,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/pricing"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 func cmdSession(e *env, args []string) int {
@@ -33,7 +34,7 @@ func cmdSession(e *env, args []string) int {
 			return ExitOK
 		}
 		for _, s := range list {
-			fmt.Fprintf(e.out, "%s  %s  %3d entries  %s  %s\n", s.ID, s.UpdatedAt.Local().Format("2006-01-02 15:04"), s.Entries, s.Model, s.Title)
+			fmt.Fprintf(e.out, "%s  %s  %3d entries  %s  %s\n", s.ID, timefmt.Short(s.UpdatedAt), s.Entries, s.Model, s.Title)
 		}
 	case "show":
 		rest := args[1:]
@@ -192,7 +193,7 @@ func cmdSession(e *env, args []string) int {
 func formatEntryLine(en agent.Entry) string {
 	ts := ""
 	if !en.At.IsZero() {
-		ts = en.At.Local().Format("15:04:05")
+		ts = timefmt.Clock(en.At)
 	}
 	kind := en.Type
 	if en.Type == agent.EntryMessage {

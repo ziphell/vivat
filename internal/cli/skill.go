@@ -26,12 +26,26 @@ func skillDestination(agent, home string) (string, bool) {
 	}
 }
 
+const skillUsage = `usage: vivat skill print|install|list|ls|show [name]|new <name> [--description ...] [--json]
+
+  print            print the agent-facing vivat SKILL.md
+  list | ls        list catalog skills ($VIVAT_HOME/skills + bundled)
+  show <name>      show one catalog skill (e.g. story-writing)
+  new <name>       scaffold a user skill
+  install          install the vivat skill for an agent (--agent claude|codex|cursor|craft|all)
+
+Use «vivat skill show story-writing» for story ops workflows; «vivat story schema --json»
+lists every story op with its fields.`
+
 func cmdSkill(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat skill print|install|list|show [name]|new <name> [--description ...] [--json]")
+		fmt.Fprintln(e.err, skillUsage)
 		return ExitUsage
 	}
 	switch args[0] {
+	case "-h", "--help", "-help", "help":
+		fmt.Fprintln(e.out, skillUsage)
+		return ExitOK
 	case "print":
 		_, asJSON := splitJSON(args[1:])
 		md := skill.MarkdownFor(config.Home())
@@ -82,7 +96,7 @@ func cmdSkill(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "source: %s\n---\n\n%s\n", sk.Source, sk.Body)
 		return ExitOK
-	case "list":
+	case "list", "ls":
 		_, asJSON := splitJSON(args[1:])
 		home := config.Home()
 		list := skill.List(home)
@@ -176,7 +190,7 @@ func cmdSkill(e *env, args []string) int {
 		}
 		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown skill subcommand %q\n", args[0])
+		fmt.Fprintf(e.err, "unknown skill subcommand %q\n%s\n", args[0], skillUsage)
 		return ExitUsage
 	}
 }

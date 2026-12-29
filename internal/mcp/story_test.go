@@ -296,6 +296,44 @@ func TestStoryPersonaScanTool(t *testing.T) {
 	}
 }
 
+func TestStoryPlausibilityScanTool(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	dir := filepath.Join(t.TempDir(), "epPL")
+	if text, isErr := callTool(t, []string{"core"}, "vivat_story", map[string]any{"action": "create", "path": dir, "name": "别关机"}); isErr {
+		t.Fatalf("create = %s", text)
+	}
+	ops := []any{
+		map[string]any{"op": "add_fact", "id": "fact:phone", "text": "老人机是 2005 年款"},
+		map[string]any{"op": "add_scene", "id": "sc1", "intExt": "INT", "location": "老楼", "timeOfDay": "NIGHT", "storyTime": "2005 年冬", "pov": "lin", "characters": []any{"lin"}},
+		map[string]any{"op": "add_beat", "scene": "sc1", "id": "b1", "role": "turn", "summary": "老人机响起"},
+		map[string]any{"op": "add_block", "beat": "b1", "id": "a1", "kind": "action", "text": "她把语音存进 SIM 卡。"},
+	}
+	if text, isErr := callTool(t, []string{"core"}, "vivat_story", map[string]any{"action": "apply", "path": dir, "ops": ops, "expected_revision": 0}); isErr {
+		t.Fatalf("apply = %s", text)
+	}
+	oldAsk := storyPlausibilityAsk
+	t.Cleanup(func() { storyPlausibilityAsk = oldAsk })
+	var gotPrompt string
+	storyPlausibilityAsk = func(ctx context.Context, system, prompt, provider, model string, temperature float64) (string, error) {
+		gotPrompt = prompt
+		return `{"findings":[{"block":"a1","issue":"physics","quote":"语音存进 SIM 卡","reason":"SIM 卡不能存储录音","confidence":0.9}]}`, nil
+	}
+	text, isErr := callTool(t, []string{"core"}, "vivat_story", map[string]any{"action": "plausibilityscan", "path": dir, "provider": "p1", "model": "m1"})
+	if isErr || !strings.Contains(text, `"ok":false`) || !strings.Contains(text, "plausibility_llm") || !strings.Contains(text, `"block":"a1"`) {
+		t.Fatalf("plausibilityscan = %s (isErr=%v)", text, isErr)
+	}
+	if !strings.Contains(gotPrompt, "STORY FACTS") || !strings.Contains(gotPrompt, "2005 年冬") || !strings.Contains(gotPrompt, "[a1] action") {
+		t.Fatalf("ask prompt = %s", gotPrompt)
+	}
+	storyPlausibilityAsk = func(ctx context.Context, system, prompt, provider, model string, temperature float64) (string, error) {
+		return `{"findings":[]}`, nil
+	}
+	text, isErr = callTool(t, []string{"core"}, "vivat_story", map[string]any{"action": "plausibilityscan", "path": dir})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, `"units":1`) {
+		t.Fatalf("clean plausibilityscan = %s (isErr=%v)", text, isErr)
+	}
+}
+
 func TestStorySeriesTool(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	root := t.TempDir()

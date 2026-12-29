@@ -624,16 +624,54 @@ type ManifestModePreset struct {
 // agents and UIs read one consistent shape. Discovery metadata: protocol
 // validations remain the enforcement authority at request time.
 type ManifestReferenceLimits struct {
-	PromptMaxChars          int            `json:"promptMaxChars,omitempty"`
-	MaxImages               int            `json:"maxImages,omitempty"`
-	MaxImageBytes           int64          `json:"maxImageBytes,omitempty"`
-	MaxVideos               int            `json:"maxVideos,omitempty"`
-	MaxVideoBytes           int64          `json:"maxVideoBytes,omitempty"`
-	MaxVideoDurationSeconds int            `json:"maxVideoDurationSeconds,omitempty"`
-	MaxAudios               int            `json:"maxAudios,omitempty"`
-	MaxAudioBytes           int64          `json:"maxAudioBytes,omitempty"`
-	MaxAudioDurationSeconds int            `json:"maxAudioDurationSeconds,omitempty"`
-	RoleLimits              map[string]int `json:"roleLimits,omitempty"`
+	PromptMaxChars int   `json:"promptMaxChars,omitempty"`
+	MaxImages      int   `json:"maxImages,omitempty"`
+	MaxImageBytes  int64 `json:"maxImageBytes,omitempty"`
+	MaxVideos      int   `json:"maxVideos,omitempty"`
+	MaxVideoBytes  int64 `json:"maxVideoBytes,omitempty"`
+	MaxAudios      int   `json:"maxAudios,omitempty"`
+	MaxAudioBytes  int64 `json:"maxAudioBytes,omitempty"`
+	// Per-kind input media geometry / duration bounds enforced locally before
+	// sending (when the input metadata is known from the asset library or a
+	// local probe), so invalid inputs fail before a paid upstream call.
+	MinImageWidth                int            `json:"minImageWidth,omitempty"`
+	MaxImageWidth                int            `json:"maxImageWidth,omitempty"`
+	MinImageHeight               int            `json:"minImageHeight,omitempty"`
+	MaxImageHeight               int            `json:"maxImageHeight,omitempty"`
+	MinImageAspectRatio          float64        `json:"minImageAspectRatio,omitempty"`
+	MaxImageAspectRatio          float64        `json:"maxImageAspectRatio,omitempty"`
+	MinVideoWidth                int            `json:"minVideoWidth,omitempty"`
+	MaxVideoWidth                int            `json:"maxVideoWidth,omitempty"`
+	MinVideoHeight               int            `json:"minVideoHeight,omitempty"`
+	MaxVideoHeight               int            `json:"maxVideoHeight,omitempty"`
+	MinVideoShortEdge            int            `json:"minVideoShortEdge,omitempty"`
+	MaxVideoShortEdge            int            `json:"maxVideoShortEdge,omitempty"`
+	MinVideoAspectRatio          float64        `json:"minVideoAspectRatio,omitempty"`
+	MaxVideoAspectRatio          float64        `json:"maxVideoAspectRatio,omitempty"`
+	MinVideoFPS                  float64        `json:"minVideoFPS,omitempty"`
+	MaxVideoFPS                  float64        `json:"maxVideoFPS,omitempty"`
+	MinVideoDurationSeconds      float64        `json:"minVideoDurationSeconds,omitempty"`
+	MaxVideoDurationSeconds      float64        `json:"maxVideoDurationSeconds,omitempty"`
+	MaxTotalVideoDurationSeconds float64        `json:"maxTotalVideoDurationSeconds,omitempty"`
+	MinAudioDurationSeconds      float64        `json:"minAudioDurationSeconds,omitempty"`
+	MaxAudioDurationSeconds      float64        `json:"maxAudioDurationSeconds,omitempty"`
+	MaxTotalAudioDurationSeconds float64        `json:"maxTotalAudioDurationSeconds,omitempty"`
+	RequireAlpha                 bool           `json:"requireAlpha,omitempty"`
+	ForbidAlpha                  bool           `json:"forbidAlpha,omitempty"`
+	MinAudioSampleRate           int            `json:"minAudioSampleRate,omitempty"`
+	MaxAudioSampleRate           int            `json:"maxAudioSampleRate,omitempty"`
+	MinAudioChannels             int            `json:"minAudioChannels,omitempty"`
+	MaxAudioChannels             int            `json:"maxAudioChannels,omitempty"`
+	MaxAudioBitrateKbps          int            `json:"maxAudioBitrateKbps,omitempty"`
+	AllowedAudioCodecs           []string       `json:"allowedAudioCodecs,omitempty"`
+	MinVideoBitrateKbps          int            `json:"minVideoBitrateKbps,omitempty"`
+	MaxVideoBitrateKbps          int            `json:"maxVideoBitrateKbps,omitempty"`
+	MinVideoBitDepth             int            `json:"minVideoBitDepth,omitempty"`
+	MaxVideoBitDepth             int            `json:"maxVideoBitDepth,omitempty"`
+	RequireSDR                   bool           `json:"requireSDR,omitempty"`
+	AllowedVideoContainers       []string       `json:"allowedVideoContainers,omitempty"`
+	AllowedAudioContainers       []string       `json:"allowedAudioContainers,omitempty"`
+	RoleLimits                   map[string]int `json:"roleLimits,omitempty"`
 }
 
 type ManifestWorkflow struct {

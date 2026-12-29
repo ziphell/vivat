@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 	"github.com/vivat-ai/vivat/internal/usage"
 )
 
@@ -14,9 +15,9 @@ import (
 // an account statement.
 func cmdUsage(e *env, args []string) int {
 	fs := newFlagSet("usage")
-	month := fs.String("month", "", "calendar month YYYY-MM (local time), e.g. 2026-12")
-	since := fs.String("since", "", "include jobs created on/after YYYY-MM-DD (local time)")
-	until := fs.String("until", "", "include jobs created before YYYY-MM-DD (local time)")
+	month := fs.String("month", "", "calendar month YYYY-MM in the display time zone (local by default; --utc/--timezone change it), e.g. 2026-12")
+	since := fs.String("since", "", "include jobs created on/after YYYY-MM-DD (display time zone; --utc for a UTC day)")
+	until := fs.String("until", "", "include jobs created before YYYY-MM-DD (display time zone; --utc for a UTC day)")
 	providerFilter := fs.String("provider", "", "only this provider id")
 	modelFilter := fs.String("model", "", "only this model id")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -37,7 +38,7 @@ func cmdUsage(e *env, args []string) int {
 			fmt.Fprintln(e.err, "--month cannot be combined with --since/--until")
 			return ExitUsage
 		}
-		start, perr := time.ParseInLocation("2006-01", strings.TrimSpace(*month), time.Local)
+		start, perr := time.ParseInLocation("2006-01", strings.TrimSpace(*month), timefmt.Location())
 		if perr != nil {
 			fmt.Fprintf(e.err, "invalid --month %q (want YYYY-MM)\n", *month)
 			return ExitUsage
@@ -47,7 +48,7 @@ func cmdUsage(e *env, args []string) int {
 		label = strings.TrimSpace(*month)
 	}
 	if strings.TrimSpace(*since) != "" {
-		start, perr := time.ParseInLocation("2006-01-02", strings.TrimSpace(*since), time.Local)
+		start, perr := time.ParseInLocation("2006-01-02", strings.TrimSpace(*since), timefmt.Location())
 		if perr != nil {
 			fmt.Fprintf(e.err, "invalid --since %q (want YYYY-MM-DD)\n", *since)
 			return ExitUsage
@@ -58,7 +59,7 @@ func cmdUsage(e *env, args []string) int {
 		}
 	}
 	if strings.TrimSpace(*until) != "" {
-		end, perr := time.ParseInLocation("2006-01-02", strings.TrimSpace(*until), time.Local)
+		end, perr := time.ParseInLocation("2006-01-02", strings.TrimSpace(*until), timefmt.Location())
 		if perr != nil {
 			fmt.Fprintf(e.err, "invalid --until %q (want YYYY-MM-DD)\n", *until)
 			return ExitUsage
@@ -114,6 +115,12 @@ func cmdUsage(e *env, args []string) int {
 			"unpriced":          report.Unpriced,
 			"unbilled":          report.Unbilled,
 			"items":             items,
+		}
+		if !from.IsZero() {
+			payload["from"] = timefmt.RFC3339(from)
+		}
+		if !to.IsZero() {
+			payload["to"] = timefmt.RFC3339(to)
 		}
 		if len(report.Unconverted) > 0 {
 			payload["unconverted"] = report.Unconverted

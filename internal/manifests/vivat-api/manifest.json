@@ -1888,6 +1888,75 @@
             "max": 100,
             "step": 1,
             "enabled": false
+          },
+          {
+            "name": "layerDecomposition",
+            "label": "图层拆分",
+            "type": "boolean",
+            "default": false,
+            "binding": "providerOptions.vivat-api-image.layer_decomposition",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
+          },
+          {
+            "name": "maxImages",
+            "label": "最多输出张数",
+            "type": "integer",
+            "min": 1,
+            "max": 100,
+            "step": 1,
+            "default": 30,
+            "binding": "providerOptions.vivat-api-image.max_images",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
+          },
+          {
+            "name": "textRecognition",
+            "label": "拆层时识别文字",
+            "type": "boolean",
+            "default": false,
+            "binding": "providerOptions.vivat-api-image.text_recognition",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
+          },
+          {
+            "name": "layerSize",
+            "label": "拆层输出尺寸",
+            "type": "string",
+            "values": [
+              "1K",
+              "1.5K",
+              "2K",
+              "auto"
+            ],
+            "default": "auto",
+            "binding": "providerOptions.vivat-api-image.layer_size",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
+          },
+          {
+            "name": "sequential",
+            "label": "组图模式",
+            "type": "boolean",
+            "default": false,
+            "binding": "providerOptions.vivat-api-image.sequential_image_generation",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
           }
         ],
         "parameters": [
@@ -2138,23 +2207,43 @@
               "$omitEmpty": {
                 "$if": {
                   "condition": {
-                    "$in": [
+                    "$eq": [
                       {
-                        "$lower": {
-                          "$trim": {
-                            "$ref": "request.aspectRatio"
-                          }
-                        }
+                        "$ref": "request.providerOptions.vivat-api-image.layer_decomposition"
                       },
-                      [
-                        "",
-                        "auto"
-                      ]
+                      true
                     ]
                   },
-                  "then": null,
+                  "then": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-image.layer_size"
+                      },
+                      "auto"
+                    ]
+                  },
                   "else": {
-                    "$ref": "request.aspectRatio"
+                    "$if": {
+                      "condition": {
+                        "$in": [
+                          {
+                            "$lower": {
+                              "$trim": {
+                                "$ref": "request.aspectRatio"
+                              }
+                            }
+                          },
+                          [
+                            "",
+                            "auto"
+                          ]
+                        ]
+                      },
+                      "then": null,
+                      "else": {
+                        "$ref": "request.aspectRatio"
+                      }
+                    }
                   }
                 }
               }
@@ -2241,6 +2330,78 @@
               "$omitEmpty": {
                 "$ref": "request.providerOptions.vivat-api-image.user"
               }
+            },
+            "sequential_image_generation": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-image.sequential_image_generation"
+                      },
+                      true
+                    ]
+                  },
+                  "then": "auto",
+                  "else": {
+                    "$ref": "request.providerOptions.vivat-api-image.sequential_image_generation"
+                  }
+                }
+              }
+            },
+            "sequential_image_generation_options": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-image.sequential_image_generation"
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "$omitEmpty": {
+                      "max_images": {
+                        "$ref": "request.providerOptions.vivat-api-image.max_images"
+                      }
+                    }
+                  },
+                  "else": {
+                    "$ref": "request.providerOptions.vivat-api-image.sequential_image_generation_options"
+                  }
+                }
+              }
+            },
+            "layer_decomposition": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-image.layer_decomposition"
+              }
+            },
+            "layer_decomposition_options": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-image.layer_decomposition"
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "$omitEmpty": {
+                      "max_images": {
+                        "$ref": "request.providerOptions.vivat-api-image.max_images"
+                      },
+                      "text_recognition": {
+                        "$ref": "request.providerOptions.vivat-api-image.text_recognition"
+                      }
+                    }
+                  },
+                  "else": null
+                }
+              }
             }
           }
         },
@@ -2317,6 +2478,7 @@
             "binding": "aspectRatio",
             "encoding": "pixels",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2333,6 +2495,7 @@
             "pricing": true,
             "binding": "resolution",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2344,6 +2507,7 @@
             "pricing": true,
             "binding": "providerOptions.vivat-api-ark-image.layer_decomposition",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2357,6 +2521,7 @@
             "default": 30,
             "binding": "providerOptions.vivat-api-ark-image.max_images",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2373,6 +2538,7 @@
             "default": "auto",
             "binding": "providerOptions.vivat-api-ark-image.layer_size",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2388,6 +2554,7 @@
             "default": "auto",
             "binding": "providerOptions.vivat-api-ark-image.background",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2402,6 +2569,7 @@
             "default": "png",
             "binding": "providerOptions.vivat-api-ark-image.output_format",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           },
@@ -2412,6 +2580,18 @@
             "default": false,
             "binding": "providerOptions.vivat-api-ark-image.text_recognition",
             "models": [
+              "volcengine/doubao-seedream-5-5-261028",
+              "doubao-seedream-5-5-261028"
+            ]
+          },
+          {
+            "name": "sequential",
+            "label": "组图模式",
+            "type": "boolean",
+            "default": false,
+            "binding": "providerOptions.vivat-api-ark-image.sequential_image_generation",
+            "models": [
+              "volcengine/doubao-seedream-5-5-261028",
               "doubao-seedream-5-5-261028"
             ]
           }
@@ -3088,12 +3268,44 @@
             },
             "sequential_image_generation": {
               "$omitEmpty": {
-                "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation"
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation"
+                      },
+                      true
+                    ]
+                  },
+                  "then": "auto",
+                  "else": {
+                    "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation"
+                  }
+                }
               }
             },
             "sequential_image_generation_options": {
               "$omitEmpty": {
-                "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation_options"
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation"
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "$omitEmpty": {
+                      "max_images": {
+                        "$ref": "request.providerOptions.vivat-api-ark-image.max_images"
+                      }
+                    }
+                  },
+                  "else": {
+                    "$ref": "request.providerOptions.vivat-api-ark-image.sequential_image_generation_options"
+                  }
+                }
               }
             },
             "watermark": {
@@ -3751,6 +3963,39 @@
               ]
             },
             "message": "Seedance 不支持纯音频或文本+音频，请同时添加参考图片或参考视频"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$in": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
+                        },
+                        "auto"
+                      ]
+                    },
+                    [
+                      "auto",
+                      "reference"
+                    ]
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "Seedance 视频编辑/延长必须提供参考视频"
           }
         ],
         "create": {
@@ -3852,12 +4097,33 @@
               ]
             },
             "ratio": {
-              "$coalesce": [
-                {
-                  "$ref": "request.aspectRatio"
+              "$if": {
+                "condition": {
+                  "$in": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
+                        },
+                        "auto"
+                      ]
+                    },
+                    [
+                      "edit",
+                      "extend"
+                    ]
+                  ]
                 },
-                "16:9"
-              ]
+                "then": "adaptive",
+                "else": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.aspectRatio"
+                    },
+                    "16:9"
+                  ]
+                }
+              }
             },
             "resolution": {
               "$coalesce": [
@@ -3870,17 +4136,35 @@
             "duration": {
               "$if": {
                 "condition": {
-                  "$gt": [
+                  "$eq": [
                     {
-                      "$ref": "request.duration"
+                      "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
                     },
-                    0
+                    "edit"
                   ]
                 },
-                "then": {
-                  "$ref": "request.duration"
-                },
-                "else": 5
+                "then": -1,
+                "else": {
+                  "$if": {
+                    "condition": {
+                      "$gt": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        0
+                      ]
+                    },
+                    "then": {
+                      "$ref": "request.duration"
+                    },
+                    "else": 5
+                  }
+                }
+              }
+            },
+            "reference_video_duration": {
+              "$omitEmpty": {
+                "$ref": "request.referenceVideoSeconds"
               }
             },
             "generate_audio": {
@@ -3897,6 +4181,41 @@
             "camera_fixed": {
               "$omitEmpty": {
                 "$ref": "request.providerOptions.vivat-api-seedance.camera_fixed"
+              }
+            },
+            "omni_reference_task_type": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
+              }
+            },
+            "output_format": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.output_format"
+              }
+            },
+            "return_last_frame": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.return_last_frame"
+              }
+            },
+            "draft": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.draft"
+              }
+            },
+            "priority": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.priority"
+              }
+            },
+            "execution_expires_after": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.execution_expires_after"
+              }
+            },
+            "safety_identifier": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-seedance.safety_identifier"
               }
             }
           }
@@ -3973,7 +4292,88 @@
             "error.code"
           ],
           "resultEphemeral": true
-        }
+        },
+        "modes": [
+          {
+            "id": "edit",
+            "when": {
+              "$eq": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                "edit"
+              ]
+            },
+            "label": "Video edit",
+            "description": "视频编辑：按提示词修改参考视频（omni_reference_task_type=edit）。",
+            "selectable": true,
+            "preset": {
+              "duration": -1,
+              "aspectRatio": "adaptive",
+              "providerOptions": {
+                "omni_reference_task_type": "edit"
+              }
+            },
+            "estimate": {
+              "video_out_seconds": "video_in_seconds"
+            },
+            "constraints": [
+              "requires reference_video",
+              "ratio=adaptive",
+              "duration=-1",
+              "billed by input video duration"
+            ]
+          },
+          {
+            "id": "extend",
+            "when": {
+              "$eq": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.vivat-api-seedance.omni_reference_task_type"
+                        },
+                        ""
+                      ]
+                    }
+                  }
+                },
+                "extend"
+              ]
+            },
+            "label": "Video extend",
+            "description": "视频延长：用参考视频向前或向后延长（omni_reference_task_type=extend）。",
+            "selectable": true,
+            "preset": {
+              "aspectRatio": "adaptive",
+              "providerOptions": {
+                "omni_reference_task_type": "extend"
+              }
+            },
+            "constraints": [
+              "requires reference_video",
+              "ratio=adaptive"
+            ]
+          },
+          {
+            "id": "generate",
+            "label": "Generate",
+            "description": "文生视频 / 参考生视频（默认，omni_reference_task_type=auto）。",
+            "selectable": true
+          }
+        ],
+        "defaultMode": "generate"
       },
       {
         "id": "vivat-api-minimax-video",
@@ -5692,7 +6092,31 @@
             "id": "t2a",
             "label": "Text to audio"
           }
-        ]
+        ],
+        "referenceInputs": [
+          "image",
+          "video",
+          "audio"
+        ],
+        "referenceLimits": {
+          "promptMaxChars": 10000,
+          "maxImages": 1,
+          "maxVideos": 1,
+          "minVideoDurationSeconds": 4,
+          "maxVideoDurationSeconds": 360,
+          "minVideoShortEdge": 360,
+          "maxVideoShortEdge": 1080,
+          "minVideoAspectRatio": 0.4,
+          "maxVideoAspectRatio": 2.5,
+          "minVideoFPS": 12,
+          "maxVideoFPS": 60,
+          "maxAudios": 6,
+          "minAudioDurationSeconds": 2,
+          "maxAudioDurationSeconds": 30,
+          "maxTotalAudioDurationSeconds": 180,
+          "maxImageBytes": 10485760,
+          "maxAudioBytes": 15728640
+        }
       },
       {
         "id": "vivat-api-seed-audio-separate",
@@ -9061,6 +9485,11 @@
           "body": {
             "model": {
               "$ref": "request.model"
+            },
+            "reference_video_duration": {
+              "$omitEmpty": {
+                "$ref": "request.referenceVideoSeconds"
+              }
             },
             "input": {
               "prompt": {

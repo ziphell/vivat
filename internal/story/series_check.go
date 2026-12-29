@@ -68,6 +68,10 @@ func CheckSeriesFile(arg string) *SeriesCheckReport {
 		return report
 	}
 	report.OK = true
+	if len(series.Episodes) == 0 {
+		addIssue("error", "series_empty",
+			"series has no episodes (empty document); add one with add_episode before checking", "")
+	}
 
 	// Parse every episode first: the series-wide scope (kernel coverage across
 	// all episodes) is built from them.

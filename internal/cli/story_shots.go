@@ -13,6 +13,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/story"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 const storyShotsUsage = `usage: vivat story shots create <dir|script.xml> [--name <name>] [--force] [--json]
@@ -332,7 +333,11 @@ func printShotDetail(e *env, detail *story.ShotDetail, scriptFile string) {
 				}
 				fmt.Fprintln(e.out, line)
 			default:
-				line := fmt.Sprintf("    %s  %s  %s/%s  assets=%s", t.Job, t.CreatedAt, t.Provider, t.Model, strings.Join(t.Assets, ","))
+				createdShown := t.CreatedAt
+				if parsed, perr := timefmt.Parse(t.CreatedAt); perr == nil {
+					createdShown = timefmt.Full(parsed)
+				}
+				line := fmt.Sprintf("    %s  %s  %s/%s  assets=%s", t.Job, createdShown, t.Provider, t.Model, strings.Join(t.Assets, ","))
 				if t.Requirement != "" {
 					line += "  req " + t.Requirement
 				}
@@ -362,13 +367,17 @@ func storyShotsApply(e *env, args []string) int {
 	expected := fs.Int("expected-revision", -1, "abort unless shots.xml is at this revision")
 	dryRun := fs.Bool("dry-run", false, "apply in memory without writing the file")
 	asJSON := fs.Bool("json", false, "JSON output")
+	const applyUsage = "usage: vivat story shots apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]"
+	if hasHelpFlag(args) {
+		return emitStoryApplyHelp(e, fs, "shots", applyUsage, args)
+	}
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if len(rest) != 1 || strings.TrimSpace(*opsFlag) == "" {
-		fmt.Fprintln(e.err, "usage: vivat story shots apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]")
+		fmt.Fprintln(e.err, applyUsage)
 		return ExitUsage
 	}
 	file, _, rerr := story.ResolveSource(rest[0])

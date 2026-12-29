@@ -67,6 +67,9 @@ type QuoteResult struct {
 	BaseCurrency     string `json:"baseCurrency,omitempty"`
 	BaseMicrocredits int64  `json:"baseMicrocredits,omitempty"`
 	BaseCost         string `json:"baseCost,omitempty"`
+	// EstimateRule is true when the quote came from entry.estimateTiers
+	// (estimate-only formula) rather than the cost-settlement tiers.
+	EstimateRule bool `json:"estimateRule,omitempty"`
 }
 
 func (ix *Index) findEntry(keys []string) (*Pack, *Entry, string) {
@@ -119,8 +122,14 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 		Pack:           pack.Name,
 		PriceUpdatedAt: pack.UpdatedAt,
 	}
-	for i := range entry.Tiers {
-		tier := &entry.Tiers[i]
+	estimateRule := len(entry.EstimateTiers) > 0
+	tiers := entry.Tiers
+	if estimateRule {
+		tiers = entry.EstimateTiers
+		out.EstimateRule = true
+	}
+	for i := range tiers {
+		tier := &tiers[i]
 		if !tierMatches(tier, mode, at, in.Usage, in.Selector) {
 			continue
 		}
@@ -163,7 +172,7 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 		case len(components) == 0:
 			out.Status = QuoteUnknown
 		default:
-			exact := true
+			exact := !estimateRule
 			for _, comp := range components {
 				if comp.Basis != "input" {
 					exact = false

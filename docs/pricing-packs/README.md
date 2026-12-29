@@ -9,6 +9,15 @@ comes from **price packs** — plain JSON files installed under
 This is an audit record, not a ledger: prices are user/community data, and no
 price means no cost (never a silent zero).
 
+Local pricing is deliberately single-track for the **settlement cost formula**:
+`tiers` describes what the call costs under your price table. For the
+`vivat-api` catalog snapshot this local cost is **the gateway sale price**
+(what you pay vivat-maas), not the upstream provider cost — upstream cost /
+margin accounting lives in vivat-maas. An entry may additionally carry
+`estimateTiers` as a quote-only formula; it never conflicts with `tiers`
+because estimates use request inputs while cost/settlement uses provider
+usage.
+
 ## Usage
 
 ```bash
@@ -104,12 +113,38 @@ Unit-priced meters (seconds / item counts):
 | `audio_out_seconds` | audio output duration (from `usage.duration_ms`, or output probe) | `per_minute`, `per_second` |
 | `audio_in_seconds` | input audio duration | `per_minute`, `per_second` |
 | `video_in_seconds` / `video_out_seconds` | video duration | `per_minute`, `per_second` |
+| `video_total_seconds` | input reference video + output video seconds (or provider `usage.duration`) | `per_minute`, `per_second` |
 | `track_seconds` | Σ audio track seconds (separation: `audio_out_seconds × tracks` by default) | `per_minute`, `per_second` |
-| `images` / `chars` | image count / text characters | `per_item` |
+| `images` / `chars` / `tts_chars` | image count / plain text characters / TTS weighted characters (Han ×2, other ×1 — Doubao TTS 3.0 / vivat-maas `ttschar`) | `per_item` |
 
 `unitPrice` is required with `meter`/`unit`; `perRequest` is a flat price per
 successful request. All components are additive. `cacheWritePerMillion`
-omitted = `inputPerMillion`.
+omitted = `inputPerMillion`. `inputImagePrice` / `freeInputImages` add a
+per-image fee for billable input images (`max(0, inputImages - freeInputImages)`)
+alongside output `images` fees (Seedream 5.5 input image billing).
+
+### 估价公式与成本公式分开配置（`estimateTiers`）
+
+每个 entry 可以选择配置两套公式：
+
+- `tiers`：**成本公式**，任务完成后用上游返回的 `usage`（Token、实际时长等）结算；
+- `estimateTiers`：**估价公式**，仅用于运行前的 `vivat gen --dry-run`、`--max-cost` 和预估展示，用请求输入推导出的用量（输入/输出视频秒数、图片数、字符数等）计算。
+
+`estimateTiers` 存在时，估价只走它；如果没配则沿用 `tiers`。估价命中 `estimateTiers` 时结果固定为 `estimated`（带 `estimateRule: true`），不会被当作精确成本锁定，任务结束后仍用 `tiers` 按真实 usage 结算。`vivat connect` / `vivat price refresh vivat-api` 生成线上网关快照时，会同时读取 `/api/catalog` 的 `tiers`（售价）与 `estimateTiers`（估价）；网关档位配置了估价公式时，快照会写入本地 `estimateTiers`。
+
+视频估价可以使用 `video_total_seconds` 计量（= 输入参考视频秒数 + 输出视频秒数），适合“估价按输入+输出秒数计价、成本按 Token 或实际 usage 结算”的模型。例如 Seedance 2.5 这类“前置按秒估价、后置按 Token 成本”的场景：
+
+```json
+"vivat-api-seedance/volcengine/doubao-seedance-2-5-260628": {
+  "tiers": [
+    {"selector": {"resolution": "720p"}, "outputPerMillion": 4.0}
+  ],
+  "estimateTiers": [
+    {"selector": {"resolution": "720p"},
+     "meter": "video_total_seconds", "unit": "per_second", "unitPrice": 0.5}
+  ]
+}
+```
 
 ### Selectors
 
@@ -164,6 +199,17 @@ Peak / off-peak (DeepSeek-V4.1-Flash style):
 }
 ```
 
+Per-weighted-character TTS (Doubao TTS 3.0 style; `unitPrice` is the price per
+weighted character):
+
+```json
+"vivat-api-ark-tts-3-0/doubao-seed-tts-3.0": {
+  "tiers": [
+    {"meter": "tts_chars", "unit": "per_item", "unitPrice": 0.00006}
+  ]
+}
+```
+
 Per-minute audio by task mode: see
 [volcengine-ark-seed-audio.json](volcengine-ark-seed-audio.json).
 
@@ -178,6 +224,9 @@ The raw provider `usage` object is mapped to a normalized vector
   / `cache_creation_input_tokens`.
 - DeepSeek-style: `prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`.
 - Durations: `duration_ms` (e.g. Seed Audio 1.5) → `audioOutSeconds`.
+- Characters: `characters` / `chars` → `chars`; `tts_characters` / `tts_chars` / `weighted_characters` / `weighted_chars` → `ttsChars`.
+
+**Input-derived fallback for billing:** provider-reported usage wins for every meter it carries, but meters that are determined by the request itself do not require a usage response: `chars` / `tts_chars` from the prompt (Han ×2, other ×1 for TTS), `video_out_seconds` from `--duration`, and `audio_in_seconds` / `video_in_seconds` from local or inlined reference probes (container headers; remote URLs are not fetched). A flat `perRequest` tier is billed even when no usage is reported at all. Output counts and durations (`images` from provider `generated_images` or stored output image assets; `audio_out_seconds` / `video_out_seconds` from provider usage or stored output probes) settle after the job; request `--count`, `maxImages`, and manifest mode `estimate` mappings are quote-only predictions and never settle or lock a job.
 - Audio separation: `tracks` = number of audio assets produced,
   `trackSeconds = audioOutSeconds × tracks` when the usage does not carry them.
 
@@ -202,6 +251,18 @@ JSON, and on the job record as `job.quote`): usage is predicted from the
 request inputs (never by calling the provider), then the same tier matching
 runs on the predicted vector.
 
+**Input-locked vs usage-settled pricing.** When the quote is `exact` (every
+priced component is determined by the request inputs — prompt chars/weighted
+TTS chars, requested counts/duration, probed input-media durations, or a flat
+`perRequest`), the cost is **locked at submission**: final billing returns that
+quoted cost unchanged with `billing.locked: true` and provider usage never
+reprices it. Manifest mode `estimate` mappings are predictions only: they
+produce `estimated` quotes and never lock final cost. Components that depend on
+the provider's response (token counts, actual output duration, output track
+count, …) are settled after the job from provider usage (or stored output probe
+when usage omits duration); in a mixed tier those usage-settled components use
+provider usage while input-determined meters stay fixed to the submitted request.
+
 | quote status | meaning |
 |---|---|
 | `exact` | every priced component is determined by the inputs (`basis: input`) — the price is known before running |
@@ -215,8 +276,9 @@ and `basis` (`input` or `estimated`).
 How meters are predicted:
 
 - `perRequest` — always 1 (input).
-- `images` — `--count` (input).
+- `images` — `--count`, or the mode's `maxImages` upper bound for group/layer modes (estimated; final cost uses provider `generated_images` or stored output image count).
 - `chars` — prompt rune count (input).
+- `tts_chars` — prompt weighted count, Han ×2 and every other rune ×1 (input); matches TTS 3.0 billing (and vivat-maas `ttschar`).
 - `inputPerMillion` — char-based token estimate (CJK ≈ 1 token/字, other ≈ 4
   chars/token) for text requests (estimated). `outputPerMillion` uses a
   `maxTokens` / `max_tokens` hint from `--extra` or provider options when
@@ -224,9 +286,12 @@ How meters are predicted:
 - `video_in_seconds` / `audio_in_seconds` — probed from local or inlined
   references (mp4/mov/webm/mkv/wav/mp3 container headers). Remote URLs are not
   fetched for a quote.
-- `audio_out_seconds` — from the matched mode's `estimate` declaration in the
-  protocol manifest (below); otherwise, for audio generation, estimated
-  spoken duration from the prompt (CJK ≈ 4 chars/s, other ≈ 15 chars/s).
+- `audio_out_seconds` — estimated from the matched mode's `estimate`
+  declaration in the protocol manifest (below) and marked `estimated`, never
+  locked; otherwise, for audio generation, estimated spoken duration from the
+  prompt (CJK ≈ 4 chars/s, other ≈ 15 chars/s). Final cost always comes from
+  provider usage (`usage.duration_ms`) or the probed stored output audio
+  duration, not from input video duration.
 - `track_seconds` (audio separation) — central: input audio seconds × 1 track;
   high bound: × 6 tracks.
 

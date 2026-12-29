@@ -111,6 +111,8 @@ func Load(dir string) (*Draft, string, error) {
 	if d.Items == nil {
 		d.Items = []Item{}
 	}
+	d.CreatedAt = d.CreatedAt.UTC()
+	d.UpdatedAt = d.UpdatedAt.UTC()
 	return d, path, nil
 }
 
@@ -127,6 +129,7 @@ func Save(dir string, d *Draft) error {
 		d.Format = Format
 	}
 	d.UpdatedAt = time.Now().UTC()
+	d.CreatedAt = d.CreatedAt.UTC()
 	if d.Items == nil {
 		d.Items = []Item{}
 	}

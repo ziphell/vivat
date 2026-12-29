@@ -315,7 +315,7 @@ func TestPacingCoefficients(t *testing.T) {
 		Op{"op": "add_beat", "scene": "sc1", "id": "b1", "role": "turn", "summary": "s"},
 		Op{"op": "add_block", "beat": "b1", "id": "l1", "kind": "dialogue", "character": "lin", "text": long},
 	)
-	if rt := EstimateRuntime(doc); rt.TotalSeconds != 12 {
+	if rt := EstimateRuntime(doc); rt.TotalSeconds != 15 {
 		t.Fatalf("default estimate = %+v", rt)
 	}
 	tuned := mustApply(t, doc, Op{"op": "set_meta", "dialogueCps": 3, "sceneBaseSeconds": 5, "shotSeconds": 4})
@@ -421,19 +421,19 @@ func TestCheckRuntimeScenesOptionAndOutlineSeconds(t *testing.T) {
 		Op{"op": "add_block", "beat": "b2", "id": "l2", "kind": "dialogue", "character": "lin", "text": long},
 	)
 	rep := Check(doc, "x")
-	if rep.Runtime == nil || rep.Runtime.TotalSeconds != 24 || len(rep.Runtime.Scenes) != 0 {
+	if rep.Runtime == nil || rep.Runtime.TotalSeconds != 30 || len(rep.Runtime.Scenes) != 0 {
 		t.Fatalf("default check runtime = %+v", rep.Runtime)
 	}
 	if raw, _ := json.Marshal(rep.Runtime); strings.Contains(string(raw), `"scenes"`) {
 		t.Fatalf("default runtime JSON leaks scenes: %s", raw)
 	}
 	rep2 := CheckWithOptions(doc, "x", CheckOptions{RuntimeScenes: true})
-	if len(rep2.Runtime.Scenes) != 2 || rep2.Runtime.Scenes[0].Scene != "sc1" || rep2.Runtime.Scenes[1].Seconds != 12 {
+	if len(rep2.Runtime.Scenes) != 2 || rep2.Runtime.Scenes[0].Scene != "sc1" || rep2.Runtime.Scenes[1].Seconds != 15 {
 		t.Fatalf("runtime scenes = %+v", rep2.Runtime.Scenes)
 	}
 
 	ol, err := BuildOutline(doc, OutlineOptions{Seconds: true})
-	if err != nil || len(ol.Scenes) != 2 || ol.Scenes[0].Seconds != 12 || ol.Scenes[1].Seconds != 12 {
+	if err != nil || len(ol.Scenes) != 2 || ol.Scenes[0].Seconds != 15 || ol.Scenes[1].Seconds != 15 {
 		t.Fatalf("outline seconds = %+v (%v)", ol, err)
 	}
 	ol0, err := BuildOutline(doc, OutlineOptions{})

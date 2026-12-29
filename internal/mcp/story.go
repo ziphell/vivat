@@ -21,6 +21,12 @@ var storyPersonaAsk = func(ctx context.Context, system, prompt, provider, model 
 	return storyLeakAsk(ctx, system, prompt, provider, model, temperature)
 }
 
+// storyPlausibilityAsk is the text-model call used by
+// vivat_story action=plausibilityscan (overridable in tests).
+var storyPlausibilityAsk = func(ctx context.Context, system, prompt, provider, model string, temperature float64) (string, error) {
+	return storyLeakAsk(ctx, system, prompt, provider, model, temperature)
+}
+
 // storyLeakAsk is the text-model call used by vivat_story action=leakscan
 // (overridable in tests). temperature < 0 keeps the provider default.
 var storyLeakAsk = func(ctx context.Context, system, prompt, provider, model string, temperature float64) (string, error) {
@@ -326,6 +332,45 @@ func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 			Refresh:       argBool(args, "refresh"),
 			Ask: func(ctx context.Context, system, prompt string) (string, error) {
 				return storyLeakAsk(ctx, system, prompt, provider, model, temperature)
+			},
+		})
+		if err != nil {
+			return storyErr(err.Error(), map[string]any{"path": file})
+		}
+		errs, warns := report.IssueCounts()
+		return storyPayload(map[string]any{
+			"ok": report.OK, "path": file, "name": report.Name, "revision": report.Revision,
+			"scenes": report.Scenes, "units": report.Units, "findings": report.Findings,
+			"issues": report.Issues, "errors": errs, "warnings": warns,
+			"cached": report.Cached, "cacheKey": report.CacheKey,
+		})
+
+	case "plausibilityscan", "plausibility_scan":
+		if path == "" {
+			return storyErr("path is required", nil)
+		}
+		file, _, rerr := story.ResolveSource(path)
+		if rerr != nil {
+			return storyErr(rerr.Error(), nil)
+		}
+		doc, err := story.LoadFile(file)
+		if err != nil {
+			return storyErr(err.Error(), map[string]any{"path": file})
+		}
+		provider := argString(args, "provider")
+		model := argString(args, "model")
+		temperature := argFloat(args, "temperature", 0)
+		provID, modelID := ask.ResolveTextTarget(provider, model)
+		report, err := story.PlausibilityScan(ctx, doc, story.PlausibilityScanOptions{
+			Scene:         argString(args, "scene"),
+			MinConfidence: argFloat(args, "min_confidence", 0),
+			Provider:      provID,
+			Model:         modelID,
+			Temperature:   temperature,
+			CacheDir:      storyScanCacheDir(),
+			Refresh:       argBool(args, "refresh"),
+			Ask: func(ctx context.Context, system, prompt string) (string, error) {
+				return storyPlausibilityAsk(ctx, system, prompt, provider, model, temperature)
 			},
 		})
 		if err != nil {
@@ -1114,5 +1159,5 @@ func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 			"errors": report.Errors, "warnings": report.Warnings, "issues": report.Issues,
 		})
 	}
-	return storyErr(fmt.Sprintf("unknown action %q (use create|show|apply|check|simulate|leakscan|personascan|pov|outline|read|grep|refs|export|to_timeline|instantiate|devices|device|kernel_create|kernel_show|kernel_apply|kernel_check|series_create|series_show|series_apply|series_check|series_outline|series_grep|shots_create|shots_show|shots_apply|shots_attach|shots_check|shots_produce)", action), nil)
+	return storyErr(fmt.Sprintf("unknown action %q (use create|show|apply|check|simulate|leakscan|personascan|plausibilityscan|pov|outline|read|grep|refs|export|to_timeline|instantiate|devices|device|kernel_create|kernel_show|kernel_apply|kernel_check|series_create|series_show|series_apply|series_check|series_outline|series_grep|shots_create|shots_show|shots_apply|shots_attach|shots_check|shots_produce)", action), nil)
 }

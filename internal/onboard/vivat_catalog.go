@@ -24,27 +24,41 @@ type VivatCatalog struct {
 }
 
 type VivatCatalogModel struct {
-	ID                       string             `json:"id"`
-	APIModelID               string             `json:"apiModelId"`
-	DisplayName              string             `json:"displayName"`
-	Capability               string             `json:"capability"`
-	SupportedProtocols       []string           `json:"supportedProtocols"`
-	PriceFixedMicros         int64              `json:"priceFixedMicros"`
-	PriceInPerMtokMicros     int64              `json:"priceInPerMtokMicros"`
-	PriceCachedPerMtokMicros int64              `json:"priceCachedPerMtokMicros"`
-	PriceOutPerMtokMicros    int64              `json:"priceOutPerMtokMicros"`
-	Tiers                    []VivatCatalogTier `json:"tiers"`
+	ID                       string                     `json:"id"`
+	APIModelID               string                     `json:"apiModelId"`
+	DisplayName              string                     `json:"displayName"`
+	Capability               string                     `json:"capability"`
+	SupportedProtocols       []string                   `json:"supportedProtocols"`
+	PriceFixedMicros         int64                      `json:"priceFixedMicros"`
+	PriceInPerMtokMicros     int64                      `json:"priceInPerMtokMicros"`
+	PriceCachedPerMtokMicros int64                      `json:"priceCachedPerMtokMicros"`
+	PriceOutPerMtokMicros    int64                      `json:"priceOutPerMtokMicros"`
+	InputImagePriceMicros    int64                      `json:"inputImagePriceMicros"`
+	FreeInputImages          int64                      `json:"freeInputImages"`
+	Tiers                    []VivatCatalogTier         `json:"tiers"`
+	EstimateTiers            []VivatCatalogEstimateTier `json:"estimateTiers"`
+}
+
+type VivatCatalogEstimateTier struct {
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Selector        json.RawMessage `json:"selector"`
+	Meter           string          `json:"meter"`
+	Unit            string          `json:"unit"`
+	UnitPriceMicros int64           `json:"unitPriceMicros"`
 }
 
 type VivatCatalogTier struct {
-	ID                  string          `json:"id"`
-	Name                string          `json:"name"`
-	Selector            json.RawMessage `json:"selector"`
-	BillingUnit         string          `json:"billingUnit"`
-	UnitPriceMicros     int64           `json:"unitPriceMicros"`
-	InputPerMtokMicros  int64           `json:"inputPerMtokMicros"`
-	CachedPerMtokMicros int64           `json:"cachedPerMtokMicros"`
-	OutputPerMtokMicros int64           `json:"outputPerMtokMicros"`
+	ID                    string          `json:"id"`
+	Name                  string          `json:"name"`
+	Selector              json.RawMessage `json:"selector"`
+	BillingUnit           string          `json:"billingUnit"`
+	UnitPriceMicros       int64           `json:"unitPriceMicros"`
+	InputPerMtokMicros    int64           `json:"inputPerMtokMicros"`
+	CachedPerMtokMicros   int64           `json:"cachedPerMtokMicros"`
+	OutputPerMtokMicros   int64           `json:"outputPerMtokMicros"`
+	InputImagePriceMicros int64           `json:"inputImagePriceMicros"`
+	FreeInputImages       int64           `json:"freeInputImages"`
 }
 
 // FetchVivatCatalog requests the vivat-maas portal catalog. baseURL is the
@@ -203,12 +217,12 @@ func (c *VivatCatalog) pricePack(sourceURL string, now time.Time) *pricing.Pack 
 			continue
 		}
 		capability := strings.ToLower(strings.TrimSpace(m.Capability))
-		tiers := vivatModelTiers(capability, m)
+		proto := vivatProtocolForModel(capability, m.SupportedProtocols)
+		tiers := vivatModelTiers(capability, proto, m)
 		if len(tiers) == 0 {
 			continue
 		}
-		entry := pricing.Entry{Tiers: tiers}
-		proto := vivatProtocolForModel(capability, m.SupportedProtocols)
+		entry := pricing.Entry{Tiers: tiers, EstimateTiers: vivatModelEstimateTiers(capability, proto, m)}
 		if proto != "" {
 			k := proto + "/" + key
 			if _, exists := pack.Entries[k]; !exists {
@@ -222,24 +236,91 @@ func (c *VivatCatalog) pricePack(sourceURL string, now time.Time) *pricing.Pack 
 	return pack
 }
 
-func vivatModelTiers(capability string, m VivatCatalogModel) []pricing.Tier {
+func vivatModelTiers(capability, protocol string, m VivatCatalogModel) []pricing.Tier {
 	var out []pricing.Tier
 	for _, t := range m.Tiers {
-		out = append(out, vivatTierToPricing(capability, t)...)
+		out = append(out, vivatTierToPricing(capability, protocol, t)...)
 	}
 	// vivat-maas falls back to the model base price when no tier matches.
 	base := VivatCatalogTier{
-		BillingUnit:         "request",
-		UnitPriceMicros:     m.PriceFixedMicros,
-		InputPerMtokMicros:  m.PriceInPerMtokMicros,
-		CachedPerMtokMicros: m.PriceCachedPerMtokMicros,
-		OutputPerMtokMicros: m.PriceOutPerMtokMicros,
+		BillingUnit:           "request",
+		UnitPriceMicros:       m.PriceFixedMicros,
+		InputPerMtokMicros:    m.PriceInPerMtokMicros,
+		CachedPerMtokMicros:   m.PriceCachedPerMtokMicros,
+		OutputPerMtokMicros:   m.PriceOutPerMtokMicros,
+		InputImagePriceMicros: m.InputImagePriceMicros,
+		FreeInputImages:       m.FreeInputImages,
 	}
-	out = append(out, vivatTierToPricing(capability, base)...)
+	out = append(out, vivatTierToPricing(capability, protocol, base)...)
 	return out
 }
 
-func vivatTierToPricing(capability string, ot VivatCatalogTier) []pricing.Tier {
+// vivatModelEstimateTiers builds a complete estimate formula set when the
+// catalog carries explicit estimate tiers. Tiers without an explicit estimate
+// formula fall back to their sale conversion so every selector stays covered.
+func vivatModelEstimateTiers(capability, protocol string, m VivatCatalogModel) []pricing.Tier {
+	if len(m.EstimateTiers) == 0 {
+		return nil
+	}
+	byID := map[string]VivatCatalogEstimateTier{}
+	for _, et := range m.EstimateTiers {
+		if id := strings.TrimSpace(et.ID); id != "" {
+			byID[id] = et
+		}
+	}
+	var out []pricing.Tier
+	used := map[string]bool{}
+	for _, t := range m.Tiers {
+		if et, ok := byID[strings.TrimSpace(t.ID)]; ok {
+			if converted := vivatEstimateTierToPricing(et); len(converted) > 0 {
+				out = append(out, converted...)
+				used[et.ID] = true
+				continue
+			}
+		}
+		out = append(out, vivatTierToPricing(capability, protocol, t)...)
+	}
+	for _, et := range m.EstimateTiers {
+		if used[et.ID] || et.ID == "" {
+			continue
+		}
+		out = append(out, vivatEstimateTierToPricing(et)...)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func vivatEstimateTierToPricing(et VivatCatalogEstimateTier) []pricing.Tier {
+	selectors, ok := expandVivatSelector(et.Selector)
+	if !ok {
+		return nil
+	}
+	meter := strings.TrimSpace(et.Meter)
+	unit := strings.ToLower(strings.TrimSpace(et.Unit))
+	if meter == "" || unit == "" || et.UnitPriceMicros <= 0 {
+		return nil
+	}
+	amount := microsToUSD(et.UnitPriceMicros)
+	base := pricing.Tier{Meter: meter, Unit: unit, UnitPrice: &amount}
+	return withSelectors(base, selectors)
+}
+
+func withSelectors(base pricing.Tier, selectors []map[string]string) []pricing.Tier {
+	if len(selectors) == 0 {
+		return []pricing.Tier{base}
+	}
+	out := make([]pricing.Tier, 0, len(selectors))
+	for _, sel := range selectors {
+		t := base
+		t.Selector = sel
+		out = append(out, t)
+	}
+	return out
+}
+
+func vivatTierToPricing(capability, protocol string, ot VivatCatalogTier) []pricing.Tier {
 	selectors, ok := expandVivatSelector(ot.Selector)
 	if !ok {
 		return nil
@@ -277,8 +358,13 @@ func vivatTierToPricing(capability string, ot VivatCatalogTier) []pricing.Tier {
 			hasPrice = true
 		case "second":
 			meter := "video_out_seconds"
-			if capability == "audio" {
+			switch {
+			case capability == "audio":
 				meter = "audio_out_seconds"
+			case capability == "video" && protocol == "vivat-api-dashscope-video":
+				// DashScope video (Wan / HappyWan) bills input reference video
+				// seconds + output video seconds; maas uses usage.duration.
+				meter = "video_total_seconds"
 			}
 			base.Meter = meter
 			base.Unit = "per_second"
@@ -289,8 +375,13 @@ func vivatTierToPricing(capability string, ot VivatCatalogTier) []pricing.Tier {
 			base.Unit = "per_item"
 			base.UnitPrice = &amount
 			hasPrice = true
-		case "char", "ttschar":
+		case "char":
 			base.Meter = "chars"
+			base.Unit = "per_item"
+			base.UnitPrice = &amount
+			hasPrice = true
+		case "ttschar":
+			base.Meter = "tts_chars"
 			base.Unit = "per_item"
 			base.UnitPrice = &amount
 			hasPrice = true
@@ -304,19 +395,18 @@ func vivatTierToPricing(capability string, ot VivatCatalogTier) []pricing.Tier {
 			return nil
 		}
 	}
+	if ot.InputImagePriceMicros > 0 {
+		v := microsToUSD(ot.InputImagePriceMicros)
+		base.InputImagePrice = &v
+		hasPrice = true
+	}
+	if ot.FreeInputImages > 0 {
+		base.FreeInputImages = ot.FreeInputImages
+	}
 	if !hasPrice {
 		return nil
 	}
-	if len(selectors) == 0 {
-		return []pricing.Tier{base}
-	}
-	out := make([]pricing.Tier, 0, len(selectors))
-	for _, sel := range selectors {
-		t := base
-		t.Selector = sel
-		out = append(out, t)
-	}
-	return out
+	return withSelectors(base, selectors)
 }
 
 func microsToUSD(micros int64) float64 {

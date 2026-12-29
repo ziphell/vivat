@@ -64,6 +64,10 @@ type Pack struct {
 // "<model>" key. Tiers are tried in order; the first match wins.
 type Entry struct {
 	Tiers []Tier `json:"tiers"`
+	// EstimateTiers is an optional separate formula set used only for pre-run
+	// quotes/estimates; when present it replaces Tiers for Quote while job cost
+	// still settles with Tiers against provider usage.
+	EstimateTiers []Tier `json:"estimateTiers,omitempty"`
 }
 
 // ModeList accepts either a single string or an array of strings in JSON.
@@ -135,6 +139,11 @@ type Tier struct {
 	Unit      string   `json:"unit,omitempty"` // per_minute | per_second | per_item
 	UnitPrice *float64 `json:"unitPrice,omitempty"`
 
+	// InputImagePrice is 元 per billable input reference image (e.g. Seedream
+	// 5.5 input images). FreeInputImages exempts the first N input images.
+	InputImagePrice *float64 `json:"inputImagePrice,omitempty"`
+	FreeInputImages int64    `json:"freeInputImages,omitempty"`
+
 	// PerRequest is a flat 元 per request (e.g. per-image flat pricing).
 	PerRequest *float64 `json:"perRequest,omitempty"`
 }
@@ -202,7 +211,7 @@ func Validate(pack *Pack) error {
 		if strings.TrimSpace(key) == "" || strings.TrimSpace(key) != key {
 			return fmt.Errorf("entry key %q is invalid", key)
 		}
-		if len(entry.Tiers) == 0 {
+		if len(entry.Tiers) == 0 && len(entry.EstimateTiers) == 0 {
 			return fmt.Errorf("entry %q has no tiers", key)
 		}
 		for i := range entry.Tiers {
@@ -210,18 +219,25 @@ func Validate(pack *Pack) error {
 				return fmt.Errorf("entry %q tier %d: %w", key, i+1, err)
 			}
 		}
+		for i := range entry.EstimateTiers {
+			if err := validateTier(&entry.EstimateTiers[i]); err != nil {
+				return fmt.Errorf("entry %q estimateTier %d: %w", key, i+1, err)
+			}
+		}
 	}
 	return nil
 }
 
 var meterUnits = map[string][]string{
-	"audio_out_seconds": {"per_minute", "per_second"},
-	"audio_in_seconds":  {"per_minute", "per_second"},
-	"video_in_seconds":  {"per_minute", "per_second"},
-	"video_out_seconds": {"per_minute", "per_second"},
-	"track_seconds":     {"per_minute", "per_second"},
-	"images":            {"per_item"},
-	"chars":             {"per_item"},
+	"audio_out_seconds":   {"per_minute", "per_second"},
+	"audio_in_seconds":    {"per_minute", "per_second"},
+	"video_in_seconds":    {"per_minute", "per_second"},
+	"video_out_seconds":   {"per_minute", "per_second"},
+	"video_total_seconds": {"per_minute", "per_second"},
+	"track_seconds":       {"per_minute", "per_second"},
+	"images":              {"per_item"},
+	"chars":               {"per_item"},
+	"tts_chars":           {"per_item"},
 }
 
 func validateTier(t *Tier) error {
@@ -236,7 +252,11 @@ func validateTier(t *Tier) error {
 		{"cacheWritePerMillion", t.CacheWritePerMillion},
 		{"outputPerMillion", t.OutputPerMillion},
 		{"unitPrice", t.UnitPrice},
+		{"inputImagePrice", t.InputImagePrice},
 		{"perRequest", t.PerRequest},
+	}
+	if t.FreeInputImages < 0 {
+		return fmt.Errorf("freeInputImages must be >= 0")
 	}
 	hasPrice := false
 	for _, r := range rates {
@@ -254,7 +274,7 @@ func validateTier(t *Tier) error {
 	if t.UnitPrice != nil {
 		units, ok := meterUnits[t.Meter]
 		if !ok {
-			return fmt.Errorf("unitPrice requires meter (one of audio_out_seconds, audio_in_seconds, video_in_seconds, video_out_seconds, track_seconds, images, chars)")
+			return fmt.Errorf("unitPrice requires meter (one of audio_out_seconds, audio_in_seconds, video_in_seconds, video_out_seconds, track_seconds, images, chars, tts_chars)")
 		}
 		validUnit := false
 		for _, u := range units {
@@ -611,6 +631,15 @@ func tierBreakdown(t *Tier, u Usage) ([]Component, *big.Rat, []string) {
 	if t.PerRequest != nil {
 		addRate("perRequest", big.NewRat(1, 1), 1, "per_request", t.PerRequest, 1)
 	}
+	if u.InputImages > 0 && t.InputImagePrice != nil {
+		billable := u.InputImages - t.FreeInputImages
+		if billable < 0 {
+			billable = 0
+		}
+		if billable > 0 {
+			addRate("inputImages", new(big.Rat).SetInt64(billable), float64(billable), "per_item", t.InputImagePrice, 1)
+		}
+	}
 
 	return components, total, missing
 }
@@ -623,7 +652,7 @@ func hasTokenRates(t *Tier) bool {
 
 func hasUnitUsage(u Usage) bool {
 	return u.AudioOutSeconds > 0 || u.AudioInSeconds > 0 || u.VideoInSeconds > 0 ||
-		u.VideoOutSeconds > 0 || u.TrackSeconds > 0 || u.Images > 0 || u.Chars > 0
+		u.VideoOutSeconds > 0 || u.TrackSeconds > 0 || u.Images > 0 || u.Chars > 0 || u.TTSChars > 0
 }
 
 func floatRat(value float64) (*big.Rat, bool) {

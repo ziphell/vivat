@@ -54,6 +54,7 @@ type Spec struct {
 	Mode             string                    `json:"mode,omitempty"`
 	Trace            bool                      `json:"trace,omitempty"`
 	ProviderOptions  map[string]map[string]any `json:"provider_options,omitempty"`
+	ImageParameters  map[string]any            `json:"image_parameters,omitempty"`
 	Extra            map[string]any            `json:"extra,omitempty"`
 	Meta             map[string]string         `json:"meta,omitempty"`
 	IdempotencyKey   string                    `json:"idempotency_key,omitempty"`

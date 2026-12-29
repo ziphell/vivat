@@ -14,6 +14,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/agentspec"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/skill"
+	"github.com/vivat-ai/vivat/internal/timefmt"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -425,7 +426,7 @@ func handleAgentSlash(
 				return false, true
 			}
 			for _, s := range list {
-				fmt.Fprintf(e.out, "%s  %s  %s\n", s.ID, s.UpdatedAt.Local().Format("2006-01-02 15:04"), s.Title)
+				fmt.Fprintf(e.out, "%s  %s  %s\n", s.ID, timefmt.Short(s.UpdatedAt), s.Title)
 			}
 			fmt.Fprintln(e.out, "use /resume <id>")
 			return false, true

@@ -395,5 +395,5 @@ func applySeriesOp(s *Series, name string, op Op, notes *[]string) error {
 		*notes = append(*notes, fmt.Sprintf("removed episode %s", id))
 		return nil
 	}
-	return fmt.Errorf("unknown op %q", name)
+	return UnknownOpError("series", name)
 }

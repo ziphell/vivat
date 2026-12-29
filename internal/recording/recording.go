@@ -46,6 +46,37 @@ func ProbeMedia(ref string) (*Probe, error) {
 		return nil, err
 	}
 	out := &Probe{Ref: local.Ref, AssetID: local.AssetID, Path: local.Path, Mime: local.Mime, MediaType: local.MediaType}
+	// Asset records carry probed media metadata; use it instead of reading the
+	// container/image again on every probe.
+	if local.AssetID != "" {
+		if asset, aerr := assets.NewStore(config.Home()).Get(local.AssetID); aerr == nil && asset.Media != nil {
+			info := asset.Media
+			out.SourceInfo = timeline.SourceInfo{
+				Path: local.Path, Duration: info.DurationSeconds, Width: info.Width, Height: info.Height,
+				FPS: info.FPS, FrameCount: info.FrameCount, Codec: info.Codec,
+				Rotation: info.Rotation, SampleRate: info.SampleRate, Channels: info.Channels,
+				AudioCodec: info.AudioCodec, BitrateKbps: info.BitrateKbps, BitDepth: info.BitDepth,
+				ColorTransfer: info.ColorTransfer,
+			}
+			if info.HasAudio != nil {
+				out.HasAudio = *info.HasAudio
+			}
+			if info.HasVideo != nil {
+				out.HasVideo = *info.HasVideo
+			}
+			if asset.MediaType != "" {
+				out.MediaType = asset.MediaType
+			}
+			if asset.Mime != "" {
+				out.Mime = asset.Mime
+			}
+			if out.MediaType == "image" && out.Duration == nil {
+				d := 0.0
+				out.Duration = &d
+			}
+			return out, nil
+		}
+	}
 	if strings.HasPrefix(local.Mime, "image/") || local.MediaType == "image" {
 		info, ierr := imageops.Inspect(local.Path)
 		if ierr != nil {

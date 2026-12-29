@@ -424,7 +424,7 @@ func applyOne(doc *Document, name string, op Op, notes *[]string) error {
 	case "remove_relation":
 		return opRemoveRelation(doc, op, notes)
 	}
-	return fmt.Errorf("unknown op %q", name)
+	return UnknownOpError("script", name)
 }
 
 func opSetMeta(doc *Document, op Op, notes *[]string) error {
@@ -441,6 +441,11 @@ func opSetMeta(doc *Document, op Op, notes *[]string) error {
 			return fmt.Errorf("unknown form %q (want script|novel|storyboard)", v)
 		}
 		doc.Form = v
+	}
+	if v, present, err := opStrVal(op, "expression"); err != nil {
+		return err
+	} else if present {
+		doc.Expression = v
 	}
 	if v, present, err := opStrVal(op, "ip"); err != nil {
 		return err

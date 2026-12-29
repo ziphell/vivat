@@ -41,7 +41,7 @@ type RuntimeReport struct {
 // script.xml root attributes: dialogueCps, actionCps, sceneBaseSeconds,
 // shotSeconds).
 const (
-	defaultDialogueCPS      = 5.0
+	defaultDialogueCPS      = 4.0
 	defaultActionCPS        = 8.0
 	defaultShotSeconds      = 2.0
 	defaultSceneBaseSeconds = 0.0

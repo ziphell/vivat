@@ -127,6 +127,13 @@ func CheckWithOptions(doc *Document, path string, opts CheckOptions) *CheckRepor
 	report.Revision = doc.Revision
 	report.OK = true
 
+	// An empty document is not a passing script: no scenes means nothing was
+	// checked, so report it as an error (never an all-green ok: true).
+	if len(doc.Scenes) == 0 {
+		report.addIssue("error", "story_empty",
+			"story has no scenes (empty document); add a scene with add_scene before checking", "", "", "")
+	}
+
 	structural := doc.Validate()
 	report.Revision = doc.Revision
 	if structural != nil {
@@ -286,16 +293,16 @@ func CheckWithOptions(doc *Document, path string, opts CheckOptions) *CheckRepor
 			// Foreshadow / payoff references (accepts foreshadow and builtin/foreshadow).
 			if deviceIs(beat.Device, "foreshadow") && strings.TrimSpace(beat.Payoff) == "" {
 				report.addIssue("warning", "foreshadow_unpaid",
-					fmt.Sprintf("beat %s: foreshadow has no payoff beat", beat.ID), sc.ID, beat.ID, "")
+					fmt.Sprintf("beat %s: foreshadow has no payoff beat — write payoff on this setup beat pointing forward to the payoff beat id ({\"op\":\"update_beat\",\"beat\":\"%s\",\"payoff\":\"<payoff beat id>\"})", beat.ID, beat.ID), sc.ID, beat.ID, "")
 			}
 			if target := strings.TrimSpace(beat.Payoff); target != "" {
 				pos, ok := positions[target]
 				if !ok {
 					report.addIssue("error", "payoff_missing",
-						fmt.Sprintf("beat %s: payoff beat %q does not exist", beat.ID, target), sc.ID, beat.ID, "")
+						fmt.Sprintf("beat %s: payoff beat %q does not exist (payoff goes on the earlier setup beat and names the later payoff beat)", beat.ID, target), sc.ID, beat.ID, "")
 				} else if pos.scene < si || (pos.scene == si && pos.beat <= bi) {
 					report.addIssue("error", "payoff_before_setup",
-						fmt.Sprintf("beat %s: payoff beat %q must come after the setup beat", beat.ID, target), sc.ID, beat.ID, "")
+						fmt.Sprintf("beat %s: payoff beat %q must come after the setup beat — payoff is written on the setup beat and points forward to the payoff beat, not on the payoff beat back to the setup", beat.ID, target), sc.ID, beat.ID, "")
 				}
 			}
 

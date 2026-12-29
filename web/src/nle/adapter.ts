@@ -117,6 +117,7 @@ function mapClip(clip: GoClip, index: number): Record<string, unknown> {
   if (transform) out.transform = transform;
   const crop = mapCrop(clip.crop);
   if (crop) out.crop = crop;
+  if (clip.fit === 'cover' || clip.fit === 'contain' || clip.fit === 'fill') out.fit = clip.fit;
   if (clip.opacity !== undefined) out.opacity = clip.opacity;
   const effect = obj(clip.effect);
   if (effect) out.effect = effect;

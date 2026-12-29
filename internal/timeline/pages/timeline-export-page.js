@@ -34955,6 +34955,14 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
   }
 
   // packages/shared/src/timeline/canvas-compositor.ts
+  function fitFactors(width, height, windowWidth, windowHeight, fit) {
+    const sx = width / windowWidth;
+    const sy = height / windowHeight;
+    if (fit === "fill")
+      return { x: sx, y: sy };
+    const uniform = fit === "contain" ? Math.min(sx, sy) : Math.max(sx, sy);
+    return { x: uniform, y: uniform };
+  }
   function drawPicture(ctx, canvas, clip, naturalWidth, naturalHeight, draw, alphaScale = 1, blend = true, grade = true) {
     const transform = clip.transform;
     const x = transform?.x ?? 0;
@@ -34977,11 +34985,11 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     if (crop) {
       const cropWidth = Math.max(1, naturalWidth * crop.w);
       const cropHeight = Math.max(1, naturalHeight * crop.h);
-      const fit2 = Math.min(canvas.width / cropWidth, canvas.height / cropHeight);
-      const windowWidth = cropWidth * fit2;
-      const windowHeight = cropHeight * fit2;
-      const fullWidth = naturalWidth * fit2;
-      const fullHeight = naturalHeight * fit2;
+      const fitted2 = fitFactors(canvas.width, canvas.height, cropWidth, cropHeight, clip.fit);
+      const windowWidth = cropWidth * fitted2.x;
+      const windowHeight = cropHeight * fitted2.y;
+      const fullWidth = naturalWidth * fitted2.x;
+      const fullHeight = naturalHeight * fitted2.y;
       const left2 = -windowWidth / 2;
       const top2 = -windowHeight / 2;
       if (radius > 0) {
@@ -34994,9 +35002,9 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       ctx.restore();
       return;
     }
-    const fit = Math.min(canvas.width / naturalWidth, canvas.height / naturalHeight);
-    const width = naturalWidth * fit;
-    const height = naturalHeight * fit;
+    const fitted = fitFactors(canvas.width, canvas.height, naturalWidth, naturalHeight, clip.fit);
+    const width = naturalWidth * fitted.x;
+    const height = naturalHeight * fitted.y;
     const left = -width / 2;
     const top = -height / 2;
     if (radius > 0) {
@@ -38898,7 +38906,8 @@ self.onmessage = async function (event) {
           width: canvas.width,
           height: canvas.height,
           frameRate: job.fps,
-          quality: videoQuality
+          quality: videoQuality,
+          hardwareAcceleration: "prefer-software"
         });
         if (!videoCodec) {
           throw new Error(`This machine cannot encode ${job.container.toUpperCase()} at ${canvas.width}×${canvas.height}. Try WebM.`);
@@ -38943,6 +38952,7 @@ self.onmessage = async function (event) {
       const videoSource = videoCodec ? new CanvasSource(canvas, {
         codec: videoCodec,
         quality: videoQuality,
+        hardwareAcceleration: "prefer-software",
         ...transparent ? { alpha: "keep" } : {}
       }) : null;
       const audioSource = audioCodec ? new AudioBufferSource({ codec: audioCodec, quality: QUALITY_HIGH }) : null;

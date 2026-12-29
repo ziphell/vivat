@@ -50,28 +50,31 @@ type Track struct {
 
 // Clip is one piece of media on a track.
 type Clip struct {
-	ID          string           `json:"id,omitempty"`
-	Src         string           `json:"src"` // relative to the timeline file, absolute, or asset:<id>
-	Takes       []string         `json:"takes,omitempty"`
-	Markers     []ClipMarker     `json:"markers,omitempty"`
-	BlendMode   string           `json:"blendMode,omitempty"`
-	Generation  map[string]any   `json:"generation,omitempty"`
-	At          float64          `json:"at"` // timeline seconds
-	In          float64          `json:"in,omitempty"`
-	For         float64          `json:"for"` // duration in seconds
-	Speed       float64          `json:"speed,omitempty"`
-	Freeze      bool             `json:"freeze,omitempty"`
-	Volume      *float64         `json:"volume,omitempty"`
-	Muted       bool             `json:"muted,omitempty"`
-	Fade        *Fade            `json:"fade,omitempty"`
-	Automation  []VolumePoint    `json:"automation,omitempty"`
-	Ducking     *DuckingSettings `json:"ducking,omitempty"`
-	Transform   map[string]any   `json:"transform,omitempty"`
-	Crop        map[string]any   `json:"crop,omitempty"`
-	Opacity     *float64         `json:"opacity,omitempty"`
-	Effect      map[string]any   `json:"effect,omitempty"`
-	AudioEffect map[string]any   `json:"audioEffect,omitempty"`
-	Transition  map[string]any   `json:"transition,omitempty"`
+	ID         string           `json:"id,omitempty"`
+	Src        string           `json:"src"` // relative to the timeline file, absolute, or asset:<id>
+	Takes      []string         `json:"takes,omitempty"`
+	Markers    []ClipMarker     `json:"markers,omitempty"`
+	BlendMode  string           `json:"blendMode,omitempty"`
+	Generation map[string]any   `json:"generation,omitempty"`
+	At         float64          `json:"at"` // timeline seconds
+	In         float64          `json:"in,omitempty"`
+	For        float64          `json:"for"` // duration in seconds
+	Speed      float64          `json:"speed,omitempty"`
+	Freeze     bool             `json:"freeze,omitempty"`
+	Volume     *float64         `json:"volume,omitempty"`
+	Muted      bool             `json:"muted,omitempty"`
+	Fade       *Fade            `json:"fade,omitempty"`
+	Automation []VolumePoint    `json:"automation,omitempty"`
+	Ducking    *DuckingSettings `json:"ducking,omitempty"`
+	Transform  map[string]any   `json:"transform,omitempty"`
+	Crop       map[string]any   `json:"crop,omitempty"`
+	// Fit is how a picture whose aspect ratio differs from the composition fills it: "contain"
+	// (letterbox) or "fill" (stretch). Empty means cover — fill the frame and crop the overflow.
+	Fit         string         `json:"fit,omitempty"`
+	Opacity     *float64       `json:"opacity,omitempty"`
+	Effect      map[string]any `json:"effect,omitempty"`
+	AudioEffect map[string]any `json:"audioEffect,omitempty"`
+	Transition  map[string]any `json:"transition,omitempty"`
 	// AudioTransition is the sound crossfade bringing this clip in from the one before it.
 	AudioTransition map[string]any   `json:"audioTransition,omitempty"`
 	Keyframes       []map[string]any `json:"keyframes,omitempty"`
@@ -404,6 +407,22 @@ func (d *Document) Duration() float64 {
 
 var stillPattern = regexp.MustCompile(`(?i)\.(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$`)
 
+// pictureFits are the ways a picture whose aspect ratio differs from the composition can fill it.
+// "cover" (the default, like 剪映/PR's fit-to-frame) fills the frame and crops the overflow;
+// "contain" letterboxes the whole picture; "fill" stretches it. cover is stored as absent.
+var pictureFits = []string{"cover", "contain", "fill"}
+
+func parsePictureFit(raw string) (string, error) {
+	fit := strings.ToLower(strings.TrimSpace(raw))
+	if fit == "" || fit == "cover" {
+		return "", nil
+	}
+	if fit == "contain" || fit == "fill" {
+		return fit, nil
+	}
+	return "", fmt.Errorf("%q must be cover, contain or fill", raw)
+}
+
 // IsStill reports whether the source looks like a still picture.
 func IsStill(src string) bool { return stillPattern.MatchString(src) }
 
@@ -506,6 +525,9 @@ func (d *Document) RenderClips(baseDir string) []map[string]any {
 			}
 			if clip.Transform != nil {
 				item["transform"] = clip.Transform
+			}
+			if clip.Fit != "" {
+				item["fit"] = clip.Fit
 			}
 			if clip.Opacity != nil {
 				item["opacity"] = *clip.Opacity

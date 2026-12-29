@@ -659,6 +659,13 @@ func (p *tlmlParser) parseClipNode(node *tnode, lastEnd float64) (Clip, error) {
 	if len(transform) > 0 {
 		clip.Transform = transform
 	}
+	if v, ok := node.attrs["fit"]; ok && strings.TrimSpace(v) != "" {
+		fit, err := parsePictureFit(v)
+		if err != nil {
+			return clip, fmt.Errorf("clip fit: %w", err)
+		}
+		clip.Fit = fit
+	}
 	// crop
 	crop := map[string]any{}
 	cropKeys := map[string]string{"crop-x": "x", "crop-y": "y", "crop-w": "w", "crop-h": "h"}
@@ -740,7 +747,7 @@ func (p *tlmlParser) parseClipNode(node *tnode, lastEnd float64) (Clip, error) {
 		"freeze": true, "blend": true, "x": true, "y": true, "scale": true, "rotate": true,
 		"border-radius": true, "flip-x": true, "transition": true, "audio-transition": true,
 		"crop-x": true, "crop-y": true, "crop-w": true, "crop-h": true, "volume": true, "muted": true,
-		"fade-in": true, "fade-out": true,
+		"fade-in": true, "fade-out": true, "fit": true,
 	}
 	for name := range node.attrs {
 		if !knownClipAttrs[name] {
@@ -1857,6 +1864,9 @@ func printClip(clip Clip) []string {
 	}
 	if clip.Opacity != nil {
 		push("opacity", trimFloat(*clip.Opacity))
+	}
+	if clip.Fit != "" {
+		push("fit", clip.Fit)
 	}
 	if clip.Crop != nil {
 		for _, item := range []struct{ attr, key string }{{"crop-x", "x"}, {"crop-y", "y"}, {"crop-w", "w"}, {"crop-h", "h"}} {

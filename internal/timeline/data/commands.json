@@ -111,6 +111,11 @@
       "audioTransition": {
         "type": "object",
         "description": "sound transition {kind, duration}"
+      },
+      "fit": {
+        "type": "enum",
+        "enum": ["cover", "contain", "fill"],
+        "description": "how a picture whose aspect differs from the canvas fills it (default cover fills the frame and crops the overflow; contain letterboxes; fill stretches)"
       }
     },
     "example": {
@@ -1052,7 +1057,7 @@
   {
     "op": "set_transform",
     "area": "picture",
-    "summary": "Set clip placement, opacity and mirror.",
+    "summary": "Set clip placement, opacity, mirror and picture fit.",
     "fields": {
       "id": {
         "type": "string",
@@ -1096,6 +1101,11 @@
       "flipX": {
         "type": "boolean",
         "description": "mirror horizontally"
+      },
+      "fit": {
+        "type": "enum",
+        "enum": ["cover", "contain", "fill"],
+        "description": "how a picture whose aspect differs from the canvas fills it (cover fills the frame and crops, contain letterboxes, fill stretches)"
       }
     },
     "example": {

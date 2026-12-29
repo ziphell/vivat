@@ -12,6 +12,7 @@ import type {
   CropRect,
   EditDocument,
   EditMask,
+  PictureFit,
   TransformKeyframe,
   TransitionKind,
 } from './document.ts'
@@ -45,6 +46,8 @@ export interface RenderClip {
   keyframes?: TransformKeyframe[]
   /** A window onto the source, in fractions of its frame. */
   crop?: CropRect
+  /** How a picture whose aspect ratio differs from the composition fills it; omitted means cover. */
+  fit?: PictureFit
   /** A held frame: the source time stays at `in` for the whole clip. */
   freeze?: true
   /** Colour grading, as the same filter string CSS and canvas understand. */
@@ -88,6 +91,7 @@ export function renderClipsOf(doc: EditDocument): RenderClip[] {
         blendMode: clip.blendMode,
         keyframes: clip.keyframes,
         crop: clip.crop,
+        fit: clip.fit,
         freeze: clip.freeze,
         effect: clip.effect,
         transition: clip.transition,

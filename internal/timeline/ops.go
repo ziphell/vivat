@@ -652,6 +652,13 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 	if blend, ok := opString(op, "blend"); ok {
 		clip.BlendMode = blend
 	}
+	if fitRaw, ok := opString(op, "fit"); ok {
+		fit, err := parsePictureFit(fitRaw)
+		if err != nil {
+			return fmt.Errorf("fit: %w", err)
+		}
+		clip.Fit = fit
+	}
 	if tr, ok := opMap(op, "transform"); ok {
 		clip.Transform = sanitizeTransformMap(tr)
 	}
@@ -954,6 +961,7 @@ func opSetTransform(doc *Document, op Op) error {
 		return err
 	}
 	clip := &doc.Tracks[ti].Clips[ci]
+	hadTransform := clip.Transform != nil
 	if clip.Transform == nil {
 		clip.Transform = map[string]any{}
 	}
@@ -976,8 +984,19 @@ func opSetTransform(doc *Document, op Op) error {
 		clip.Transform["flipX"] = v
 		set = true
 	}
+	if fitRaw, ok := opString(op, "fit"); ok {
+		fit, err := parsePictureFit(fitRaw)
+		if err != nil {
+			return fmt.Errorf("fit: %w", err)
+		}
+		clip.Fit = fit
+		set = true
+	}
 	if !set {
-		return errors.New("set_transform needs at least one of x / y / scale / rotate / border-radius")
+		return errors.New("set_transform needs at least one of x / y / scale / rotate / border-radius / flipX / fit")
+	}
+	if !hadTransform && len(clip.Transform) == 0 {
+		clip.Transform = nil
 	}
 	return nil
 }

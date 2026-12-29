@@ -71,6 +71,7 @@ func Vocabulary() map[string]any {
 		"transitions":      sortedKeys(transitionKinds),
 		"audioTransitions": sortedKeys(audioTransitionKinds),
 		"blendModes":       sortedKeys(blendModes),
+		"pictureFits":      append([]string(nil), pictureFits...),
 		"effectPresets":    sortedKeys(effectPresets),
 		"keyframeEasings":  sortedKeys(easingNames),
 		"textPresets":      OverlayPresetNames(),

@@ -26,6 +26,11 @@ Edit loop: `timeline state` → `timeline apply --dry-run` → `timeline apply
 - A clip's `in` is the source offset (seconds) and `for` is its length on the
   timeline. `speed` stretches `for` over the source (`for = (source span) /
   speed`). `freeze` holds the first frame.
+- `fit` (TLML `<clip fit="…">`, `add_clip`/`set_transform` field) decides how a
+  picture whose aspect ratio differs from the composition fills it: `cover`
+  (default) fills the frame and crops the overflow, `contain` letterboxes the
+  whole picture, `fill` stretches each axis. `contain` on a mismatched source
+  raises a `clip-letterbox` warning in `timeline check`.
 - Op aliases: `at` = `start`, `for` = `duration` everywhere (add_clip,
   move_clip, add_overlay, update_overlay, add_subtitles cues `start/end`).
 

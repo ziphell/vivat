@@ -123,6 +123,12 @@ export interface EditClip {
   transform?: ClipTransform
   /** A rectangle of the source's own frame, in fractions of it — the 裁剪 tab. */
   crop?: CropRect
+  /**
+   * How a picture whose aspect ratio differs from the composition fills it: `cover` (default)
+   * fills the frame and crops the overflow, `contain` letterboxes it, `fill` stretches it.
+   * Omitted means `cover`.
+   */
+  fit?: PictureFit
   /** The picture is a held frame: `clipSourceTime` stays at `in` for the clip's whole length. */
   freeze?: true
   /** 0..1; omitted means fully opaque. */
@@ -222,6 +228,9 @@ export interface EditTrack {
    */
   hidden?: boolean
 }
+
+/** How a picture whose aspect ratio differs from the composition sits inside it. */
+export type PictureFit = 'cover' | 'contain' | 'fill'
 
 /** How a picture sits inside the composition — MiniMax's Transform tab. */
 export interface ClipTransform {
@@ -1199,6 +1208,9 @@ const readTransform = (raw: unknown): ClipTransform | undefined => {
   return isNeutralTransform(transform) ? undefined : transform
 }
 
+const readPictureFit = (raw: unknown): PictureFit | undefined =>
+  raw === 'contain' || raw === 'fill' ? raw : undefined
+
 /** A crop is kept only when it actually cuts something away; the full frame is stored as absent. */
 const readCrop = (raw: unknown): CropRect | undefined => {
   if (!raw || typeof raw !== 'object') return undefined
@@ -1441,6 +1453,7 @@ export const normalizeDocument = (raw: unknown, fallbackName: string): EditDocum
                 ...(readDucking(clip.ducking) ? { ducking: readDucking(clip.ducking) } : {}),
                 ...(readTransform(clip.transform) ? { transform: readTransform(clip.transform) } : {}),
                 ...(readCrop(clip.crop) ? { crop: readCrop(clip.crop) } : {}),
+                ...(readPictureFit(clip.fit) ? { fit: readPictureFit(clip.fit) } : {}),
                 ...(clip.freeze === true ? { freeze: true as const } : {}),
                 ...(Number.isFinite(Number(clip.opacity))
                   ? { opacity: Math.min(1, Math.max(0, Number(clip.opacity))) }

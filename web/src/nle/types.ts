@@ -59,6 +59,7 @@ export interface GoClip {
   ducking?: GoDuckingSettings;
   transform?: Record<string, any>;
   crop?: Record<string, any>;
+  fit?: string;
   opacity?: number;
   effect?: Record<string, any>;
   audioEffect?: Record<string, any>;

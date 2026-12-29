@@ -72,8 +72,27 @@ export type MotionFrameSource = (
 ) => Picture | null | Promise<Picture | null>
 
 /**
- * Draw one picture at its contain fit, after the clip's transform. The transform is applied about
- * the composition centre, the same convention the inspector's numbers use.
+ * Scale factors that map a source window (windowWidth×windowHeight) onto the composition by the
+ * clip's fit: cover fills the frame and crops the overflow (the default, like 剪映/PR "fit to
+ * frame"), contain letterboxes the whole picture inside it, fill stretches each axis to the frame.
+ */
+function fitFactors(
+  width: number,
+  height: number,
+  windowWidth: number,
+  windowHeight: number,
+  fit: RenderClip['fit'],
+): { x: number; y: number } {
+  const sx = width / windowWidth
+  const sy = height / windowHeight
+  if (fit === 'fill') return { x: sx, y: sy }
+  const uniform = fit === 'contain' ? Math.min(sx, sy) : Math.max(sx, sy)
+  return { x: uniform, y: uniform }
+}
+
+/**
+ * Draw one picture by the clip's fit (cover by default), after the clip's transform. The transform
+ * is applied about the composition centre, the same convention the inspector's numbers use.
  */
 export function drawPicture(
   ctx: CanvasRenderingContext2D,
@@ -115,11 +134,11 @@ export function drawPicture(
     // and the clip removes everything outside it.
     const cropWidth = Math.max(1, naturalWidth * crop.w)
     const cropHeight = Math.max(1, naturalHeight * crop.h)
-    const fit = Math.min(canvas.width / cropWidth, canvas.height / cropHeight)
-    const windowWidth = cropWidth * fit
-    const windowHeight = cropHeight * fit
-    const fullWidth = naturalWidth * fit
-    const fullHeight = naturalHeight * fit
+    const fitted = fitFactors(canvas.width, canvas.height, cropWidth, cropHeight, clip.fit)
+    const windowWidth = cropWidth * fitted.x
+    const windowHeight = cropHeight * fitted.y
+    const fullWidth = naturalWidth * fitted.x
+    const fullHeight = naturalHeight * fitted.y
     const left = -windowWidth / 2
     const top = -windowHeight / 2
     if (radius > 0) {
@@ -133,9 +152,9 @@ export function drawPicture(
     return
   }
 
-  const fit = Math.min(canvas.width / naturalWidth, canvas.height / naturalHeight)
-  const width = naturalWidth * fit
-  const height = naturalHeight * fit
+  const fitted = fitFactors(canvas.width, canvas.height, naturalWidth, naturalHeight, clip.fit)
+  const width = naturalWidth * fitted.x
+  const height = naturalHeight * fitted.y
   const left = -width / 2
   const top = -height / 2
   if (radius > 0) {

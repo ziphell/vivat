@@ -367,6 +367,14 @@ function ClipInspector({
             ))}
           </select>
         </Field>
+        <Field label="fit">
+          <select value={clip.fit ?? 'cover'} disabled={disabled}
+            onChange={(e) => apply(setClipTransformOp(clip, { fit: e.target.value }), 'set fit')}>
+            <option value="cover">cover</option>
+            <option value="contain">contain</option>
+            <option value="fill">fill</option>
+          </select>
+        </Field>
         <Field label="x">
           <NumberInput value={mapNumber(transform, 'x')} step={0.01} disabled={disabled}
             onCommit={(v) => apply(setClipTransformOp(clip, { x: v }), 'set transform')} />

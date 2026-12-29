@@ -282,15 +282,11 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	}
 	userContent := manifestUserContent(request.Prompt, request.Images, request.Videos, request.Audios, isClaudeWire)
 	messages := make([]any, 0, len(request.History)*2+len(request.Messages)+2)
-	// messageFPS parallels messages: each user turn keeps its own provider-side video fps so a
-	// replayed native-video turn projects with the fps it was sent with.
-	messageFPS := make([]float64, 0, len(request.History)*2+len(request.Messages)+2)
 	// instructions 是统一的系统指令字段，但多数 OpenAI 系协议只映射 request.messages。
 	// 系统指令必须进入消息数组，否则会被静默丢弃；带独立 system 字段的协议（Claude、
 	// Gemini、Responses）在各自模板里过滤 system 角色，不会重复发送。
 	if instructions := strings.TrimSpace(request.Instructions); instructions != "" && !hasSystemMessage(request.Messages) {
 		messages = append(messages, map[string]any{"role": "system", "content": instructions})
-		messageFPS = append(messageFPS, 0)
 	}
 	// Earlier thread turns replay as real messages ahead of the current user message: the
 	// prefix stays byte-identical, so the provider's prefix cache matches across follow-ups.
@@ -304,22 +300,15 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 				"role":    "user",
 				"content": manifestUserContent(turn.Prompt, turn.Images, turn.Videos, turn.Audios, isClaudeWire),
 			})
-			messageFPS = append(messageFPS, turn.VideoFPS)
 			continue
 		}
 		messages = append(messages, map[string]any{"role": role, "content": turn.Prompt})
-		if role == "user" {
-			messageFPS = append(messageFPS, turn.VideoFPS)
-		} else {
-			messageFPS = append(messageFPS, 0)
-		}
 	}
 	for _, message := range request.Messages {
 		if strings.TrimSpace(message.Role) == "" || message.Content == nil {
 			continue
 		}
 		messages = append(messages, map[string]any{"role": message.Role, "content": message.Content})
-		messageFPS = append(messageFPS, 0)
 	}
 	if len(userContent) > 0 {
 		content := any(userContent)
@@ -327,7 +316,6 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 			content = request.Prompt
 		}
 		messages = append(messages, map[string]any{"role": "user", "content": content})
-		messageFPS = append(messageFPS, request.VideoFPS)
 	}
 
 	inputs := request.Inputs
@@ -365,7 +353,7 @@ func manifestRequestValues(request GenerationRequest) map[string]any {
 	// Additive text projection; non-text tasks avoid decoding media twice.
 	textMessages, textInput := []any{}, map[string]any{}
 	if request.Capability == CapabilityText {
-		textMessages, textInput = manifestTextValues(messages, messageFPS, request)
+		textMessages, textInput = manifestTextValues(messages, request)
 	}
 	alias := manifestSeedAudioMP3Alias(request)
 	return map[string]any{

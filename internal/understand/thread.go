@@ -136,11 +136,10 @@ const understandTurnFileName = "turn.json"
 // without depending on the prepared evidence cache or re-resolving the source; older threads with
 // no turn file fall back to the flattened text history.
 type understandTurnFile struct {
-	Prompt   string                    `json:"prompt"`
-	Images   []protocol.MediaReference `json:"images,omitempty"`
-	Videos   []protocol.MediaReference `json:"videos,omitempty"`
-	Audios   []protocol.MediaReference `json:"audios,omitempty"`
-	VideoFPS float64                   `json:"videoFps,omitempty"`
+	Prompt string                    `json:"prompt"`
+	Images []protocol.MediaReference `json:"images,omitempty"`
+	Videos []protocol.MediaReference `json:"videos,omitempty"`
+	Audios []protocol.MediaReference `json:"audios,omitempty"`
 }
 
 // understandThreadData is the understand-specific payload stored in a generic

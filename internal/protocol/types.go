@@ -91,12 +91,11 @@ type Message struct {
 // media exactly as they were sent, so the replayed prefix matches the provider's
 // earlier request byte for byte.
 type RequestTurn struct {
-	Role     string
-	Prompt   string
-	Images   []MediaReference
-	Videos   []MediaReference
-	Audios   []MediaReference
-	VideoFPS float64
+	Role   string
+	Prompt string
+	Images []MediaReference
+	Videos []MediaReference
+	Audios []MediaReference
 }
 
 // GenerationRequest is the platform contract shared by canvas, creation and agent.

@@ -1401,7 +1401,6 @@ func replayThread(m *llmthread.Manifest) (threadReplay, bool) {
 			protocol.RequestTurn{
 				Role: "user", Prompt: frozen.Prompt,
 				Images: frozen.Images, Videos: frozen.Videos, Audios: frozen.Audios,
-				VideoFPS: frozen.VideoFPS,
 			},
 			protocol.RequestTurn{Role: "assistant", Prompt: node.History[len(node.History)-1].Answer},
 		)
@@ -1510,7 +1509,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 	// Media evidence travels in the user message together with the question: system stays rules
 	// only, while the evidence-before-question order keeps prefix caching intact.
 	prompt := preparedPrompt(p, question)
-	sentTurn := understandTurnFile{Prompt: prompt, Images: images, Videos: videos, Audios: audios, VideoFPS: p.VideoFPS}
+	sentTurn := understandTurnFile{Prompt: prompt, Images: images, Videos: videos, Audios: audios}
 	progress("understand")
 	vl, verr := gen.Run(ctx, cfg, gen.Request{
 		Capability:   protocol.CapabilityText,
@@ -1521,7 +1520,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		History:      replay.messages,
 		Images:       sentTurn.Images,
 		Videos:       sentTurn.Videos,
-		VideoFPS:     sentTurn.VideoFPS,
+		VideoFPS:     p.VideoFPS,
 		Audios:       sentTurn.Audios,
 		NoAssets:     true,
 		Timeout:      opts.Timeout,

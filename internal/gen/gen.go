@@ -921,7 +921,7 @@ func requestContentKey(req Request) string {
 		out := make([]string, 0, len(turns))
 		for _, turn := range turns {
 			h := sha256.New()
-			fmt.Fprintf(h, "%s\x00%s\x00%g", turn.Role, turn.Prompt, turn.VideoFPS)
+			fmt.Fprintf(h, "%s\x00%s", turn.Role, turn.Prompt)
 			for _, group := range [][]string{
 				refDigests(turn.Images), refDigests(turn.Videos), refDigests(turn.Audios),
 			} {

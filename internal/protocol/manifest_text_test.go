@@ -77,26 +77,6 @@ func TestManifestHistoryTurnsReplayAsMessages(t *testing.T) {
 	}
 }
 
-func TestManifestHistoryTurnVideoFPS(t *testing.T) {
-	request := GenerationRequest{
-		Capability: CapabilityText, Prompt: "q2", VideoFPS: 1,
-		History: []RequestTurn{
-			{Role: "user", Prompt: "q1", Videos: []MediaReference{{DataURL: "data:video/mp4;base64,QUJD"}}, VideoFPS: 2},
-			{Role: "assistant", Prompt: "a1"},
-		},
-		Videos: []MediaReference{{DataURL: "data:video/mp4;base64,REVG"}},
-	}
-	messages := manifestRequestValues(request)["textMessages"].([]any)
-	historyParts := messages[0].(map[string]any)["parts"].([]any)
-	if len(historyParts) != 2 || historyParts[1].(map[string]any)["fps"] != float64(2) {
-		t.Fatalf("history video fps = %#v, want 2", historyParts)
-	}
-	currentParts := messages[2].(map[string]any)["parts"].([]any)
-	if len(currentParts) != 2 || currentParts[1].(map[string]any)["fps"] != float64(1) {
-		t.Fatalf("current video fps = %#v, want 1", currentParts)
-	}
-}
-
 func TestManifestTextProjectionInterleavesMediaLabels(t *testing.T) {
 	request := GenerationRequest{
 		Capability: CapabilityText, Prompt: "describe",

@@ -43,9 +43,12 @@ type Request struct {
 	Model        string
 	Prompt       string
 	Instructions string
-	Images       []protocol.MediaReference
-	Videos       []protocol.MediaReference
-	Audios       []protocol.MediaReference
+	// History replays earlier turns of a thread ahead of Prompt (user turns carry their media
+	// exactly as sent), keeping the request prefix stable across follow-ups.
+	History []protocol.RequestTurn
+	Images  []protocol.MediaReference
+	Videos  []protocol.MediaReference
+	Audios  []protocol.MediaReference
 	// Subtitles carries text-style references (SRT subtitle files). They follow
 	// the same transport decisions as media: protocols that require public URLs
 	// get them materialized to object storage on demand.
@@ -504,7 +507,22 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 	gr.Inputs = append(gr.Inputs, gr.Images...)
 	gr.Inputs = append(gr.Inputs, gr.Videos...)
 	gr.Inputs = append(gr.Inputs, gr.Audios...)
+	gr.History = append(gr.History, withKindHistory(req.History)...)
 	return gr
+}
+
+func withKindHistory(turns []protocol.RequestTurn) []protocol.RequestTurn {
+	if len(turns) == 0 {
+		return nil
+	}
+	out := make([]protocol.RequestTurn, len(turns))
+	for i, turn := range turns {
+		turn.Images = withKind(turn.Images, "image")
+		turn.Videos = withKind(turn.Videos, "video")
+		turn.Audios = withKind(turn.Audios, "audio")
+		out[i] = turn
+	}
+	return out
 }
 
 func withKind(items []protocol.MediaReference, kind string) []protocol.MediaReference {
@@ -899,6 +917,20 @@ func requestContentKey(req Request) string {
 		}
 		return out
 	}
+	historyDigests := func(turns []protocol.RequestTurn) []string {
+		out := make([]string, 0, len(turns))
+		for _, turn := range turns {
+			h := sha256.New()
+			fmt.Fprintf(h, "%s\x00%s\x00%g", turn.Role, turn.Prompt, turn.VideoFPS)
+			for _, group := range [][]string{
+				refDigests(turn.Images), refDigests(turn.Videos), refDigests(turn.Audios),
+			} {
+				fmt.Fprintf(h, "\x00%s", strings.Join(group, ","))
+			}
+			out = append(out, hex.EncodeToString(h.Sum(nil)))
+		}
+		return out
+	}
 	extra := make(map[string]any, len(req.Extra))
 	for k, v := range req.Extra {
 		if k == "idempotencyKey" {
@@ -912,6 +944,7 @@ func requestContentKey(req Request) string {
 		Model           string
 		Prompt          string
 		Instructions    string
+		History         []string
 		Images          []string
 		Videos          []string
 		Audios          []string
@@ -928,7 +961,7 @@ func requestContentKey(req Request) string {
 		Extra           map[string]any
 	}{
 		Capability: string(req.Capability), ProviderID: req.ProviderID, Model: req.Model,
-		Prompt: req.Prompt, Instructions: req.Instructions,
+		Prompt: req.Prompt, Instructions: req.Instructions, History: historyDigests(req.History),
 		Images: refDigests(req.Images), Videos: refDigests(req.Videos),
 		Audios: refDigests(req.Audios), Subtitles: refDigests(req.Subtitles),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
@@ -1201,6 +1234,7 @@ func sanitizeGenerationRequest(gr protocol.GenerationRequest) protocol.Generatio
 	out.Subtitles = sanitizeRefs(gr.Subtitles)
 	out.Inputs = sanitizeRefs(gr.Inputs)
 	out.Messages = nil
+	out.History = nil
 	return out
 }
 

@@ -128,7 +128,7 @@ func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 	thread := argString(args, "thread")
 	prompt := argString(args, "prompt")
 	projectRef := strings.TrimSpace(argString(args, "project"))
-	if timelineID := strings.TrimSpace(argString(args, "timeline")); timelineID != "" && thread == "" {
+	if timelineID := strings.TrimSpace(argString(args, "timeline")); timelineID != "" {
 		refs = []string{"timeline:" + timelineID}
 	}
 	if thread == "" && len(refs) == 0 {

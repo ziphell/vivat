@@ -76,12 +76,12 @@ const (
 
 // Options configures one understanding call.
 type Options struct {
-	Ref          string   // media reference: asset:<id>, bare asset id, local path, or timeline:<id> (omit on thread follow-up)
+	Ref          string   // media reference: asset:<id>, bare asset id, local path, or timeline:<id> (omit on a thread follow-up that only asks)
 	Refs         []string // multiple image references (1..maxImages, images only); alternate to Ref
 	Project      string   // project name/id used to resolve `timeline:<id>` or a bare timeline id
 	Prompt       string   // question/task (required on a thread follow-up)
 	Instructions string
-	Thread       string // earlier answer handle to continue / branch from
+	Thread       string // earlier answer handle to continue / branch from; with Ref/Refs, read that media into the thread as the next turn
 	Mode         string // auto | native-video | frames-audio | audio | frames | transcript | transcript-frames
 	Sampling     string // auto | timeline | changes
 	FPS          float64
@@ -445,6 +445,13 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if strings.TrimSpace(opts.Thread) != "" {
 		return runThread(ctx, cfg, opts, progress)
 	}
+	return runMedia(ctx, cfg, opts, nil, progress)
+}
+
+// runMedia reads the media named by opts and answers about it. A nil parent is a fresh call
+// whose answer starts a new thread; a parent appends this turn to that thread, replaying the
+// earlier turns as history with the newly read evidence in front of the question.
+func runMedia(ctx context.Context, cfg *config.Config, opts Options, parent *llmthread.Manifest, progress func(string)) (*Result, error) {
 	var err error
 	refs := make([]string, 0, 1+len(opts.Refs))
 	if r := strings.TrimSpace(opts.Ref); r != "" {
@@ -687,20 +694,43 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			p.Key = key
 		}
 	}
-	res, err := answerPrepared(ctx, cfg, providerID, modelID, opts, p, nil, progress)
+	var replay threadReplay
+	if parent != nil {
+		replay, _ = replayThread(parent)
+	}
+	res, sentTurn, err := answerPrepared(ctx, cfg, providerID, modelID, opts, p, replay, progress)
 	if res != nil {
 		res.Cached = cached
+		if parent != nil {
+			res.ParentThread = parent.ID
+		}
 	}
 	if err != nil {
 		return res, err
 	}
-	// First answer becomes an immutable thread node (shared llmthread store).
+	// Each answer becomes an immutable thread node (shared llmthread store); its frozen user
+	// message is written beside the node so follow-ups replay the exact prefix.
 	id := llmthread.NewID("uth")
-	data, _ := json.Marshal(understandThreadData{Ref: p.Ref, Refs: p.Refs, PreparedKey: p.Key, Route: p.Route})
+	_ = writeUnderstandTurn(id, sentTurn)
+	data, _ := json.Marshal(understandThreadData{
+		Ref: p.Ref, Refs: p.Refs, PreparedKey: p.Key, Route: p.Route,
+		Source: sourceRefs(opts.Ref, opts.Refs),
+	})
 	m := &llmthread.Manifest{
 		ID: id, Prefix: "uth", Engine: "vivat-gen",
 		Provider: providerID, Model: modelID, SystemPrompt: opts.Instructions,
 		Data: data, History: []llmthread.Turn{{Question: opts.Prompt, Answer: res.Text}},
+	}
+	if parent != nil {
+		m.ParentID = parent.ID
+		if parent.Provider != "" {
+			m.Provider = parent.Provider
+		}
+		if parent.Model != "" {
+			m.Model = parent.Model
+		}
+		m.SystemPrompt = parent.SystemPrompt
+		m.History = append(append([]llmthread.Turn{}, parent.History...), llmthread.Turn{Question: opts.Prompt, Answer: res.Text})
 	}
 	if serr := llmthread.Save(m); serr == nil {
 		res.Thread = id
@@ -708,45 +738,28 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	return res, nil
 }
 
-func runThread(ctx context.Context, cfg *config.Config, opts Options, progress func(string)) (*Result, error) {
-	if strings.TrimSpace(opts.Ref) != "" || len(opts.Refs) > 0 {
-		return nil, fmt.Errorf("a thread follow-up takes no media; omit media on the follow-up, or start a fresh call to change the media")
+func sourceRefs(ref string, refs []string) []string {
+	out := make([]string, 0, 1+len(refs))
+	if r := strings.TrimSpace(ref); r != "" {
+		out = append(out, r)
 	}
+	for _, r := range refs {
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+func runThread(ctx context.Context, cfg *config.Config, opts Options, progress func(string)) (*Result, error) {
 	if strings.TrimSpace(opts.Prompt) == "" {
 		return nil, fmt.Errorf("prompt is required on a thread follow-up")
-	}
-	// Media options belong to the prepared media, not to a follow-up: changing them
-	// mid-thread would silently answer about a different sample/window.
-	if (opts.Mode != "" && !strings.EqualFold(opts.Mode, ModeAuto)) || (opts.Sampling != "" && !strings.EqualFold(opts.Sampling, recording.SamplingAuto)) ||
-		opts.FPS > 0 || opts.From > 0 || opts.To > 0 || opts.FramesSet || opts.NoAudio {
-		return nil, fmt.Errorf("a thread follow-up takes no media options (mode, sampling, fps, from, to, frames, audio); start a fresh call with media to change them")
 	}
 	m, err := llmthread.Load(opts.Thread)
 	if err != nil {
 		return nil, err
 	}
-	var td understandThreadData
-	if len(m.Data) > 0 {
-		_ = json.Unmarshal(m.Data, &td)
-	}
-	if td.PreparedKey == "" && len(m.Data) > 0 {
-		var legacy struct {
-			PreparedKey  string `json:"preparedKey"`
-			Ref          string `json:"ref"`
-			Route        string `json:"route"`
-			Instructions string `json:"instructions"`
-		}
-		if json.Unmarshal(m.Data, &legacy) == nil {
-			td.PreparedKey, td.Ref, td.Route = legacy.PreparedKey, legacy.Ref, legacy.Route
-			if m.SystemPrompt == "" {
-				m.SystemPrompt = legacy.Instructions
-			}
-		}
-	}
-	p := loadPrepared(td.PreparedKey)
-	if p == nil {
-		return nil, fmt.Errorf("thread %q media evidence is no longer available; start a new call with media", opts.Thread)
-	}
+	td := parseThreadData(m)
 	if extra := strings.TrimSpace(opts.Instructions); extra != "" && extra != strings.TrimSpace(m.SystemPrompt) {
 		return nil, fmt.Errorf("instructions are fixed for a thread and cannot change mid-thread; leave instructions out on the follow-up, or start a new call without thread")
 	}
@@ -761,11 +774,42 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 	if m.Provider != "" && m.Model != "" && (providerID != m.Provider || modelID != m.Model) {
 		return nil, fmt.Errorf("model is fixed for a thread (%s/%s) and cannot change mid-thread; leave provider/model out on the follow-up, or start a new call without thread", m.Provider, m.Model)
 	}
+	refs := sourceRefs(opts.Ref, opts.Refs)
+	hasMediaOptions := (opts.Mode != "" && !strings.EqualFold(opts.Mode, ModeAuto)) ||
+		(opts.Sampling != "" && !strings.EqualFold(opts.Sampling, recording.SamplingAuto)) ||
+		opts.FPS > 0 || opts.From > 0 || opts.To > 0 || opts.FramesSet || opts.NoAudio
+	if len(refs) == 0 && hasMediaOptions {
+		if len(td.Source) == 0 {
+			return nil, fmt.Errorf("a thread follow-up needs media to read with media options (mode, sampling, fps, from, to, frames, audio); this thread has no recorded source, so give media too, or omit the options")
+		}
+		// Media options without media re-read the source the thread last read.
+		refs = append(refs, td.Source...)
+	}
+	if len(refs) > 0 {
+		// New media reads into the same thread: the evidence is prepared from what this call
+		// names (another window, another file, another image) and appended as the thread's next
+		// turn, leaving the earlier turns and branches untouched.
+		effective := opts
+		effective.Instructions = m.SystemPrompt
+		effective.Provider, effective.Model = providerID, modelID
+		effective.Ref, effective.Refs = "", nil
+		if len(refs) == 1 {
+			effective.Ref = refs[0]
+		} else {
+			effective.Refs = refs
+		}
+		return runMedia(ctx, cfg, effective, m, progress)
+	}
+	p := loadPrepared(td.PreparedKey)
+	if p == nil {
+		return nil, fmt.Errorf("thread %q media evidence is no longer available; start a new call with media", opts.Thread)
+	}
+	replay, _ := replayThread(m)
 	effective := opts
 	if strings.TrimSpace(effective.Instructions) == "" {
 		effective.Instructions = m.SystemPrompt
 	}
-	res, err := answerPrepared(ctx, cfg, providerID, modelID, effective, p, m.History, progress)
+	res, sentTurn, err := answerPrepared(ctx, cfg, providerID, modelID, effective, p, replay, progress)
 	if res != nil {
 		res.ParentThread = m.ID
 	}
@@ -773,8 +817,9 @@ func runThread(ctx context.Context, cfg *config.Config, opts Options, progress f
 		return res, err
 	}
 	id := llmthread.NewID("uth")
+	_ = writeUnderstandTurn(id, sentTurn)
 	history := append(append([]llmthread.Turn{}, m.History...), llmthread.Turn{Question: opts.Prompt, Answer: res.Text})
-	data, _ := json.Marshal(understandThreadData{Ref: p.Ref, Refs: p.Refs, PreparedKey: td.PreparedKey, Route: p.Route})
+	data, _ := json.Marshal(understandThreadData{Ref: p.Ref, Refs: p.Refs, PreparedKey: td.PreparedKey, Route: p.Route, Source: td.Source})
 	next := &llmthread.Manifest{
 		ID: id, ParentID: m.ID, Prefix: "uth", Engine: "vivat-gen",
 		Provider: providerID, Model: modelID, SystemPrompt: m.SystemPrompt,
@@ -1284,24 +1329,89 @@ func transcriptAssetsFromPrepared(p *prepared) []assets.Asset {
 	return out
 }
 
-func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID string, opts Options, p *prepared, history []llmthread.Turn, progress func(string)) (*Result, error) {
-	res := &Result{
-		Ref: p.Ref, AssetID: p.AssetID, MediaType: p.MediaType, Route: p.Route,
-		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
-		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
-		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
-		MotionCandidates: p.MotionCandidates, NeedsFollowUp: p.NeedsFollowUp, Preliminary: p.NeedsFollowUp,
-		FollowUps: p.MotionFollowUps,
+// threadReplay carries what a thread turn sends ahead of its own question. messages replays the
+// earlier turns as real messages (each user turn's text and media rebuilt from its frozen ref, so
+// the request prefix stays byte-identical and the provider's prefix cache matches); flat is the
+// older text-only history, used when a thread predates turn refs or an earlier turn's evidence
+// is gone.
+type threadReplay struct {
+	messages []protocol.RequestTurn
+	flat     []llmthread.Turn
+}
+
+// parseThreadData reads a thread node's understand payload, including the legacy shape that
+// stored only the prepared key, refs, route and instructions.
+func parseThreadData(m *llmthread.Manifest) understandThreadData {
+	var td understandThreadData
+	if len(m.Data) > 0 {
+		_ = json.Unmarshal(m.Data, &td)
 	}
-	if len(p.Refs) > 1 {
-		res.Refs = append([]string{}, p.Refs...)
-	}
-	if p.TranscriptJobID != "" {
-		if j, err := jobs.NewStore(config.Home()).Load(p.TranscriptJobID); err == nil {
-			jc := j
-			res.TranscriptJob = &jc
+	if td.PreparedKey == "" && len(m.Data) > 0 {
+		var legacy struct {
+			PreparedKey  string `json:"preparedKey"`
+			Ref          string `json:"ref"`
+			Route        string `json:"route"`
+			Instructions string `json:"instructions"`
+		}
+		if json.Unmarshal(m.Data, &legacy) == nil {
+			td.PreparedKey, td.Ref, td.Route = legacy.PreparedKey, legacy.Ref, legacy.Route
+			if m.SystemPrompt == "" {
+				m.SystemPrompt = legacy.Instructions
+			}
 		}
 	}
+	return td
+}
+
+// replayThread turns the earlier turns of a thread into messages from the frozen turn files
+// written beside each node's thread.json. Because those files hold the exact user message sent
+// (prompt text and resolved media), replaying stays byte-identical even if the prepared evidence
+// cache is gone. ok=false means an earlier turn has no frozen file (an older thread or a damaged
+// store), so the caller falls back to flattened text history.
+func replayThread(m *llmthread.Manifest) (threadReplay, bool) {
+	history := m.History
+	if len(history) == 0 {
+		return threadReplay{}, true
+	}
+	chain := []*llmthread.Manifest{m}
+	seen := map[string]bool{m.ID: true}
+	for id := m.ParentID; id != ""; {
+		if seen[id] {
+			return threadReplay{flat: history}, false
+		}
+		seen[id] = true
+		node, err := llmthread.Load(id)
+		if err != nil {
+			return threadReplay{flat: history}, false
+		}
+		chain = append(chain, node)
+		id = node.ParentID
+	}
+	if len(chain) != len(history) {
+		return threadReplay{flat: history}, false
+	}
+	messages := make([]protocol.RequestTurn, 0, len(history)*2)
+	for i := len(chain) - 1; i >= 0; i-- {
+		node := chain[i]
+		frozen, err := readUnderstandTurn(node.ID)
+		if err != nil || frozen == nil || len(node.History) == 0 {
+			return threadReplay{flat: history}, false
+		}
+		messages = append(messages,
+			protocol.RequestTurn{
+				Role: "user", Prompt: frozen.Prompt,
+				Images: frozen.Images, Videos: frozen.Videos, Audios: frozen.Audios,
+				VideoFPS: frozen.VideoFPS,
+			},
+			protocol.RequestTurn{Role: "assistant", Prompt: node.History[len(node.History)-1].Answer},
+		)
+	}
+	return threadReplay{messages: messages}, true
+}
+
+// preparedMediaRefs resolves the evidence a prepared turn sends, with frame labels in order.
+// Answering and replaying a turn both call it, so both build identical media references.
+func preparedMediaRefs(p *prepared) (images, audios, videos []protocol.MediaReference, err error) {
 	imageRefs := []string{}
 	audioRefs := []string{}
 	videoRefs := []string{}
@@ -1328,57 +1438,91 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 			audioRefs = append(audioRefs, "asset:"+p.AudioAssetID)
 		}
 	}
-	images, err := gen.ResolveMediaRefs(imageRefs, "image")
+	images, err = gen.ResolveMediaRefs(imageRefs, "image")
 	if err != nil {
-		return res, err
+		return nil, nil, nil, err
 	}
 	if routeNeedsFrames(p.Route) && p.MediaType != "image" && len(images) == len(p.Frames) {
 		for i := range images {
 			images[i].Label = fmt.Sprintf("Frame %d at %.2fs", i+1, float64(p.Frames[i].AtMs)/1000)
 		}
 	}
-	audios, err := gen.ResolveMediaRefs(audioRefs, "audio")
+	audios, err = gen.ResolveMediaRefs(audioRefs, "audio")
 	if err != nil {
-		return res, err
+		return nil, nil, nil, err
 	}
-	videos, err := gen.ResolveMediaRefs(videoRefs, "video")
+	videos, err = gen.ResolveMediaRefs(videoRefs, "video")
 	if err != nil {
-		return res, err
+		return nil, nil, nil, err
+	}
+	return images, audios, videos, nil
+}
+
+// preparedPrompt puts the prepared media context ahead of the question.
+func preparedPrompt(p *prepared, question string) string {
+	if strings.TrimSpace(p.Instruction) == "" {
+		return question
+	}
+	return "Media context:\n" + strings.TrimSpace(p.Instruction) + "\n\nRequest:\n" + question
+}
+
+func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID string, opts Options, p *prepared, replay threadReplay, progress func(string)) (*Result, understandTurnFile, error) {
+	res := &Result{
+		Ref: p.Ref, AssetID: p.AssetID, MediaType: p.MediaType, Route: p.Route,
+		Provider: providerID, Model: modelID, Frames: framesFromPrepared(p),
+		Transcript: p.Transcript, TranscriptAssets: transcriptAssetsFromPrepared(p),
+		ExtractedAudio: audioFromPrepared(p), FramesDropped: p.FramesDropped,
+		MotionCandidates: p.MotionCandidates, NeedsFollowUp: p.NeedsFollowUp, Preliminary: p.NeedsFollowUp,
+		FollowUps: p.MotionFollowUps,
+	}
+	if len(p.Refs) > 1 {
+		res.Refs = append([]string{}, p.Refs...)
+	}
+	if p.TranscriptJobID != "" {
+		if j, err := jobs.NewStore(config.Home()).Load(p.TranscriptJobID); err == nil {
+			jc := j
+			res.TranscriptJob = &jc
+		}
+	}
+	images, audios, videos, err := preparedMediaRefs(p)
+	if err != nil {
+		return res, understandTurnFile{}, err
 	}
 	question := strings.TrimSpace(opts.Prompt)
-	if len(history) > 0 {
-		var b strings.Builder
-		b.WriteString("Earlier in this thread:\n")
-		for _, turn := range history {
-			fmt.Fprintf(&b, "Q: %s\nA: %s\n\n", strings.TrimSpace(turn.Question), strings.TrimSpace(turn.Answer))
+	if len(replay.messages) == 0 {
+		if len(replay.flat) > 0 {
+			var b strings.Builder
+			b.WriteString("Earlier in this thread:\n")
+			for _, turn := range replay.flat {
+				fmt.Fprintf(&b, "Q: %s\nA: %s\n\n", strings.TrimSpace(turn.Question), strings.TrimSpace(turn.Answer))
+			}
+			b.WriteString("Question:\n")
+			b.WriteString(question)
+			question = b.String()
+		} else if question == "" {
+			question = DefaultReplicationTask
 		}
-		b.WriteString("Question:\n")
-		b.WriteString(question)
-		question = b.String()
-	} else if question == "" {
-		question = DefaultReplicationTask
 	}
 	instructions := DefaultInstructions
 	if strings.TrimSpace(opts.Instructions) != "" {
 		instructions += "\n\n" + strings.TrimSpace(opts.Instructions)
 	}
 	// Media evidence travels in the user message together with the question: system stays rules
-	// only, while the stable evidence-before-question order keeps prefix caching intact.
-	prompt := question
-	if strings.TrimSpace(p.Instruction) != "" {
-		prompt = "Media context:\n" + strings.TrimSpace(p.Instruction) + "\n\nRequest:\n" + question
-	}
+	// only, while the evidence-before-question order keeps prefix caching intact.
+	prompt := preparedPrompt(p, question)
+	sentTurn := understandTurnFile{Prompt: prompt, Images: images, Videos: videos, Audios: audios, VideoFPS: p.VideoFPS}
 	progress("understand")
 	vl, verr := gen.Run(ctx, cfg, gen.Request{
 		Capability:   protocol.CapabilityText,
 		ProviderID:   providerID,
 		Model:        modelID,
-		Prompt:       prompt,
+		Prompt:       sentTurn.Prompt,
 		Instructions: instructions,
-		Images:       images,
-		Videos:       videos,
-		VideoFPS:     p.VideoFPS,
-		Audios:       audios,
+		History:      replay.messages,
+		Images:       sentTurn.Images,
+		Videos:       sentTurn.Videos,
+		VideoFPS:     sentTurn.VideoFPS,
+		Audios:       sentTurn.Audios,
 		NoAssets:     true,
 		Timeout:      opts.Timeout,
 	})
@@ -1389,7 +1533,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		res.Usage = vl.Usage
 	}
 	if verr != nil {
-		return res, verr
+		return res, sentTurn, verr
 	}
 	if p.NeedsFollowUp {
 		trimmed := strings.TrimSpace(res.Text)
@@ -1398,7 +1542,7 @@ func answerPrepared(ctx context.Context, cfg *config.Config, providerID, modelID
 		}
 	}
 	res.Facts = factsLine(p, modelID)
-	return res, nil
+	return res, sentTurn, nil
 }
 
 func factsLine(p *prepared, model string) string {

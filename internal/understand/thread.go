@@ -12,6 +12,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/llmthread"
+	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/recording"
 )
 
@@ -128,6 +129,20 @@ func savePrepared(p *prepared) error {
 	return llmthread.WriteJSONAtomic(filepath.Join(preparedDir(), p.Key+".json"), p)
 }
 
+const understandTurnFileName = "turn.json"
+
+// understandTurnFile freezes the exact user message one answered turn sent: its prompt text plus
+// the resolved media. Replaying a turn reads this file, so the request prefix stays byte-identical
+// without depending on the prepared evidence cache or re-resolving the source; older threads with
+// no turn file fall back to the flattened text history.
+type understandTurnFile struct {
+	Prompt   string                    `json:"prompt"`
+	Images   []protocol.MediaReference `json:"images,omitempty"`
+	Videos   []protocol.MediaReference `json:"videos,omitempty"`
+	Audios   []protocol.MediaReference `json:"audios,omitempty"`
+	VideoFPS float64                   `json:"videoFps,omitempty"`
+}
+
 // understandThreadData is the understand-specific payload stored in a generic
 // llmthread node's Data field.
 type understandThreadData struct {
@@ -135,4 +150,23 @@ type understandThreadData struct {
 	Refs        []string `json:"refs,omitempty"`
 	PreparedKey string   `json:"preparedKey"`
 	Route       string   `json:"route"`
+	// Source keeps the refs this thread last read (a recording, timeline or image list), so a
+	// follow-up with media options can re-read the same source without naming media again.
+	Source []string `json:"source,omitempty"`
+}
+
+func writeUnderstandTurn(nodeID string, turn understandTurnFile) error {
+	return llmthread.WriteJSONAtomic(filepath.Join(llmthread.Dir(nodeID), understandTurnFileName), turn)
+}
+
+func readUnderstandTurn(nodeID string) (*understandTurnFile, error) {
+	data, err := os.ReadFile(filepath.Join(llmthread.Dir(nodeID), understandTurnFileName))
+	if err != nil {
+		return nil, err
+	}
+	var turn understandTurnFile
+	if err := json.Unmarshal(data, &turn); err != nil {
+		return nil, err
+	}
+	return &turn, nil
 }

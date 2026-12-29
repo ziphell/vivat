@@ -120,6 +120,10 @@ func TestCreativeToolsMCP(t *testing.T) {
 	if isErr || !strings.Contains(text, `"parentThread":"`+first.Thread) || !strings.Contains(text, `"facts"`) {
 		t.Fatalf("understand follow = %s", text)
 	}
+	text, isErr = handleUnderstand(ctx, map[string]any{"thread": first.Thread, "media": ref, "prompt": "read it again"})
+	if isErr || !strings.Contains(text, `"parentThread":"`+first.Thread) || !strings.Contains(text, `"thread":"uth-`) {
+		t.Fatalf("understand append = %s", text)
+	}
 	// media required without thread; prompt required with thread
 	if _, isErr := handleUnderstand(ctx, map[string]any{}); !isErr {
 		t.Fatal("missing media should error")

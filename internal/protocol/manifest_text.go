@@ -10,7 +10,7 @@ import (
 
 // Normalized text parts are an additive manifest view. Legacy messages and
 // provider-native Agent payloads remain unchanged; manifests own wire encoding.
-func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[string]any) {
+func manifestTextValues(messages []any, messageFPS []float64, request GenerationRequest) ([]any, map[string]any) {
 	if len(request.Images)+len(request.Videos)+len(request.Audios)+len(request.Inputs) > 0 {
 		messages = append([]any(nil), messages...)
 		content := make([]any, 0)
@@ -69,7 +69,14 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 	types := make([]any, 0)
 	seen := map[string]bool{}
 	invalid, remoteImages, remoteVideos, remoteAudios := 0, 0, 0, 0
-	for _, raw := range messages {
+	fpsFor := func(index int) float64 {
+		if index >= 0 && index < len(messageFPS) {
+			return messageFPS[index]
+		}
+		return 0
+	}
+	for index, raw := range messages {
+		turnFPS := fpsFor(index)
 		message, _ := raw.(map[string]any)
 		content := message["content"]
 		encoded, err := json.Marshal(content)
@@ -83,8 +90,8 @@ func manifestTextValues(messages []any, request GenerationRequest) ([]any, map[s
 		var text strings.Builder
 		for _, rawPart := range manifestArray(content) {
 			part := manifestTextPart(rawPart)
-			if part["type"] == "video" && request.VideoFPS > 0 {
-				part["fps"] = request.VideoFPS
+			if part["type"] == "video" && turnFPS > 0 {
+				part["fps"] = turnFPS
 			}
 			part["raw"] = rawPart
 			if part["isInline"] == false && part["mimeType"] == "" {

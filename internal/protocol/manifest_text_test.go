@@ -43,6 +43,60 @@ func TestManifestTextProjectionPreservesHistoryAndMedia(t *testing.T) {
 	}
 }
 
+func TestManifestHistoryTurnsReplayAsMessages(t *testing.T) {
+	firstImage := MediaReference{DataURL: "data:image/png;base64,QUJD", Label: "Frame 1 at 0.0s"}
+	first := GenerationRequest{Capability: CapabilityText, Instructions: "rules", Prompt: "Media context:\nfirst\n\nRequest:\nq1", Images: []MediaReference{firstImage}}
+	replayed := GenerationRequest{
+		Capability: CapabilityText, Instructions: "rules", Prompt: "Media context:\nsecond\n\nRequest:\nq2",
+		History: []RequestTurn{
+			{Role: "user", Prompt: first.Prompt, Images: first.Images},
+			{Role: "assistant", Prompt: "a1"},
+		},
+		Images: []MediaReference{{DataURL: "data:image/png;base64,REVG"}},
+	}
+	firstMessages := manifestRequestValues(first)["messages"].([]any)
+	messages := manifestRequestValues(replayed)["messages"].([]any)
+	if len(messages) != 4 || len(firstMessages) != 2 {
+		t.Fatalf("messages = %#v", messages)
+	}
+	if !reflect.DeepEqual(messages[:2], firstMessages) {
+		t.Fatalf("replayed prefix differs from the first request:\nfirst=%#v\nreplay=%#v", firstMessages, messages[:2])
+	}
+	if messages[2].(map[string]any)["role"] != "assistant" || messages[2].(map[string]any)["content"] != "a1" {
+		t.Fatalf("assistant history = %#v", messages[2])
+	}
+	if text := manifestRequestValues(replayed)["textMessages"].([]any); len(text) != 4 || text[1].(map[string]any)["role"] != "user" {
+		t.Fatalf("textMessages history = %#v", text)
+	}
+	claude := replayed
+	claude.InterfaceType = TextWireClaude
+	claudeMessages := manifestRequestValues(claude)["messages"].([]any)
+	historyContent := claudeMessages[1].(map[string]any)["content"].([]any)
+	if len(historyContent) != 3 || historyContent[2].(map[string]any)["type"] != "image" {
+		t.Fatalf("claude history content = %#v", historyContent)
+	}
+}
+
+func TestManifestHistoryTurnVideoFPS(t *testing.T) {
+	request := GenerationRequest{
+		Capability: CapabilityText, Prompt: "q2", VideoFPS: 1,
+		History: []RequestTurn{
+			{Role: "user", Prompt: "q1", Videos: []MediaReference{{DataURL: "data:video/mp4;base64,QUJD"}}, VideoFPS: 2},
+			{Role: "assistant", Prompt: "a1"},
+		},
+		Videos: []MediaReference{{DataURL: "data:video/mp4;base64,REVG"}},
+	}
+	messages := manifestRequestValues(request)["textMessages"].([]any)
+	historyParts := messages[0].(map[string]any)["parts"].([]any)
+	if len(historyParts) != 2 || historyParts[1].(map[string]any)["fps"] != float64(2) {
+		t.Fatalf("history video fps = %#v, want 2", historyParts)
+	}
+	currentParts := messages[2].(map[string]any)["parts"].([]any)
+	if len(currentParts) != 2 || currentParts[1].(map[string]any)["fps"] != float64(1) {
+		t.Fatalf("current video fps = %#v, want 1", currentParts)
+	}
+}
+
 func TestManifestTextProjectionInterleavesMediaLabels(t *testing.T) {
 	request := GenerationRequest{
 		Capability: CapabilityText, Prompt: "describe",

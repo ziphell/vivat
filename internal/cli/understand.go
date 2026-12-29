@@ -33,7 +33,7 @@ func cmdUnderstand(e *env, args []string) int {
 	fs := newFlagSet("understand")
 	prompt := fs.String("prompt", "", "question/task (default on a fresh call: structured replication analysis)")
 	system := fs.String("system", "", "extra system instructions")
-	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (omit media on the follow-up)")
+	thread := fs.String("thread", "", "earlier answer handle to continue / branch from (with media and --prompt, read new media into the thread; media options alone re-read the thread's source)")
 	mode := fs.String("mode", "auto", "route: auto | native-video | frames-audio | audio | frames | transcript | transcript-frames")
 	sampling := fs.String("sampling", "auto", "fallback frame sampling when local change measurement finds no strong window: auto | timeline | changes (changes is frame selection, not cut detection)")
 	fps := fs.Float64("fps", 0, "frames route: frame density, one frame every 1/fps seconds (0.1-10; measurement default 2 = 0.5s/sample, also the local change measurement rate); --mode native-video: provider-side video sampling fps mapped to protocol request.videoFps")
@@ -78,26 +78,34 @@ func cmdUnderstand(e *env, args []string) int {
 	ref := ""
 	var refs []string
 	p := strings.TrimSpace(*prompt)
-	if strings.TrimSpace(*timelineFlag) != "" && strings.TrimSpace(*thread) == "" {
+	threadSet := strings.TrimSpace(*thread) != ""
+	timelineID := strings.TrimSpace(*timelineFlag)
+	if threadSet {
+		// Follow-up on an earlier answer: positionals are the question, unless --prompt already
+		// states it — then leading positionals name new media to read into the thread.
+		for _, im := range images {
+			refs = append(refs, im)
+		}
+		if timelineID != "" {
+			refs = append(refs, "timeline:"+timelineID)
+		}
+		if p != "" {
+			refs = append(refs, rest...)
+		} else if len(rest) > 0 {
+			p = strings.Join(rest, " ")
+		}
+		if p == "" {
+			fmt.Fprintln(e.err, "usage: vivat understand --thread <handle> \"<question>\" [--json]")
+			fmt.Fprintln(e.err, "       vivat understand --thread <handle> <media> --prompt \"<question>\" [--json]")
+			return ExitUsage
+		}
+	} else if timelineID != "" {
 		// --timeline names the subject by id; any trailing words are the question unless --prompt
 		// was given explicitly.
 		if p == "" && len(rest) > 0 {
 			p = strings.Join(rest, " ")
 		}
-		rest = nil
-		rest = []string{"timeline:" + strings.TrimSpace(*timelineFlag)}
-	}
-	if strings.TrimSpace(*thread) != "" {
-		for _, im := range images {
-			refs = append(refs, im)
-		}
-		if len(rest) > 0 && p == "" {
-			p = strings.Join(rest, " ")
-		}
-		if p == "" {
-			fmt.Fprintln(e.err, "usage: vivat understand --thread <handle> \"<question>\" [--json]")
-			return ExitUsage
-		}
+		refs = append(refs, "timeline:"+timelineID)
 	} else if len(images) > 0 {
 		refs = append(refs, []string(images)...)
 		if p == "" && len(rest) > 0 {
@@ -117,7 +125,7 @@ func cmdUnderstand(e *env, args []string) int {
 	if len(refs) == 1 {
 		ref = refs[0]
 		refs = nil
-	} else if len(refs) == 0 && strings.TrimSpace(*thread) == "" {
+	} else if len(refs) == 0 && !threadSet {
 		fmt.Fprintln(e.err, "media is required")
 		return ExitUsage
 	}

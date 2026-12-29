@@ -210,6 +210,15 @@ func TestCreativeToolsCLI(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &follow); err != nil || !follow.OK || follow.ParentThread != und.Thread || follow.Thread == und.Thread {
 		t.Fatalf("follow = %s (%v)", out.String(), err)
 	}
+	// thread + media reads new media into the same thread (positional media with --prompt)
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"understand", "--thread", und.Thread, "asset:" + asset.ID, "--prompt", "again", "--json"}, &out, &errb); code != ExitOK {
+		t.Fatalf("understand thread append: %d %s %s", code, out.String(), errb.String())
+	}
+	if err := json.Unmarshal(out.Bytes(), &follow); err != nil || !follow.OK || follow.ParentThread != und.Thread || follow.Thread == "" || follow.Thread == und.Thread {
+		t.Fatalf("append = %s (%v)", out.String(), err)
+	}
 	// explicit mode that cannot fit is refused (image + audio)
 	out.Reset()
 	errb.Reset()

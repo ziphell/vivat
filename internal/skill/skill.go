@@ -85,7 +85,9 @@ vivat models list --action cutout --json   # configured candidates (id, provider
 vivat understand asset:<id> --json                   # cloud-only understand: auto route, prepared evidence cached, returns text+facts+thread
 vivat understand --project <project> --timeline <id> "review this cut" --json   # a timeline works by id (or timeline:<id>, project/timeline, or a path); frames rendered + sound mixed, no export
 vivat understand asset:<id> --mode frames --sampling changes --from 0 --to 30 --frames 8 --json
-vivat understand --thread uth-<handle> "What does the sign say?" --json   # thread follow-up (no media resent)
+vivat understand --thread uth-<handle> "What does the sign say?" --json   # thread follow-up (the thread's evidence replays)
+vivat understand --thread uth-<handle> ./ref.mp4 --from 4.6 --to 5.6 --fps 10 --frames 12 --prompt "closer look" --json   # read new media into the same thread
+vivat understand --thread uth-<handle> --from 4.6 --to 5.6 --fps 10 --frames 12 --prompt "closer look" --json   # re-read the thread's recorded source window
 vivat ask "extract JSON fields" --file ./notes.txt --image asset:<id> --json   # secondary model subtask over files + images → text + thread (llm-…)
 vivat ask --thread llm-<handle> "summarize the last answer" --json            # shared thread continuation (system/model fixed)
 vivat config set models.capabilities.ds/deepseek-chat '{"inputs":["text","image","audio"],"audioMaxBytes":14000000,"audioMaxMs":1200000}'   # declare audio-capable cloud model

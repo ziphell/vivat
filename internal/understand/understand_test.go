@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/modelcaps"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -43,6 +45,17 @@ func writePNG(t *testing.T, path string, w, h int, c color.RGBA) []byte {
 	}
 	data, _ := os.ReadFile(path)
 	return data
+}
+
+// bodyMessages decodes the provider request body's messages array.
+func bodyMessages(t *testing.T, body string) []any {
+	t.Helper()
+	var payload map[string]any
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("request body is not JSON: %v (%s)", err, body)
+	}
+	msgs, _ := payload["messages"].([]any)
+	return msgs
 }
 
 func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
@@ -104,8 +117,30 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 		t.Fatalf("second fresh call cached = %v (%v)", res2, err)
 	}
 
-	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Ref: "asset:" + asset.ID, Prompt: "hi"}); err == nil || !strings.Contains(err.Error(), "takes no media") {
-		t.Fatalf("thread with media err = %v", err)
+	// new media reads into the thread as its next turn, with the earlier turns in front
+	appended, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Ref: "asset:" + asset.ID, Prompt: "hi"})
+	if err != nil {
+		t.Fatalf("thread with media: %v", err)
+	}
+	if appended.ParentThread != res.Thread || appended.Thread == "" || appended.Thread == res.Thread || appended.Route != ModeFrames {
+		t.Fatalf("append = %+v", appended)
+	}
+	mu.Lock()
+	appendBody := bodies[len(bodies)-1]
+	mu.Unlock()
+	firstMessages := bodyMessages(t, firstBody)
+	appendMessages := bodyMessages(t, appendBody)
+	if len(appendMessages) != len(firstMessages)+2 {
+		t.Fatalf("append messages = %d (want %d): %s", len(appendMessages), len(firstMessages)+2, appendBody)
+	}
+	if !reflect.DeepEqual(appendMessages[:len(firstMessages)], firstMessages) {
+		t.Fatalf("append replayed prefix differs from the first request:\nfirst=%#v\nappend=%#v", firstMessages, appendMessages[:len(firstMessages)])
+	}
+	if !strings.Contains(appendBody, "The attached image is the source media.") || !strings.Contains(appendBody, "hi") {
+		t.Fatalf("append request body missing new media/question: %s", appendBody)
+	}
+	if strings.Contains(appendBody, "Earlier in this thread") {
+		t.Fatalf("append should replay turns as messages, not flattened text: %s", appendBody)
 	}
 	follow, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "What color is it?"})
 	if err != nil {
@@ -117,8 +152,24 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	mu.Lock()
 	lastBody := bodies[len(bodies)-1]
 	mu.Unlock()
-	if !strings.Contains(lastBody, "Earlier in this thread") || !strings.Contains(lastBody, "What color is it?") {
-		t.Fatalf("thread request body missing history/question: %s", lastBody)
+	followMessages := bodyMessages(t, lastBody)
+	if len(followMessages) != len(firstMessages)+2 || !reflect.DeepEqual(followMessages[:len(firstMessages)], firstMessages) {
+		t.Fatalf("follow prefix differs from the first request:\nfirst=%#v\nfollow=%#v", firstMessages, followMessages)
+	}
+	if !strings.Contains(lastBody, "What color is it?") || strings.Contains(lastBody, "Earlier in this thread") {
+		t.Fatalf("thread request body missing question/replayed as text: %s", lastBody)
+	}
+	// A chained append on a thread that already has a follow-up turn keeps that turn's request as prefix.
+	chained, err := Run(context.Background(), cfg, Options{Thread: follow.Thread, Ref: "asset:" + asset.ID, Prompt: "and now?"})
+	if err != nil || chained.ParentThread != follow.Thread {
+		t.Fatalf("chained append = %+v (%v)", chained, err)
+	}
+	mu.Lock()
+	chainedBody := bodies[len(bodies)-1]
+	mu.Unlock()
+	chainedMessages := bodyMessages(t, chainedBody)
+	if len(chainedMessages) != len(followMessages)+2 || !reflect.DeepEqual(chainedMessages[:len(followMessages)], followMessages) {
+		t.Fatalf("chained append prefix differs from the follow request:\nfollow=%#v\nchained=%#v", followMessages, chainedMessages)
 	}
 	branch, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "branch question"})
 	if err != nil || branch.Thread == follow.Thread || branch.ParentThread != res.Thread {
@@ -130,11 +181,38 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Instructions: "different system"}); err == nil || !strings.Contains(err.Error(), "instructions are fixed for a thread") {
 		t.Fatalf("instruction change err = %v", err)
 	}
-	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Mode: ModeFrames}); err == nil || !strings.Contains(err.Error(), "no media options") {
-		t.Fatalf("media option on follow-up err = %v", err)
+	// Media options without media re-read the thread's recorded source, keeping the prefix.
+	sourceOnly, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Mode: ModeFrames})
+	if err != nil || sourceOnly.ParentThread != res.Thread || sourceOnly.Route != ModeFrames {
+		t.Fatalf("source re-read = %+v (%v)", sourceOnly, err)
 	}
-	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Frames: 2, FramesSet: true}); err == nil || !strings.Contains(err.Error(), "no media options") {
-		t.Fatalf("frames on follow-up err = %v", err)
+	mu.Lock()
+	sourceBody := bodies[len(bodies)-1]
+	mu.Unlock()
+	sourceMessages := bodyMessages(t, sourceBody)
+	if len(sourceMessages) != len(firstMessages)+2 || !reflect.DeepEqual(sourceMessages[:len(firstMessages)], firstMessages) {
+		t.Fatalf("source re-read prefix differs from the first request:\nfirst=%#v\nsource=%#v", firstMessages, sourceMessages)
+	}
+	windowedSource, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Frames: 2, FramesSet: true})
+	if err != nil || windowedSource.ParentThread != res.Thread || windowedSource.Route != ModeFrames {
+		t.Fatalf("windowed source re-read = %+v (%v)", windowedSource, err)
+	}
+	// A window read into the thread is accepted with media alongside the options too.
+	windowed, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Ref: "asset:" + asset.ID, Prompt: "x", Mode: ModeFrames, Frames: 2, FramesSet: true})
+	if err != nil || windowed.ParentThread != res.Thread || windowed.Route != ModeFrames {
+		t.Fatalf("windowed append = %+v (%v)", windowed, err)
+	}
+	// A thread that never recorded a source still needs media for media options.
+	legacy := &llmthread.Manifest{
+		ID: "uth-legacy01", Prefix: "uth", Engine: "vivat-gen",
+		Provider: "ds", Model: "deepseek-chat",
+		History: []llmthread.Turn{{Question: "q", Answer: "a"}},
+	}
+	if err := llmthread.Save(legacy); err != nil {
+		t.Fatalf("save legacy: %v", err)
+	}
+	if _, err := Run(context.Background(), cfg, Options{Thread: legacy.ID, Prompt: "x", Mode: ModeFrames}); err == nil || !strings.Contains(err.Error(), "no recorded source") {
+		t.Fatalf("no-source media options err = %v", err)
 	}
 	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "x", Provider: "ds", Model: "deepseek-chat-alt"}); err == nil || !strings.Contains(err.Error(), "model is fixed for a thread") {
 		t.Fatalf("model change err = %v", err)
@@ -144,6 +222,59 @@ func TestUnderstandImageRoutesThreadAndCache(t *testing.T) {
 	}
 	if _, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, Frames: 0, FramesSet: true, Mode: ModeFrames}); err == nil {
 		t.Fatalf("frames off on image should fail")
+	}
+}
+
+// A thread replays its earlier turns from the frozen turn files, so wiping the prepared evidence
+// cache neither breaks the follow-up nor changes the prefix the provider sees.
+func TestUnderstandThreadReplaysWithoutPreparedCache(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		bodies = append(bodies, string(data))
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	defer srv.Close()
+	cfg := &config.Config{
+		Models: config.Models{Defaults: map[string]string{"text": "ds/deepseek-chat"}},
+		Providers: map[string]config.Provider{
+			"ds": {Protocol: "deepseek-chat", APIKey: "k", BaseURL: srv.URL, Models: []string{"deepseek-chat"}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	pngPath := filepath.Join(dir, "pic.png")
+	store := assets.NewStore(config.Home())
+	asset, err := store.PutBytes(writePNG(t, pngPath, 16, 16, color.RGBA{G: 200, A: 255}), "image/png", assets.Source{Kind: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := Run(context.Background(), cfg, Options{Ref: "asset:" + asset.ID, Prompt: "q1"})
+	if err != nil || first.Thread == "" {
+		t.Fatalf("first run = %+v (%v)", first, err)
+	}
+	if err := os.RemoveAll(filepath.Join(config.Home(), "threads", "prepared")); err != nil {
+		t.Fatalf("wipe prepared: %v", err)
+	}
+	second, err := Run(context.Background(), cfg, Options{Thread: first.Thread, Ref: "asset:" + asset.ID, Prompt: "q2"})
+	if err != nil || second.ParentThread != first.Thread {
+		t.Fatalf("append after wipe = %+v (%v)", second, err)
+	}
+	mu.Lock()
+	firstBody := bodies[0]
+	secondBody := bodies[len(bodies)-1]
+	mu.Unlock()
+	firstMessages := bodyMessages(t, firstBody)
+	secondMessages := bodyMessages(t, secondBody)
+	if len(secondMessages) != len(firstMessages)+2 || !reflect.DeepEqual(secondMessages[:len(firstMessages)], firstMessages) {
+		t.Fatalf("replay prefix differs after cache wipe:\nfirst=%#v\nsecond=%#v", firstMessages, secondMessages)
 	}
 }
 
@@ -475,9 +606,10 @@ func TestUnderstandMultipleImages(t *testing.T) {
 	if !strings.Contains(body, "The 2 attached images are the source media, in this order") {
 		t.Fatalf("multi image instruction missing: %s", body)
 	}
-	// thread follow-up with images is rejected
-	if _, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "q", Refs: []string{"asset:" + a.ID}}); err == nil || !strings.Contains(err.Error(), "takes no media") {
-		t.Fatalf("thread with refs err = %v", err)
+	// new images read into the thread as its next turn
+	appended, err := Run(context.Background(), cfg, Options{Thread: res.Thread, Prompt: "q", Refs: []string{"asset:" + a.ID}})
+	if err != nil || appended.ParentThread != res.Thread || appended.Thread == "" || appended.Route != ModeFrames {
+		t.Fatalf("thread with refs = %+v (%v)", appended, err)
 	}
 	// maxImages cap enforced
 	cfg.Models.Capabilities = map[string]config.ModelCapabilities{"ds/deepseek-chat": {Inputs: []string{"text", "image"}, MaxImages: 1}}

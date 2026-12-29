@@ -22,15 +22,15 @@ func TestTLMLFitParsePrintRoundTrip(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	clips := doc.Tracks[0].Clips
-	if clips[0].Fit != "contain" || clips[1].Fit != "fill" || clips[2].Fit != "" {
-		t.Fatalf("fit = %q / %q / %q, want contain / fill / empty (cover is the default)", clips[0].Fit, clips[1].Fit, clips[2].Fit)
+	if clips[0].Fit != "" || clips[1].Fit != "fill" || clips[2].Fit != "cover" {
+		t.Fatalf("fit = %q / %q / %q, want empty / fill / cover (contain is the default)", clips[0].Fit, clips[1].Fit, clips[2].Fit)
 	}
 	printed := PrintTLML(doc)
-	if !strings.Contains(printed, `fit="contain"`) || !strings.Contains(printed, `fit="fill"`) {
+	if !strings.Contains(printed, `fit="cover"`) || !strings.Contains(printed, `fit="fill"`) {
 		t.Fatalf("printed TLML missing fit:\n%s", printed)
 	}
-	if strings.Contains(printed, `fit="cover"`) {
-		t.Fatalf("default cover should not be printed:\n%s", printed)
+	if strings.Contains(printed, `fit="contain"`) {
+		t.Fatalf("default contain should not be printed:\n%s", printed)
 	}
 	again, _, err := ParseTLML(printed)
 	if err != nil {
@@ -43,7 +43,7 @@ func TestTLMLFitParsePrintRoundTrip(t *testing.T) {
 
 func TestTLMLFitRejectsUnknownValue(t *testing.T) {
 	_, _, err := ParseTLML(`<timeline width="640" height="360"><track kind="video"><clip id="c1" src="a.mp4" for="1s" fit="stretch"/></track></timeline>`)
-	if err == nil || !strings.Contains(err.Error(), "cover, contain or fill") {
+	if err == nil || !strings.Contains(err.Error(), "contain, cover or fill") {
 		t.Fatalf("err = %v, want fit validation error", err)
 	}
 }
@@ -56,19 +56,20 @@ func TestFitOpsAndRenderClips(t *testing.T) {
 	}
 	clips := next.Tracks[0].Clips
 	added := clips[len(clips)-1]
-	if added.Fit != "contain" {
-		t.Fatalf("add_clip fit = %q", added.Fit)
+	if added.Fit != "" {
+		t.Fatalf("add_clip fit=contain should store the default (empty), got %q", added.Fit)
 	}
 	rendered := next.RenderClips("")
-	if rendered[len(rendered)-1]["fit"] != "contain" {
-		t.Fatalf("RenderClips fit = %v", rendered[len(rendered)-1]["fit"])
+	if _, has := rendered[len(rendered)-1]["fit"]; has {
+		t.Fatalf("default contain clip unexpectedly carries fit: %v", rendered[len(rendered)-1]["fit"])
 	}
 	// Clips with the default fit carry no fit field.
 	if _, has := rendered[0]["fit"]; has {
 		t.Fatalf("default clip unexpectedly carries fit: %v", rendered[0]["fit"])
 	}
 
-	// set_transform fit=... sets or clears fit without creating an empty transform map.
+	// set_transform fit=... sets a non-default fit or resets to the contain default without
+	// creating an empty transform map.
 	next, _, err = Apply(next, []Op{{"op": "set_transform", "id": added.ID, "fit": "fill"}})
 	if err != nil {
 		t.Fatal(err)
@@ -80,20 +81,27 @@ func TestFitOpsAndRenderClips(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if c := next.Tracks[0].Clips[len(clips)-1]; c.Fit != "cover" {
+		t.Fatalf("set_transform fit=cover stored %q", c.Fit)
+	}
+	next, _, err = Apply(next, []Op{{"op": "set_transform", "id": added.ID, "fit": "contain"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if c := next.Tracks[0].Clips[len(clips)-1]; c.Fit != "" {
-		t.Fatalf("cover should clear fit, got %q", c.Fit)
+		t.Fatalf("contain should clear fit back to the default, got %q", c.Fit)
 	}
 
-	if _, _, err := Apply(doc, []Op{{"op": "set_transform", "id": "hook", "fit": "stretch"}}); err == nil || !strings.Contains(err.Error(), "cover, contain or fill") {
+	if _, _, err := Apply(doc, []Op{{"op": "set_transform", "id": "hook", "fit": "stretch"}}); err == nil || !strings.Contains(err.Error(), "contain, cover or fill") {
 		t.Fatalf("set_transform invalid fit err = %v", err)
 	}
-	if _, _, err := Apply(doc, []Op{{"op": "add_clip", "src": "other.png", "for": 1, "fit": "stretch"}}); err == nil || !strings.Contains(err.Error(), "cover, contain or fill") {
+	if _, _, err := Apply(doc, []Op{{"op": "add_clip", "src": "other.png", "for": 1, "fit": "stretch"}}); err == nil || !strings.Contains(err.Error(), "contain, cover or fill") {
 		t.Fatalf("add_clip invalid fit err = %v", err)
 	}
 }
 
-// fit=contain on a source whose aspect ratio differs from the canvas is warned about; the
-// default (cover) fills the frame and stays silent.
+// The default (contain) letterboxes a source whose aspect ratio differs from the canvas and is
+// warned about; fit=cover fills the frame and stays silent.
 func TestCheckClipLetterbox(t *testing.T) {
 	dir := t.TempDir()
 	pngPath := filepath.Join(dir, "tall.png")
@@ -111,7 +119,7 @@ func TestCheckClipLetterbox(t *testing.T) {
 
 	doc := &Document{
 		Width: 1080, Height: 1920, FPS: 30, Revision: 1,
-		Tracks: []Track{{ID: "video-1", Kind: "video", Clips: []Clip{{ID: "c1", Src: "tall.png", At: 0, For: 2, Fit: "contain"}}}},
+		Tracks: []Track{{ID: "video-1", Kind: "video", Clips: []Clip{{ID: "c1", Src: "tall.png", At: 0, For: 2}}}},
 	}
 	if err := os.WriteFile(file, []byte(PrintTLML(doc)), 0o644); err != nil {
 		t.Fatal(err)
@@ -132,14 +140,14 @@ func TestCheckClipLetterbox(t *testing.T) {
 
 	cover := &Document{
 		Width: 1080, Height: 1920, FPS: 30, Revision: 1,
-		Tracks: []Track{{ID: "video-1", Kind: "video", Clips: []Clip{{ID: "c1", Src: "tall.png", At: 0, For: 2}}}},
+		Tracks: []Track{{ID: "video-1", Kind: "video", Clips: []Clip{{ID: "c1", Src: "tall.png", At: 0, For: 2, Fit: "cover"}}}},
 	}
 	if err := os.WriteFile(file, []byte(PrintTLML(cover)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, issue := range CheckFile(file).Issues {
 		if issue.Code == "clip-letterbox" {
-			t.Fatalf("default cover should not warn clip-letterbox: %s", issue.Message)
+			t.Fatalf("cover should not warn clip-letterbox: %s", issue.Message)
 		}
 	}
 }

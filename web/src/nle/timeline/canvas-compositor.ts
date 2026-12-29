@@ -73,8 +73,9 @@ export type MotionFrameSource = (
 
 /**
  * Scale factors that map a source window (windowWidth×windowHeight) onto the composition by the
- * clip's fit: cover fills the frame and crops the overflow (the default, like 剪映/PR "fit to
- * frame"), contain letterboxes the whole picture inside it, fill stretches each axis to the frame.
+ * clip's fit: contain (the default, like standard NLE "fit to frame") letterboxes the whole
+ * picture inside it, cover fills the frame and crops the overflow, fill stretches each axis to
+ * the frame.
  */
 function fitFactors(
   width: number,
@@ -86,12 +87,12 @@ function fitFactors(
   const sx = width / windowWidth
   const sy = height / windowHeight
   if (fit === 'fill') return { x: sx, y: sy }
-  const uniform = fit === 'contain' ? Math.min(sx, sy) : Math.max(sx, sy)
+  const uniform = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy)
   return { x: uniform, y: uniform }
 }
 
 /**
- * Draw one picture by the clip's fit (cover by default), after the clip's transform. The transform
+ * Draw one picture by the clip's fit (contain by default), after the clip's transform. The transform
  * is applied about the composition centre, the same convention the inspector's numbers use.
  */
 export function drawPicture(

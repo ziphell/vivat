@@ -389,9 +389,9 @@ func checkClipResolution(addIssue func(severity, code, message string), dir stri
 			"track %d (%s): clip %s source is %.2ffps on a %.0ffps timeline (frames will be repeated or dropped)",
 			ti, trackID, clip.ID, fps, canvasFPS))
 	}
-	// fit=contain letterboxes a picture whose aspect ratio differs from the canvas. The default
-	// (cover) fills the frame instead, so bars only appear when contain was asked for explicitly.
-	if clip.Fit == "contain" && sw > 0 && sh > 0 {
+	// fit=contain (the default) letterboxes a picture whose aspect ratio differs from the canvas;
+	// cover and fill avoid bars, so only the letterboxing fits raise clip-letterbox.
+	if clip.Fit != "cover" && clip.Fit != "fill" && sw > 0 && sh > 0 {
 		scale := math.Min(float64(canvasW)/float64(sw), float64(canvasH)/float64(sh))
 		barX := (float64(canvasW) - float64(sw)*scale) / 2
 		barY := (float64(canvasH) - float64(sh)*scale) / 2
@@ -401,7 +401,7 @@ func checkClipResolution(addIssue func(severity, code, message string), dir stri
 				side, bar = "top/bottom", barY
 			}
 			addIssue("warning", "clip-letterbox", fmt.Sprintf(
-				"track %d (%s): clip %s fit=contain leaves %.0fpx bars %s (source %dx%d on a %dx%d canvas) — use fit=\"cover\" (default) to fill the frame",
+				"track %d (%s): clip %s fit=contain leaves %.0fpx bars %s (source %dx%d on a %dx%d canvas) — use fit=\"cover\" to fill the frame",
 				ti, trackID, clip.ID, math.Round(bar), side, sw, sh, canvasW, canvasH))
 		}
 	}

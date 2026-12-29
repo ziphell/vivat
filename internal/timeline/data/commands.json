@@ -114,8 +114,8 @@
       },
       "fit": {
         "type": "enum",
-        "enum": ["cover", "contain", "fill"],
-        "description": "how a picture whose aspect differs from the canvas fills it (default cover fills the frame and crops the overflow; contain letterboxes; fill stretches)"
+        "enum": ["contain", "cover", "fill"],
+        "description": "how a picture whose aspect differs from the canvas fills it (default contain letterboxes; cover fills the frame and crops the overflow; fill stretches)"
       }
     },
     "example": {
@@ -1104,8 +1104,8 @@
       },
       "fit": {
         "type": "enum",
-        "enum": ["cover", "contain", "fill"],
-        "description": "how a picture whose aspect differs from the canvas fills it (cover fills the frame and crops, contain letterboxes, fill stretches)"
+        "enum": ["contain", "cover", "fill"],
+        "description": "how a picture whose aspect differs from the canvas fills it (contain letterboxes, cover fills the frame and crops, fill stretches; default contain)"
       }
     },
     "example": {

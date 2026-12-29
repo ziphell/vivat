@@ -368,10 +368,10 @@ function ClipInspector({
           </select>
         </Field>
         <Field label="fit">
-          <select value={clip.fit ?? 'cover'} disabled={disabled}
+          <select value={clip.fit ?? 'contain'} disabled={disabled}
             onChange={(e) => apply(setClipTransformOp(clip, { fit: e.target.value }), 'set fit')}>
-            <option value="cover">cover</option>
             <option value="contain">contain</option>
+            <option value="cover">cover</option>
             <option value="fill">fill</option>
           </select>
         </Field>

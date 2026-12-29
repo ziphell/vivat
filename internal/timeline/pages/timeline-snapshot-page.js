@@ -24897,7 +24897,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const sy = height / windowHeight;
     if (fit === "fill")
       return { x: sx, y: sy };
-    const uniform = fit === "contain" ? Math.min(sx, sy) : Math.max(sx, sy);
+    const uniform = fit === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
     return { x: uniform, y: uniform };
   }
   function drawPicture(ctx, canvas, clip, naturalWidth, naturalHeight, draw, alphaScale = 1, blend = true, grade = true) {

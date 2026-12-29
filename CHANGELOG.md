@@ -1,3 +1,7 @@
+## 0.2.2 (2026-12-29)
+
+- **默认画面适配改回 `contain`（标准 NLE 行为）**：clip `fit` 默认恢复为 `contain`（等比缩入画布，素材比例不符时留黑边，与 Premiere / Final Cut Pro / DaVinci Resolve / 剪映的 fit-to-frame 默认一致）；`cover`（等比铺满裁切溢出）与 `fill`（拉伸）仍可逐 clip 显式选择（TLML `<clip fit="cover|fill">`、`add_clip` / `set_transform` 的 `fit`、WebUI Inspector）。默认 `contain` 不写盘、不打印 `fit`，`RenderClips` 默认不带 `fit` 字段，只有 `cover` / `fill` 才输出；`timeline check` 的 `clip-letterbox` 警告改为对任何留黑边的 clip（默认或显式 `contain`）且素材与画布比例不符时提示（附黑边像素与改 `fit="cover"` 建议）。`timeline vocabulary` / `docs/tlml-reference.md` / commands.json 同步；合成器 `canvas-compositor.ts`、三个内嵌页面（`timeline-runtime.js` / `timeline-export-page.js` / `timeline-snapshot-page.js`）与 WebUI 预览/Inspector 默认值同步并重建。
+
 ## 0.2.1 (2026-12-29)
 
 - **导出修复：随机坏帧 + 素材留黑边**：

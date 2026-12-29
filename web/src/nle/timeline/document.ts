@@ -1209,7 +1209,7 @@ const readTransform = (raw: unknown): ClipTransform | undefined => {
 }
 
 const readPictureFit = (raw: unknown): PictureFit | undefined =>
-  raw === 'contain' || raw === 'fill' ? raw : undefined
+  raw === 'cover' || raw === 'fill' ? raw : undefined
 
 /** A crop is kept only when it actually cuts something away; the full frame is stored as absent. */
 const readCrop = (raw: unknown): CropRect | undefined => {

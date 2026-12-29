@@ -68,8 +68,9 @@ type Clip struct {
 	Ducking    *DuckingSettings `json:"ducking,omitempty"`
 	Transform  map[string]any   `json:"transform,omitempty"`
 	Crop       map[string]any   `json:"crop,omitempty"`
-	// Fit is how a picture whose aspect ratio differs from the composition fills it: "contain"
-	// (letterbox) or "fill" (stretch). Empty means cover — fill the frame and crop the overflow.
+	// Fit is how a picture whose aspect ratio differs from the composition fills it: "cover"
+	// (fill the frame and crop the overflow) or "fill" (stretch). Empty means contain — the
+	// default: letterbox the whole picture inside the frame.
 	Fit         string         `json:"fit,omitempty"`
 	Opacity     *float64       `json:"opacity,omitempty"`
 	Effect      map[string]any `json:"effect,omitempty"`
@@ -408,19 +409,20 @@ func (d *Document) Duration() float64 {
 var stillPattern = regexp.MustCompile(`(?i)\.(png|jpe?g|webp|gif|avif|bmp|tiff?|svg)$`)
 
 // pictureFits are the ways a picture whose aspect ratio differs from the composition can fill it.
-// "cover" (the default, like 剪映/PR's fit-to-frame) fills the frame and crops the overflow;
-// "contain" letterboxes the whole picture; "fill" stretches it. cover is stored as absent.
-var pictureFits = []string{"cover", "contain", "fill"}
+// "contain" (the default, like standard NLE fit-to-frame) letterboxes the whole picture inside
+// the frame; "cover" fills the frame and crops the overflow; "fill" stretches it. contain is
+// stored as absent.
+var pictureFits = []string{"contain", "cover", "fill"}
 
 func parsePictureFit(raw string) (string, error) {
 	fit := strings.ToLower(strings.TrimSpace(raw))
-	if fit == "" || fit == "cover" {
+	if fit == "" || fit == "contain" {
 		return "", nil
 	}
-	if fit == "contain" || fit == "fill" {
+	if fit == "cover" || fit == "fill" {
 		return fit, nil
 	}
-	return "", fmt.Errorf("%q must be cover, contain or fill", raw)
+	return "", fmt.Errorf("%q must be contain, cover or fill", raw)
 }
 
 // IsStill reports whether the source looks like a still picture.

@@ -1,4 +1,4 @@
-## Unreleased
+## 0.2.3 (2026-12-29)
 
 - **新增 `vivat story plausibilityscan`（物理 / 时代 / 逻辑硬伤的 advisory LLM 扫描）**：按 scene 分 unit（上下文带 `expression`、全部场景标题 / `storyTime`、既定事实、场景卡、cast、beat 摘要与 blocks；`--scene <id|beat id>` 可限定单场），输出 finding（`issue: physics|anachronism|logic`，含 quote / reason / confidence），成为 warning issue `plausibility_llm`（独立于确定性 `story check` 运行）；prompt 明确排除类型片/幻想/科幻设定、隐喻与审美问题，不确定即省略；默认 `--min-confidence 0.7`、temperature 0，报告按内容+参数缓存到 `$VIVAT_HOME/cache/story-scan`（`--refresh` 重算）；支持 `--provider/--model/--temperature/--timeout/--json`。CLI 帮助、MCP `vivat_story action=plausibilityscan`（含 toolbox 工具描述）、主 SKILL 与 `story-writing` 技能同步；测试覆盖 story 单元（prompt 内容、过滤、缓存）、CLI 与 MCP 路径。
 
@@ -15,6 +15,8 @@
   - `story apply --help`（以及 `story shots|kernel|series apply --help`）不再只列 flag：附带该文档全部 op 的字段摘要行（必填字段标 `*`，枚举写 `{a|b}`），`--help --json` 输出 `vivat.cli-story-apply-help@1`（usage + flags + ops）。
   - 未知 op 报错改为 `unknown op "…" (did you mean "…"?)` + 全部合法 op 列表 + 指引 `vivat story schema --set <set>` / `vivat skill show story-writing`（四套 apply 共用；剧本类 typo 如 `add_charcter` 会提示 `add_character`）。
   - `vivat skill --help` 不再报 `unknown skill subcommand "--help"`（输出完整用法）；新增 `skill ls` 别名；`vivat story --help` / 顶层 `vivat --help` / 主 SKILL.md 与 `story-writing` 技能开头都指向 `story schema`。
+
+- **pricing 估算/成本轨道与媒体探测**：`internal/pricing` / `internal/gen` / CLI 的 estimate / cost 轨道与账单、用量计算更新（支持按价格档 tier 配置币种并参与报价）；`internal/onboard` / `internal/manifests/vivat-api` 及内置协议清单同步（vivat-api、volcengine-ark-audio、dashscope-happywan-video）；新增 `internal/mediaprobe`（图片 / 音频 / 视频扩展元数据探测）与 `internal/timefmt`（CLI 时长参数解析）；`docs/pricing-packs/README.md` 同步。
 
 ## 0.2.2 (2026-12-29)
 

@@ -44,7 +44,7 @@ export interface MotionBox {
 /** A component's manifest and source text, ready for a motion host (preview/export/runtime). */
 export interface MotionComponentSource {
   manifest: MotionComponentManifest
-  /** Source text of `component.js` (classic script calling `VivatMotion.define`). */
+  /** Source text of `component.js` (classic script calling `TimelineMotion.define`). */
   code: string
   /** Absolute URL ending with `/` that relative asset paths resolve against. */
   assetBase?: string | null

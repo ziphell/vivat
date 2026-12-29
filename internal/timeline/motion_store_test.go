@@ -58,7 +58,7 @@ func TestMotionPluginScaffoldInstallDiscoveryAndPreview(t *testing.T) {
 	}
 	sources := MotionSourcesFor("")
 	src, ok := sources[id].(map[string]any)
-	if !ok || !strings.Contains(src["code"].(string), "VivatMotion.define") {
+	if !ok || !strings.Contains(src["code"].(string), "TimelineMotion.define") {
 		t.Fatalf("MotionSourcesFor missing code for %s: %+v", id, sources[id])
 	}
 	if _, ok := src["manifest"].(map[string]any)["contentParams"]; !ok {
@@ -89,7 +89,7 @@ func TestMotionPluginScaffoldInstallDiscoveryAndPreview(t *testing.T) {
 		if rec.Code != 200 || rec.Body.Len() == 0 {
 			t.Fatalf("preview %s = %d (%d bytes)", file, rec.Code, rec.Body.Len())
 		}
-		if file == "component.js" && !strings.Contains(rec.Body.String(), "VivatMotion.define") {
+		if file == "component.js" && !strings.Contains(rec.Body.String(), "TimelineMotion.define") {
 			t.Fatalf("preview component.js body unexpected")
 		}
 	}
@@ -115,6 +115,26 @@ func TestMotionPluginScaffoldInstallDiscoveryAndPreview(t *testing.T) {
 	}
 }
 
+func TestValidateMotionPackageAcceptsLegacyGlobals(t *testing.T) {
+	manifest := `{"id":"acme/legacy","version":1,"three":false,"fontFamily":"noto-sans-sc","defaultDuration":3,"defaultBox":{"x":0,"y":0,"w":1,"h":1},"contentParams":[],"params":[]}`
+	for _, global := range []string{"CraftMotion", "VivatMotion"} {
+		dir := filepath.Join(t.TempDir(), global)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "component.json"), []byte(manifest), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code := "window." + global + ".define({ mount(){}, renderFrame(){}, dispose(){} })\n"
+		if err := os.WriteFile(filepath.Join(dir, "component.js"), []byte(code), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if check := ValidateMotionPackage(dir); !check.OK {
+			t.Fatalf("%s component rejected: %+v", global, check.Issues)
+		}
+	}
+}
+
 func TestMotionPluginInstallPackForceAndLint(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	src := filepath.Join(t.TempDir(), "pkg")
@@ -122,7 +142,7 @@ func TestMotionPluginInstallPackForceAndLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	manifest := `{"id":"acme/card","version":1,"three":false,"fontFamily":"noto-sans-sc","defaultDuration":3,"defaultBox":{"x":0,"y":0,"w":1,"h":1},"contentParams":[{"key":"title","type":"string","default":"Hi"}],"params":[{"key":"speed","type":"number","min":0.1,"max":2,"default":1}]}`
-	code := `window.VivatMotion.define({ async mount(host, params){ this.ctx = host.canvas.getContext('2d'); this.params = params; this.width=host.width; this.height=host.height }, renderFrame(time){ this.ctx.clearRect(0,0,this.width,this.height) }, dispose(){} })`
+	code := `window.TimelineMotion.define({ async mount(host, params){ this.ctx = host.canvas.getContext('2d'); this.params = params; this.width=host.width; this.height=host.height }, renderFrame(time){ this.ctx.clearRect(0,0,this.width,this.height) }, dispose(){} })`
 	if err := os.WriteFile(filepath.Join(src, "component.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +193,7 @@ func TestMotionPluginInstallPackForceAndLint(t *testing.T) {
 		t.Fatal(err)
 	}
 	badManifest := `{"id":"acme/bad","contentParams":[{"key":"a","type":"number","min":5,"max":1,"default":3},{"key":"mode","type":"enum","options":["a","b"],"default":"c"},{"key":"a","type":"string"}]}`
-	badCode := "window.VivatMotion.define({})\nconst n = Math.random()\nfetch('https://example.com')\nnew Date()\n"
+	badCode := "window.TimelineMotion.define({})\nconst n = Math.random()\nfetch('https://example.com')\nnew Date()\n"
 	if err := os.WriteFile(filepath.Join(badDir, "component.json"), []byte(badManifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +253,7 @@ func TestMotionManifestJSONRoundtripScaffold(t *testing.T) {
 		t.Fatalf("three scaffold issues = %+v", check.Issues)
 	}
 	code, _ := os.ReadFile(filepath.Join(dir, "component.js"))
-	if !strings.Contains(string(code), "WebGLRenderer") || !strings.Contains(string(code), "VivatMotion.define") {
+	if !strings.Contains(string(code), "WebGLRenderer") || !strings.Contains(string(code), "TimelineMotion.define") {
 		t.Fatalf("three scaffold code unexpected")
 	}
 }

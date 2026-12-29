@@ -222,11 +222,16 @@ function __motionVideoFrame(src, time) {
     self.postMessage({ type: 'video-frame-request', id: id, url: url, time: Number(time) || 0 });
   });
 }
-self.VivatMotion = {
+var __motionApi = {
   define: function (definition) {
     __motionDefinition = definition;
   },
 };
+self.TimelineMotion = __motionApi;
+// Component scripts written before the neutral name still register; every runtime exposes all
+// three aliases so a component authored on one host runs unchanged on the other.
+self.CraftMotion = __motionApi;
+self.VivatMotion = __motionApi;
 `
 
 /** The protocol tail that runs after the component source has registered itself. */
@@ -259,7 +264,7 @@ self.onmessage = async function (event) {
       __motionSeedRandom(message.seed);
       __motionHostTime = 0;
       if (!__motionDefinition) {
-        throw new Error('component.js did not call VivatMotion.define({...})');
+        throw new Error('component.js did not call TimelineMotion.define({...})');
       }
       if (message.font) {
         if (typeof FontFace !== 'function' || !self.fonts || typeof self.fonts.add !== 'function') {

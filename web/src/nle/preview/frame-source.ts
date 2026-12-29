@@ -185,11 +185,12 @@ export class FrameSourcePool {
     const known = this.videos.get(url)
     if (known) return known
     const video = document.createElement('video')
+    // The key/outline layer reads frames back; CORS must be requested before the source is chosen.
+    video.crossOrigin = 'anonymous'
     video.src = url
     video.muted = true
     video.playsInline = true
     video.preload = 'auto'
-    video.crossOrigin = 'anonymous'
     // Varispeed, exactly like the exporter: the pitch follows the speed (the element is muted,
     // this only keeps future changes honest).
     video.preservesPitch = false
@@ -206,6 +207,8 @@ export class FrameSourcePool {
     const known = this.images.get(url)
     if (known) return known
     const image = document.createElement('img')
+    // Keying and outlining read the clip layer back: a tainted still would throw on getImageData.
+    image.crossOrigin = 'anonymous'
     image.src = url
     image.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;opacity:0'
     image.addEventListener('load', () => this.notifyReady())

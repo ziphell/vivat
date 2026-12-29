@@ -55,6 +55,7 @@
     throw Error('Dynamic require of "' + x + '" is not supported');
   });
 
+  // apps/electron/src/main/edit-snapshot-page.ts
   var exports_edit_snapshot_page = {};
 
   // node_modules/mediabunny/dist/modules/src/misc.js
@@ -23951,7 +23952,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     return requireProjectFont(value).id;
   }
   function projectFontAlias(id) {
-    return `VivatTimelineFont-${id}`;
+    return `TimelineFont-${id}`;
   }
   function quoteFontFamily(family) {
     return /\s/.test(family) ? `"${family}"` : family;
@@ -25707,7 +25708,14 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
       list.sort((left, right) => left.start - right.start);
     return tracks;
   }
-  var held = (target, local) => Math.min(Math.max(0, local), Math.max(0, target.duration - 0.001));
+  var transitionSide = (clip, offset) => {
+    const last2 = Math.max(0, clip.duration - 0.001);
+    return {
+      clip,
+      local: Math.min(Math.max(0, offset), last2),
+      held: offset < 0 || offset > last2
+    };
+  };
   function transitionFrameOnTrack(clips, time) {
     const current = clips.find((item) => time >= item.start && time < item.start + item.duration);
     if (!current)
@@ -25721,8 +25729,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         return {
           kind: next.transition.kind,
           progress: Math.min(1, Math.max(0, (time - (cut - half)) / next.transition.duration)),
-          from: { clip: current, local: held(current, time - current.start) },
-          to: { clip: next, local: held(next, time - next.start) }
+          from: transitionSide(current, time - current.start),
+          to: transitionSide(next, time - next.start)
         };
       }
     }
@@ -25732,8 +25740,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
         return {
           kind: current.transition.kind,
           progress: Math.min(1, Math.max(0, (time - (current.start - half)) / current.transition.duration)),
-          from: { clip: previous, local: held(previous, time - previous.start) },
-          to: { clip: current, local: held(current, time - current.start) }
+          from: transitionSide(previous, time - previous.start),
+          to: transitionSide(current, time - current.start)
         };
       }
     }
@@ -25836,7 +25844,13 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     const ctx = layerCtx;
     if (typeof ctx.getImageData !== "function" || typeof ctx.putImageData !== "function")
       return;
-    const image = ctx.getImageData(0, 0, width, height);
+    let image;
+    try {
+      image = ctx.getImageData(0, 0, width, height);
+    } catch {
+      noteLayerFallback();
+      return;
+    }
     if (resolvedKey)
       chromaKeyPixels(image.data, resolvedKey, width, height);
     if (resolvedOutline)
@@ -25867,7 +25881,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     if (warnedLayerFallback)
       return;
     warnedLayerFallback = true;
-    console.warn("[timeline] pixel looks skipped: this host has no scratch canvas for clip layers");
+    console.warn("[timeline] pixel looks skipped: clip layer could not be read back (no scratch canvas, or cross-origin media without CORS)");
   }
   function applyRegions(layerCtx, regions, width, height) {
     if (regions.length === 0)
@@ -25953,8 +25967,8 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     }
     ctx.restore();
     const pictures = pictureTracksOf(clips);
-    const drawClip = async (clip, local, alphaScale) => {
-      const source = pictureOf(clip, local);
+    const drawClip = async (clip, local, alphaScale, held = false) => {
+      const source = pictureOf(clip, local, held);
       const picture = isThenable2(source) ? await source : source;
       if (!picture)
         return;
@@ -26003,7 +26017,7 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
     };
     const drawTransition = async (transition) => {
       if (isLayeredTransition(transition.kind)) {
-        await drawClip(transition.from.clip, transition.from.local, 1);
+        await drawClip(transition.from.clip, transition.from.local, 1, transition.from.held);
         const arrival = arrivalStyle(transition.kind, transition.progress);
         ctx.save();
         if (arrival.wipe < 1) {
@@ -26018,11 +26032,11 @@ Mediabunny was loaded twice.` + " This will likely cause Mediabunny not to work 
           ctx.scale(arrival.scale, arrival.scale);
           ctx.translate(-canvas.width / 2, -canvas.height / 2);
         }
-        await drawClip(transition.to.clip, transition.to.local, arrival.opacity);
+        await drawClip(transition.to.clip, transition.to.local, arrival.opacity, transition.to.held);
         ctx.restore();
       } else {
         const phase = transition.progress < 0.5 ? transition.from : transition.to;
-        await drawClip(phase.clip, phase.local, 1);
+        await drawClip(phase.clip, phase.local, 1, phase.held);
         const strength = 1 - Math.abs(transition.progress * 2 - 1);
         ctx.save();
         ctx.globalAlpha = strength;
@@ -26491,7 +26505,7 @@ function __motionSeedRandom(seed) {
 }
 function __motionResolveAsset(src) {
   if (typeof src !== 'string' || !src.trim()) return null;
-  if (/^(https?:|data:|blob:|file:)/i.test(src)) return src;
+  if (/^(https?:|data:|blob:|craft-local:|file:)/i.test(src)) return src;
   if (!__motionAssetBase) return null;
   if (String(src).trim().indexOf('asset:') === 0) {
     const assetId = String(src).trim().slice(6).trim();
@@ -26506,6 +26520,15 @@ function __motionResolveAsset(src) {
       }
       return root + 'vivat-asset/' + encodeURIComponent(assetId);
     } catch (_) { return null; }
+  }
+  // Electron hosts map the component folder through the app media allowlist:
+  // assetBase = "craft-local://media/?path=<encoded folder>/".
+  if (__motionAssetBase.indexOf('craft-local://media/?path=') === 0) {
+    const folder = decodeURIComponent(__motionAssetBase.slice('craft-local://media/?path='.length));
+    const clean = String(src).replace(/^[\\\\/]+/, '');
+    if (!clean || clean.split(/[\\\\/]/).indexOf('..') >= 0) return null;
+    const joined = folder.replace(/[\\\\/]+$/, '') + '/' + clean;
+    return 'craft-local://media/?path=' + encodeURIComponent(joined);
   }
   try {
     const base = new URL(__motionAssetBase);
@@ -26544,11 +26567,16 @@ function __motionVideoFrame(src, time) {
     self.postMessage({ type: 'video-frame-request', id: id, url: url, time: Number(time) || 0 });
   });
 }
-self.VivatMotion = {
+var __motionApi = {
   define: function (definition) {
     __motionDefinition = definition;
   },
 };
+self.TimelineMotion = __motionApi;
+// Component scripts written before the neutral name still register; every runtime exposes all
+// three aliases so a component authored on one host runs unchanged on the other.
+self.CraftMotion = __motionApi;
+self.VivatMotion = __motionApi;
 `;
   var WORKER_TAIL = `
 try {
@@ -26579,7 +26607,7 @@ self.onmessage = async function (event) {
       __motionSeedRandom(message.seed);
       __motionHostTime = 0;
       if (!__motionDefinition) {
-        throw new Error('component.js did not call VivatMotion.define({...})');
+        throw new Error('component.js did not call TimelineMotion.define({...})');
       }
       if (message.font) {
         if (typeof FontFace !== 'function' || !self.fonts || typeof self.fonts.add !== 'function') {
@@ -27158,6 +27186,7 @@ self.onmessage = async function (event) {
     }
   }
 
+  // apps/electron/src/main/edit-snapshot-page.ts
   var bridge = () => window.editExport;
   var STILL = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i;
   var readCache = new Map;

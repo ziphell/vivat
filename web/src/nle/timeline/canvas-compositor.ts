@@ -1465,7 +1465,15 @@ function applyLayerLooks(
   if (!resolvedKey && !resolvedOutline) return
   const ctx = layerCtx as unknown as PixelContext
   if (typeof ctx.getImageData !== 'function' || typeof ctx.putImageData !== 'function') return
-  const image = ctx.getImageData(0, 0, width, height)
+  let image: { data: Uint8ClampedArray }
+  try {
+    image = ctx.getImageData(0, 0, width, height)
+  } catch {
+    // A cross-origin source without CORS taints the layer: keep the frame (unfiltered picture)
+    // instead of dropping the whole preview.
+    noteLayerFallback()
+    return
+  }
   if (resolvedKey) chromaKeyPixels(image.data, resolvedKey, width, height)
   if (resolvedOutline) outlinePixels(image.data, width, height, resolvedOutline)
   ctx.putImageData(image, 0, 0)
@@ -1507,7 +1515,9 @@ let warnedLayerFallback = false
 function noteLayerFallback(): void {
   if (warnedLayerFallback) return
   warnedLayerFallback = true
-  console.warn('[timeline] pixel looks skipped: this host has no scratch canvas for clip layers')
+  console.warn(
+    '[timeline] pixel looks skipped: clip layer could not be read back (no scratch canvas, or cross-origin media without CORS)',
+  )
 }
 
 /**

@@ -121,7 +121,7 @@ func TestMotionSourcesCarryCatalogFontStack(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(templateDir, "component.json"), []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(templateDir, "component.js"), []byte("VivatMotion.define({});"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(templateDir, "component.js"), []byte("TimelineMotion.define({});"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

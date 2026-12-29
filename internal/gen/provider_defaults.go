@@ -6,18 +6,22 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
-// ApplyRequestDefaults overlays providers.<id>.requestDefaults onto req,
-// filling only fields the caller left unset (explicit arguments always win).
-// Nested maps (providerOptions namespaces, extra) are merged recursively with
-// caller values winning; defaults are deep-copied so the config is never
-// mutated through the request.
-func ApplyRequestDefaults(cfg *config.Config, req *Request) {
+// ApplyRequestDefaults applies the selected task mode's preset (--mode) and
+// then overlays providers.<id>.requestDefaults onto req, filling only fields
+// the caller left unset (explicit arguments always win). Nested maps
+// (providerOptions namespaces, extra) are merged recursively with caller
+// values winning; defaults are deep-copied so the config is never mutated
+// through the request.
+func ApplyRequestDefaults(cfg *config.Config, req *Request) error {
 	if cfg == nil || req == nil || req.ProviderID == "" {
-		return
+		return nil
+	}
+	if _, err := ApplyModePreset(cfg, req); err != nil {
+		return err
 	}
 	p, ok := cfg.Providers[req.ProviderID]
 	if !ok || p.RequestDefaults == nil {
-		return
+		return nil
 	}
 	d := p.RequestDefaults
 	if req.AspectRatio == "" {
@@ -79,6 +83,7 @@ func ApplyRequestDefaults(cfg *config.Config, req *Request) {
 		}
 		req.Extra = merged
 	}
+	return nil
 }
 
 // mergeMap merges override over base recursively; override values win.

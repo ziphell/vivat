@@ -3,12 +3,14 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/capability"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/modelview"
+	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/skill"
 )
 
@@ -118,6 +120,11 @@ func capabilitiesList(e *env, args []string) int {
 			}
 		case capability.KindModel:
 			extra = strings.Join(d.Capabilities, ",")
+			if len(d.SelectableModes) > 0 {
+				extra += " modes=" + strings.Join(d.SelectableModes, ",")
+			} else if len(d.Modes) > 0 {
+				extra += " autoModes=" + strings.Join(d.Modes, ",")
+			}
 		}
 		line := fmt.Sprintf("%-32s %-6s %-14s %-11s", d.Name, d.Kind, d.Source, status)
 		if extra != "" {
@@ -230,6 +237,52 @@ func capabilitiesShow(e *env, args []string) int {
 	if len(desc.Modes) > 0 {
 		fmt.Fprintf(e.out, "modes: %s\n", strings.Join(desc.Modes, ","))
 	}
+	if desc.DefaultMode != "" {
+		fmt.Fprintf(e.out, "defaultMode: %s\n", desc.DefaultMode)
+	}
+	for _, md := range desc.ModeDetails {
+		line := "  " + md.ID
+		if protocol.ModeSelectable(md) {
+			line += " [selectable]"
+		} else {
+			line += " [auto]"
+		}
+		if md.Label != "" {
+			line += " — " + md.Label
+		}
+		if md.Description != "" {
+			line += " (" + md.Description + ")"
+		}
+		if md.Preset != nil {
+			line += describeModePreset(md.Preset)
+		}
+		if len(md.Constraints) > 0 {
+			line += " [requires: " + strings.Join(md.Constraints, "; ") + "]"
+		}
+		fmt.Fprintln(e.out, line)
+	}
+	if len(desc.ReferenceInputs) > 0 {
+		fmt.Fprintf(e.out, "referenceInputs: %s\n", strings.Join(desc.ReferenceInputs, ","))
+	}
+	if lim := desc.ReferenceLimits; lim != nil {
+		if line := describeReferenceLimits(lim); line != "" {
+			fmt.Fprintf(e.out, "referenceLimits: %s\n", line)
+		}
+	}
+	if len(desc.SlotNaming) > 0 {
+		var parts []string
+		for _, k := range []string{"image", "video", "audio"} {
+			if v := desc.SlotNaming[k]; v != "" {
+				parts = append(parts, k+"="+v)
+			}
+		}
+		if len(parts) > 0 {
+			fmt.Fprintf(e.out, "slotNaming: %s\n", strings.Join(parts, " "))
+		}
+	}
+	if len(desc.ReferenceRoles) > 0 {
+		fmt.Fprintf(e.out, "referenceRoles: %s\n", strings.Join(desc.ReferenceRoles, ","))
+	}
 	for _, lim := range desc.Limitations {
 		fmt.Fprintf(e.out, "limitation: %s\n", lim)
 	}
@@ -237,6 +290,80 @@ func capabilitiesShow(e *env, args []string) int {
 		fmt.Fprintf(e.out, "whenToUse: %s\n", desc.WhenToUse)
 	}
 	return ExitOK
+}
+
+func describeModePreset(preset *protocol.ManifestModePreset) string {
+	var parts []string
+	if preset.Duration != nil {
+		parts = append(parts, fmt.Sprintf("duration=%d", *preset.Duration))
+	}
+	if preset.AspectRatio != "" {
+		parts = append(parts, "aspectRatio="+preset.AspectRatio)
+	}
+	if preset.Resolution != "" {
+		parts = append(parts, "resolution="+preset.Resolution)
+	}
+	if preset.Quality != "" {
+		parts = append(parts, "quality="+preset.Quality)
+	}
+	if preset.GenerateAudio != nil {
+		parts = append(parts, fmt.Sprintf("generateAudio=%v", *preset.GenerateAudio))
+	}
+	if preset.Watermark != nil {
+		parts = append(parts, fmt.Sprintf("watermark=%v", *preset.Watermark))
+	}
+	var keys []string
+	for k := range preset.ProviderOptions {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("providerOptions.%s=%v", k, preset.ProviderOptions[k]))
+	}
+	keys = keys[:0]
+	for k := range preset.Extra {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("extra.%s=%v", k, preset.Extra[k]))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " { preset: " + strings.Join(parts, ", ") + " }"
+}
+
+func describeReferenceLimits(lim *protocol.ManifestReferenceLimits) string {
+	if lim == nil {
+		return ""
+	}
+	var parts []string
+	add := func(format string, value int64) {
+		if value > 0 {
+			parts = append(parts, fmt.Sprintf(format, value))
+		}
+	}
+	add("promptMaxChars=%d", int64(lim.PromptMaxChars))
+	add("maxImages=%d", int64(lim.MaxImages))
+	add("maxImageBytes=%d", lim.MaxImageBytes)
+	add("maxVideos=%d", int64(lim.MaxVideos))
+	add("maxVideoBytes=%d", lim.MaxVideoBytes)
+	add("maxVideoDurationSeconds=%d", int64(lim.MaxVideoDurationSeconds))
+	add("maxAudios=%d", int64(lim.MaxAudios))
+	add("maxAudioBytes=%d", lim.MaxAudioBytes)
+	add("maxAudioDurationSeconds=%d", int64(lim.MaxAudioDurationSeconds))
+	if len(lim.RoleLimits) > 0 {
+		keys := make([]string, 0, len(lim.RoleLimits))
+		for k := range lim.RoleLimits {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			parts = append(parts, fmt.Sprintf("role.%s<=%d", k, lim.RoleLimits[k]))
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // matchedModelsForScope lists configured models a skill scope applies to.

@@ -264,6 +264,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		ImageCount:       argInt(args, "count"),
 		GenerateAudio:    argOptionalBool(args, "generate_audio"),
 		Watermark:        argBool(args, "watermark"),
+		Mode:             argString(args, "mode"),
 		Trace:            argBool(args, "trace"),
 		ProviderOptions:  argProviderOptions(args),
 		Extra:            argObject(args, "extra"),
@@ -281,8 +282,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		req.Extra["muteVideoRefs"] = true
 	}
+	if derr := gen.ApplyRequestDefaults(cfg, &req); derr != nil {
+		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": derr.Error()}), true
+	}
 	if !dryRun {
-		gen.ApplyRequestDefaults(cfg, &req)
 		reservation, rerr := gen.ReserveIdempotency(&req)
 		if rerr != nil {
 			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": rerr.Error()}), true
@@ -316,7 +319,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		AudioRefs: argStringSlice(args, "audio_refs"), SrtRefs: argStringSlice(args, "srt_refs"),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
-		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Trace: req.Trace,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode, Trace: req.Trace,
 		ProviderOptions: req.ProviderOptions, Extra: req.Extra,
 		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,

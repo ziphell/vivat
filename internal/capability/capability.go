@@ -16,6 +16,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/modelview"
+	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/skill"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
@@ -47,9 +48,22 @@ type Descriptor struct {
 	Bytes        int         `json:"bytes,omitempty"`
 	Scope        skill.Scope `json:"scope,omitempty"`
 	Capabilities []string    `json:"capabilities,omitempty"`
-	Modes        []string    `json:"modes,omitempty"`
-	Protocol     string      `json:"protocol,omitempty"`
-	Limitations  []string    `json:"limitations,omitempty"`
+	// Modes lists every mode id the protocol declares (request-derived pricing
+	// modes and user-selectable task modes). ModeDetails carries each mode's
+	// selectable flag, preset and constraints; SelectableModes is the subset
+	// accepted by `gen --mode`; DefaultMode names the default selectable mode.
+	Modes           []string                `json:"modes,omitempty"`
+	ModeDetails     []protocol.ManifestMode `json:"modeDetails,omitempty"`
+	SelectableModes []string                `json:"selectableModes,omitempty"`
+	DefaultMode     string                  `json:"defaultMode,omitempty"`
+	// Reference metadata for model capabilities (what reference media a model
+	// accepts, per-kind limits, prompt slot naming, accepted roles).
+	ReferenceInputs []string                          `json:"referenceInputs,omitempty"`
+	ReferenceLimits *protocol.ManifestReferenceLimits `json:"referenceLimits,omitempty"`
+	SlotNaming      map[string]string                 `json:"slotNaming,omitempty"`
+	ReferenceRoles  []string                          `json:"referenceRoles,omitempty"`
+	Protocol        string                            `json:"protocol,omitempty"`
+	Limitations     []string                          `json:"limitations,omitempty"`
 }
 
 // PublicURLStatus mirrors materialize readiness in the environment facts.
@@ -155,8 +169,12 @@ func LoadWith(cfg *config.Config, home string, caps toolbox.Capabilities) *Regis
 	// Models: the configured provider/model catalog with transport facts.
 	for _, m := range modelview.Describe(cfg, modelview.Options{Home: home}) {
 		modes := make([]string, 0, len(m.Modes))
+		var selectableModes []string
 		for _, mode := range m.Modes {
 			modes = append(modes, mode.ID)
+			if protocol.ModeSelectable(mode) {
+				selectableModes = append(selectableModes, mode.ID)
+			}
 		}
 		var limitations []string
 		limitations = append(limitations, m.Limitations...)
@@ -170,17 +188,24 @@ func LoadWith(cfg *config.Config, home string, caps toolbox.Capabilities) *Regis
 			desc = m.ProtocolName
 		}
 		r.models = append(r.models, Descriptor{
-			Name:         m.ID,
-			Kind:         KindModel,
-			Source:       "config",
-			Title:        m.ProtocolName,
-			Description:  desc,
-			Available:    avail,
-			Reason:       reason,
-			Capabilities: m.Capabilities,
-			Modes:        modes,
-			Protocol:     m.Protocol,
-			Limitations:  limitations,
+			Name:            m.ID,
+			Kind:            KindModel,
+			Source:          "config",
+			Title:           m.ProtocolName,
+			Description:     desc,
+			Available:       avail,
+			Reason:          reason,
+			Capabilities:    m.Capabilities,
+			Modes:           modes,
+			ModeDetails:     m.Modes,
+			SelectableModes: selectableModes,
+			DefaultMode:     m.DefaultMode,
+			ReferenceInputs: m.ReferenceInputs,
+			ReferenceLimits: m.ReferenceLimits,
+			SlotNaming:      m.SlotNaming,
+			ReferenceRoles:  m.ReferenceRoles,
+			Protocol:        m.Protocol,
+			Limitations:     limitations,
 		})
 	}
 

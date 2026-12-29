@@ -454,15 +454,25 @@ func ValidateManifest(manifest Manifest) error {
 			}
 		}
 		seenModes := make(map[string]struct{}, len(provider.Modes))
+		seenSelectable := make(map[string]struct{}, len(provider.Modes))
 		for modeIndex, mode := range provider.Modes {
 			id := strings.TrimSpace(mode.ID)
 			if id == "" {
 				return fmt.Errorf("provider %q mode %d requires an id", provider.ID, modeIndex)
 			}
-			if _, dup := seenModes[id]; dup {
+			key := strings.ToLower(id)
+			if _, dup := seenModes[key]; dup {
 				return fmt.Errorf("provider %q has duplicate mode %q", provider.ID, id)
 			}
-			seenModes[id] = struct{}{}
+			seenModes[key] = struct{}{}
+			if ModeSelectable(mode) {
+				seenSelectable[key] = struct{}{}
+			}
+		}
+		if def := strings.TrimSpace(provider.DefaultMode); def != "" {
+			if _, ok := seenSelectable[strings.ToLower(def)]; !ok {
+				return fmt.Errorf("provider %q defaultMode %q is not a declared selectable mode", provider.ID, def)
+			}
 		}
 		for kind, raw := range provider.MediaTransports {
 			if _, err := NormalizeMediaTransport(raw); err != nil {
@@ -587,10 +597,14 @@ func normalizeManifestForProvider(manifest *Manifest, index int) error {
 	manifest.Metadata.RequiresPublicMediaURLs = provider.RequiresPublicMediaURLs
 	manifest.Metadata.MediaTransports = provider.MediaTransports
 	manifest.Metadata.ReferenceInputs = provider.ReferenceInputs
+	manifest.Metadata.ReferenceLimits = provider.ReferenceLimits
+	manifest.Metadata.SlotNaming = provider.SlotNaming
+	manifest.Metadata.ReferenceRoles = provider.ReferenceRoles
 	manifest.Metadata.AudioOperations = provider.AudioOperations
 	manifest.Metadata.Actions = provider.Actions
 	manifest.Metadata.ModelActions = provider.ModelActions
 	manifest.Metadata.Modes = provider.Modes
+	manifest.Metadata.DefaultMode = provider.DefaultMode
 	manifest.Metadata.Upload = provider.Upload
 	manifest.Metadata.DetachedPolling = provider.DetachedPolling
 	manifest.Metadata.IdempotentCreate = provider.IdempotentCreate

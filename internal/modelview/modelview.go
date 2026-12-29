@@ -39,10 +39,21 @@ type Model struct {
 	RequiresPublicURL bool                      `json:"requiresPublicUrl"`
 	ProtocolParams    []protocol.Parameter      `json:"protocolParams,omitempty"`
 	ImageParameters   []protocol.ImageParameter `json:"imageParameters,omitempty"`
-	Modes             []protocol.ManifestMode   `json:"modes,omitempty"`
-	ReferenceInputs   []string                  `json:"referenceInputs,omitempty"`
-	AudioOperations   []string                  `json:"audioOperations,omitempty"`
-	InputCaps         *modelcaps.Caps           `json:"inputCaps,omitempty"`
+	// Modes are the provider's modes: request-derived modes used for pricing
+	// (selectable=false) and user-selectable task modes for `gen --mode <id>`
+	// (selectable=true, with optional preset/constraints). Selectable is always
+	// filled in discovery output; DefaultMode names the default selectable mode.
+	Modes           []protocol.ManifestMode `json:"modes,omitempty"`
+	DefaultMode     string                  `json:"defaultMode,omitempty"`
+	ReferenceInputs []string                `json:"referenceInputs,omitempty"`
+	// ReferenceLimits / SlotNaming / ReferenceRoles describe the reference
+	// media slots a model accepts (max counts, prompt slot labels like 图{n},
+	// accepted roles such as first_frame).
+	ReferenceLimits *protocol.ManifestReferenceLimits `json:"referenceLimits,omitempty"`
+	SlotNaming      map[string]string                 `json:"slotNaming,omitempty"`
+	ReferenceRoles  []string                          `json:"referenceRoles,omitempty"`
+	AudioOperations []string                          `json:"audioOperations,omitempty"`
+	InputCaps       *modelcaps.Caps                   `json:"inputCaps,omitempty"`
 	// MediaTransports is the resolved transport per media kind for this
 	// provider instance (upload | url | inline), applying the protocol default
 	// and providers.<id>.transport overrides.
@@ -91,7 +102,11 @@ type protoInfo struct {
 	params       []protocol.Parameter
 	imageParams  []protocol.ImageParameter
 	modes        []protocol.ManifestMode
+	defaultMode  string
 	refInputs    []string
+	refLimits    *protocol.ManifestReferenceLimits
+	slotNaming   map[string]string
+	refRoles     []string
 	audioOps     []string
 	md           protocol.Metadata
 }
@@ -122,7 +137,11 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			out.params = md.Parameters
 			out.imageParams = md.ImageParameters
 			out.modes = md.Modes
+			out.defaultMode = md.DefaultMode
 			out.refInputs = md.ReferenceInputs
+			out.refLimits = md.ReferenceLimits
+			out.slotNaming = md.SlotNaming
+			out.refRoles = md.ReferenceRoles
 			out.audioOps = md.AudioOperations
 			out.md = md
 		}
@@ -182,7 +201,10 @@ func Describe(cfg *config.Config, opts Options) []Model {
 					break
 				}
 			}
-			modes := pi.modes
+			modes := make([]protocol.ManifestMode, len(pi.modes))
+			for i, mode := range pi.modes {
+				modes[i] = protocol.ModeWithSelectable(mode)
+			}
 			var transports map[string]string
 			var limitations []string
 			hasURL := false
@@ -208,6 +230,10 @@ func Describe(cfg *config.Config, opts Options) []Model {
 			if hasURL {
 				pubStatus = &PublicURLStatus{Ready: pubReady, Reason: pubReason, Storage: pubStorage}
 			}
+			refInputs := pi.refInputs
+			if len(refInputs) == 0 {
+				refInputs = protocol.InferReferenceInputs(pi.params)
+			}
 			modeIDs := make([]string, 0, len(modes))
 			for _, m := range modes {
 				modeIDs = append(modeIDs, m.ID)
@@ -222,7 +248,9 @@ func Describe(cfg *config.Config, opts Options) []Model {
 				Kind: string(pi.kind), Description: pi.description, Actions: actions,
 				Capabilities: caps, RequiresPublicURL: pi.publicURL,
 				ProtocolParams: pi.params, ImageParameters: pi.imageParams, Modes: modes,
-				ReferenceInputs: pi.refInputs, AudioOperations: pi.audioOps, InputCaps: inputCaps,
+				DefaultMode:     pi.defaultMode,
+				ReferenceInputs: refInputs, ReferenceLimits: pi.refLimits, SlotNaming: pi.slotNaming,
+				ReferenceRoles: pi.refRoles, AudioOperations: pi.audioOps, InputCaps: inputCaps,
 				MediaTransports: transports, PublicURLMaterialization: pubStatus, Limitations: limitations,
 				UsageSkills: usageSkills,
 			})

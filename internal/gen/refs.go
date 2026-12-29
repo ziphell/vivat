@@ -256,3 +256,39 @@ func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 		Metadata: meta,
 	}, nil
 }
+
+// SplitRefKind recognizes a kind prefix on a --ref value ("image=", "video=",
+// "audio=", "srt=" / "subtitle=", also with ':' separators) or a role prefix
+// that implies a kind (reference_video=, reference_audio=). It returns the
+// canonical kind (image | video | audio | subtitle) and the reference value
+// to resolve. ok is false when no kind prefix is present (callers default to
+// image, preserving --ref <path>).
+func SplitRefKind(raw string) (kind, value string, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	lower := strings.ToLower(trimmed)
+	for _, entry := range []struct {
+		prefixes []string
+		kind     string
+	}{
+		{[]string{"image=", "image:"}, "image"},
+		{[]string{"video=", "video:"}, "video"},
+		{[]string{"audio=", "audio:"}, "audio"},
+		{[]string{"srt=", "srt:", "subtitle=", "subtitle:"}, "subtitle"},
+	} {
+		for _, prefix := range entry.prefixes {
+			if strings.HasPrefix(lower, prefix) {
+				return entry.kind, strings.TrimSpace(trimmed[len(prefix):]), true
+			}
+		}
+	}
+	if role, _, err := splitMediaRefRole(trimmed); err == nil {
+		switch role {
+		case MediaRoleReferenceVideo:
+			// Keep the role prefix so protocols that map media.role still see it.
+			return "video", trimmed, true
+		case MediaRoleReferenceAudio:
+			return "audio", trimmed, true
+		}
+	}
+	return "", trimmed, false
+}

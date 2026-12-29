@@ -64,6 +64,7 @@ func builtinCatalog() []Tool {
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider and return stored asset ids; text requests also return the model output in `text`; transcription returns timed segments and stores text + SRT assets by default (transcript_format: both|text|srt). " +
 				"Inspect the model first with vivat_models (protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool — model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys) lives there. " +
 				"Non-dry-run calls run as a detached job and wait by default (background=true returns the job id immediately; vivat_task show/wait/resume/cancel manages it). dry_run=true returns the request plan without sending. " +
+				"Modes: mode (auto | generate | reference | edit | extend ...) selects a protocol-declared selectable mode (vivat_models modes entries with selectable:true; defaultMode names the default) whose preset fills defaults (e.g. HappyWan edit → reference_task_type=edit, duration=-1, ratio=adaptive) and rejects conflicting explicit flags; non-selectable modes are request-derived pricing modes; reference limits/slot naming/roles are in referenceLimits/slotNaming/referenceRoles. Reference roles: image_refs/video_refs/audio_refs (CLI: --ref image= --ref video= --ref audio=, or --ref first_frame= etc.). " +
 				"idempotency_key (or \"auto\") replays the same job for the same key + request and rejects a different request under that key. First/last-frame image-to-video: first_frame_ref / last_frame_ref (or image_refs prefixed first_frame= / last_frame=). timeout_seconds defaults to 1800. VIVAT_TRACE=1 (CLI --trace) records upstream JSONL (credentials redacted; media data URLs/base64 kept verbatim) to $VIVAT_HOME/traces/<job>.jsonl. meta attaches caller string metadata to the job record only (never sent upstream) — e.g. shot production tags {shot, script, requirement} so the job becomes a take (see vivat_story shots_* / shots_attach), or batch/scene tags for filtering with vivat_task list --meta.",
 			InputSchema: schema(object{
 				"capability":        map[string]any{"type": "string", "enum": []string{"image", "video", "audio", "transcription", "text"}, "description": "what to generate or ask"},
@@ -81,7 +82,8 @@ func builtinCatalog() []Tool {
 				"aspect_ratio":      str("aspect ratio (e.g. 16:9) or explicit pixel size (e.g. 1024x1024) for protocols whose size field accepts both"),
 				"resolution":        str("resolution tier, e.g. 1K / 2K / 1080p (protocol-specific)"),
 				"quality":           str("quality tier (protocol-specific)"),
-				"duration":          intProp("duration in seconds (video/audio)"),
+				"duration":          intProp("duration in seconds (video/audio; -1 = smart duration where supported)"),
+				"mode":              str("task mode (auto | generate | reference | edit | extend ...); protocol-declared selectable modes carry presets (e.g. edit fills reference_task_type=edit, duration=-1, ratio=adaptive) and reject conflicting flags; see vivat_models modes with selectable:true"),
 				"count":             intProp("number of images"),
 				"generate_audio":    boolProp("generate audio track (video); omit to use the protocol/upstream default, false disables explicitly"),
 				"watermark":         boolProp("request provider watermark where supported (default false/off)"),

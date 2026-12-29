@@ -264,15 +264,23 @@ type Metadata struct {
 	// ReferenceInputs / AudioOperations are provider capability metadata
 	// declared by the manifest and surfaced by protocol inspection.
 	ReferenceInputs []string `json:"referenceInputs,omitempty"`
-	AudioOperations []string `json:"audioOperations,omitempty"`
+	// ReferenceLimits / SlotNaming / ReferenceRoles describe reference media
+	// slots for callers and agents (limits, prompt slot labels, accepted roles).
+	ReferenceLimits *ManifestReferenceLimits `json:"referenceLimits,omitempty"`
+	SlotNaming      map[string]string        `json:"slotNaming,omitempty"`
+	ReferenceRoles  []string                 `json:"referenceRoles,omitempty"`
+	AudioOperations []string                 `json:"audioOperations,omitempty"`
 	// Actions lists operation names this provider's models perform (e.g. cutout,
 	// layer-decomposition, video-matte, video-enhance). ModelActions overrides Actions per model.
 	// Host-side routing metadata; surfaced by models list / protocol show.
 	Actions      []string            `json:"actions,omitempty"`
 	ModelActions map[string][]string `json:"modelActions,omitempty"`
-	// Modes declares the provider's named task modes (e.g. t2a/ta2a/video_ref)
-	// used by pricing tier matching; resolved from the request by ResolveMode.
-	Modes []ManifestMode `json:"-"`
+	// Modes declares the provider's modes: request-derived modes used for
+	// pricing/estimates (e.g. t2a/ta2a/video_ref) and user-selectable modes
+	// (`gen --mode <id>`, marked selectable, optionally with a preset). ResolveMode
+	// evaluates their When expressions; DefaultMode names the default task mode.
+	Modes       []ManifestMode `json:"-"`
+	DefaultMode string         `json:"defaultMode,omitempty"`
 	// Upload declares the protocol's native upload step (Files API / asset
 	// library): kinds it applies to and how to call it. See transport.go.
 	Upload *ManifestUpload `json:"-"`
@@ -505,6 +513,11 @@ type ManifestProvider struct {
 	// ReferenceInputs lists the reference media kinds the protocol can actually
 	// send (image / video / audio). Host-side capability metadata only.
 	ReferenceInputs []string `json:"referenceInputs,omitempty"`
+	// ReferenceLimits / SlotNaming / ReferenceRoles describe reference media
+	// slots for callers and agents (limits, prompt slot labels, accepted roles).
+	ReferenceLimits *ManifestReferenceLimits `json:"referenceLimits,omitempty"`
+	SlotNaming      map[string]string        `json:"slotNaming,omitempty"`
+	ReferenceRoles  []string                 `json:"referenceRoles,omitempty"`
 	// Actions / ModelActions declare operation names for routing (`gen --action`,
 	// `models list --action`). A model whose id appears in ModelActions uses that
 	// list instead of Actions.
@@ -512,22 +525,26 @@ type ManifestProvider struct {
 	ModelActions map[string][]string `json:"modelActions,omitempty"`
 	// AudioOperations lists audio-specific operations the protocol supports
 	// (separate / dubbing / reference_video). Host-side capability metadata only.
-	AudioOperations  []string               `json:"audioOperations,omitempty"`
-	DetachedPolling  bool                   `json:"detachedPolling,omitempty"`
-	IdempotentCreate bool                   `json:"idempotentCreate,omitempty"`
-	Auth             ManifestAuth           `json:"auth,omitempty"`
-	Parameters       []Parameter            `json:"parameters,omitempty"`
-	ImageParameters  []ImageParameter       `json:"imageParameters,omitempty"`
-	Validations      []ManifestValidation   `json:"validations,omitempty"`
-	Modes            []ManifestMode         `json:"modes,omitempty"`
-	Create           ManifestOperation      `json:"create"`
-	Upload           *ManifestUpload        `json:"upload,omitempty"`
-	Agent            *ManifestOperation     `json:"agent,omitempty"`
-	Poll             *ManifestOperation     `json:"poll,omitempty"`
-	Cancel           *ManifestOperation     `json:"cancel,omitempty"`
-	Result           *ManifestOperation     `json:"result,omitempty"`
-	Response         ManifestResponse       `json:"response"`
-	AgentResponse    *ManifestAgentResponse `json:"agentResponse,omitempty"`
+	AudioOperations  []string             `json:"audioOperations,omitempty"`
+	DetachedPolling  bool                 `json:"detachedPolling,omitempty"`
+	IdempotentCreate bool                 `json:"idempotentCreate,omitempty"`
+	Auth             ManifestAuth         `json:"auth,omitempty"`
+	Parameters       []Parameter          `json:"parameters,omitempty"`
+	ImageParameters  []ImageParameter     `json:"imageParameters,omitempty"`
+	Validations      []ManifestValidation `json:"validations,omitempty"`
+	// Modes declares provider modes: request-derived modes (when/estimate) for
+	// pricing and/or user-selectable task modes (selectable/preset/constraints)
+	// for `gen --mode <id>`. DefaultMode names the default selectable mode.
+	Modes         []ManifestMode         `json:"modes,omitempty"`
+	DefaultMode   string                 `json:"defaultMode,omitempty"`
+	Create        ManifestOperation      `json:"create"`
+	Upload        *ManifestUpload        `json:"upload,omitempty"`
+	Agent         *ManifestOperation     `json:"agent,omitempty"`
+	Poll          *ManifestOperation     `json:"poll,omitempty"`
+	Cancel        *ManifestOperation     `json:"cancel,omitempty"`
+	Result        *ManifestOperation     `json:"result,omitempty"`
+	Response      ManifestResponse       `json:"response"`
+	AgentResponse *ManifestAgentResponse `json:"agentResponse,omitempty"`
 }
 
 type ManifestAuth struct {
@@ -547,16 +564,25 @@ type ManifestValidation struct {
 	Message string `json:"message"`
 }
 
-// ManifestMode declares a named task mode of a provider (e.g. Seed Audio:
-// t2a / ta2a / ti2a / video_ref). When is a manifest expression evaluated
-// against request.*; the first mode whose When is truthy wins. A mode with no
-// When is the default and matches every request that did not match an earlier
-// mode. Modes feed pricing tier matching (pack tier match.mode).
+// ManifestMode declares a named mode of a provider. A mode may be:
+//
+//   - request-derived (When + Estimate): e.g. Seed Audio t2a / ta2a / video_ref.
+//     When is a manifest expression evaluated against request.*; the first mode
+//     whose When is truthy wins; a mode with no When is the default. These feed
+//     pricing tier matching (pack tier match.mode) and pre-run estimates.
+//   - user-selectable (Selectable, Preset, Constraints): e.g. HappyWan
+//     generate / reference / edit / extend. Callers pass `gen --mode <id>`;
+//     Preset fills request values the caller left unset, explicit conflicting
+//     flags are rejected, and Constraints document the contract.
+//
+// The two aspects can be combined on one entry (a mode both inferred from the
+// request and selectable/presettable). A mode is selectable when Selectable is
+// true, or when Selectable is omitted and the mode declares a Preset.
 type ManifestMode struct {
 	ID   string `json:"id"`
 	When any    `json:"when,omitempty"`
 	// Label and Description are optional human/agent-facing mode names
-	// (the id stays the pricing/machine key).
+	// (the id stays the machine key).
 	Label       string `json:"label,omitempty"`
 	Description string `json:"description,omitempty"`
 	// Estimate declares how billable meters are predicted from request inputs
@@ -564,6 +590,50 @@ type ManifestMode struct {
 	// "video_in_seconds" meaning output audio duration equals the input video
 	// duration). Used by pre-run quotes only; billing always uses usage.
 	Estimate map[string]string `json:"estimate,omitempty"`
+	// Selectable marks a mode callers may pick with `gen --mode <id>`. Omitted
+	// defaults to true when Preset is set, false otherwise.
+	Selectable *bool `json:"selectable,omitempty"`
+	// Preset holds request values filled when this mode is selected through
+	// `gen --mode <id>` (see ManifestModePreset).
+	Preset *ManifestModePreset `json:"preset,omitempty"`
+	// Constraints lists human-readable restrictions for this mode, surfaced by
+	// `models list` / `capabilities show` (e.g. "requires ratio=adaptive").
+	Constraints []string `json:"constraints,omitempty"`
+}
+
+// ManifestModePreset declares request defaults applied when a mode is selected
+// (`vivat gen --mode <id>`). Only fields the caller left unset are filled;
+// explicitly passed values must agree with the preset or the request is
+// rejected. ProviderOptions keys are flat names in the protocol's own
+// namespace (the engine adds the namespace): {"reference_task_type":"edit"}
+// becomes providerOptions.<protocol-id>.reference_task_type=edit.
+type ManifestModePreset struct {
+	Duration        *int           `json:"duration,omitempty"`
+	AspectRatio     string         `json:"aspectRatio,omitempty"`
+	Resolution      string         `json:"resolution,omitempty"`
+	Quality         string         `json:"quality,omitempty"`
+	GenerateAudio   *bool          `json:"generateAudio,omitempty"`
+	Watermark       *bool          `json:"watermark,omitempty"`
+	ProviderOptions map[string]any `json:"providerOptions,omitempty"`
+	Extra           map[string]any `json:"extra,omitempty"`
+}
+
+// ManifestReferenceLimits declares the documented reference-media limits of a
+// provider (counts, prompt characters, byte/duration caps, per-role caps).
+// Fields mirror the vocabulary used by model capability contracts so callers,
+// agents and UIs read one consistent shape. Discovery metadata: protocol
+// validations remain the enforcement authority at request time.
+type ManifestReferenceLimits struct {
+	PromptMaxChars          int            `json:"promptMaxChars,omitempty"`
+	MaxImages               int            `json:"maxImages,omitempty"`
+	MaxImageBytes           int64          `json:"maxImageBytes,omitempty"`
+	MaxVideos               int            `json:"maxVideos,omitempty"`
+	MaxVideoBytes           int64          `json:"maxVideoBytes,omitempty"`
+	MaxVideoDurationSeconds int            `json:"maxVideoDurationSeconds,omitempty"`
+	MaxAudios               int            `json:"maxAudios,omitempty"`
+	MaxAudioBytes           int64          `json:"maxAudioBytes,omitempty"`
+	MaxAudioDurationSeconds int            `json:"maxAudioDurationSeconds,omitempty"`
+	RoleLimits              map[string]int `json:"roleLimits,omitempty"`
 }
 
 type ManifestWorkflow struct {

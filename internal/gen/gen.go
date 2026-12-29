@@ -60,9 +60,15 @@ type Request struct {
 	ImageCount  int
 	// VideoFPS is the provider-side sampling fps for native video inputs
 	// (understand --mode native-video --fps N); zero leaves it unset.
-	VideoFPS        float64
-	GenerateAudio   *bool
-	Watermark       bool
+	VideoFPS      float64
+	GenerateAudio *bool
+	Watermark     bool
+	// Mode is the task mode selected with `--mode` (auto | generate | reference |
+	// edit | extend ...); protocol manifest modes declare the preset defaults
+	// applied for it (see ApplyModePreset).
+	Mode string
+	// modeApplied records the preset values ApplyModePreset filled (dry-run notes).
+	modeApplied     []string
 	ProviderOptions map[string]map[string]any
 	Extra           map[string]any
 	// Meta is caller-supplied string metadata persisted on the job record
@@ -113,6 +119,7 @@ type Plan struct {
 	Protocol        string            `json:"protocol"`
 	Model           string            `json:"model"`
 	Capability      string            `json:"capability"`
+	Mode            string            `json:"mode,omitempty"`
 	Method          string            `json:"method"`
 	URL             string            `json:"url"`
 	ContentType     string            `json:"contentType,omitempty"`
@@ -489,6 +496,7 @@ func buildGenerationRequest(req Request, adapter protocol.Adapter, baseURL strin
 		VideoFPS:        req.VideoFPS,
 		GenerateAudio:   req.GenerateAudio,
 		Watermark:       req.Watermark,
+		Operation:       req.Mode,
 		ProviderOptions: req.ProviderOptions,
 		Extra:           req.Extra,
 		BaseURL:         baseURL,
@@ -587,7 +595,9 @@ func collectInputAssets(req Request) []string {
 }
 
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
-	ApplyRequestDefaults(cfg, &req)
+	if err := ApplyRequestDefaults(cfg, &req); err != nil {
+		return nil, err
+	}
 	home := config.Home()
 	jobStore := jobs.NewStore(home)
 	assetStore := assets.NewStore(home)
@@ -781,12 +791,20 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 			Protocol:        md.ID,
 			Model:           req.Model,
 			Capability:      string(req.Capability),
+			Mode:            req.Mode,
 			Method:          spec.Method,
 			URL:             host.MaskURL(url),
 			ContentType:     spec.ContentType,
 			Body:            summarizeValue(spec.Body),
 			Headers:         spec.Headers,
 			MediaTransports: transports,
+		}
+		if req.Mode != "" {
+			note := "mode " + req.Mode
+			if len(req.modeApplied) > 0 {
+				note += " applied: " + strings.Join(req.modeApplied, ", ")
+			}
+			plan.Notes = append(plan.Notes, note)
 		}
 		if materializeNote != "" {
 			plan.Notes = append(plan.Notes, materializeNote)
@@ -957,6 +975,7 @@ func requestContentKey(req Request) string {
 		VideoFPS        float64
 		GenerateAudio   *bool
 		Watermark       bool
+		Mode            string
 		ProviderOptions map[string]map[string]any
 		Extra           map[string]any
 	}{
@@ -966,7 +985,7 @@ func requestContentKey(req Request) string {
 		Audios: refDigests(req.Audios), Subtitles: refDigests(req.Subtitles),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, ImageCount: req.ImageCount, VideoFPS: req.VideoFPS,
-		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode,
 		ProviderOptions: req.ProviderOptions, Extra: extra,
 	}
 	data, _ := json.Marshal(canonical)

@@ -52,15 +52,19 @@ Examples:
   vivat gen image --provider google --model gemini-3-pro-image --prompt "..." --ref ref.png --count 2 --json
   vivat gen video --provider ark --model seedance-2-0 --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json
   vivat gen video --provider ark --model seedance-2-0 --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt "..." --dry-run --json
+  vivat gen video --provider <id> --model <model> --mode edit --video-ref clip.mp4 --prompt "change the sign" --json
+  vivat gen video --provider <id> --model <model> --ref image=face.png --ref video=street.mp4 --ref audio=bgm.mp3 --prompt "图1 走进 视频1 的场景" --json
   vivat gen audio --provider minimax-music --model music-3.0 --prompt "upbeat" --duration 18 --json
   vivat gen transcription --provider ark --model doubao-seed-asr --audio-ref voice.mp3 --format srt --json
 
 Common flags:
   --provider <id>  --model <model>  --action <name>
   --prompt "..." | --prompt-file <file>  --system "..."
-  --ref <path|URL|asset:<id>>  (repeatable; role prefix first_frame= last_frame= reference_image=)
+  --ref <path|URL|asset:<id>>  (repeatable; kind prefix image= video= audio= srt= or role prefix first_frame= last_frame= reference_image=)
   --first-frame <ref>  --last-frame <ref>  --video-ref <ref>  --audio-ref <ref>  --srt-ref <ref>
   --aspect-ratio/--size  --resolution  --quality  --duration  --count  --generate-audio
+  --mode <auto|generate|reference|edit|extend>  task mode: the protocol fills mode defaults
+      (e.g. edit → reference_task_type=edit, duration=-1, ratio=adaptive) and validates constraints
   --opt <protocol-id>.<key>=<value>  --extra k=v  --meta k=v
   --dry-run  --json  --quiet  --background  --idempotency-key  --max-cost  --max-cost-currency  --timeout  --trace
 
@@ -93,8 +97,9 @@ func cmdGen(e *env, args []string) int {
 	sizeAlias := fs.String("size", "", "alias of --aspect-ratio for protocols whose size field accepts a ratio or WxH pixels (e.g. 3:4 or 1024x1024)")
 	resolution := fs.String("resolution", "", "resolution tier, e.g. 1K / 2K / 1080p (protocol-specific)")
 	quality := fs.String("quality", "", "quality tier (protocol-specific)")
-	duration := fs.Int("duration", 0, "video/audio duration in seconds")
+	duration := fs.Int("duration", 0, "video/audio duration in seconds (-1 = smart duration where the protocol supports it)")
 	count := fs.Int("count", 0, "image count")
+	mode := fs.String("mode", "", "task mode (auto | generate | reference | edit | extend ...); protocols declare mode presets (e.g. edit fills reference_task_type=edit, duration=-1, ratio=adaptive) and validate constraints before sending; see `vivat models list --json` modes")
 	var generateAudio *bool
 	fs.Var(optBoolFlag{value: &generateAudio}, "generate-audio", "generate audio track (video): omit to use the protocol/upstream default, --generate-audio or =true enables, =false disables")
 	fs.Var(negBoolFlag{value: &generateAudio}, "no-generate-audio", "disable audio generation explicitly (same as --generate-audio=false)")
@@ -120,7 +125,7 @@ func cmdGen(e *env, args []string) int {
 	pollInterval := fs.Duration("poll-interval", 0, "delay between polls, e.g. 2s")
 	var refs []string
 	var videoRefs, audioRefs, srtRefs, opts, extras, metaList stringList
-	fs.Var(roleRefFlag{values: &refs}, "ref", "image reference: path | URL | asset:<id> (repeatable; prefix role=first_frame|last_frame|reference_image to set the media role, e.g. first_frame=./start.png)")
+	fs.Var(roleRefFlag{values: &refs}, "ref", "media reference: path | URL | asset:<id> (repeatable; kind prefix image=|video=|audio=|srt= routes it, else image; role prefix first_frame=|last_frame=|reference_image= sets the media role, e.g. --ref first_frame=./start.png or --ref video=clip.mp4)")
 	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleFirstFrame}, "first-frame", "first-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref first_frame=<ref>)")
 	fs.Var(roleRefFlag{values: &refs, role: gen.MediaRoleLastFrame}, "last-frame", "last-frame image reference (path | URL | asset:<id>; repeatable; shorthand for --ref last_frame=<ref>)")
 	fs.Var(&videoRefs, "video-ref", "video reference: path | URL | asset:<id> (repeatable)")
@@ -140,6 +145,9 @@ func cmdGen(e *env, args []string) int {
 		case protocol.CapabilityVideo:
 			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --first-frame work/img/00a.png --prompt-file work/prompts/base.txt --duration 5 --resolution 1080P --aspect-ratio 9:16 --json")
 			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --ref first_frame=asset:asset_<id> --ref last_frame=asset:asset_<id> --prompt \"...\" --dry-run --json")
+			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --mode edit --video-ref clip.mp4 --prompt \"...\" --json")
+			fmt.Fprintln(e.out, "  vivat gen video --provider <id> --model <model> --ref image=face.png --ref video=street.mp4 --ref audio=bgm.mp3 --prompt \"...\" --dry-run --json")
+			fmt.Fprintln(e.out, "  (--mode values, reference roles and limits: `vivat models list --json` / `vivat capabilities show <provider>://<model>`)")
 			fmt.Fprintln(e.out, "  (relative paths in --first-frame/--last-frame/--ref resolve against the current directory, like gen image --ref)")
 		case protocol.CapabilityAudio:
 			fmt.Fprintln(e.out, "  vivat gen audio --provider <id> --model <model> --prompt \"upbeat synth\" --duration 18 --json")
@@ -223,22 +231,45 @@ func cmdGen(e *env, args []string) int {
 		}
 		text = strings.TrimSpace(string(data))
 	}
-	imageRefs, err := gen.ResolveMediaRefs(refs, "image")
+	// Route --ref values by kind prefix (image= video= audio= srt=); plain
+	// --ref paths and role-prefixed images stay image references.
+	imageRaw := make([]string, 0, len(refs))
+	videoRaw := append([]string{}, []string(videoRefs)...)
+	audioRaw := append([]string{}, []string(audioRefs)...)
+	srtRaw := append([]string{}, []string(srtRefs)...)
+	for _, raw := range refs {
+		kind, value, ok := gen.SplitRefKind(raw)
+		if !ok {
+			imageRaw = append(imageRaw, raw)
+			continue
+		}
+		switch kind {
+		case "video":
+			videoRaw = append(videoRaw, value)
+		case "audio":
+			audioRaw = append(audioRaw, value)
+		case "subtitle":
+			srtRaw = append(srtRaw, value)
+		default:
+			imageRaw = append(imageRaw, value)
+		}
+	}
+	imageRefs, err := gen.ResolveMediaRefs(imageRaw, "image")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	videoRefList, err := gen.ResolveMediaRefs(videoRefs, "video")
+	videoRefList, err := gen.ResolveMediaRefs(videoRaw, "video")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	audioRefList, err := gen.ResolveMediaRefs(audioRefs, "audio")
+	audioRefList, err := gen.ResolveMediaRefs(audioRaw, "audio")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
-	subtitleRefList, err := gen.ResolveMediaRefs(srtRefs, "subtitle")
+	subtitleRefList, err := gen.ResolveMediaRefs(srtRaw, "subtitle")
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
@@ -293,6 +324,7 @@ func cmdGen(e *env, args []string) int {
 		ImageCount:       *count,
 		GenerateAudio:    generateAudio,
 		Watermark:        *watermark,
+		Mode:             strings.TrimSpace(*mode),
 		ProviderOptions:  providerOptions,
 		Extra:            extra,
 		Meta:             meta,
@@ -312,8 +344,15 @@ func cmdGen(e *env, args []string) int {
 		}
 		req.Extra["muteVideoRefs"] = true
 	}
+	if derr := gen.ApplyRequestDefaults(cfg, &req); derr != nil {
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-error@1", map[string]any{"error": derr.Error()})
+		} else {
+			fmt.Fprintln(e.err, "error:", derr)
+		}
+		return ExitUsage
+	}
 	if !*dryRun {
-		gen.ApplyRequestDefaults(cfg, &req)
 		reservation, rerr := gen.ReserveIdempotency(&req)
 		if rerr != nil {
 			if *asJSON {
@@ -338,11 +377,11 @@ func cmdGen(e *env, args []string) int {
 		Capability: string(capability), Surface: surface.Active(), Protocol: protocolID,
 		Provider: providerID, Model: modelID,
 		Prompt: text, Instructions: strings.TrimSpace(*system),
-		ImageRefs: gen.AbsRefPaths(refs), VideoRefs: gen.AbsRefPaths([]string(videoRefs)),
-		AudioRefs: gen.AbsRefPaths([]string(audioRefs)), SrtRefs: gen.AbsRefPaths([]string(srtRefs)),
+		ImageRefs: gen.AbsRefPaths(imageRaw), VideoRefs: gen.AbsRefPaths(videoRaw),
+		AudioRefs: gen.AbsRefPaths(audioRaw), SrtRefs: gen.AbsRefPaths(srtRaw),
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
-		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Trace: req.Trace,
+		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode, Trace: req.Trace,
 		ProviderOptions: providerOptions, Extra: extra,
 		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,

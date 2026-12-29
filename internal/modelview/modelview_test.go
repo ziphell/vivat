@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
 func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
@@ -53,5 +54,59 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	allowed := Describe(cfg, Options{Allow: []string{"ds/*"}})
 	if len(allowed) != 1 || allowed[0].ID != "ds://deepseek-chat" {
 		t.Fatalf("allow filter = %+v", allowed)
+	}
+}
+
+func TestHappyWanModelViewExposesSelectableModesAndReferenceMetadata(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"hw": {Protocol: "dashscope-happywan-video", Models: []string{"happywan"}},
+	}}
+	entries := Describe(cfg, Options{Home: home})
+	if len(entries) != 1 {
+		t.Fatalf("entries = %d", len(entries))
+	}
+	m := entries[0]
+	if len(m.ReferenceInputs) != 3 {
+		t.Fatalf("referenceInputs = %v", m.ReferenceInputs)
+	}
+	if m.ReferenceLimits == nil || m.ReferenceLimits.PromptMaxChars != 25000 || m.ReferenceLimits.MaxImages != 50 || m.ReferenceLimits.MaxVideos != 10 || m.ReferenceLimits.MaxAudios != 10 || m.ReferenceLimits.MaxVideoDurationSeconds != 45 || m.ReferenceLimits.RoleLimits["first_frame"] != 1 {
+		t.Fatalf("referenceLimits = %+v", m.ReferenceLimits)
+	}
+	if m.SlotNaming["image"] == "" || m.SlotNaming["video"] == "" {
+		t.Fatalf("slotNaming = %+v", m.SlotNaming)
+	}
+	if m.DefaultMode != "generate" || len(m.Modes) != 4 {
+		t.Fatalf("modes=%v defaultMode=%q", m.Modes, m.DefaultMode)
+	}
+	var edit *protocol.ManifestMode
+	for i := range m.Modes {
+		if m.Modes[i].Selectable == nil || !*m.Modes[i].Selectable {
+			t.Fatalf("HappyWan mode %s should expose selectable=true: %+v", m.Modes[i].ID, m.Modes[i])
+		}
+		if m.Modes[i].ID == "edit" {
+			edit = &m.Modes[i]
+		}
+	}
+	if edit == nil || edit.Preset == nil || edit.Preset.Duration == nil || *edit.Preset.Duration != -1 || edit.Preset.AspectRatio != "adaptive" || len(edit.Constraints) == 0 {
+		t.Fatalf("edit mode = %+v", edit)
+	}
+}
+
+func TestAutoDerivedModesAreMarkedNotSelectable(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"aud": {Protocol: "volcengine-ark-audio", Models: []string{"doubao-seed-audio-1-5-261128"}},
+	}}
+	entries := Describe(cfg, Options{Home: home})
+	if len(entries) != 1 || len(entries[0].Modes) == 0 {
+		t.Fatalf("entries = %+v", entries)
+	}
+	for _, mode := range entries[0].Modes {
+		if protocol.ModeSelectable(mode) {
+			t.Fatalf("derived mode %s should not be selectable: %+v", mode.ID, mode)
+		}
 	}
 }

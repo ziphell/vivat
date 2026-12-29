@@ -593,6 +593,23 @@ func cmdModels(e *env, args []string) int {
 			if len(en.Actions) > 0 {
 				line += "  actions=" + strings.Join(en.Actions, ",")
 			}
+			var selectableModeIDs, autoModeIDs []string
+			for _, m := range en.Modes {
+				if protocol.ModeSelectable(m) {
+					selectableModeIDs = append(selectableModeIDs, m.ID)
+				} else {
+					autoModeIDs = append(autoModeIDs, m.ID)
+				}
+			}
+			if len(selectableModeIDs) > 0 {
+				line += "  modes=" + strings.Join(selectableModeIDs, ",")
+			}
+			if len(autoModeIDs) > 0 {
+				line += "  autoModes=" + strings.Join(autoModeIDs, ",")
+			}
+			if len(en.ReferenceInputs) > 0 {
+				line += "  refs=" + strings.Join(en.ReferenceInputs, ",")
+			}
 			if en.InputCaps != nil {
 				line += "  inputs=" + strings.Join(en.InputCaps.Inputs, ",")
 			}

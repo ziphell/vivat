@@ -221,7 +221,10 @@ func TestHappyWanBodyUsesModePreset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := Request{Capability: protocol.CapabilityVideo, ProviderID: "hw", Model: "happywan", Prompt: "edit the sign", Mode: "edit"}
+	req := Request{
+		Capability: protocol.CapabilityVideo, ProviderID: "hw", Model: "happywan", Prompt: "edit the sign", Mode: "edit",
+		Videos: []protocol.MediaReference{{URL: "https://cdn.example/in.mp4", Kind: "video", Role: "reference_video"}},
+	}
 	if err := ApplyRequestDefaults(happyWanTestConfig(), &req); err != nil {
 		t.Fatal(err)
 	}
@@ -235,5 +238,40 @@ func TestHappyWanBodyUsesModePreset(t *testing.T) {
 	params, _ := body["parameters"].(map[string]any)
 	if params["reference_task_type"] != "edit" || params["ratio"] != "adaptive" || params["duration"] != float64(-1) {
 		t.Fatalf("body parameters = %#v", params)
+	}
+	// Edit requires a reference video.
+	noVideo := Request{Capability: protocol.CapabilityVideo, ProviderID: "hw", Model: "happywan", Prompt: "x", Mode: "edit"}
+	if err := ApplyRequestDefaults(happyWanTestConfig(), &noVideo); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{BaseURL: "https://ws-demo.cn-beijing.maas.aliyuncs.com", Request: buildGenerationRequest(noVideo, adapter, "")}); err == nil || !strings.Contains(err.Error(), "必须提供参考视频") {
+		t.Fatalf("edit without reference video should fail, got %v", err)
+	}
+}
+
+func TestVivatAPIHappyWanEditModeSendsHint(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"gw": {Protocol: "vivat-api-dashscope-happywan-video", BaseURL: "https://api.vivat-ai.com", Models: []string{"dashscope/happywan"}},
+	}}
+	req := Request{
+		Capability: protocol.CapabilityVideo, ProviderID: "gw", Model: "dashscope/happywan",
+		Prompt: "edit the sign", Mode: "edit", DryRun: true,
+		Videos: []protocol.MediaReference{{
+			URL: "https://media.vivat-ai.com/in.mp4", Kind: "video", Role: "reference_video",
+			Metadata: map[string]any{protocol.MediaDurationSecondsKey: 12.5},
+		}},
+	}
+	if err := ApplyRequestDefaults(cfg, &req); err != nil {
+		t.Fatalf("ApplyRequestDefaults: %v", err)
+	}
+	res, err := Run(context.Background(), cfg, req)
+	if err != nil || res == nil || res.Plan == nil {
+		t.Fatalf("edit dry-run: res=%+v err=%v", res, err)
+	}
+	raw, _ := json.Marshal(res.Plan.Body)
+	for _, want := range []string{`"reference_video_duration":12.5`, `"reference_task_type":"edit"`, `"duration":-1`, `"ratio":"adaptive"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("HappyWan gateway edit body missing %s: %s", want, raw)
+		}
 	}
 }

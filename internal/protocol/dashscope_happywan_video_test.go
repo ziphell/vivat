@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -98,6 +99,38 @@ func TestDashscopeHappyWanVideoCreateAndLifecycle(t *testing.T) {
 		Videos: []MediaReference{{URL: "https://cdn.example/v.mp4", Role: "reference_video"}},
 	}}); err == nil {
 		t.Fatal("first_frame combined with reference_video accepted")
+	}
+	// Edit requires reference_video; text / first-last-frame tasks must stay auto.
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{
+		Model: "happywan", Prompt: "edit", AspectRatio: "adaptive", Duration: -1,
+		ProviderOptions: map[string]map[string]any{"dashscope-happywan-video": {"reference_task_type": "edit"}},
+	}}); err == nil || !strings.Contains(err.Error(), "必须提供参考视频") {
+		t.Fatalf("edit without reference_video should fail, got %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{
+		Model: "happywan", Prompt: "x",
+		ProviderOptions: map[string]map[string]any{"dashscope-happywan-video": {"reference_task_type": "reference"}},
+	}}); err == nil || !strings.Contains(err.Error(), "必须为 auto") {
+		t.Fatalf("text-only reference task should fail, got %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{
+		Model: "happywan", Prompt: "x",
+		Images:          []MediaReference{{URL: "https://cdn.example/i.png", Role: "first_frame"}},
+		ProviderOptions: map[string]map[string]any{"dashscope-happywan-video": {"reference_task_type": "reference"}},
+	}}); err == nil || !strings.Contains(err.Error(), "必须为 auto") {
+		t.Fatalf("first_frame reference task should fail, got %v", err)
+	}
+	// UHD/DCI require 4K and are not supported for first/last-frame image-to-video.
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{
+		Model: "happywan-prime", Prompt: "x", Resolution: "1080P", AspectRatio: "UHD",
+	}}); err == nil || !strings.Contains(err.Error(), "resolution=4K") {
+		t.Fatalf("UHD without 4K should fail, got %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{
+		Model: "happywan-prime", Prompt: "x", Resolution: "4K", AspectRatio: "UHD",
+		Images: []MediaReference{{URL: "https://cdn.example/i.png", Role: "first_frame"}},
+	}}); err == nil || !strings.Contains(err.Error(), "图生视频") {
+		t.Fatalf("first_frame UHD should fail, got %v", err)
 	}
 	if _, err := adapter.BuildCreate(context.Background(), RequestContext{BaseURL: base, Request: GenerationRequest{Model: "happywan"}}); err == nil {
 		t.Fatal("empty prompt and media accepted")

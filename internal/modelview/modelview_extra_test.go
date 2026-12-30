@@ -96,6 +96,33 @@ func TestDescribeDisabledSwitches(t *testing.T) {
 	}
 }
 
+func TestHappyWanUsageSkillAppliesToBothProtocols(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{
+		Providers: map[string]config.Provider{
+			"hw":  {Protocol: "dashscope-happywan-video", Models: []string{"happywan"}},
+			"hgw": {Protocol: "vivat-api-dashscope-happywan-video", Models: []string{"dashscope/happywan"}},
+		},
+	}
+	entries := Describe(cfg, Options{Home: home})
+	if len(entries) != 2 {
+		t.Fatalf("entries = %d", len(entries))
+	}
+	for _, entry := range entries {
+		found := false
+		for _, name := range entry.UsageSkills {
+			if name == "happywan" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s usageSkills = %v, want happywan", entry.ID, entry.UsageSkills)
+		}
+	}
+}
+
 func TestMetasoH3UsageSkillAppliesToAllProtocols(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)

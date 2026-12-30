@@ -92,7 +92,7 @@ func TestGenImageLayerDecompositionAndGroupDryRun(t *testing.T) {
 func TestGenModeEditDryRunAndErrors(t *testing.T) {
 	happyWanCLIConfig(t)
 	var out, errb bytes.Buffer
-	code := run([]string{"gen", "video", "--provider", "hw", "--model", "happywan", "--mode", "edit", "--prompt", "change the sign", "--dry-run", "--json"}, &out, &errb)
+	code := run([]string{"gen", "video", "--provider", "hw", "--model", "happywan", "--mode", "edit", "--video-ref", "https://cdn.example/in.mp4", "--prompt", "change the sign", "--dry-run", "--json"}, &out, &errb)
 	if code != ExitOK {
 		t.Fatalf("mode edit dry-run: code=%d out=%s err=%s", code, out.String(), errb.String())
 	}

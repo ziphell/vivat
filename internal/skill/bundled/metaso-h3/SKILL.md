@@ -52,7 +52,7 @@ vivat gen video --provider metaso --model MiniMax-H3 \
 - 扩展参数（CLI 用 `--opt metaso-h3.<key>=<value>`，MCP 用 `provider_options: {"metaso-h3": {...}}`）：
   - `fast_mode`: 优先通道（按优先通道单价计费）
   - `context_ir_enabled`: 是否启用 Context IR 提示词增强（协议层默认 false，覆盖控制台开关；传 true 开启）
-  - `generate_tail_frame`: 完成后额外提取尾帧 JPEG
+  - `generate_tail_frame`: 完成后额外提取尾帧 JPEG（开启后轮询响应返回尾帧图并保存为图片资产）
   - `callback_url`: 仅当有能处理首次 `challenge` 握手的公网接收端时使用；否则让 CLI/MCP 正常轮询
 - 异步/长任务：默认等待完成；用 `--background` 拿 job id 后 `vivat task wait job_<id>` / `vivat task resume`，不要重复提交。
 

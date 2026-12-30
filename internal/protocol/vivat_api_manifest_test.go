@@ -374,6 +374,30 @@ func TestVivatAPIDashscopeSplitProviders(t *testing.T) {
 	}}); err == nil || !strings.Contains(err.Error(), "2-45") {
 		t.Fatalf("happywan should reject 50s: %v", err)
 	}
+	// HappyWan task modes: edit requires reference_video and carries the duration hint.
+	if _, err := happy.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "dashscope/happywan", Prompt: "edit", AspectRatio: "adaptive", Duration: -1,
+		ProviderOptions: map[string]map[string]any{"vivat-api-dashscope-happywan-video": {"reference_task_type": "edit"}},
+	}}); err == nil || !strings.Contains(err.Error(), "必须提供参考视频") {
+		t.Fatalf("gateway happywan edit without video should fail, got %v", err)
+	}
+	spec, err = happy.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "dashscope/happywan", Prompt: "edit", AspectRatio: "adaptive", Duration: -1,
+		Videos:          []MediaReference{{URL: "https://cdn.example/v.mp4", Kind: "video", Role: "reference_video", Metadata: map[string]any{MediaDurationSecondsKey: 12.5}}},
+		ProviderOptions: map[string]map[string]any{"vivat-api-dashscope-happywan-video": {"reference_task_type": "edit"}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = manifestTestBody(t, spec)
+	if body["reference_video_duration"] != 12.5 {
+		t.Fatalf("gateway happywan hint = %#v (body=%#v)", body["reference_video_duration"], body)
+	}
+	if _, err := happy.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "dashscope/happywan-prime", Prompt: "x", Resolution: "1080P", AspectRatio: "UHD",
+	}}); err == nil || !strings.Contains(err.Error(), "resolution=4K") {
+		t.Fatalf("gateway happywan UHD without 4K should fail, got %v", err)
+	}
 }
 
 func TestVivatAPIMinimaxOfficialImageProvider(t *testing.T) {

@@ -4296,7 +4296,26 @@
           "errorPaths": [
             "error.code"
           ],
-          "resultEphemeral": true
+          "resultEphemeral": true,
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.content.last_frame_url"
+              },
+              {
+                "$ref": "response.last_frame_url"
+              },
+              {
+                "$ref": "response.output.last_frame_url"
+              },
+              {
+                "$ref": "response.data.last_frame_url"
+              },
+              {
+                "$ref": "response.data.content.last_frame_url"
+              }
+            ]
+          }
         },
         "modes": [
           {
@@ -5712,7 +5731,7 @@
             "name": "generateTailFrame",
             "type": "boolean",
             "mapping": "providerOptions.vivat-api-minimax-video-v2.generate_tail_frame",
-            "description": "完成后额外提取尾帧 JPEG（经 /last-frame 下载）；用 --opt vivat-api-minimax-video-v2.generate_tail_frame=true 传入。"
+            "description": "完成后额外提取尾帧 JPEG（经 /last-frame 下载）；开启后轮询响应返回尾帧图并保存为图片资产。用 --opt vivat-api-minimax-video-v2.generate_tail_frame=true 传入。"
           }
         ],
         "validations": [
@@ -6874,7 +6893,135 @@
             "base_resp.status_code",
             "error.code"
           ],
-          "resultEphemeral": true
+          "resultEphemeral": true,
+          "images": {
+            "$if": {
+              "condition": {
+                "$toBool": {
+                  "$ref": "request.providerOptions.vivat-api-minimax-video-v2.generate_tail_frame"
+                }
+              },
+              "then": {
+                "$coalesce": [
+                  {
+                    "$ref": "response.task.content.last_frame_url"
+                  },
+                  {
+                    "$ref": "response.content.last_frame_url"
+                  },
+                  {
+                    "$ref": "response.task.last_frame_url"
+                  },
+                  {
+                    "$ref": "response.last_frame_url"
+                  },
+                  {
+                    "$if": {
+                      "condition": {
+                        "$eq": [
+                          {
+                            "$len": {
+                              "$split": [
+                                {
+                                  "$ref": "response.task.content.url"
+                                },
+                                "/content?"
+                              ]
+                            }
+                          },
+                          2
+                        ]
+                      },
+                      "then": {
+                        "$concat": [
+                          {
+                            "$at": [
+                              {
+                                "$split": [
+                                  {
+                                    "$ref": "response.task.content.url"
+                                  },
+                                  "/content?"
+                                ]
+                              },
+                              0
+                            ]
+                          },
+                          "/last-frame?",
+                          {
+                            "$at": [
+                              {
+                                "$split": [
+                                  {
+                                    "$ref": "response.task.content.url"
+                                  },
+                                  "/content?"
+                                ]
+                              },
+                              1
+                            ]
+                          }
+                        ]
+                      },
+                      "else": null
+                    }
+                  },
+                  {
+                    "$if": {
+                      "condition": {
+                        "$eq": [
+                          {
+                            "$len": {
+                              "$split": [
+                                {
+                                  "$ref": "response.content.url"
+                                },
+                                "/content?"
+                              ]
+                            }
+                          },
+                          2
+                        ]
+                      },
+                      "then": {
+                        "$concat": [
+                          {
+                            "$at": [
+                              {
+                                "$split": [
+                                  {
+                                    "$ref": "response.content.url"
+                                  },
+                                  "/content?"
+                                ]
+                              },
+                              0
+                            ]
+                          },
+                          "/last-frame?",
+                          {
+                            "$at": [
+                              {
+                                "$split": [
+                                  {
+                                    "$ref": "response.content.url"
+                                  },
+                                  "/content?"
+                                ]
+                              },
+                              1
+                            ]
+                          }
+                        ]
+                      },
+                      "else": null
+                    }
+                  }
+                ]
+              },
+              "else": null
+            }
+          }
         }
       },
       {
@@ -14355,14 +14502,21 @@
             "type": "boolean",
             "required": false,
             "mapping": "parameters.watermark",
-            "description": "是否添加水印（默认 false）。"
+            "description": "是否添加水印（默认 false）；设为 true 会触发重新编码（4K MOV 由 ProRes 4444 转为 H.265）。"
+          },
+          {
+            "name": "returnLastFrame",
+            "type": "boolean",
+            "required": false,
+            "mapping": "providerOptions.vivat-api-dashscope-happywan-video.return_last_frame",
+            "description": "是否返回生成视频尾帧 JPEG（响应 output.last_frame_url）；开启后尾帧作为图片结果保存为图片资产。"
           },
           {
             "name": "providerOptions",
             "type": "object",
             "required": false,
             "mapping": "provider-specific fields",
-            "description": "命名空间 vivat-api-dashscope-happywan-video 支持 reference_task_type、dynamic_range、return_last_frame、output_format、media、audio、watermark。"
+            "description": "命名空间 vivat-api-dashscope-happywan-video 支持 reference_task_type、dynamic_range、return_last_frame、output_format、media、audio、watermark。resolution=4K 且 output_format=mov 且未开 watermark 时输出 12 bit ProRes 4444；watermark=true 会重新编码为 H.265。return_last_frame 开启后 output.last_frame_url 作为图片结果返回并保存为图片资产。"
           }
         ],
         "validations": [
@@ -14836,6 +14990,233 @@
           },
           {
             "assert": {
+              "$or": [
+                {
+                  "$ne": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.vivat-api-dashscope-happywan-video.reference_task_type"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "edit"
+                  ]
+                },
+                {
+                  "$gt": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$or": [
+                              {
+                                "$eq": [
+                                  {
+                                    "$ref": "media.kind"
+                                  },
+                                  "video"
+                                ]
+                              },
+                              {
+                                "$eq": [
+                                  {
+                                    "$ref": "media.role"
+                                  },
+                                  "reference_video"
+                                ]
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan 视频编辑（reference_task_type=edit）必须提供参考视频（reference_video）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$in": [
+                    {
+                      "$lower": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.providerOptions.vivat-api-dashscope-happywan-video.reference_task_type"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    [
+                      "",
+                      "auto"
+                    ]
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$eq": [
+                        {
+                          "$len": {
+                            "$filter": {
+                              "from": {
+                                "$ref": "request.inputs"
+                              },
+                              "as": "media",
+                              "where": {
+                                "$in": [
+                                  {
+                                    "$ref": "media.role"
+                                  },
+                                  [
+                                    "first_frame",
+                                    "last_frame"
+                                  ]
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        0
+                      ]
+                    },
+                    {
+                      "$gt": [
+                        {
+                          "$len": {
+                            "$ref": "request.inputs"
+                          }
+                        },
+                        0
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan 文生视频/图生视频任务的 reference_task_type 必须为 auto"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.aspectRatio"
+                              },
+                              ""
+                            ]
+                          }
+                        }
+                      },
+                      [
+                        "uhd",
+                        "dci"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$eq": [
+                    {
+                      "$upper": {
+                        "$trim": {
+                          "$coalesce": [
+                            {
+                              "$ref": "request.resolution"
+                            },
+                            ""
+                          ]
+                        }
+                      }
+                    },
+                    "4K"
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan UHD / DCI 画幅仅支持 resolution=4K"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$eq": [
+                    {
+                      "$len": {
+                        "$filter": {
+                          "from": {
+                            "$ref": "request.inputs"
+                          },
+                          "as": "media",
+                          "where": {
+                            "$in": [
+                              {
+                                "$ref": "media.role"
+                              },
+                              [
+                                "first_frame",
+                                "last_frame"
+                              ]
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$coalesce": [
+                              {
+                                "$ref": "request.aspectRatio"
+                              },
+                              ""
+                            ]
+                          }
+                        }
+                      },
+                      [
+                        "uhd",
+                        "dci"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            },
+            "message": "HappyWan 图生视频（首帧/尾帧）不支持 UHD / DCI 画幅"
+          },
+          {
+            "assert": {
               "$lte": [
                 {
                   "$len": {
@@ -15052,6 +15433,11 @@
           "body": {
             "model": {
               "$ref": "request.model"
+            },
+            "reference_video_duration": {
+              "$omitEmpty": {
+                "$ref": "request.referenceVideoSeconds"
+              }
             },
             "input": {
               "prompt": {
@@ -15279,7 +15665,17 @@
             "error.message",
             "message"
           ],
-          "resultEphemeral": true
+          "resultEphemeral": true,
+          "images": {
+            "$coalesce": [
+              {
+                "$ref": "response.output.last_frame_url"
+              },
+              {
+                "$ref": "response.last_frame_url"
+              }
+            ]
+          }
         },
         "modes": [
           {
@@ -15334,7 +15730,7 @@
             },
             "selectable": true,
             "label": "Video edit",
-            "description": "视频编辑：按提示词修改参考视频（reference_task_type=edit）。",
+            "description": "视频编辑：按提示词修改参考视频（reference_task_type=edit，需提供 reference_video）。",
             "preset": {
               "duration": -1,
               "aspectRatio": "adaptive",
@@ -15343,9 +15739,13 @@
               }
             },
             "constraints": [
+              "requires reference_video",
               "ratio=adaptive",
               "duration=-1"
-            ]
+            ],
+            "estimate": {
+              "video_out_seconds": "video_in_seconds"
+            }
           },
           {
             "id": "extend",
@@ -15376,6 +15776,7 @@
               }
             },
             "constraints": [
+              "requires reference_video",
               "ratio=adaptive",
               "reference_video only (no images or audios)"
             ]

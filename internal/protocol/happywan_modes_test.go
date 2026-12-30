@@ -3,6 +3,7 @@ package protocol
 import (
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -45,6 +46,16 @@ func TestHappyWanManifestDeclaresSelectableModesAndReferenceMetadata(t *testing.
 	}
 	if edit.Preset.ProviderOptions["reference_task_type"] != "edit" || len(edit.Constraints) == 0 {
 		t.Fatalf("edit preset/constraints = %+v / %v", edit.Preset, edit.Constraints)
+	}
+	if edit.Estimate["video_out_seconds"] != "video_in_seconds" {
+		t.Fatalf("edit estimate = %v", edit.Estimate)
+	}
+	if !strings.Contains(strings.Join(edit.Constraints, "|"), "requires reference_video") {
+		t.Fatalf("edit constraints missing requires reference_video: %v", edit.Constraints)
+	}
+	extend, ok := FindSelectableMode(md.Modes, "extend")
+	if !ok || !strings.Contains(strings.Join(extend.Constraints, "|"), "requires reference_video") {
+		t.Fatalf("extend mode = %+v ok=%v", extend, ok)
 	}
 	// The same modes list still drives request-derived pricing resolution.
 	if got := ResolveMode(md.Modes, GenerationRequest{

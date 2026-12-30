@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "vivat",
   "description": "vivat API 网关协议插件（统一 /v1 端点 + 带厂商前缀的模型 ID，覆盖文本 / 图像 / 视频 / 音频 / 转写）。",
-  "documentation": "# vivat API 网关\n\nvivat 的模型网关。API Base URL：https://api.vivat-ai.com（单一入口，无厂商路径前缀）；账号、充值、API Key 与用量在门户 https://vivat-ai.com 管理。\n\n## 协议身份\n\n- 插件 ID：`vivat-api`。\n- 默认 Base URL：`https://api.vivat-ai.com`。\n- 鉴权：`bearer`（`Authorization: Bearer <apiKey>`）；Anthropic 为 `x-api-key` + `anthropic-version`；\n  Gemini 为 `x-goog-api-key`。API Key 形如 `sk-vm-…`。\n- **模型 ID 带厂商前缀（`vendor/model`）**，例如 `dashscope/qwen3.8-flash`、`dashscope/happywan`、\n  `volcengine/doubao-seedance-2-0-mini-260615`、`minimax/MiniMax-H3`；网关按 model 字段路由到对应上游，\n  不再使用 `/ark`、`/alibaba`、`/minimax` 这类路径前缀。\n  H3 v2 协议族（上游按 H3 v2 接口配置，可选 metaso-h3 / maas-h3-v2）：\n  - `vivat-api-minimax-video-v2`：视频生成（MiniMax-H3，480p / 768P / 1080p / 2K、4-30 秒，2K 最高 15 秒，可选 fast_mode / context_ir_enabled / generate_tail_frame）\n  - `vivat-api-minimax-context-ir-v2`：Context IR 提示词增强（异步文本）\n  - `vivat-api-minimax-regeneration-v2`：768P → 2K 视频再生成\n  - `vivat-api-minimax-image-v2`：H3-Image 图片生成（异步）实时目录：`GET https://api.vivat-ai.com/v1/models`。\n\n## 统一端点\n\n- 文本：`POST /v1/chat/completions`（另有 `/v1/messages`、`/v1/responses`、`/v1beta/models/{model}:generateContent`）。\n- 图像：`POST /v1/images/generations`。\n- 视频（异步）：`POST /v1/videos`，轮询 `GET /v1/videos/{taskId}`（响应中返回视频地址）。\n- 音频：`POST /v1/audio/speech`（Seed Audio 1.5 / 视频翻配等）；TTS 3.0 流式走 `POST /v1/audio/tts/{voice_id}/streaming`。\n\n## 配置字段\n\n| 字段 | 类型 | 必需 | 说明 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | vivat API Key |\n\n## 接入示例\n\n```bash\nvivat connect vivat-api   # 或用 --key sk-vm-… 手动接入，模型 ID 使用 vendor/model 形式\nvivat provider add vivat-api --protocol vivat-api-chat --key sk-vm-… --model dashscope/qwen3.8-flash\nvivat provider add vivat-video --protocol vivat-api-dashscope-wan3-video / vivat-api-dashscope-happywan-video --key sk-vm-… --model dashscope/happywan\n```\n\n## 覆盖范围\n\nvivat-api 网关只提供目录中的常用模型与工具（由网关 `/api/catalog` 决定），不覆盖 CLI 的全部协议与处理工具；未列入网关的协议/工具（如 AI MediaKit 图像/视频/音频处理工具）请在 CLI 直接配置对应渠道（`vivat provider add --protocol <provider-id>`），不要假设网关自动支持。\n\n## 新协议/工具 provider 速览\n\n- `vivat-api-minimax-image`：直连官方 / MaaS 官方 H3-Image 同步生图与编辑（`/v1/images/generations`、`/v1/images/edits`）\n- `vivat-api-minimax-image-context-ir`：H3-Image 提示词增强（`POST /v1/images/context-ir`，同步文本；响应 `aspect_ratio` 写入结果 `metadata`）\n- `vivat-api-volcengine-asr`：内置 MaaS 火山引擎录音文件识别（`POST /api/tools/volcengine/asr/tasks`、`POST /api/tools/volcengine/asr/tasks/query`）\n",
+  "documentation": "# vivat API 网关\n\nvivat 的模型网关。API Base URL：https://api.vivat-ai.com（单一入口，无厂商路径前缀）；账号、充值、API Key 与用量在门户 https://vivat-ai.com 管理。\n\n## 协议身份\n\n- 插件 ID：`vivat-api`。\n- 默认 Base URL：`https://api.vivat-ai.com`。\n- 鉴权：`bearer`（`Authorization: Bearer <apiKey>`）；Anthropic 为 `x-api-key` + `anthropic-version`；\n  Gemini 为 `x-goog-api-key`。API Key 形如 `sk-vm-…`。\n- **模型 ID 带厂商前缀（`vendor/model`）**，例如 `dashscope/qwen3.8-flash`、`dashscope/happywan`、\n  `volcengine/doubao-seedance-2-0-mini-260615`、`minimax/MiniMax-H3`；网关按 model 字段路由到对应上游，\n  不再使用 `/ark`、`/alibaba`、`/minimax` 这类路径前缀。\n  H3 v2 协议族（上游按 H3 v2 接口配置，可选 metaso-h3 / maas-h3-v2）：\n  - `vivat-api-minimax-video-v2`：视频生成（MiniMax-H3，480p / 768P / 1080p / 2K、4-30 秒，2K 最高 15 秒，可选 fast_mode / context_ir_enabled / generate_tail_frame）\n  - `vivat-api-minimax-context-ir-v2`：Context IR 提示词增强（异步文本）\n  - `vivat-api-minimax-regeneration-v2`：768P → 2K 视频再生成\n  - `vivat-api-minimax-image-v2`：H3-Image 图片生成（异步）实时目录：`GET https://api.vivat-ai.com/v1/models`。\n\n## 统一端点\n\n- 文本：`POST /v1/chat/completions`（另有 `/v1/messages`、`/v1/responses`、`/v1beta/models/{model}:generateContent`）。\n- 图像：`POST /v1/images/generations`。\n- 视频（异步）：`POST /v1/videos`，轮询 `GET /v1/videos/{taskId}`（响应中返回视频地址）。\n- 音频：`POST /v1/audio/speech`（Seed Audio 1.5 / 视频翻配等）；TTS 3.0 流式走 `POST /v1/audio/tts/{voice_id}/streaming`。\n\n## 配置字段\n\n| 字段 | 类型 | 必需 | 说明 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | vivat API Key |\n\n## 接入示例\n\n```bash\nvivat connect vivat-api   # 或用 --key sk-vm-… 手动接入，模型 ID 使用 vendor/model 形式\nvivat provider add vivat-api --protocol vivat-api-chat --key sk-vm-… --model dashscope/qwen3.8-flash\nvivat provider add vivat-video --protocol vivat-api-dashscope-wan3-video / vivat-api-dashscope-happywan-video --key sk-vm-… --model dashscope/happywan\nvivat provider add vivat-enhance --protocol vivat-api-volcengine-mediakit-enhance-image --key sk-vm-… --model volcengine/enhance-image\nvivat provider add vivat-cutout --protocol vivat-api-volcengine-mediakit-remove-image-background --key sk-vm-… --model volcengine/remove-image-background\n```\n\nMediaKit 图像工具的源图需为公网 HTTP(S) URL（未配置对象存储时请直接传 `--ref https://...`；配置对象存储后本地文件会自动 materialize）。\n\n## 覆盖范围\n\nvivat-api 网关只提供目录中的常用模型与工具（由网关 `/api/catalog` 决定），不覆盖 CLI 的全部协议与处理工具；未列入网关的协议/工具（如 AI MediaKit 视频/音频处理工具）请在 CLI 直接配置对应渠道（`vivat provider add --protocol <provider-id>`），不要假设网关自动支持；图像画质增强与背景移除已通过网关工具路由提供（见下）。\n\n## 新协议/工具 provider 速览\n\n- `vivat-api-minimax-image`：直连官方 / MaaS 官方 H3-Image 同步生图与编辑（`/v1/images/generations`、`/v1/images/edits`）\n- `vivat-api-minimax-image-context-ir`：H3-Image 提示词增强（`POST /v1/images/context-ir`，同步文本；响应 `aspect_ratio` 写入结果 `metadata`）\n- `vivat-api-volcengine-asr`：内置 MaaS 火山引擎录音文件识别（`POST /api/tools/volcengine/asr/tasks`、`POST /api/tools/volcengine/asr/tasks/query`）\n- `vivat-api-volcengine-mediakit-enhance-image`：MediaKit 图像画质增强（`POST /api/tools/volc-enhance-image/invoke`，同步；结果图保存为图片资产；源图需为公网 URL）\n- `vivat-api-volcengine-mediakit-remove-image-background`：MediaKit 图像背景移除/智能抠图（`POST /api/tools/volc-remove-image-background/invoke`，同步；结果图保存为图片资产；源图需为公网 URL）\n",
   "permissions": [
     "generation.run",
     "media.read"
@@ -15789,6 +15789,777 @@
           }
         ],
         "defaultMode": "generate"
+      },
+      {
+        "id": "vivat-api-volcengine-mediakit-enhance-image",
+        "label": "vivat API Volcengine MediaKit 图像画质增强",
+        "kind": "processing",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "referenceInputs": [
+          "image"
+        ],
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "gateway tool (not sent)",
+            "description": "网关工具模型标识（如 volcengine/enhance-image）；不随请求转发上游。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": true,
+            "mapping": "image_url",
+            "description": "待增强源图片，仅取第 1 张；必须是公网 HTTP/HTTPS URL（本地文件需先经对象存储 materialize 成公网 URL）；单张 ≤10MB，支持 png/jpg/jpeg/webp。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "tool_version / multiple / target_width / target_height / enable_correct_color / generative_enhance_mode / queue_id",
+            "description": "命名空间 vivat-api-volcengine-mediakit-enhance-image.*：tool_version=standard|professional|max（默认 standard）、multiple 放大倍数（standard 1–8，professional/max 1–30）、target_width/target_height 目标像素尺寸、enable_correct_color（仅 max）、generative_enhance_mode=fidelity_first|generative_first（professional/max）、queue_id。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "需要模型 ID"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "MediaKit 图像画质增强需要且仅需要 1 张源图片（--ref）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                    },
+                    [
+                      "standard",
+                      "professional",
+                      "max"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "tool_version 需为 standard | professional | max"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                          }
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toFloat": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                          }
+                        },
+                        30
+                      ]
+                    },
+                    {
+                      "$or": [
+                        {
+                          "$ne": [
+                            {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                                },
+                                "standard"
+                              ]
+                            },
+                            "standard"
+                          ]
+                        },
+                        {
+                          "$lte": [
+                            {
+                              "$toFloat": {
+                                "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                              }
+                            },
+                            8
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "multiple 需为 1～8（standard）或 1～30（professional/max）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                          }
+                        },
+                        64
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                          }
+                        },
+                        10240
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "target_width 需为 64～10240 的整数"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                          }
+                        },
+                        64
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                          }
+                        },
+                        10240
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "target_height 需为 64～10240 的整数"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+                    },
+                    [
+                      "fidelity_first",
+                      "generative_first"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "generative_enhance_mode 需为 fidelity_first | generative_first"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/tools/volc-enhance-image/invoke",
+          "contentType": "application/json",
+          "body": {
+            "image_url": {
+              "$first": {
+                "$map": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "in": {
+                    "$coalesce": [
+                      {
+                        "$ref": "media.uploadId"
+                      },
+                      {
+                        "$ref": "media.value"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "tool_version": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                },
+                "standard"
+              ]
+            },
+            "multiple": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ne": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                      },
+                      null
+                    ]
+                  },
+                  "then": {
+                    "$toFloat": {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "target_width": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ne": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                      },
+                      null
+                    ]
+                  },
+                  "then": {
+                    "$toInt": {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "target_height": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ne": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                      },
+                      null
+                    ]
+                  },
+                  "then": {
+                    "$toInt": {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "enable_correct_color": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$ne": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.enable_correct_color"
+                      },
+                      null
+                    ]
+                  },
+                  "then": {
+                    "$toBool": {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.enable_correct_color"
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "generative_enhance_mode": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+              }
+            },
+            "queue_id": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.queue_id"
+              }
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$switch": {
+              "cases": [
+                {
+                  "when": {
+                    "$eq": [
+                      {
+                        "$ref": "response.success"
+                      },
+                      false
+                    ]
+                  },
+                  "then": "failed"
+                },
+                {
+                  "when": {
+                    "$ref": "response.error"
+                  },
+                  "then": "failed"
+                }
+              ],
+              "default": "succeeded"
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "images": {
+            "$ref": "response.result.image_url"
+          },
+          "resultEphemeral": true,
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        },
+        "actions": [
+          "image-enhance"
+        ]
+      },
+      {
+        "id": "vivat-api-volcengine-mediakit-remove-image-background",
+        "label": "vivat API Volcengine MediaKit 图像背景移除",
+        "kind": "processing",
+        "capabilities": [
+          "image"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "referenceInputs": [
+          "image"
+        ],
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "gateway tool (not sent)",
+            "description": "网关工具模型标识（如 volcengine/remove-image-background）；不随请求转发上游。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": true,
+            "mapping": "image_url",
+            "description": "源图片，仅取第 1 张；必须是公网 HTTP/HTTPS URL（本地文件需先经对象存储 materialize 成公网 URL）；支持 png/jpg/jpeg/webp。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "scene / output_format / need_contour / contour_color / contour_size / need_crop_background / queue_id",
+            "description": "命名空间 vivat-api-volcengine-mediakit-remove-image-background.*：scene=general|human|product（默认 general）、output_format=png|jpeg|webp（默认 png）、need_contour/contour_color/contour_size/need_crop_background（人像/商品描边与裁边）、queue_id。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "需要模型 ID"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.images"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "MediaKit 图像背景移除需要且仅需要 1 张源图片（--ref）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                    },
+                    [
+                      "general",
+                      "human",
+                      "product"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "scene 需为 general | human | product"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                    },
+                    [
+                      "png",
+                      "jpeg",
+                      "webp"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "output_format 需为 png | jpeg | webp"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                  }
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                          }
+                        },
+                        1
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$toInt": {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                          }
+                        },
+                        100
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "contour_size 需为 1～100 的整数（px）"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/api/tools/volc-remove-image-background/invoke",
+          "contentType": "application/json",
+          "body": {
+            "image_url": {
+              "$first": {
+                "$map": {
+                  "from": {
+                    "$ref": "request.images"
+                  },
+                  "as": "media",
+                  "in": {
+                    "$coalesce": [
+                      {
+                        "$ref": "media.uploadId"
+                      },
+                      {
+                        "$ref": "media.value"
+                      }
+                    ]
+                  }
+                }
+              }
+            },
+            "scene": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                },
+                "general"
+              ]
+            },
+            "output_format": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                },
+                "png"
+              ]
+            },
+            "need_contour": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                },
+                false
+              ]
+            },
+            "contour_color": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                          },
+                          false
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_color"
+                      },
+                      "#FFFFFF"
+                    ]
+                  },
+                  "else": null
+                }
+              }
+            },
+            "contour_size": {
+              "$omitEmpty": {
+                "$if": {
+                  "condition": {
+                    "$eq": [
+                      {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                          },
+                          false
+                        ]
+                      },
+                      true
+                    ]
+                  },
+                  "then": {
+                    "$toInt": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                        },
+                        10
+                      ]
+                    }
+                  },
+                  "else": null
+                }
+              }
+            },
+            "need_crop_background": {
+              "$coalesce": [
+                {
+                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_crop_background"
+                },
+                false
+              ]
+            },
+            "queue_id": {
+              "$omitEmpty": {
+                "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.queue_id"
+              }
+            }
+          }
+        },
+        "response": {
+          "status": {
+            "$switch": {
+              "cases": [
+                {
+                  "when": {
+                    "$eq": [
+                      {
+                        "$ref": "response.success"
+                      },
+                      false
+                    ]
+                  },
+                  "then": "failed"
+                },
+                {
+                  "when": {
+                    "$ref": "response.error"
+                  },
+                  "then": "failed"
+                }
+              ],
+              "default": "succeeded"
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "images": {
+            "$ref": "response.result.image_url"
+          },
+          "resultEphemeral": true,
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ]
+        },
+        "actions": [
+          "cutout"
+        ]
       }
     ]
   }

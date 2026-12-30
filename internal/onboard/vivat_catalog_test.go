@@ -353,3 +353,70 @@ func TestVivatCatalogVolcengineASRProviderAndMeter(t *testing.T) {
 		t.Fatalf("asr tier = %+v", tier)
 	}
 }
+
+func TestVivatProtocolForMediaKitImageTools(t *testing.T) {
+	if got := vivatProtocolForModel("image", []string{"mediakit:image-enhance"}, "volcengine/enhance-image"); got != "vivat-api-volcengine-mediakit-enhance-image" {
+		t.Fatalf("enhance protocol = %q", got)
+	}
+	if got := vivatProtocolForModel("image", []string{"mediakit:image-remove-background"}, "volcengine/remove-image-background"); got != "vivat-api-volcengine-mediakit-remove-image-background" {
+		t.Fatalf("remove background protocol = %q", got)
+	}
+}
+
+func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"currency": "USD",
+			"models": []map[string]any{
+				{
+					"id": "volc-enhance-image", "apiModelId": "volcengine/enhance-image", "displayName": "MediaKit Image Enhance",
+					"capability": "image", "supportedProtocols": []string{"mediakit:image-enhance"}, "kind": "tool",
+					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 2000, "selector": map[string]any{}}},
+				},
+				{
+					"id": "volc-remove-image-background", "apiModelId": "volcengine/remove-image-background", "displayName": "MediaKit Remove Background",
+					"capability": "image", "supportedProtocols": []string{"mediakit:image-remove-background"}, "kind": "tool",
+					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 500, "selector": map[string]any{}}},
+				},
+			},
+		})
+	}))
+	defer server.Close()
+	cat, err := FetchVivatCatalog(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatalf("fetch catalog: %v", err)
+	}
+	base := Provider{ID: "vivat-api", BaseURL: "https://api.vivat-ai.com", PortalURL: server.URL}
+	provider := cat.Provider(base)
+	if len(provider.Models) != 2 {
+		t.Fatalf("provider models = %+v", provider.Models)
+	}
+	want := map[string]string{
+		"volcengine/enhance-image":           "vivat-api-volcengine-mediakit-enhance-image",
+		"volcengine/remove-image-background": "vivat-api-volcengine-mediakit-remove-image-background",
+	}
+	for _, m := range provider.Models {
+		if !m.Supported || m.Capability != "image" || m.Protocol != want[m.Key] {
+			t.Fatalf("tool model = %+v, want protocol %q", m, want[m.Key])
+		}
+	}
+	home := t.TempDir()
+	if _, err := cat.InstallPricePack(home, server.URL+"/api/catalog", time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("install pack: %v", err)
+	}
+	ix := pricing.Load(home)
+	for key, wantPrice := range map[string]float64{
+		"vivat-api-volcengine-mediakit-enhance-image/volcengine/enhance-image":                     0.002,
+		"vivat-api-volcengine-mediakit-remove-image-background/volcengine/remove-image-background": 0.0005,
+	} {
+		views := ix.FindEntries(key)
+		if len(views) != 1 || len(views[0].Entry.Tiers) == 0 {
+			t.Fatalf("%s entry = %+v", key, views)
+		}
+		tier := views[0].Entry.Tiers[0]
+		if tier.PerRequest == nil || *tier.PerRequest != wantPrice {
+			t.Fatalf("%s tier = %+v, want per request %v", key, tier, wantPrice)
+		}
+	}
+}

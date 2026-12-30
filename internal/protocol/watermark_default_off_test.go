@@ -154,4 +154,33 @@ func TestWatermarkDefaultsExplicitFalse(t *testing.T) {
 			t.Fatalf("enable_aigc_watermark override = %#v, want true", params["enable_aigc_watermark"])
 		}
 	})
+
+	// 豆包 TTS 3.0（官方 + 网关）：request.watermark → watermark.aigc_watermark，默认显式 false
+	tts3Cases := []struct {
+		name    string
+		adapter Adapter
+		model   string
+	}{
+		{"doubao-voice-tts-3-0", officialPackageAdapter(t, "doubao-voice-tts-3-0.yingce-plugin", "doubao-voice-tts-3-0"), "doubao-seed-tts-3.0"},
+		{"vivat-api-ark-tts-3-0", vivat["vivat-api-ark-tts-3-0"], "doubao-seed-tts-3.0"},
+	}
+	for _, c := range tts3Cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := GenerationRequest{
+				Capability: CapabilityAudio, Model: c.model, Prompt: "你好",
+				Extra: map[string]any{"audioVoice": "voice-1"},
+			}
+			watermark := func(body map[string]any) any {
+				wm, _ := body["watermark"].(map[string]any)
+				return wm["aigc_watermark"]
+			}
+			if got := watermark(build(t, c.adapter, req)); got != false {
+				t.Fatalf("default watermark.aigc_watermark = %#v, want false", got)
+			}
+			req.Watermark = true
+			if got := watermark(build(t, c.adapter, req)); got != true {
+				t.Fatalf("watermark.aigc_watermark with Watermark=true = %#v, want true", got)
+			}
+		})
+	}
 }

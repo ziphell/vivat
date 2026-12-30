@@ -12864,6 +12864,13 @@
             "required": false,
             "mapping": "provider-specific fields",
             "description": "插件命名空间内的厂商扩展字段。"
+          },
+          {
+            "name": "watermark",
+            "type": "boolean",
+            "required": false,
+            "mapping": "watermark.aigc_watermark",
+            "description": "AIGC 水印；协议层默认显式 false，--watermark / request.watermark=true 时开启。"
           }
         ],
         "validations": [
@@ -12959,6 +12966,11 @@
                 },
                 "then": false,
                 "else": true
+              }
+            },
+            "watermark": {
+              "aigc_watermark": {
+                "$ref": "request.watermark"
               }
             }
           },

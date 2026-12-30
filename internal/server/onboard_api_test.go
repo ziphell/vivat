@@ -61,7 +61,7 @@ func TestProviderCatalogAPI(t *testing.T) {
 		t.Fatalf("catalog = %+v", catalog)
 	}
 	var maas = catalog.Providers[0]
-	if len(maas.Models) != 2 || maas.BaseURL != "https://api.vivat-ai.com" {
+	if len(maas.Models) != 2 || maas.BaseURL != "https://vivat-ai.com" {
 		t.Fatalf("provider = %+v", maas)
 	}
 	for _, m := range maas.Models {

@@ -16,6 +16,8 @@
 //
 // Flags: --only win32-x64,linux-x64  --notes <text>  --bucket <name>
 //        --base-url <url>  --skip-build  --no-upload  --dry-run
+//        --site global|cn   (regional build preset; cn defaults to --channel cn and
+//                            bakes the vivat-ai.cn gateway + CNY pricing defaults)
 
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -36,7 +38,16 @@ if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) {
   console.error(`missing or invalid --version "${version}" (semver like 0.1.0 or 0.1.0-dev.1)`);
   process.exit(1);
 }
-const defaultChannel = version.includes('-') ? 'next' : 'stable';
+// Regional build presets (override with -ldflags -X at build time).
+const SITES = {
+  cn: { portal: 'https://vivat-ai.cn', pricingCurrency: 'CNY' },
+};
+const site = (argValue('--site', 'global') || 'global').toLowerCase();
+if (site !== 'global' && !SITES[site]) {
+  console.error(`invalid --site "${site}" (available: global, ${Object.keys(SITES).join(', ')})`);
+  process.exit(1);
+}
+const defaultChannel = site !== 'global' ? site : version.includes('-') ? 'next' : 'stable';
 const channel = argValue('--channel', defaultChannel);
 if (!/^[a-z0-9._-]+$/.test(channel)) {
   console.error(`invalid --channel "${channel}"`);
@@ -74,7 +85,7 @@ try {
   commit = '';
 }
 const releasedAt = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
-const dist = path.join(root, 'dist', 'cli', version);
+const dist = path.join(root, 'dist', 'cli', site === 'global' ? version : `${version}-${site}`);
 fs.mkdirSync(dist, { recursive: true });
 
 function sha256File(file) {
@@ -95,6 +106,18 @@ for (const t of targets) {
   const file = `vivat_${version}_${t.goos}_${t.goarch}${t.ext}`;
   const outBin = path.join(dist, file);
   if (!skipBuild) {
+    const siteFlags = [];
+    if (site !== 'global') {
+      const preset = SITES[site];
+      siteFlags.push(
+        '-X', `github.com/vivat-ai/vivat/internal/onboard.DefaultSiteID=${site}`,
+        '-X', `github.com/vivat-ai/vivat/internal/onboard.DefaultPortalURL=${preset.portal}`,
+        '-X', `github.com/vivat-ai/vivat/internal/onboard.DefaultAPIBaseURL=${preset.portal}`,
+        '-X', `github.com/vivat-ai/vivat/internal/pricing.DefaultCurrency=${preset.pricingCurrency}`,
+        '-X', `github.com/vivat-ai/vivat/internal/update.DefaultChannelName=${channel}`,
+        '-X', `github.com/vivat-ai/vivat/internal/update.DefaultBaseURL=${baseUrl}`,
+      );
+    }
     const ldflags = [
       '-s',
       '-w',
@@ -104,6 +127,7 @@ for (const t of targets) {
       `github.com/vivat-ai/vivat/internal/version.Commit=${commit}`,
       '-X',
       `github.com/vivat-ai/vivat/internal/version.Date=${releasedAt}`,
+      ...siteFlags,
     ].join(' ');
     console.log(`building ${t.platform} (${t.goos}/${t.goarch})…`);
     execFileSync('go', ['build', '-trimpath', '-ldflags', ldflags, '-o', outBin, './cmd/vivat'], {
@@ -126,7 +150,7 @@ for (const t of targets) {
   }
   const size = fs.statSync(outBin).size;
   const sha256 = sha256File(outBin);
-  const key = `v/${version}/${file}`;
+  const key = site === 'global' ? `v/${version}/${file}` : `v/${version}/${site}/${file}`;
   assets[`${t.goos}/${t.goarch}`] = { url: `${baseUrl}/${key}`, sha256, size };
   console.log(`  ${t.platform}: ${(size / 1048576).toFixed(1)} MB  sha256 ${sha256.slice(0, 16)}…`);
   if (!noUpload) {
@@ -137,6 +161,7 @@ for (const t of targets) {
 const manifest = {
   channel,
   version,
+  ...(site !== 'global' ? { site } : {}),
   ...(commit ? { commit } : {}),
   released_at: releasedAt,
   ...(notes ? { notes } : {}),

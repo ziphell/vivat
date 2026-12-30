@@ -8,16 +8,18 @@ import (
 )
 
 const (
-	// DefaultCurrency is the default primary currency for budget gates
-	// (--max-cost / max_cost), quote display equivalents and aggregated usage
-	// totals when the config does not set pricing.currency.
-	DefaultCurrency = "USD"
 	// AnchorCurrency is the fixed currency all exchange rates are expressed
 	// against: rating is always "1 USD = rates[X] X".
 	AnchorCurrency = "USD"
 	// DefaultUSDCNY is the built-in reference rate: 1 USD = 7.2 CNY.
 	DefaultUSDCNY = 7.2
 )
+
+// DefaultCurrency is the default primary currency for budget gates
+// (--max-cost / max_cost), quote display equivalents and aggregated usage
+// totals when the config does not set pricing.currency. It is a variable so
+// regional builds can preset it (-ldflags -X .../pricing.DefaultCurrency=CNY).
+var DefaultCurrency = "USD"
 
 // Rates converts amounts between currencies for budget gates and aggregated
 // reports. Exchange rates are always USD-anchored (1 USD = PerUSD[X] X), so

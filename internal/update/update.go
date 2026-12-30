@@ -40,8 +40,6 @@ import (
 )
 
 const (
-	// DefaultBaseURL is the distribution origin for vivat CLI releases.
-	DefaultBaseURL = "https://dl.vivat-ai.com"
 	// EnvBaseURL overrides the distribution base (mirrors, tests).
 	EnvBaseURL = "VIVAT_UPDATE_BASE_URL"
 	// EnvChannel overrides the default channel.
@@ -50,6 +48,15 @@ const (
 	ChannelStable = "stable"
 	ChannelNext   = "next"
 )
+
+// DefaultBaseURL is the distribution origin for vivat CLI releases. It is a
+// variable so regional builds can preset their own distribution origin
+// (-ldflags -X .../update.DefaultBaseURL=https://dl.vivat-ai.cn).
+var DefaultBaseURL = "https://dl.vivat-ai.com"
+
+// DefaultChannelName, when non-empty, pins the default update channel for
+// regional builds (e.g. "cn") instead of stable/next derived from the version.
+var DefaultChannelName = ""
 
 // Asset is one platform build listed in a manifest.
 type Asset struct {
@@ -96,6 +103,9 @@ func BaseURL(override string) string {
 // DefaultChannel picks the channel for a running version: prerelease builds
 // (semver with a "-" suffix, e.g. 0.1.0-dev) track next, releases track stable.
 func DefaultChannel(current string) string {
+	if ch := strings.TrimSpace(DefaultChannelName); ch != "" {
+		return ch
+	}
 	if strings.Contains(current, "-") {
 		return ChannelNext
 	}

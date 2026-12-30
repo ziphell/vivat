@@ -97,8 +97,8 @@ func FetchVivatCatalog(ctx context.Context, client *http.Client, baseURL string)
 	if currency == "" {
 		currency = "USD"
 	}
-	if currency != "USD" {
-		return nil, fmt.Errorf("vivat 在线目录币种为 %s，仅支持 USD", currency)
+	if currency != "USD" && currency != "CNY" {
+		return nil, fmt.Errorf("vivat 在线目录币种为 %s，仅支持 USD 或 CNY", currency)
 	}
 	if len(payload.Models) == 0 {
 		return nil, fmt.Errorf("vivat 在线目录没有可用模型")
@@ -253,10 +253,14 @@ func (c *VivatCatalog) InstallPricePack(home, sourceURL string, now time.Time) (
 }
 
 func (c *VivatCatalog) pricePack(sourceURL string, now time.Time) *pricing.Pack {
+	packCurrencyLabel := c.Currency
+	if packCurrencyLabel == "" {
+		packCurrencyLabel = "USD"
+	}
 	pack := &pricing.Pack{
 		SchemaVersion: pricing.SchemaVersion,
 		Name:          "vivat-api",
-		Description:   "vivat-api online catalog price snapshot (1 balance = 1 USD)",
+		Description:   fmt.Sprintf("vivat-api online catalog price snapshot (1 balance = 1 %s)", packCurrencyLabel),
 		Publisher:     "vivat-maas",
 		Source:        sourceURL,
 		UpdatedAt:     now.UTC().Format(time.RFC3339),

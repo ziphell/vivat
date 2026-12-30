@@ -49,7 +49,7 @@ func TestProvidersExposeVivatAPITemplate(t *testing.T) {
 	if target == nil {
 		t.Fatalf("vivat-api missing from provider templates: %+v", providers)
 	}
-	if target.BaseURL != "https://api.vivat-ai.com" || target.PortalURL != "https://vivat-ai.com" {
+	if target.BaseURL != "https://vivat-ai.com" || target.PortalURL != "https://vivat-ai.com" {
 		t.Fatalf("provider template = %+v", target)
 	}
 	if len(target.Models) != 0 {

@@ -26,6 +26,11 @@ type Options struct {
 	// /api/* read sees only the surface's tools/models and config writes are
 	// refused when its policy disallows them.
 	Surface string
+	// AllowHosts lists extra Host values (besides loopback) the daemon answers —
+	// exact hostnames/IPs, "*.example.com" suffix wildcards, or "*" for any host.
+	// Needed when the daemon runs in a container or behind a reverse proxy
+	// (the token guard still applies to every /api/* route except /api/health).
+	AllowHosts []string
 }
 
 // TokenHeader and TokenCookie are the alternate places the daemon token may
@@ -77,8 +82,8 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// DNS-rebinding guard: a page on evil.example that resolves to
 		// 127.0.0.1 arrives with Host: evil.example and is refused here.
-		if !isLoopbackHost(r.Host) {
-			writeError(w, http.StatusForbidden, "host not allowed: "+r.Host+" (vivat serve only answers loopback hosts)")
+		if !isLoopbackHost(r.Host) && !hostAllowed(r.Host, s.allowHosts) {
+			writeError(w, http.StatusForbidden, "host not allowed: "+r.Host+" (vivat serve only answers loopback hosts by default; allow it with --allow-hosts / VIVAT_SERVE_ALLOW_HOSTS)")
 			return
 		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
@@ -149,6 +154,50 @@ func isLoopbackHost(host string) bool {
 	}
 	if ip := net.ParseIP(h); ip != nil {
 		return ip.IsLoopback()
+	}
+	return false
+}
+
+func normalizeHostPatterns(patterns []string) []string {
+	out := make([]string, 0, len(patterns))
+	for _, raw := range patterns {
+		for _, part := range strings.Split(raw, ",") {
+			p := strings.ToLower(strings.TrimSpace(part))
+			if p == "" {
+				continue
+			}
+			if h, _, err := net.SplitHostPort(p); err == nil {
+				p = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+			}
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// hostAllowed reports whether host matches one of the allow patterns ("*" any
+// host, "*.example.com" subdomains, otherwise exact match without port).
+func hostAllowed(host string, patterns []string) bool {
+	h := strings.ToLower(strings.TrimSpace(host))
+	if hostOnly, _, err := net.SplitHostPort(h); err == nil {
+		h = hostOnly
+	}
+	h = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	for _, p := range patterns {
+		if p == "*" {
+			return true
+		}
+		if strings.HasPrefix(p, "*.") {
+			if strings.HasSuffix(h, p[1:]) && len(h) > len(p)-1 {
+				return true
+			}
+			continue
+		}
+		if h == p {
+			return true
+		}
 	}
 	return false
 }

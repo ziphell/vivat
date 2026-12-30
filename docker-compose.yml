@@ -1,0 +1,35 @@
+# vivat WebUI 常驻（Docker 版）——`vivat serve` 作为容器主进程常驻，内嵌 WebUI + headless Chromium。
+#
+#   cp .env.example .env   # 填模型 API Key（如 ARK_KEY / DASHSCOPE_API_KEY）与 VIVAT_SERVE_TOKEN（可选）
+#   docker compose up -d --build
+#   访问 http://<host>:11616/?token=<VIVAT_SERVE_TOKEN>   （未设 token 时见 docker compose logs vivat）
+#
+# 国内构建：SITE=cn docker compose up -d --build（默认 vivat-ai.cn 网关 / CNY 定价）
+services:
+  vivat:
+    image: vivat-cli:${VIVAT_TAG:-latest}
+    build:
+      context: .
+      args:
+        SITE: ${SITE:-global}
+        GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
+        REGISTRY: ${DOCKER_REGISTRY:-docker.io}
+        APT_MIRROR: ${APT_MIRROR:-}
+        VIVAT_VERSION: ${VIVAT_VERSION:-dev}
+    container_name: vivat
+    restart: unless-stopped
+    ports:
+      - "${VIVAT_PORT:-11616}:11616"
+    volumes:
+      - vivat-home:/data/vivat
+    environment:
+      VIVAT_HOME: /data/vivat
+      VIVAT_SERVE_TOKEN: ${VIVAT_SERVE_TOKEN:-}
+      VIVAT_SERVE_ALLOW_HOSTS: ${VIVAT_SERVE_ALLOW_HOSTS:-*}
+      VIVAT_TZ: ${VIVAT_TZ:-Asia/Shanghai}
+      TZ: ${VIVAT_TZ:-Asia/Shanghai}
+    env_file:
+      - path: .env
+        required: false
+volumes:
+  vivat-home:

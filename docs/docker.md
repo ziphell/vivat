@@ -1,0 +1,97 @@
+# Docker（WebUI 常驻模式）
+
+`vivat serve` 是本地 daemon：HTTP API + 内嵌 WebUI（生成 / 对话 / 故事 / 资产 / 任务 / 项目 / 设置）。
+仓库根目录的 `Dockerfile` 把它做成常驻服务镜像：容器主进程是 `vivat serve --addr 0.0.0.0:11616`，
+带 headless Chromium（时间线渲染/快照、视频变换、OCR、ASR、嵌入）与中文字体，数据落在卷 `/data/vivat`。
+
+## 快速开始
+
+```bash
+# 1) 可选：准备环境（密钥、token、端口）
+cp .env.example .env   # 填 ARK_KEY / DASHSCOPE_API_KEY 等模型 Key；VIVAT_SERVE_TOKEN 留空则自动生成
+
+# 2) 构建并启动（后台常驻，restart: unless-stopped）
+docker compose up -d --build
+
+# 3) 拿访问地址
+docker compose logs vivat | grep -i webui
+# 设置了 VIVAT_SERVE_TOKEN 时：http://<host>:11616/?token=<VIVAT_SERVE_TOKEN>
+# 未设置时：docker compose exec vivat cat /data/vivat/serve-token
+```
+
+不用 compose 时：
+
+```bash
+docker build -t vivat-cli:latest .
+docker run -d --name vivat --restart unless-stopped \
+  -p 11616:11616 -v vivat-home:/data/vivat \
+  -e VIVAT_SERVE_TOKEN=change-me  vivat-cli:latest
+```
+
+健康检查：`GET /api/health`（免鉴权）。
+
+## 鉴权与 Host 白名单
+
+- 除 `/api/health` 外所有 `/api/*` 需要 token（`?token=`、`Authorization: Bearer`、`X-Vivat-Token`、cookie）。
+  WebUI 链接自带 `?token=`，点开即可设置 cookie。
+- `vivat serve` 默认只应答 loopback Host（防 DNS rebinding）。容器里由 `VIVAT_SERVE_ALLOW_HOSTS=*` 放行，
+  也可收紧为具体域名/IP：`VIVAT_SERVE_ALLOW_HOSTS=vivat.example.com,192.168.1.10,*.lan`。
+  对应 CLI 参数：`vivat serve --allow-hosts ...`。
+- 对公网开放时，请放在 HTTPS 反向代理后面（Caddy/Nginx），不要用 `--no-auth`。
+
+## 国内构建（CN 预设）
+
+镜像支持构建参数 `SITE=cn`：内置 `vivat-api` 模板指向 `https://vivat-ai.cn`、默认 `pricing.currency=CNY`、
+更新渠道 `cn`。国内网络可同时指定镜像源与 Debian 源：
+
+```bash
+SITE=cn DOCKER_REGISTRY=docker.m.daocloud.io APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn \
+  GOPROXY=https://goproxy.cn,direct docker compose up -d --build
+```
+
+## 数据卷 `/data/vivat`（= `VIVAT_HOME`）
+
+| 内容 | 说明 |
+|---|---|
+| `config.json` | 供应商（Base URL、`--key-env` 引用环境变量）、默认模型、定价主币种、`serve-token` 等 |
+| `serve-token` | 未设置 `VIVAT_SERVE_TOKEN` 时自动生成的 WebUI/API token（0600） |
+| `assets/` `projects/` `sessions/` `tasks` | 资产库、项目/时间线、Agent 会话、任务记录 |
+| `prices/` | 价格包快照（`vivat connect vivat-api` 写入） |
+| `plugins/` `devices/` `agents/` | 运行期插件、故事设备包、Agent 定义 |
+| `models/` `runtime/` | 本地模型（ASR/OCR/嵌入）与运行时，首次使用按需下载 |
+
+模型 API Key 不要写进镜像：用 `--key-env` 引用容器环境变量（compose 的 `env_file: .env` 或 `environment:`）。
+
+## 常见操作（exec 进容器）
+
+```bash
+# 检查环境（Chromium、目录、价格包等）
+docker compose exec vivat vivat doctor
+
+# 连接 vivat-api 网关（CN 预设默认 vivat-ai.cn / CNY；用 Key 跳过浏览器授权）
+docker compose exec vivat vivat connect vivat-api --key sk-vm-…
+
+# 查看模型/价格
+docker compose exec vivat vivat models list
+
+# 其他 CLI 子命令与宿主机一致（gen / understand / timeline / project / asset / agent ...）
+```
+
+> 说明：容器里浏览器授权（device flow）也会把确认链接打到 `docker compose logs vivat`，在宿主机浏览器打开即可；
+> 也可以在宿主机登录网关门户创建 Key 后用 `--key`。
+
+## 渲染 / 本地模型说明
+
+- 镜像内置 Debian `chromium` + `fonts-noto-cjk`（中文渲染/字幕）；无 GPU，WebGL/WebGPU 走软件（SwiftShader）或降级 WASM，
+  小体量时间线导出/截图、OCR、嵌入可用；大批量视频导出请评估 CPU。
+- 以 root 运行时 vivat 会自动给 Chromium 加 `--no-sandbox`（容器内必需）。
+- 本地模型（OCR ~30MiB、ASR、嵌入 301MiB）首次安装/使用时下载到数据卷，需出网。
+- 镜像默认 `TZ=Asia/Shanghai`，可用 `VIVAT_TZ` 覆盖。
+
+## 升级
+
+```bash
+git pull && docker compose up -d --build
+```
+
+数据在命名卷 `vivat-home` 中，重建容器不丢；`vivat --version` 可用 `--build-arg VIVAT_VERSION=<semver>` 写入。

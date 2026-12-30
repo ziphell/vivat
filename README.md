@@ -166,6 +166,19 @@ postinstall download. Build the packages locally with
 `node scripts/build-npm.mjs --version <semver>`; see [npm/README.md](npm/README.md)
 for the publish checklist and the tag-driven GitHub Actions workflow.
 
+#### Docker (WebUI daemon)
+
+```bash
+cp .env.example .env              # optional: VIVAT_SERVE_TOKEN, model API keys
+docker compose up -d --build      # vivat serve --addr 0.0.0.0:11616 + headless Chromium
+docker compose logs vivat | grep -i webui
+```
+
+The image runs the `vivat serve` daemon (HTTP API + embedded WebUI) as the container process with a
+persistent `VIVAT_HOME` volume at `/data/vivat`; `SITE=cn` builds the CN preset (vivat-ai.cn gateway,
+CNY pricing, cn update channel). See [docs/docker.md](docs/docker.md) for keys, host allow-list,
+volume layout and security notes.
+
 Since 0.2 the apex `vivat-ai.com` is a single project: the landing page (`public/landing.html`), the
 portal (`/login`, `/account/*`, `/docs`, `/models`, `/device`), installers and fonts are served by the
 gateway (`vivat-maas-go`) through Cloudflare Tunnel, and model/tool APIs live on `api.vivat-ai.com`.

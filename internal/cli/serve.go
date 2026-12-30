@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
@@ -32,6 +33,7 @@ func serveCmd(e *env, args []string, open bool) int {
 	port := fs.Int("port", 0, "port (overrides the port in --addr)")
 	tokenFlag := fs.String("token", "", "bearer token for /api/* (default: $VIVAT_SERVE_TOKEN, else $VIVAT_HOME/serve-token, generated on first run)")
 	noAuth := fs.Bool("no-auth", false, "disable token auth (loopback only — not recommended)")
+	allowHostsFlag := fs.String("allow-hosts", "", "extra Host values allowed besides loopback (comma separated; e.g. localhost,192.168.1.10,*.example.com or * for any — default: $VIVAT_SERVE_ALLOW_HOSTS)")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -102,9 +104,22 @@ func serveCmd(e *env, args []string, open bool) int {
 			fmt.Fprintf(e.err, "open browser: %v\n", err)
 		}
 	}
-	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound})}
+	allowHosts := strings.TrimSpace(*allowHostsFlag)
+	if allowHosts == "" {
+		allowHosts = strings.TrimSpace(os.Getenv("VIVAT_SERVE_ALLOW_HOSTS"))
+	}
+	var allowHostList []string
+	for _, p := range strings.Split(allowHosts, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			allowHostList = append(allowHostList, p)
+		}
+	}
+	if len(allowHostList) > 0 {
+		fmt.Fprintf(e.out, "allowed hosts: %s\n", strings.Join(allowHostList, ", "))
+	}
+	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound, AllowHosts: allowHostList})}
 	defer render.CloseShared()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go func() {
 		<-ctx.Done()

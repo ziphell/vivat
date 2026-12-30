@@ -34,9 +34,10 @@ import (
 
 // Server is the local daemon HTTP handler.
 type Server struct {
-	mux     *http.ServeMux
-	token   string
-	surface string
+	mux        *http.ServeMux
+	token      string
+	surface    string
+	allowHosts []string
 
 	// In-memory registry of background agent runs (WebUI interactive runs).
 	agentMu   sync.Mutex
@@ -50,7 +51,7 @@ func New() *Server { return NewWithOptions(Options{}) }
 // NewWithOptions returns a server with all routes registered; a non-empty
 // Token enables /api/* authentication and Origin/Host guards (auth.go).
 func NewWithOptions(opts Options) *Server {
-	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token), surface: strings.TrimSpace(opts.Surface)}
+	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token), surface: strings.TrimSpace(opts.Surface), allowHosts: normalizeHostPatterns(opts.AllowHosts)}
 	s.routes()
 	return s
 }

@@ -134,6 +134,9 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quie
 		if len(result.Usage) > 0 {
 			payload["usage"] = result.Usage
 		}
+		if len(result.Metadata) > 0 {
+			payload["metadata"] = result.Metadata
+		}
 		if len(result.Outputs) > 0 {
 			payload["outputs"] = result.Outputs
 		}
@@ -158,17 +161,17 @@ func printGenResult(e *env, result *gen.Result, asJSON bool, srtOut string, quie
 		if i < len(result.Outputs) && result.Outputs[i].AssetID == a.ID {
 			role = result.Outputs[i].Role
 		}
-		if p := paths[a.ID]; p != "" {
-			if role != "" {
-				fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s  (%s)\n", a.ID, a.MediaType, a.Mime, a.Size, p, role)
-			} else {
-				fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  %s\n", a.ID, a.MediaType, a.Mime, a.Size, p)
-			}
-		} else if role != "" {
-			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes  (%s)\n", a.ID, a.MediaType, a.Mime, a.Size, role)
-		} else {
-			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+		line := fmt.Sprintf("  %s  %-10s %s  %d bytes", a.ID, a.MediaType, a.Mime, a.Size)
+		if summary := assetProbeSummary(a); summary != "" {
+			line += "  " + summary
 		}
+		if p := paths[a.ID]; p != "" {
+			line += "  " + p
+		}
+		if role != "" {
+			line += "  (" + role + ")"
+		}
+		fmt.Fprintln(e.out, line)
 	}
 	if srtOut != "" {
 		fmt.Fprintf(e.out, "srt: %s\n", srtOut)

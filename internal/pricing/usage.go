@@ -175,7 +175,7 @@ func NormalizeUsage(raw map[string]any) Usage {
 	} else if v, ok := numberAt(raw, "image_count", "images"); ok && v > 0 {
 		u.Images = int64(math.Round(v))
 	}
-	if v, ok := numberAt(raw, "input_images", "inputImages"); ok && v > 0 {
+	if v, ok := numberAt(raw, "input_images", "inputImages", "input_image_count", "inputImageCount"); ok && v > 0 {
 		u.InputImages = int64(math.Round(v))
 	}
 	if v, ok := numberAt(raw, "characters", "chars"); ok && v > 0 {

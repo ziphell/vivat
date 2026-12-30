@@ -71,11 +71,12 @@ func TestMiniMaxH3ImageEditUpload(t *testing.T) {
 	}
 	newReq := func() Request {
 		return Request{
-			Capability: protocol.CapabilityImage,
-			ProviderID: "mmi",
-			Model:      "MiniMax-H3-Image",
-			Prompt:     "make it red",
-			Timeout:    20 * time.Second,
+			Capability:  protocol.CapabilityImage,
+			ProviderID:  "mmi",
+			Model:       "MiniMax-H3-Image",
+			Prompt:      "make it red",
+			AspectRatio: "1:1",
+			Timeout:     20 * time.Second,
 			Images: []protocol.MediaReference{{
 				Kind: "image", MIMEType: "image/png", Name: "ref.png",
 				DataURL: EncodeDataURL("image/png", pngBytes),

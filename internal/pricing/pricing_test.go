@@ -560,6 +560,11 @@ func TestNormalizeUsageVideoImageAndOutputTokens(t *testing.T) {
 	if u.Images != 3 || u.InputImages != 2 {
 		t.Fatalf("image usage = %+v", u)
 	}
+	// METASO video usage reports input_image_count for billable input images.
+	u = NormalizeUsage(map[string]any{"input_image_count": float64(4), "input_seconds": float64(2), "output_seconds": float64(5)})
+	if u.InputImages != 4 || u.VideoInSeconds != 2 || u.VideoOutSeconds != 5 || u.VideoTotalSeconds != 7 {
+		t.Fatalf("metaso usage = %+v", u)
+	}
 	u = NormalizeUsage(map[string]any{"completion_tokens": float64(200000), "total_tokens": float64(200000)})
 	if u.OutputTokens != 200000 {
 		t.Fatalf("completion-only usage = %+v", u)

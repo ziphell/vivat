@@ -59,18 +59,16 @@ func List(home string) []PackFile {
 	return out
 }
 
-// Index is the in-memory lookup over the installed price packs, plus the
-// built-in provider catalog price tiers as a fallback.
+// Index is the in-memory lookup over the installed price packs.
 type Index struct {
-	packs   []*Pack
-	catalog *Pack
-	errs    []string
+	packs []*Pack
+	errs  []string
 }
 
-// Load builds the lookup index from Dir(home). Installed packs take priority;
-// the built-in provider catalog fills in models the user has not configured.
+// Load builds the lookup index from Dir(home). Price packs are installed by
+// `vivat connect` / `vivat price refresh` or supplied by the user.
 func Load(home string) *Index {
-	ix := &Index{catalog: builtinCatalogPack()}
+	ix := &Index{}
 	for _, pf := range List(home) {
 		if pf.Pack != nil {
 			ix.packs = append(ix.packs, pf.Pack)
@@ -81,10 +79,9 @@ func Load(home string) *Index {
 	return ix
 }
 
-// Empty reports whether there is no pricing at all (no installed pack and no
-// built-in catalog price tiers).
+// Empty reports whether there is no installed pricing at all.
 func (ix *Index) Empty() bool {
-	return ix == nil || (len(ix.packs) == 0 && ix.catalog == nil)
+	return ix == nil || len(ix.packs) == 0
 }
 
 // Packs returns the loaded packs in file-name order.

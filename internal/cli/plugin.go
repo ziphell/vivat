@@ -18,14 +18,16 @@ import (
 )
 
 type installedPluginView struct {
-	ID        string   `json:"id"`
-	Name      string   `json:"name,omitempty"`
-	Version   string   `json:"version,omitempty"`
-	Vendor    string   `json:"vendor,omitempty"`
-	Providers []string `json:"providers,omitempty"`
-	Path      string   `json:"path,omitempty"`
-	Status    string   `json:"status"`
-	Error     string   `json:"error,omitempty"`
+	ID               string   `json:"id"`
+	Name             string   `json:"name,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	Vendor           string   `json:"vendor,omitempty"`
+	Providers        []string `json:"providers,omitempty"`
+	Path             string   `json:"path,omitempty"`
+	Status           string   `json:"status"`
+	Error            string   `json:"error,omitempty"`
+	BundledVersion   string   `json:"bundledVersion,omitempty"`
+	OverridesBundled bool     `json:"overridesBundled,omitempty"`
 }
 
 type pluginProviderSummary struct {
@@ -332,19 +334,35 @@ func pluginList(e *env, args []string) int {
 		fmt.Fprintln(e.err, err)
 		return ExitError
 	}
+	bundledByID := map[string]manifests.Manifest{}
+	if bundled, berr := manifests.Bundled(); berr == nil {
+		for _, b := range bundled {
+			bundledByID[b.ID] = b
+		}
+	}
 	items := make([]installedPluginView, 0, len(installed))
 	for _, m := range installed {
-		item := installedPluginView{ID: m.ID, Path: m.Path, Status: "ok"}
+		item := installedPluginView{ID: m.ID, Path: m.Path, Status: "ok", Version: m.Version}
+		if b, ok := bundledByID[m.ID]; ok {
+			item.BundledVersion = b.Version
+			if m.OverrideBundled {
+				item.Status = "overrides-bundled"
+				item.OverridesBundled = true
+			} else {
+				item.Status = "shadowed"
+				item.Error = "bundled plugin " + m.ID + " takes precedence (reinstall with --override-bundled to force local override)"
+			}
+		}
 		if m.Error != "" {
 			item.Status = "error"
 			item.Error = m.Error
 			items = append(items, item)
 			continue
 		}
-		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)
-		if err != nil {
+		adapters, lerr := protocol.LoadInstalledProviders(m.Data, nil)
+		if lerr != nil {
 			item.Status = "error"
-			item.Error = err.Error()
+			item.Error = lerr.Error()
 			items = append(items, item)
 			continue
 		}
@@ -352,7 +370,9 @@ func pluginList(e *env, args []string) int {
 			md := adapter.Metadata()
 			if item.Name == "" {
 				item.Name = md.Name
-				item.Version = md.Version
+				if item.Version == "" {
+					item.Version = md.Version
+				}
 				item.Vendor = md.Vendor
 			}
 			item.Providers = append(item.Providers, md.ID)
@@ -376,12 +396,17 @@ func pluginList(e *env, args []string) int {
 	}
 	failed := false
 	for _, item := range items {
-		if item.Status != "ok" {
+		switch item.Status {
+		case "error":
 			fmt.Fprintf(e.out, "%-24s ERROR %s\n", item.ID, item.Error)
 			failed = true
-			continue
+		case "shadowed":
+			fmt.Fprintf(e.out, "%-24s SHADOWED bundled=%s (local v%s ignored; use --override-bundled to force)  [%s]\n", item.ID, item.BundledVersion, item.Version, item.Path)
+		case "overrides-bundled":
+			fmt.Fprintf(e.out, "%-24s %-10s %s  [%s]  OVERRIDES_BUNDLED v%s\n", item.ID, item.Version, strings.Join(item.Providers, ","), item.Path, item.BundledVersion)
+		default:
+			fmt.Fprintf(e.out, "%-24s %-10s %s  [%s]\n", item.ID, item.Version, strings.Join(item.Providers, ","), item.Path)
 		}
-		fmt.Fprintf(e.out, "%-24s %-10s %s  [%s]\n", item.ID, item.Version, strings.Join(item.Providers, ","), item.Path)
 	}
 	if failed {
 		return ExitError
@@ -557,6 +582,7 @@ func pluginPack(e *env, args []string) int {
 func pluginAdd(e *env, args []string) int {
 	fs := newFlagSet("plugin add")
 	asJSON := fs.Bool("json", false, "JSON output")
+	overrideBundled := fs.Bool("override-bundled", false, "explicitly let this runtime plugin shadow a bundled plugin with the same id")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -577,6 +603,45 @@ func pluginAdd(e *env, args []string) int {
 		return ExitError
 	}
 	id := strings.TrimSpace(input.Manifest.Metadata.ID)
+	var bundledMatch *manifests.Manifest
+	if bundled, berr := manifests.Bundled(); berr == nil {
+		for i := range bundled {
+			if bundled[i].ID == id {
+				bundledMatch = &bundled[i]
+				break
+			}
+		}
+	}
+	if bundledMatch != nil && !*overrideBundled {
+		fmt.Fprintf(e.err, "plugin %q is already bundled (version %s); choose a different plugin id or pass --override-bundled to intentionally shadow it\n", id, bundledMatch.Version)
+		return ExitError
+	}
+	// Provider ids share one global namespace. Refuse a provider id already
+	// owned by another active plugin instead of letting protocolInfos silently
+	// overwrite it.
+	if active, aerr := manifests.List(); aerr == nil {
+		for _, existing := range active {
+			if existing.Error != "" || existing.ID == id {
+				continue
+			}
+			existingAdapters, lerr := protocol.LoadInstalledProviders(existing.Data, nil)
+			if lerr != nil {
+				continue
+			}
+			for _, ea := range existingAdapters {
+				epid := strings.TrimSpace(ea.Metadata().ID)
+				if epid == "" {
+					continue
+				}
+				for _, adapter := range adapters {
+					if strings.TrimSpace(adapter.Metadata().ID) == epid {
+						fmt.Fprintf(e.err, "provider id %q is already declared by plugin %q; choose a unique provider id\n", epid, existing.ID)
+						return ExitError
+					}
+				}
+			}
+		}
+	}
 	dir := manifests.PluginsDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -607,6 +672,12 @@ func pluginAdd(e *env, args []string) int {
 			return ExitError
 		}
 	}
+	if bundledMatch != nil {
+		if err := os.WriteFile(filepath.Join(tmp, manifests.OverrideBundledMarker), []byte("1\n"), 0o600); err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+	}
 	if _, err := manifests.RemoveInstalled(id); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitError
@@ -622,20 +693,28 @@ func pluginAdd(e *env, args []string) int {
 	}
 	md := input.Manifest.Metadata
 	if *asJSON {
-		if err := writeJSON(e.out, "vivat.cli-plugin-add@1", map[string]any{
+		payload := map[string]any{
 			"id":        md.ID,
 			"name":      md.Name,
 			"vendor":    md.Vendor,
 			"version":   md.Version,
 			"providers": providers,
 			"path":      target,
-		}); err != nil {
+		}
+		if bundledMatch != nil {
+			payload["overridesBundled"] = true
+			payload["bundledVersion"] = bundledMatch.Version
+		}
+		if err := writeJSON(e.out, "vivat.cli-plugin-add@1", payload); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
 		}
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "installed plugin %s (%s) -> %s\n", md.ID, md.Version, target)
+	if bundledMatch != nil {
+		fmt.Fprintf(e.out, "warning: overrides bundled plugin %s (%s); remove it with `vivat plugin remove %s` to restore the bundled version\n", md.ID, bundledMatch.Version, md.ID)
+	}
 	if len(providers) > 0 {
 		fmt.Fprintf(e.out, "providers: %s\n", strings.Join(providers, ", "))
 	}

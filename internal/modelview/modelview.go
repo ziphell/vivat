@@ -67,6 +67,9 @@ type Model struct {
 	// UsageSkills names the model/provider-scoped skills that teach this
 	// model's usage (load with the `skill` tool before generating).
 	UsageSkills []string `json:"usageSkills,omitempty"`
+	// Disabled reports that the model or its provider is locally switched off
+	// (only present when Describe is called with IncludeDisabled).
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // PublicURLStatus reports whether object storage can materialize public URLs.
@@ -89,6 +92,9 @@ type Options struct {
 	Action string
 	// Home is the vivat home used to resolve scoped skills into UsageSkills.
 	Home string
+	// IncludeDisabled includes locally disabled providers/models (marked
+	// Disabled) instead of filtering them out.
+	IncludeDisabled bool
 }
 
 type protoInfo struct {
@@ -158,6 +164,9 @@ func Describe(cfg *config.Config, opts Options) []Model {
 	entries := make([]Model, 0)
 	for _, id := range ids {
 		p := cfg.Providers[id]
+		if p.Disabled && !opts.IncludeDisabled {
+			continue
+		}
 		proto := p.Protocol
 		if proto == "" {
 			proto = id
@@ -167,7 +176,24 @@ func Describe(cfg *config.Config, opts Options) []Model {
 		for _, c := range pi.caps {
 			caps = append(caps, string(c))
 		}
-		for _, m := range p.Models {
+		models := p.Models
+		if len(models) == 0 && pi.md.ID != "" {
+			hasModelParam := false
+			for _, param := range pi.params {
+				if strings.EqualFold(strings.TrimSpace(param.Name), "model") {
+					hasModelParam = true
+					break
+				}
+			}
+			if !hasModelParam {
+				models = []string{proto}
+			}
+		}
+		for _, m := range models {
+			disabled := p.Disabled || p.ModelDisabled(m)
+			if disabled && !opts.IncludeDisabled {
+				continue
+			}
 			if wantModel != "" && m != wantModel && id+"://"+m != wantModel {
 				continue
 			}
@@ -252,7 +278,7 @@ func Describe(cfg *config.Config, opts Options) []Model {
 				ReferenceInputs: refInputs, ReferenceLimits: pi.refLimits, SlotNaming: pi.slotNaming,
 				ReferenceRoles: pi.refRoles, AudioOperations: pi.audioOps, InputCaps: inputCaps,
 				MediaTransports: transports, PublicURLMaterialization: pubStatus, Limitations: limitations,
-				UsageSkills: usageSkills,
+				UsageSkills: usageSkills, Disabled: disabled,
 			})
 		}
 	}

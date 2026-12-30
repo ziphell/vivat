@@ -190,22 +190,25 @@ func (s *Server) updateConfig(w http.ResponseWriter, r *http.Request) {
 // providerView is the redacted provider shape shown to the WebUI. Secrets are
 // never returned; HasAPIKey/HasSecretKey only report presence.
 type providerView struct {
-	ID           string            `json:"id"`
-	Protocol     string            `json:"protocol"`
-	BaseURL      string            `json:"baseUrl,omitempty"`
-	Models       []string          `json:"models,omitempty"`
-	Defaults     map[string]string `json:"defaults,omitempty"`
-	Transport    map[string]string `json:"transport,omitempty"`
-	Headers      map[string]string `json:"headers,omitempty"`
-	APIKey       string            `json:"apiKey,omitempty"`
-	SecretKey    string            `json:"secretKey,omitempty"`
-	HasAPIKey    bool              `json:"hasApiKey"`
-	HasSecretKey bool              `json:"hasSecretKey"`
+	ID             string            `json:"id"`
+	Protocol       string            `json:"protocol"`
+	BaseURL        string            `json:"baseUrl,omitempty"`
+	Models         []string          `json:"models,omitempty"`
+	Disabled       bool              `json:"disabled,omitempty"`
+	DisabledModels []string          `json:"disabledModels,omitempty"`
+	Defaults       map[string]string `json:"defaults,omitempty"`
+	Transport      map[string]string `json:"transport,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	APIKey         string            `json:"apiKey,omitempty"`
+	SecretKey      string            `json:"secretKey,omitempty"`
+	HasAPIKey      bool              `json:"hasApiKey"`
+	HasSecretKey   bool              `json:"hasSecretKey"`
 }
 
 func providerViewOf(id string, p config.Provider) providerView {
 	v := providerView{
 		ID: id, Protocol: p.Protocol, BaseURL: p.BaseURL, Models: p.Models,
+		Disabled: p.Disabled, DisabledModels: p.DisabledModels,
 		Defaults: p.Defaults, Transport: p.Transport, Headers: p.Headers,
 		HasAPIKey: strings.TrimSpace(p.APIKey) != "", HasSecretKey: strings.TrimSpace(p.SecretKey) != "",
 	}
@@ -320,6 +323,7 @@ func upsertProvider(cfg *config.Config, id string, in providerInput) (providerVi
 	}
 	if in.Models != nil {
 		p.Models = dedupeStrings(in.Models)
+		p.DisabledModels = config.PruneDisabledModels(p.Models, p.DisabledModels)
 	}
 	if in.Headers != nil {
 		p.Headers = in.Headers

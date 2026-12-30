@@ -87,6 +87,7 @@ type ManifestResponse struct {
 	SubtitlesSource       any                    `json:"subtitlesSource,omitempty"`
 	SubtitlesSourceLegacy any                    `json:"subtitles_source,omitempty"`
 	Usage                 any                    `json:"usage,omitempty"`
+	Metadata              any                    `json:"metadata,omitempty"`
 	Transcription         *ManifestTranscription `json:"transcription,omitempty"`
 	// Segments 兼容主清单的段落映射形态：paths 给出响应中段落数组的候选路径，
 	// startPaths/endPaths/textPaths 是每项内部字段的候选路径，unit 决定时间换算
@@ -368,7 +369,7 @@ func ValidateManifest(manifest Manifest) error {
 		}
 		for _, action := range provider.Actions {
 			if !validActionToken(action) {
-				return fmt.Errorf("provider %q has invalid action %q (use lowercase tokens like cutout, layer-decomposition, video-matte)", provider.ID, action)
+				return fmt.Errorf("provider %q has invalid action %q (use lowercase tokens like cutout, image-enhance, video-matte, voice-separate)", provider.ID, action)
 			}
 		}
 		for model, actions := range provider.ModelActions {

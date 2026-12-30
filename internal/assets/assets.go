@@ -142,12 +142,42 @@ func (s *Store) PutReader(r io.Reader, mimeType string, src Source) (Asset, erro
 	return s.finishMeta(id, sha, size, mimeType, src)
 }
 
+// sniffStoredMime fills a generic or empty declared MIME from the blob's
+// leading bytes (and the source file extension) so the media type and the
+// ingest probe still work when a download carried no useful Content-Type.
+func sniffStoredMime(blob, declared, name string) string {
+	base := strings.ToLower(strings.TrimSpace(declared))
+	if i := strings.Index(base, ";"); i >= 0 {
+		base = strings.TrimSpace(base[:i])
+	}
+	if !isGenericMime(base) {
+		return declared
+	}
+	f, err := os.Open(blob)
+	if err != nil {
+		return declared
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, _ := f.Read(head)
+	if n <= 0 {
+		return declared
+	}
+	guessed := GuessMime(declared, head[:n], name)
+	if guessed == "" || isGenericMime(guessed) {
+		return declared
+	}
+	return guessed
+}
+
 // finishMeta writes (or reuses) the metadata record once the blob is in place.
 func (s *Store) finishMeta(id, sha string, size int64, mimeType string, src Source) (Asset, error) {
 	// Reuse an existing metadata record when the same content was stored before.
 	if existing, err := s.Get(id); err == nil {
 		return existing, nil
 	}
+	blob := s.blobPath(sha)
+	mimeType = sniffStoredMime(blob, mimeType, src.Name)
 	asset := Asset{
 		ID:        id,
 		MediaType: MediaTypeFromMime(mimeType),
@@ -157,7 +187,9 @@ func (s *Store) finishMeta(id, sha string, size int64, mimeType string, src Sour
 		CreatedAt: time.Now().UTC(),
 		Source:    src,
 	}
-	asset.Media = probeAssetMedia(s.blobPath(sha), mimeType, asset.MediaType)
+	// Probe the stored bytes for container metadata (dimensions, duration,
+	// fps, codecs, audio layout, alpha) so every product lands with media info.
+	asset.Media = probeAssetMedia(blob, mimeType, asset.MediaType)
 	if err := s.writeMeta(asset); err != nil {
 		return Asset{}, err
 	}
@@ -285,7 +317,14 @@ func (s *Store) Get(id string) (Asset, error) {
 	}
 	asset.CreatedAt = asset.CreatedAt.UTC()
 	if asset.Media == nil {
-		if media := probeAssetMedia(s.blobPath(asset.Sha256), asset.Mime, asset.MediaType); media != nil {
+		mimeType := sniffStoredMime(s.blobPath(asset.Sha256), asset.Mime, asset.Source.Name)
+		mediaType := asset.MediaType
+		if mimeType != asset.Mime {
+			asset.Mime = mimeType
+			mediaType = MediaTypeFromMime(mimeType)
+			asset.MediaType = mediaType
+		}
+		if media := probeAssetMedia(s.blobPath(asset.Sha256), asset.Mime, mediaType); media != nil {
 			asset.Media = media
 			_ = s.writeMeta(asset)
 		}
@@ -351,7 +390,14 @@ func (s *Store) List() ([]Asset, error) {
 		var a Asset
 		if json.Unmarshal(data, &a) == nil {
 			if a.Media == nil {
-				if media := probeAssetMedia(s.blobPath(a.Sha256), a.Mime, a.MediaType); media != nil {
+				mimeType := sniffStoredMime(s.blobPath(a.Sha256), a.Mime, a.Source.Name)
+				mediaType := a.MediaType
+				if mimeType != a.Mime {
+					a.Mime = mimeType
+					mediaType = MediaTypeFromMime(mimeType)
+					a.MediaType = mediaType
+				}
+				if media := probeAssetMedia(s.blobPath(a.Sha256), a.Mime, mediaType); media != nil {
 					a.Media = media
 					_ = s.writeMeta(a)
 				}

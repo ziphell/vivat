@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/pricing"
 )
 
@@ -77,7 +78,7 @@ func TestVivatCatalogPricePackMeters(t *testing.T) {
 		}
 	}
 	checkMeter("vivat-api-ark-tts-3-0/doubao-seed-tts-3.0", "tts_chars", "per_item", 0.000028)
-	checkMeter("vivat-api-dashscope-video/dashscope/happywan", "video_total_seconds", "per_second", 0.05)
+	checkMeter("vivat-api-dashscope-happywan-video/dashscope/happywan", "video_total_seconds", "per_second", 0.05)
 	checkMeter("vivat-api-seedance/volcengine/doubao-seedance-2-0-mini-260615", "video_out_seconds", "per_second", 0.02)
 	imageViews := ix.FindEntries("vivat-api-image/volcengine/doubao-seedream-5-5-261028")
 	if len(imageViews) != 1 || len(imageViews[0].Entry.Tiers) == 0 {
@@ -191,5 +192,164 @@ func TestVivatCatalogFetchesModelsAndBuildsUSDPack(t *testing.T) {
 	}
 	if videoViews[0].Entry.Tiers[1].UnitPrice == nil || *videoViews[0].Entry.Tiers[1].UnitPrice != 0.04 {
 		t.Fatalf("video default tier = %+v", videoViews[0].Entry.Tiers[1])
+	}
+}
+
+func TestVivatProtocolForH3Image(t *testing.T) {
+	if got := vivatProtocolForModel("image", []string{"minimax:image-generations", "minimax:image-edits"}, "minimax/MiniMax-H3-Image"); got != "vivat-api-minimax-image" {
+		t.Fatalf("official H3-Image protocol = %q", got)
+	}
+	if got := vivatProtocolForModel("image", []string{"openai:image-generations"}, "volcengine/doubao-seedream-5-0-flash-260915"); got != "vivat-api-image" {
+		t.Fatalf("generic image protocol = %q", got)
+	}
+	if got := vivatProtocolForModel("image", []string{"future-vendor:image-magic"}, "future/model"); got != "" {
+		t.Fatalf("unknown protocol should not fall back to a legacy provider: %q", got)
+	}
+	if got := vivatProtocolForModel("video", []string{"future-vendor:video"}, "future/video"); got != "" {
+		t.Fatalf("unknown video protocol should not fall back: %q", got)
+	}
+}
+
+func TestVivatCatalogH3ImageInstallsOfficialProvider(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/catalog" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"currency": "USD",
+			"models": []map[string]any{
+				{
+					"id": "h3img", "apiModelId": "minimax/MiniMax-H3-Image", "displayName": "MiniMax H3-Image",
+					"capability": "image", "supportedProtocols": []string{"minimax:image-generations", "minimax:image-edits", "minimax:image-context-ir"},
+					"tiers": []map[string]any{{"billingUnit": "image", "unitPriceMicros": 30_000}},
+				},
+			},
+		})
+	}))
+	defer server.Close()
+	cat, err := FetchVivatCatalog(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatalf("fetch catalog: %v", err)
+	}
+	base := Provider{ID: "vivat-api", BaseURL: "https://api.vivat-ai.com", PortalURL: server.URL}
+	provider := cat.Provider(base)
+	if len(provider.Models) != 1 || provider.Models[0].Protocol != "vivat-api-minimax-image" || !provider.Models[0].Supported {
+		t.Fatalf("provider models = %+v", provider.Models)
+	}
+	if len(provider.Models[0].Companions) != 1 || provider.Models[0].Companions[0].Protocol != "vivat-api-minimax-image-context-ir" || !provider.Models[0].Companions[0].Supported {
+		t.Fatalf("H3-Image companions = %+v", provider.Models[0].Companions)
+	}
+	cfg := &config.Config{}
+	res, err := Install(cfg, InstallOptions{
+		ProviderID: "vivat-api", APIKey: "sk-vm-test",
+		ModelKeys: []string{"minimax/MiniMax-H3-Image"}, Models: provider.Models,
+	})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	found := false
+	for _, p := range res.Providers {
+		if p.ID == "vivat-api-minimax-image" && len(p.Models) == 1 && p.Models[0] == "minimax/MiniMax-H3-Image" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("installed providers = %+v", res.Providers)
+	}
+	if _, ok := cfg.Providers["vivat-api-minimax-image"]; !ok {
+		t.Fatalf("config providers = %+v", cfg.Providers)
+	}
+	// Companion context-ir provider is installed too, sharing the same API key/model.
+	ctxProvider, ok := cfg.Providers["vivat-api-minimax-image-context-ir"]
+	if !ok || ctxProvider.APIKey != "sk-vm-test" || len(ctxProvider.Models) != 1 || ctxProvider.Models[0] != "minimax/MiniMax-H3-Image" {
+		t.Fatalf("context-ir provider = %+v (providers=%+v)", ctxProvider, cfg.Providers)
+	}
+	if res.ModelCount != 1 {
+		t.Fatalf("model count = %d, want 1", res.ModelCount)
+	}
+}
+
+func TestVivatCatalogSeedAudioCompanionSeparateProvider(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"currency": "USD",
+			"models": []map[string]any{{
+				"id": "seed-audio", "apiModelId": "volcengine/doubao-seed-audio-1-5-261128", "displayName": "Seed Audio 1.5",
+				"capability": "audio", "supportedProtocols": []string{"ark:audio-generations"},
+				"tiers": []map[string]any{{"billingUnit": "second", "unitPriceMicros": 16000}},
+			}},
+		})
+	}))
+	defer server.Close()
+	cat, err := FetchVivatCatalog(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := Provider{ID: "vivat-api", BaseURL: "https://api.vivat-ai.com", PortalURL: server.URL}
+	provider := cat.Provider(base)
+	if len(provider.Models) != 1 || len(provider.Models[0].Companions) != 1 || provider.Models[0].Companions[0].Protocol != "vivat-api-seed-audio-separate" {
+		t.Fatalf("seed audio models = %+v", provider.Models)
+	}
+	cfg := &config.Config{}
+	if _, err := Install(cfg, InstallOptions{
+		ProviderID: "vivat-api", APIKey: "sk-vm-test",
+		ModelKeys: []string{"volcengine/doubao-seed-audio-1-5-261128"}, Models: provider.Models,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range []string{"vivat-api-seed-audio-1-5", "vivat-api-seed-audio-separate"} {
+		p, ok := cfg.Providers[pid]
+		if !ok || len(p.Models) != 1 || p.Models[0] != "volcengine/doubao-seed-audio-1-5-261128" {
+			t.Fatalf("provider %s = %+v (providers=%+v)", pid, p, cfg.Providers)
+		}
+	}
+}
+
+func TestVivatProtocolForVolcengineASR(t *testing.T) {
+	if got := vivatProtocolForModel("transcription", []string{"volcengine:asr-tasks", "volcengine:asr-query"}, "volcengine/volcengine-asr"); got != "vivat-api-volcengine-asr" {
+		t.Fatalf("volcengine asr protocol = %q", got)
+	}
+	if got := vivatProtocolForModel("transcription", []string{"openai:transcription"}, "whisper-large-v3"); got != "" {
+		t.Fatalf("unrelated transcription protocol = %q", got)
+	}
+}
+
+func TestVivatCatalogVolcengineASRProviderAndMeter(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"currency": "USD",
+			"models": []map[string]any{{
+				"id": "volcengine-asr", "apiModelId": "volcengine/volcengine-asr", "displayName": "Volcengine ASR",
+				"capability": "transcription", "supportedProtocols": []string{"volcengine:asr-tasks", "volcengine:asr-query"},
+				"tiers": []map[string]any{{"billingUnit": "second", "unitPriceMicros": 100}},
+			}},
+		})
+	}))
+	defer server.Close()
+	cat, err := FetchVivatCatalog(context.Background(), server.Client(), server.URL)
+	if err != nil {
+		t.Fatalf("fetch catalog: %v", err)
+	}
+	base := Provider{ID: "vivat-api", BaseURL: "https://api.vivat-ai.com", PortalURL: server.URL}
+	provider := cat.Provider(base)
+	if len(provider.Models) != 1 || provider.Models[0].Protocol != "vivat-api-volcengine-asr" || !provider.Models[0].Supported {
+		t.Fatalf("provider models = %+v", provider.Models)
+	}
+	home := t.TempDir()
+	if _, err := cat.InstallPricePack(home, server.URL+"/api/catalog", time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatalf("install pack: %v", err)
+	}
+	ix := pricing.Load(home)
+	views := ix.FindEntries("vivat-api-volcengine-asr/volcengine/volcengine-asr")
+	if len(views) != 1 || len(views[0].Entry.Tiers) == 0 {
+		t.Fatalf("asr entry = %+v", views)
+	}
+	tier := views[0].Entry.Tiers[0]
+	if tier.Meter != "audio_in_seconds" || tier.Unit != "per_second" || tier.UnitPrice == nil || *tier.UnitPrice != 0.0001 {
+		t.Fatalf("asr tier = %+v", tier)
 	}
 }

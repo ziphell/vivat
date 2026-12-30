@@ -18,8 +18,8 @@ import (
 
 const connectUsage = "usage: vivat connect [catalog-provider] [--key sk-vm-… | browser approval] [--all | --capability text,image | --model <key>]... [--base-url <url>] [--no-browser] [--no-verify] [--json]"
 
-// cmdConnect onboards a provider from the embedded provider catalog. Without
-// --key it starts a browser device authorization: the user logs in (or
+// cmdConnect onboards a provider from the built-in provider template and the
+// live gateway catalog. Without --key it starts a browser device authorization: the user logs in (or
 // registers) in their own browser, approves the CLI, and the gateway mints an
 // API key — the account password never passes through the terminal. The key is
 // then verified against /v1/models and one vivat provider per protocol plus

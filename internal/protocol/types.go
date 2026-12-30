@@ -205,11 +205,14 @@ type Result struct {
 	Subtitles []MediaReference `json:"subtitles,omitempty"`
 	// SubtitlesSource carries the original-language subtitle track when a
 	// protocol returns both translated and source subtitles (e.g. dubbing).
-	SubtitlesSource []MediaReference     `json:"subtitlesSource,omitempty"`
-	Text            string               `json:"text,omitempty"`
-	Reasoning       string               `json:"reasoning,omitempty"`
-	Usage           map[string]any       `json:"usage,omitempty"`
-	Transcription   *TranscriptionResult `json:"transcription,omitempty"`
+	SubtitlesSource []MediaReference `json:"subtitlesSource,omitempty"`
+	Text            string           `json:"text,omitempty"`
+	Reasoning       string           `json:"reasoning,omitempty"`
+	Usage           map[string]any   `json:"usage,omitempty"`
+	// Metadata carries non-media provider response extras that don't fit a
+	// media/text field (e.g. H3-Image context-ir revised_prompt aspect_ratio).
+	Metadata      map[string]any       `json:"metadata,omitempty"`
+	Transcription *TranscriptionResult `json:"transcription,omitempty"`
 }
 
 // TranscriptionResult 是转写协议的归一结果；时间统一为毫秒。

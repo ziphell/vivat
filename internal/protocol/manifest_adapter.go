@@ -446,6 +446,13 @@ func (a manifestAdapter) parseWithEnv(payload map[string]any, c PollContext, ext
 			result.Usage = manifestObject(value)
 		}
 	}
+	if response.Metadata != nil {
+		if value, err := evaluateManifestValue(response.Metadata, env); err == nil {
+			if obj := manifestObject(value); len(obj) > 0 {
+				result.Metadata = obj
+			}
+		}
+	}
 	if response.Transcription != nil {
 		result.Transcription = manifestTranscription(response.Transcription, env)
 	}

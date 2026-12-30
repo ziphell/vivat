@@ -2,17 +2,18 @@
 package doctor
 
 import (
-	"context"
 	"fmt"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/ocr"
+	"github.com/vivat-ai/vivat/internal/onboard"
 	"github.com/vivat-ai/vivat/internal/protocol"
-	"github.com/vivat-ai/vivat/internal/providercatalog"
 	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/version"
 	"github.com/vivat-ai/vivat/internal/vindex"
@@ -56,13 +57,21 @@ func RunChecks() []Check {
 		checks = append(checks, Check{Name: "manifests", Status: "ok",
 			Detail: fmt.Sprintf("%d bundled plugins, %d providers", plugins, providers)})
 	}
+	if shadowed, serr := manifests.Shadowed(); serr == nil && len(shadowed) > 0 {
+		ids := make([]string, 0, len(shadowed))
+		for _, m := range shadowed {
+			ids = append(ids, m.ID)
+		}
+		checks = append(checks, Check{Name: "plugins", Status: "warn",
+			Detail: fmt.Sprintf("%d runtime plugin(s) shadowed by bundled versions: %s — see `vivat plugin list` (use `--override-bundled` to force a local override)", len(shadowed), strings.Join(ids, ", "))})
+	}
 
-	snap := providercatalog.NewSource(home, nil).Get(context.Background())
-	if snap.Catalog == nil {
-		checks = append(checks, Check{Name: "catalog", Status: "fail", Detail: "provider catalog unavailable: " + snap.LastError})
+	catalogProviders := onboard.Providers(time.Now())
+	if len(catalogProviders) == 0 {
+		checks = append(checks, Check{Name: "catalog", Status: "fail", Detail: "no built-in provider template available"})
 	} else {
 		checks = append(checks, Check{Name: "catalog", Status: "ok",
-			Detail: fmt.Sprintf("%d providers (%s)", len(snap.Catalog.Providers), snap.State)})
+			Detail: fmt.Sprintf("%d built-in provider template(s); models and prices are fetched online on connect", len(catalogProviders))})
 	}
 
 	if cfg != nil && len(cfg.Providers) > 0 {

@@ -143,10 +143,11 @@ type Result struct {
 	Assets []assets.Asset  `json:"assets,omitempty"`
 	// Files lists media outputs written to Request.OutputDir when NoAssets is
 	// set (scratch outputs, not library assets).
-	Files  []string       `json:"files,omitempty"`
-	Plan   *Plan          `json:"plan,omitempty"`
-	Usage  map[string]any `json:"usage,omitempty"`
-	DryRun bool           `json:"dryRun,omitempty"`
+	Files    []string       `json:"files,omitempty"`
+	Plan     *Plan          `json:"plan,omitempty"`
+	Usage    map[string]any `json:"usage,omitempty"`
+	Metadata map[string]any `json:"metadata,omitempty"`
+	DryRun   bool           `json:"dryRun,omitempty"`
 	// Replayed marks a result returned from the local idempotency ledger
 	// instead of a fresh generation.
 	Replayed bool `json:"replayed,omitempty"`
@@ -173,6 +174,11 @@ type Output struct {
 	Role      string `json:"role"` // main | variant | text | subtitles | extra
 	MediaType string `json:"mediaType,omitempty"`
 	Mime      string `json:"mime,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	// Media is the probed metadata stored on the asset at ingest (dimensions,
+	// duration, fps, codecs, audio layout, alpha) so callers reading outputs
+	// get the media facts without a second probe or asset lookup.
+	Media *assets.MediaInfo `json:"media,omitempty"`
 }
 
 // BuildOutputs assigns roles to stored assets in result order (first asset of
@@ -206,7 +212,7 @@ func BuildOutputs(list []assets.Asset) []Output {
 		default:
 			role = "extra"
 		}
-		out = append(out, Output{AssetID: a.ID, Role: role, MediaType: a.MediaType, Mime: a.Mime})
+		out = append(out, Output{AssetID: a.ID, Role: role, MediaType: a.MediaType, Mime: a.Mime, Size: a.Size, Media: a.Media})
 	}
 	return out
 }
@@ -348,6 +354,9 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		if !ok {
 			return "", "", fmt.Errorf("provider %q is not configured (add it with `vivat provider add %s --protocol <protocol> --key <key>`)", providerFlag, providerFlag)
 		}
+		if p.Disabled {
+			return "", "", fmt.Errorf("provider %q is disabled (re-enable with `vivat provider enable %s`)", providerFlag, providerFlag)
+		}
 		if modelFlag == "" {
 			modelFlag = strings.TrimSpace(p.Defaults[string(capability)])
 		}
@@ -356,6 +365,9 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		}
 		if modelFlag == "" {
 			return "", "", fmt.Errorf("model is required: pass --model <id> (or <provider>://<model>, or set models.defaults.%s)", capability)
+		}
+		if p.ModelDisabled(modelFlag) {
+			return "", "", fmt.Errorf("model %q is disabled on provider %q (re-enable with `vivat models enable %s://%s`)", modelFlag, providerFlag, providerFlag, modelFlag)
 		}
 		// A non-empty provider model allowlist also constrains explicit targets
 		// (previously only bare-model discovery honoured it). An empty list means
@@ -392,6 +404,9 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		sort.Strings(ids)
 		for _, id := range ids {
 			p := cfg.Providers[id]
+			if p.Disabled {
+				continue
+			}
 			proto := strings.TrimSpace(p.Protocol)
 			if proto == "" {
 				proto = id
@@ -403,7 +418,7 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 			if model == "" && len(p.Models) == 1 {
 				model = strings.TrimSpace(p.Models[0])
 			}
-			if model != "" {
+			if model != "" && !p.ModelDisabled(model) {
 				candidates = append(candidates, candidate{provider: id, model: model})
 			}
 		}
@@ -424,20 +439,29 @@ func ResolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 		return localASRProvider, localASRModelID, nil
 	}
 	var candidates []string
+	var disabledCandidates []string
 	for id, p := range cfg.Providers {
 		if len(p.Models) == 0 {
 			continue
 		}
 		for _, m := range p.Models {
 			if m == modelFlag {
-				candidates = append(candidates, id)
+				if p.Disabled || p.ModelDisabled(m) {
+					disabledCandidates = append(disabledCandidates, id)
+				} else {
+					candidates = append(candidates, id)
+				}
 				break
 			}
 		}
 	}
 	sort.Strings(candidates)
+	sort.Strings(disabledCandidates)
 	switch len(candidates) {
 	case 0:
+		if len(disabledCandidates) > 0 {
+			return "", "", fmt.Errorf("model %q is disabled on provider(s) %s (re-enable with `vivat models enable <provider>://%s`)", modelFlag, strings.Join(disabledCandidates, ", "), modelFlag)
+		}
 		return "", "", fmt.Errorf("no configured provider offers model %q for %s — use <provider>://<model> or add it to a provider's model list", modelFlag, capability)
 	case 1:
 		return candidates[0], modelFlag, nil
@@ -599,6 +623,11 @@ func collectInputAssets(req Request) []string {
 	return out
 }
 
+func isVivatGatewayProtocol(protocolID string) bool {
+	id := strings.ToLower(strings.TrimSpace(protocolID))
+	return id == "vivat-api" || strings.HasPrefix(id, "vivat-api-")
+}
+
 func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) {
 	if err := ApplyRequestDefaults(cfg, &req); err != nil {
 		return nil, err
@@ -651,6 +680,12 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 	p, err := providerFromConfig(cfg, req.ProviderID)
 	if err != nil {
 		return fail(err)
+	}
+	if p.Disabled {
+		return fail(fmt.Errorf("provider %q is disabled (re-enable with `vivat provider enable %s`)", req.ProviderID, req.ProviderID))
+	}
+	if p.ModelDisabled(req.Model) {
+		return fail(fmt.Errorf("model %q is disabled on provider %q (re-enable with `vivat models enable %s://%s`)", req.Model, req.ProviderID, req.ProviderID, req.Model))
 	}
 	protocolID := strings.TrimSpace(p.Protocol)
 	if protocolID == "" {
@@ -1178,6 +1213,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 	if outcome.Result != nil {
 		out.Text = outcome.Result.Text
 		out.Reasoning = outcome.Result.Reasoning
+		out.Metadata = outcome.Result.Metadata
 	}
 	if out.Text == "" {
 		out.Text = transcriptText
@@ -1190,6 +1226,7 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		"reasoning":     out.Reasoning,
 		"transcription": out.Transcription,
 		"usage":         out.Usage,
+		"metadata":      out.Metadata,
 		"notes":         out.Notes,
 	}); merr == nil {
 		job.Result = data
@@ -1457,6 +1494,30 @@ func Cancel(ctx context.Context, cfg *config.Config, jobID string) (*jobs.Job, e
 						_, _ = h.Cancel(ctx, provider, adapter, env.Request, target.RemoteTaskID, target.ResultID)
 					}
 				}
+			}
+		}
+	}
+	// A non-stream vivat gateway request is detached from the client
+	// connection: canceling the local helper only stops local waiting; the
+	// gateway may still complete the in-flight request and charge actual usage.
+	// Record that honestly instead of claiming a free cancel.
+	if target.RemoteTaskID == "" && target.Provider != "" {
+		protocolID := strings.TrimSpace(target.Protocol)
+		if protocolID == "" {
+			if p, ok := cfg.Providers[target.Provider]; ok {
+				protocolID = strings.TrimSpace(p.Protocol)
+				if protocolID == "" {
+					protocolID = target.Provider
+				}
+			}
+		}
+		if isVivatGatewayProtocol(protocolID) {
+			note := "gateway request is detached: local cancel stops only the helper/wait; the gateway may still complete the in-flight non-stream request and charge actual usage"
+			if updated, uerr := jobStore.Update(jobID, func(j *jobs.Job) error {
+				j.CancelNote = note
+				return nil
+			}); uerr == nil {
+				job = updated
 			}
 		}
 	}

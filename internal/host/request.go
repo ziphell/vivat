@@ -20,52 +20,130 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-var channelAPIPrefixes = []string{"/api/plan/v3", "/api/v3", "/api/v1", "/v1beta", "/v1", "/v2", "/v3"}
+// apiVersionPrefixes lists API root/version prefixes a request path may start
+// with or an upstream base URL may end with. More specific prefixes must come
+// before their shorter suffixes so the longest match wins.
+var apiVersionPrefixes = []string{
+	"/api/plan/v3", "/api/v3", "/api/v2", "/api/v1", "/api/tools",
+	"/v1beta", "/v1", "/v2", "/v3", "/v4",
+}
 
-// apiURL joins a base URL and a request path, keeping the version prefix sane:
-// base "https://host" + path "/v1/images/generations" -> "https://host/v1/images/generations";
-// base "https://host/api/v3" + path "/v1/..." switches to the path's own version.
+// unversionedOpenAPIRoots are OpenAI-style resource paths that live under
+// /v1 when neither the base URL nor the request path specifies a version.
+var unversionedOpenAPIRoots = []string{
+	"/chat/completions", "/completions", "/responses",
+	"/images/generations", "/images/edits", "/images/variations",
+	"/audio/speech", "/audio/transcriptions", "/audio/translations",
+	"/embeddings", "/models", "/moderations",
+	"/files", "/batches", "/fine_tuning", "/realtime",
+	"/assistants", "/threads", "/vector_stores",
+}
+
+// apiURL joins a base URL and a request path. Rules:
+//
+//   - a root-relative path is resolved against the base origin; the base URL
+//     may be a bare host or carry a path prefix (/api, /api/paas, /api/v1,
+//     /gateway);
+//   - a base path already present at the start of the path is not duplicated,
+//     and a trailing base segment matching the path's first segment is merged
+//     (https://host/api/v1 + /v1/chat/completions -> https://host/api/v1/chat/completions);
+//   - when both carry an API root/version prefix, matching roots merge; a
+//     conflicting request root replaces the base's trailing version prefix
+//     while keeping any custom prefix before it;
+//   - a base path that is only an API version root is replaced by the path's
+//     own root;
+//   - otherwise the base path is treated as a prefix and the path is appended.
+//     For unversioned OpenAI-style paths (e.g. /chat/completions) an implicit
+//     /v1 is inserted when no version is present anywhere.
 func apiURL(baseURL, path string) string {
 	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	requestPath := strings.TrimSpace(path)
 	if requestPath == "" {
 		return base
 	}
+	if strings.HasPrefix(requestPath, "http://") || strings.HasPrefix(requestPath, "https://") {
+		return requestPath
+	}
 	if !strings.HasPrefix(requestPath, "/") {
 		requestPath = "/" + requestPath
 	}
-	requestPrefix := requestAPIPathPrefix(requestPath)
-	basePrefix := baseAPIPathPrefix(base)
-	if requestPrefix != "" {
-		if basePrefix == requestPrefix {
-			return base + strings.TrimPrefix(requestPath, requestPrefix)
-		}
-		return strings.TrimSuffix(base, basePrefix) + requestPath
-	}
-	if basePrefix != "" {
+	parsed, err := url.Parse(base)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return base + requestPath
 	}
-	return base + "/v1" + requestPath
+	origin := parsed.Scheme + "://" + parsed.Host
+	basePath := strings.TrimRight(parsed.Path, "/")
+	requestFilePath, requestSuffix := splitPathSuffix(requestPath)
+	requestPrefix := requestAPIVersionPrefix(requestFilePath)
+	if basePath == "" {
+		if requestPrefix != "" || !needsImplicitV1(requestFilePath) {
+			return origin + requestPath
+		}
+		return origin + "/v1" + requestPath
+	}
+	if requestFilePath == basePath || strings.HasPrefix(requestFilePath, basePath+"/") {
+		return origin + requestPath
+	}
+	if lastSeg := basePath[strings.LastIndex(basePath, "/")+1:]; lastSeg != "" {
+		if requestFilePath == "/"+lastSeg || strings.HasPrefix(requestFilePath, "/"+lastSeg+"/") {
+			parent := strings.TrimSuffix(basePath, "/"+lastSeg)
+			return origin + parent + requestPath
+		}
+	}
+	basePrefix := baseAPIVersionPrefix(basePath)
+	switch {
+	case basePrefix != "" && requestPrefix != "":
+		if basePrefix == requestPrefix {
+			return origin + basePath + requestFilePath[len(requestPrefix):] + requestSuffix
+		}
+		return origin + basePath[:len(basePath)-len(basePrefix)] + requestPath
+	case basePrefix != "" && basePrefix == basePath && requestPrefix != "":
+		return origin + requestPath
+	case requestPrefix == "" && basePrefix == "" && needsImplicitV1(requestFilePath):
+		return origin + basePath + "/v1" + requestPath
+	default:
+		return origin + basePath + requestPath
+	}
 }
 
-func requestAPIPathPrefix(value string) string {
+func requestAPIVersionPrefix(value string) string {
 	lower := strings.ToLower(value)
-	for _, prefix := range channelAPIPrefixes {
+	for _, prefix := range apiVersionPrefixes {
 		if lower == prefix || strings.HasPrefix(lower, prefix+"/") || strings.HasPrefix(lower, prefix+"?") || strings.HasPrefix(lower, prefix+"#") {
 			return prefix
 		}
 	}
+	if lower == "/api" || strings.HasPrefix(lower, "/api/") || strings.HasPrefix(lower, "/api?") || strings.HasPrefix(lower, "/api#") {
+		return "/api"
+	}
 	return ""
 }
 
-func baseAPIPathPrefix(value string) string {
+func baseAPIVersionPrefix(value string) string {
 	lower := strings.ToLower(strings.TrimRight(value, "/"))
-	for _, prefix := range channelAPIPrefixes {
+	for _, prefix := range apiVersionPrefixes {
 		if lower == prefix || strings.HasSuffix(lower, prefix) {
 			return prefix
 		}
 	}
 	return ""
+}
+
+func needsImplicitV1(path string) bool {
+	lower := strings.ToLower(path)
+	for _, root := range unversionedOpenAPIRoots {
+		if lower == root || strings.HasPrefix(lower, root+"/") || strings.HasPrefix(lower, root+"?") || strings.HasPrefix(lower, root+"#") {
+			return true
+		}
+	}
+	return false
+}
+
+func splitPathSuffix(raw string) (string, string) {
+	if i := strings.IndexAny(raw, "?#"); i >= 0 {
+		return raw[:i], raw[i:]
+	}
+	return raw, ""
 }
 
 func appendProtocolQuery(rawURL string, values map[string][]string) (string, error) {

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ type providerCatalogItem struct {
 	onboard.Provider
 	Installed          bool     `json:"installed"`
 	InstalledProviders []string `json:"installedProviders,omitempty"`
+	CatalogError       string   `json:"catalogError,omitempty"`
 }
 
 type providerCatalogVerifyRequest struct {
@@ -29,21 +31,48 @@ type providerCatalogInstallRequest struct {
 	BaseURL string   `json:"baseUrl,omitempty"`
 }
 
-// handleProviderCatalog serves GET /api/provider-catalog: the embedded
-// provider catalog with per-model support and local install state.
+// providerWithOnlineCatalog replaces a built-in provider template's empty
+// model list with the live gateway /api/catalog (models + protocol markers +
+// prices). The CLI embeds no model snapshot, so catalog views and installs
+// must fetch online.
+func providerWithOnlineCatalog(ctx context.Context, provider onboard.Provider, baseOverride string) (onboard.Provider, error) {
+	if provider.ID != "vivat-api" {
+		return provider, nil
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseOverride), "/")
+	if base == "" {
+		base = strings.TrimRight(strings.TrimSpace(provider.PortalURL), "/")
+	}
+	client := &http.Client{Timeout: 15 * time.Second}
+	online, err := onboard.FetchVivatCatalog(ctx, client, base)
+	if err != nil {
+		return provider, err
+	}
+	return online.Provider(provider), nil
+}
+
+// handleProviderCatalog serves GET /api/provider-catalog: provider metadata
+// plus the live gateway catalog model list (when reachable) and local install
+// state.
 func (s *Server) handleProviderCatalog(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	cfg, _ := config.Load()
+	baseOverride := strings.TrimSpace(r.URL.Query().Get("baseUrl"))
 	providers := onboard.Providers(time.Now())
 	items := make([]providerCatalogItem, 0, len(providers))
 	for _, p := range providers {
-		item := providerCatalogItem{Provider: p}
+		item := providerCatalogItem{}
+		live, err := providerWithOnlineCatalog(r.Context(), p, baseOverride)
+		item.Provider = live
+		if err != nil {
+			item.CatalogError = err.Error()
+		}
 		if cfg != nil {
 			protocols := map[string]bool{}
-			for _, m := range p.Models {
+			for _, m := range live.Models {
 				protocols[m.Protocol] = true
 			}
 			for pid := range protocols {
@@ -98,6 +127,11 @@ func (s *Server) handleProviderCatalogVerify(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, "apiKey is required")
 		return
 	}
+	provider, err := providerWithOnlineCatalog(r.Context(), provider, strings.TrimSpace(in.BaseURL))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
 	client := &http.Client{Timeout: 45 * time.Second}
 	result, err := onboard.VerifyKey(r.Context(), client, strings.TrimSpace(in.BaseURL), in.APIKey, provider)
 	if err != nil {
@@ -108,13 +142,23 @@ func (s *Server) handleProviderCatalogVerify(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleProviderCatalogInstall(w http.ResponseWriter, r *http.Request, id string) {
-	if _, ok := onboard.FindProvider(id, time.Now()); !ok {
+	provider, ok := onboard.FindProvider(id, time.Now())
+	if !ok {
 		writeError(w, http.StatusNotFound, "catalog provider not found: "+id)
 		return
 	}
 	var in providerCatalogInstallRequest
 	if err := decodeJSONBody(r, &in); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid install request: "+err.Error())
+		return
+	}
+	if strings.TrimSpace(in.APIKey) == "" {
+		writeError(w, http.StatusBadRequest, "apiKey is required")
+		return
+	}
+	provider, err := providerWithOnlineCatalog(r.Context(), provider, strings.TrimSpace(in.BaseURL))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	cfg, err := config.Load()
@@ -131,6 +175,7 @@ func (s *Server) handleProviderCatalogInstall(w http.ResponseWriter, r *http.Req
 		APIKey:     in.APIKey,
 		ModelKeys:  in.Models,
 		BaseURL:    strings.TrimSpace(in.BaseURL),
+		Models:     provider.Models,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

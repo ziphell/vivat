@@ -40,10 +40,12 @@ func TestAbsRefPath(t *testing.T) {
 
 // Multi-asset results carry roles: first image is main, extra images are variants.
 func TestBuildOutputsRoles(t *testing.T) {
+	duration := 4.46
+	media := &assets.MediaInfo{DurationSeconds: &duration, Width: 832, Height: 480, FPS: 24, Codec: "avc"}
 	list := []assets.Asset{
-		{ID: "asset_a", MediaType: "image", Mime: "image/png"},
+		{ID: "asset_a", MediaType: "image", Mime: "image/png", Size: 120},
 		{ID: "asset_b", MediaType: "image", Mime: "image/png"},
-		{ID: "asset_c", MediaType: "video", Mime: "video/mp4"},
+		{ID: "asset_c", MediaType: "video", Mime: "video/mp4", Size: 2048, Media: media},
 		{ID: "asset_d", MediaType: "text", Mime: "text/plain"},
 		{ID: "asset_e", MediaType: "text", Mime: "application/x-subrip"},
 	}
@@ -56,6 +58,18 @@ func TestBuildOutputsRoles(t *testing.T) {
 		if want[o.AssetID] != o.Role {
 			t.Errorf("%s role = %q, want %q", o.AssetID, o.Role, want[o.AssetID])
 		}
+	}
+	var video Output
+	for _, o := range outs {
+		if o.AssetID == "asset_c" {
+			video = o
+		}
+	}
+	if video.Size != 2048 || video.Media == nil || video.Media.Width != 832 || video.Media.Height != 480 || video.Media.FPS != 24 {
+		t.Fatalf("video output probe metadata = %+v", video)
+	}
+	if video.Media.DurationSeconds == nil || *video.Media.DurationSeconds != duration {
+		t.Fatalf("video output duration = %+v", video.Media)
 	}
 }
 

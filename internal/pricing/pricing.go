@@ -126,8 +126,7 @@ type Tier struct {
 	Match    *Match `json:"match,omitempty"`
 	When     *When  `json:"when,omitempty"`
 	// Selector matches request-derived facts (vquality, videoSeconds, mode, …)
-	// by exact (case-insensitive) value; "*" matches any value. Used by the
-	// built-in provider catalog price tiers.
+	// by exact (case-insensitive) value; "*" matches any value.
 	Selector map[string]string `json:"selector,omitempty"`
 
 	// Token rates, 元 per million tokens. nil = not declared for this tier.

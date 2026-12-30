@@ -54,6 +54,8 @@ vivat status                                   # what is configured
 vivat connect vivat-api                       # browser approval (or --key sk-vm-…): gateway mints the key, verify it, import catalog models + capability defaults
 vivat provider add ark-main --protocol volcengine-ark-video --key-env ARK_API_KEY --model seedream-5-lite   # add --default text=<model> to also set models.defaults.text=<provider>/<model>
 vivat provider test ark-main                   # protocol / credential / baseUrl checks
+vivat provider disable ark-main                # local off switch: keep config, hide models, reject direct calls; enable to restore
+vivat models disable ark-main/seedream-5-lite  # local model off switch (<provider>://<model> or two args); «vivat models list --all» shows disabled entries
 vivat plugin init my-provider --capability text  # scaffold a declarative protocol plugin source
 vivat plugin validate my-provider && vivat plugin pack my-provider --out my-provider.yingce-plugin
 vivat plugin add my-provider.yingce-plugin     # installs to $VIVAT_HOME/plugins (auto-loaded; no upgrade)
@@ -79,8 +81,10 @@ vivat image cutout ./photo.png --json   # dedicated cutout: local model when ins
 vivat cutout config engine=auto|local|online localModel=birefnet-lite   # dedicated cutout config; local model runs offline in the system Chromium (512px alpha)
 vivat provider add mk-cutout --protocol image-tools-remove-background --key-env WAVESPEED_API_KEY --model bria/remove-background   # optional online cutout provider example (any provider declaring actions works)
 vivat gen image --action cutout --ref ./photo.png --json   # resolves the configured tool with action=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
-vivat gen image --action layer-decomposition --ref ./poster.png --json   # image actions: cutout, layer-decomposition
+vivat gen image --action layer-decomposition --ref ./poster.png --json   # image actions: cutout, image-enhance, layer-decomposition
+vivat gen image --action image-enhance --ref ./photo.jpg --json   # image quality enhancement (MediaKit enhance-image; optional --opt volcengine-mediakit-enhance-image.tool_version=professional --opt ...multiple=2)
 vivat gen video --action video-matte-portrait --video-ref ./clip.mp4 --json   # video actions: video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth
+vivat gen audio --action voice-separate --video-ref ./clip.mp4 --json   # audio separation (MediaKit separate-voice; alias audio-separate: 2 tracks Audio/Music, 3 tracks Drama/Narrate/Game; audio or video input)
 vivat models list --action cutout --json   # configured candidates (id, provider/model, actions; add --full for protocolParams); pass --provider/--model (or --model <provider>://<model>) + --opt <provider-id>.* for non-default options
 vivat understand asset:<id> --json                   # cloud-only understand: auto route, prepared evidence cached, returns text+facts+thread
 vivat understand --project <project> --timeline <id> "review this cut" --json   # a timeline works by id (or timeline:<id>, project/timeline, or a path); frames rendered + sound mixed, no export
@@ -104,7 +108,7 @@ vivat task list --json                         # generation jobs (status, stage,
 vivat task show job_<id> --json                # stage / remoteTaskId / error; a dead running job reads interrupted
 vivat task wait job_<id> [--timeout 30m] --json  # block until succeeded (exit 0) / failed|canceled|interrupted (exit 1) / timeout (exit 5, job keeps running)
 vivat task resume job_<id> --json              # continue polling the recorded remote task (never re-creates it)
-vivat task cancel job_<id>                     # cancel the remote task (best effort) + mark canceled
+vivat task cancel job_<id>                     # cancel remote task (best effort) / stop local helper; gateway non-stream request may still bill (see job.cancelNote)
 vivat asset list --json                        # local asset library
 vivat asset get asset_<id> --out out.png
 vivat asset add ./ref.png --json               # import a local file into the library
@@ -358,23 +362,29 @@ a key starts a fresh scope and re-uploads automatically.
 Every command supports «--json» (stable «vivat.cli-*@1» envelopes) and stable exit codes:
 0 ok · 1 error · 2 usage · 3 auth · 4 approval · 5 timeout · 6 capability missing.
 
-## Image & video tool routing
+## Cloud media tool routing (image / video / audio)
 
 Local deterministic ops are free and need no provider: «vivat image» (info/resize/thumbnail/crop/rotate/convert), «vivat video» (probe/trim/split/compress/crop/mute/extract-audio), and timeline ops (crops, masks, overlays).
 
 Cloud media tools are configured providers with «kind=processing» and manifest media «actions». Do not assume a provider by name — discover what this user actually has configured:
 
-- «vivat models list --action <action>» / MCP «vivat_models action=<action>» lists configured candidates (id/provider/model fields, actions, description; CLI «--full» adds protocolParams/imageParameters).
-- «vivat gen image|video --action <action> [--ref|--video-ref …]» / MCP «vivat_generate action=<action>» resolves the configured candidate: one candidate runs; multiple return an ambiguity error listing every candidate (then pass «--provider/--model»); none returns the bundled providers declaring that action and how to configure one.
+- **Gateway scope:** the vivat-api gateway is a curated subset of common models/tools and does not proxy every protocol. Many processing tools (e.g. AI MediaKit cutout / image-enhance / video matte / video enhance / video depth / voice-separate) are direct-channel providers configured with the vendor's own API key via «vivat provider add --protocol <provider-id>»; «vivat connect vivat-api» only imports what the gateway catalog exposes. An empty «models list --action <action>» means configure a direct provider (or pass «--provider/--model»); never assume gateway support for an action.
+
+- «vivat models list --action <action>» / MCP «vivat_models action=<action>» lists configured candidates (id/provider/model fields, actions, description; CLI «--full» adds protocolParams/imageParameters); when none are configured it also returns «bundledProviders» declaring that action so the agent can tell the user how to configure one.
+- Fixed processing tools without a model parameter (e.g. MediaKit «volcengine-mediakit-enhance-video», «volcengine-mediakit-video-depth») auto-register an implicit model equal to the provider id on «vivat provider add» — no «--model» flag needed; use «--action video-enhance» / «--action video-depth».
+- «vivat gen image|video|audio --action <action> [--ref|--video-ref|--audio-ref …]» / MCP «vivat_generate action=<action>» resolves the configured candidate: one candidate runs; multiple return an ambiguity error listing every candidate (then pass «--provider/--model»); none returns the bundled providers declaring that action and how to configure one.
 - Action calls use default parameters. For non-default options inspect the candidate with «vivat models list --action <action> --full --json» (option namespace is «--opt <provider-protocol-id>.<key>=…» as shown in protocolParams), then call it with «--provider <p> --model <m>».
+- Audio separation choice: for a standard 2/3-track split (vocals / background music / sfx) from an audio or video file, prefer the action «voice-separate» (alias «audio-separate»; MediaKit separate-voice, fixed scenes, cheap per input minute). For prompt-defined custom tracks (specific speakers / up to 6 tracks / composite) use Seed Audio 1.5 audio separation (provider protocol «volcengine-ark-audio-separate» / gateway «vivat-api-seed-audio-separate», load skill «seed-audio-separate», no action); if the user has not configured a voice-separate provider, «--action voice-separate» lists how to configure «volcengine-mediakit-separate-voice» (MediaKit API Key, model «separate-voice»).
 
 | Need | Action | Notes |
 | --- | --- | --- |
 | Image cutout / background removal | «cutout» / dedicated «vivat image cutout <ref>» | dedicated engine: local model when installed («vivat cutout install» → BiRefNet-lite 512 mix 45.7MB), otherwise online provider; «--action cutout» selects a configured provider explicitly |
+| Image quality enhancement / upscale | «image-enhance» | MediaKit enhance-image (sync); optional «--opt volcengine-mediakit-enhance-image.tool_version=standard|professional|max», «multiple», «target_width/height» |
 | Generative layer decomposition | «layer-decomposition» | redraws transparent PNG layers (not a faithful cutout) |
 | Video matting | «video-matte» | generic; specific actions «video-matte-portrait» / «video-matte-greenscreen» |
 | Video enhance | «video-enhance» | local resize/compress is «vivat video compress» (free, deterministic) |
 | Video depth | «video-depth» | — |
+| Audio separation (vocals / background / music / sfx) | «voice-separate» (alias «audio-separate») | MediaKit separate-voice: fixed scenes «Audio»/«Music» (2 tracks), «Drama»/«Narrate»/«Game» (3 tracks); audio or video input; 0.07 CNY/min input duration. Prompt-driven up to 6 tracks/speaker split → Seed Audio 1.5 «seed-audio-separate» (no action). |
 
 No bundled cloud mask / multi-entity segmentation / erase / smart-crop / expand tools: CVProcess and the AI MediaKit erase/smart-crop/expand image tools were removed (duplicated local/built-in tools, weaker quality). For plain cutout, «vivat cutout» uses the local BiRefNet mix model by default; optionally configure the MediaKit cutout provider: vivat provider add mk-cutout --protocol volcengine-mediakit-remove-image-background --key-env MEDIAKIT_API_KEY --model remove-image-background, then vivat cutout config engine=online provider=mk-cutout model=remove-image-background (or --engine online --provider mk-cutout). For mask/multi-entity/erase/expand use a generation edit provider or a third-party plugin; plain rectangle crop is local «vivat image crop» (free).
 
@@ -442,7 +452,9 @@ status running / succeeded / failed / canceled / interrupted (a running job whos
 reads interrupted); failures keep the error message and any partially stored assets. «vivat task
 resume <id>» continues polling that remote task (same task id, no new create) and stores its
 result; «vivat task cancel <id>» asks the provider to cancel when the protocol supports it and
-marks the job canceled. MCP: «vivat_task» actions list / show / wait / resume / cancel; list returns compact summaries (id/status/capability/model/createdAt/assets) with limit (default 20) / offset / since (RFC3339, YYYY-MM-DD, 24h) / full=true (complete records; details also via show).
+marks the job canceled. For a vivat-api gateway provider with an in-flight non-stream request, local cancel stops only
+the helper/wait; the gateway request is detached from the client connection and may still complete and bill actual
+usage — job.cancelNote records this warning (there is no gateway-side non-stream cancel/refund). MCP: «vivat_task» actions list / show / wait / resume / cancel; list returns compact summaries (id/status/capability/model/createdAt/assets) with limit (default 20) / offset / since (RFC3339, YYYY-MM-DD, 24h) / full=true (complete records; details also via show).
 Every non-dry-run generation is a task: «vivat gen …» (and MCP «vivat_generate») reserves a job id, writes a request spec and launches a detached helper («gen <capability> --request-file … --job-id … --json»), then waits for the terminal job record and prints its result. Because the helper owns the HTTP call, a caller timeout or disconnect never loses a paid synchronous response (e.g. MiniMax H3 image): the helper finishes, stores assets and the result payload on the job, and «vivat task show <id>» / «vivat task wait <id>» / MCP «vivat_task» retrieve it. With «--background» (MCP background=true) the command returns the running job id immediately. «vivat task wait <id> [--timeout 30m] [--poll-interval 1s] [--json]» blocks until terminal: exit 0 succeeded, exit 1 failed/canceled/interrupted, exit 5 timeout (the job keeps running; nothing is cancelled). Default upstream timeout is 30m for generation (gen/resume and MCP timeout_seconds default 1800; pass a larger --timeout when needed). For protocols that accept an idempotency/cache key (manifest request.extra.idempotencyKey, e.g. Idempotency-Key / X-Api-Request-Id / X-Api-Resource request id), pass «--idempotency-key <key>» (MCP idempotency_key); value «auto» derives a stable key from the request content (same inputs → same key) so a retry can hit the provider cache instead of paying twice. The key is recorded on the job and in a local ledger ($VIVAT_HOME/idempotency, 7 days): submitting the same key with the same request returns the existing job instead of calling the provider again, while the same key with a different request is rejected as an idempotency conflict; omit the key (or pass a new one) to force a fresh generation. Background and dry-run cannot be combined. Upstream-async jobs stay resumable via task resume; a synchronous job whose helper died can only be retried manually (reuse the same --idempotency-key so the provider may return the cached result).
 «vivat asset url <asset_<id>> [--json]» (MCP «vivat_asset {action:"url", id}») uploads the asset blob on
 demand to the configured object storage — content-addressed, extension preserved (<sha>.srt /
@@ -498,6 +510,7 @@ Debug upstream exchanges with «vivat gen ... --trace» or «VIVAT_TRACE=1»: ea
 - L1 (help): «vivat gen image -h», «vivat tools packs --json».
 - L2 (contract): «vivat protocol show <id> --json» (parameters, requiresPublicUrl, docs length),
   «vivat config show --json» (redacted).
+- Protocol discovery: «vivat protocol list [--capability text,image,video,audio,transcription] [--kind generation|processing] [--provider <id|glob>] [--vendor <text>] [--search <text>] [--requires-public-url] [--by-provider] --json»; filters combine with AND, filters accept comma-separated/repeated values, «--by-provider» returns provider-level rows/details (each provider's own capabilities/kind/requiresPublicUrl).
 
 ## Workflows
 
@@ -523,6 +536,8 @@ Frontend (WebUI Timeline) is preview-only; the full timeline tool surface is imp
 
 - «ambiguous model …»: prefix the provider («<provider>://<model>») or set «models.defaults.<capability>».
 - Provider not configured: «vivat provider add <id> --protocol <protocol> --key-env <VAR> --model <m>».
+- Provider/model disabled locally: «vivat provider enable <id>» / «vivat models enable <provider>://<model>» (see «vivat models list --all» / «vivat provider show <id>»); disabling keeps credentials and model allowlist intact.
+
 - Some protocols require a public media URL («requiresPublicUrl»); most accept inline data URLs from local files or assets.
 - When a command fails, read stderr / the «--json» «error» field; do not retry billed generation blindly.
 `, version.Version, skillIndex(home))

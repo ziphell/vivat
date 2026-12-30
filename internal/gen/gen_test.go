@@ -164,6 +164,33 @@ func TestResolveTarget(t *testing.T) {
 	}
 }
 
+func TestResolveTargetRespectsDisabledSwitches(t *testing.T) {
+	cfg := &config.Config{
+		Providers: map[string]config.Provider{
+			"off":   {Protocol: "tokendance", Models: []string{"m-off"}, Disabled: true},
+			"muted": {Protocol: "tokendance", Models: []string{"m-disabled", "m-live"}, DisabledModels: []string{"m-disabled"}},
+		},
+	}
+	if _, _, err := ResolveTarget(cfg, protocol.CapabilityVideo, "off", "m-off"); err == nil || !strings.Contains(err.Error(), `provider "off" is disabled`) {
+		t.Fatalf("disabled provider err = %v", err)
+	}
+	if _, _, err := ResolveTarget(cfg, protocol.CapabilityVideo, "muted", "m-disabled"); err == nil || !strings.Contains(err.Error(), `model "m-disabled" is disabled on provider "muted"`) {
+		t.Fatalf("disabled model err = %v", err)
+	}
+	if p, m, err := ResolveTarget(cfg, protocol.CapabilityVideo, "muted", "m-live"); err != nil || p != "muted" || m != "m-live" {
+		t.Fatalf("live model = %q/%q err=%v", p, m, err)
+	}
+	if _, _, err := ResolveTarget(cfg, protocol.CapabilityVideo, "", "m-disabled"); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("bare disabled model err = %v", err)
+	}
+	if _, _, err := ResolveTarget(cfg, protocol.CapabilityVideo, "", ""); err == nil {
+		t.Fatal("auto selection should skip disabled providers/models")
+	}
+	if _, err := Run(context.Background(), cfg, Request{Capability: protocol.CapabilityVideo, ProviderID: "off", Model: "m-off", Prompt: "x", DryRun: true}); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("Run disabled provider err = %v", err)
+	}
+}
+
 func TestLoadAdapterRejectsCapabilityMismatch(t *testing.T) {
 	if _, err := LoadAdapter("agnes-image", protocol.CapabilityVideo); err == nil {
 		t.Fatal("expected capability mismatch error")

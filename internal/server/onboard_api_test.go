@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -14,8 +15,28 @@ func TestProviderCatalogAPI(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	srv := New()
 
-	// Catalog view: vivat-api with 20 supported models, nothing installed yet.
-	rec := doJSON(t, srv, http.MethodGet, "/api/provider-catalog", nil)
+	// Mock gateway: serves the live catalog and /v1/models for the key.
+	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		switch r.URL.Path {
+		case "/api/catalog":
+			_, _ = w.Write([]byte(`{"currency":"USD","models":[{"id":"qwen","apiModelId":"dashscope/qwen3.8-flash","displayName":"Qwen","capability":"text","supportedProtocols":["openai:chat-completions"]},{"id":"seedream","apiModelId":"volcengine/doubao-seedream-5-0-flash-260915","displayName":"Seedream","capability":"image","supportedProtocols":["openai:image-generations"]}]}`))
+		case "/v1/models":
+			if r.Header.Get("Authorization") != "Bearer sk-vm-test" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":{"message":"Invalid API key","code":"invalid_api_key"}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"dashscope/qwen3.8-flash"},{"id":"volcengine/doubao-seedream-5-0-flash-260915"}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer gw.Close()
+	catalogURL := "/api/provider-catalog?baseUrl=" + url.QueryEscape(gw.URL)
+
+	// Catalog view: live gateway catalog (2 models), nothing installed yet.
+	rec := doJSON(t, srv, http.MethodGet, catalogURL, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("catalog = %d %s", rec.Code, rec.Body.String())
 	}
@@ -40,7 +61,7 @@ func TestProviderCatalogAPI(t *testing.T) {
 		t.Fatalf("catalog = %+v", catalog)
 	}
 	var maas = catalog.Providers[0]
-	if len(maas.Models) != 20 || maas.BaseURL != "https://api.vivat-ai.com" {
+	if len(maas.Models) != 2 || maas.BaseURL != "https://api.vivat-ai.com" {
 		t.Fatalf("provider = %+v", maas)
 	}
 	for _, m := range maas.Models {
@@ -48,17 +69,6 @@ func TestProviderCatalogAPI(t *testing.T) {
 			t.Errorf("model %s unsupported", m.ModelKey)
 		}
 	}
-
-	// Mock gateway: /v1/models lists two catalog models.
-	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer sk-vm-test" {
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"message":"Invalid API key","code":"invalid_api_key"}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"object":"list","data":[{"id":"dashscope/qwen3.8-flash"},{"id":"volcengine/doubao-seedream-5-0-flash-260915"}]}`))
-	}))
-	defer gw.Close()
 
 	// Verify against the mock gateway.
 	rec = doJSON(t, srv, http.MethodPost, "/api/provider-catalog/vivat-api/verify", map[string]any{"apiKey": "sk-vm-test", "baseUrl": gw.URL})
@@ -76,7 +86,7 @@ func TestProviderCatalogAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &verified); err != nil {
 		t.Fatal(err)
 	}
-	if !verified.OK || verified.Verify.UpstreamModelCount != 2 || len(verified.Verify.AvailableModels) != 2 || len(verified.Verify.MissingModels) != 18 {
+	if !verified.OK || verified.Verify.UpstreamModelCount != 2 || len(verified.Verify.AvailableModels) != 2 || len(verified.Verify.MissingModels) != 0 {
 		t.Fatalf("verified = %+v", verified)
 	}
 
@@ -105,7 +115,7 @@ func TestProviderCatalogAPI(t *testing.T) {
 	}
 
 	// Catalog now reports the provider as installed for the protocols present.
-	rec = doJSON(t, srv, http.MethodGet, "/api/provider-catalog", nil)
+	rec = doJSON(t, srv, http.MethodGet, catalogURL, nil)
 	if err := json.Unmarshal(rec.Body.Bytes(), &catalog); err != nil {
 		t.Fatal(err)
 	}

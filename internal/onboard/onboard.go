@@ -1,12 +1,12 @@
-// Package onboard turns the embedded provider catalog into a working local
+// Package onboard turns the live vivat gateway catalog into a working local
 // configuration. It reports which catalog models this build can actually run
 // (each model names a protocol manifest provider id), verifies an API key
 // against the provider's OpenAI-compatible /v1/models endpoint, and writes the
 // matching vivat providers plus capability defaults into config.json.
 //
-// The catalog is only a template: base URLs, protocol ids and model keys are
-// re-read from the embedded catalog at install time, never trusted from user
-// input.
+// Only fixed provider metadata (base URL, key guide) is embedded in the CLI;
+// model keys, protocols and prices come from the gateway's online catalog or
+// explicit caller input, never from a shipped model snapshot.
 package onboard
 
 import (
@@ -24,7 +24,6 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/protocol"
-	"github.com/vivat-ai/vivat/internal/providercatalog"
 	"github.com/vivat-ai/vivat/internal/version"
 )
 
@@ -38,6 +37,11 @@ type Model struct {
 	Description       string `json:"description,omitempty"`
 	Supported         bool   `json:"supported"`
 	UnsupportedReason string `json:"unsupportedReason,omitempty"`
+	// Companions are additional protocols exposed for the same gateway model
+	// (e.g. H3-Image context-ir text provider, Seed Audio 1.5 separate
+	// provider). They are installed as extra provider entries automatically
+	// when the primary model is selected.
+	Companions []Model `json:"companions,omitempty"`
 }
 
 // Provider is a catalog provider ready for onboarding.
@@ -51,9 +55,9 @@ type Provider struct {
 	BaseURL string `json:"baseUrl"`
 	// PortalURL is the account/portal origin used for browser approval and
 	// API key management (e.g. https://vivat-ai.com).
-	PortalURL string                   `json:"portalUrl,omitempty"`
-	KeyGuide  providercatalog.KeyGuide `json:"keyGuide"`
-	Models    []Model                  `json:"models"`
+	PortalURL string   `json:"portalUrl,omitempty"`
+	KeyGuide  KeyGuide `json:"keyGuide"`
+	Models    []Model  `json:"models"`
 }
 
 type protocolInfo struct {
@@ -112,8 +116,8 @@ func hasCapability(caps []protocol.Capability, want protocol.Capability) bool {
 	return false
 }
 
-func modelSupport(entry providercatalog.Model, infos map[string]protocolInfo) (bool, string) {
-	proto := strings.TrimSpace(entry.Protocol)
+func modelSupport(proto, capability string, infos map[string]protocolInfo) (bool, string) {
+	proto = strings.TrimSpace(proto)
 	info, ok := infos[proto]
 	if !ok {
 		return false, "当前版本不支持该模型协议（缺少协议清单 " + proto + "）"
@@ -121,61 +125,17 @@ func modelSupport(entry providercatalog.Model, infos map[string]protocolInfo) (b
 	if !info.meta.Enabled || info.meta.UnavailableReason != "" {
 		return false, "协议暂不可用"
 	}
-	if want := protocol.Capability(strings.TrimSpace(entry.Capability)); want != "" && !hasCapability(info.meta.Categories, want) {
+	if want := protocol.Capability(strings.TrimSpace(capability)); want != "" && !hasCapability(info.meta.Categories, want) {
 		return false, "模型能力与协议不匹配"
 	}
 	return true, ""
 }
 
-func providerView(p providercatalog.Provider, infos map[string]protocolInfo) Provider {
-	view := Provider{
-		ID:       p.ID,
-		Name:     p.Name,
-		Summary:  p.Summary,
-		Website:  p.Website,
-		BaseURL:  strings.TrimRight(strings.TrimSpace(p.Connection.BaseURL), "/"),
-		KeyGuide: p.KeyGuide,
-		Models:   make([]Model, 0, len(p.Models)),
-	}
-	portal := strings.TrimRight(strings.TrimSpace(p.KeyGuide.URL), "/")
-	if portal == "" {
-		portal = strings.TrimRight(strings.TrimSpace(p.Website), "/")
-	}
-	if portal == "" {
-		portal = view.BaseURL
-	}
-	view.PortalURL = portal
-	if view.KeyGuide.Steps == nil {
-		view.KeyGuide.Steps = []string{}
-	}
-	for _, entry := range p.Models {
-		m := Model{
-			Key:              entry.ModelKey,
-			ProviderModelKey: entry.ProviderModelKey,
-			DisplayName:      entry.DisplayName,
-			Capability:       entry.Capability,
-			Protocol:         entry.Protocol,
-			Description:      entry.Description,
-		}
-		m.Supported, m.UnsupportedReason = modelSupport(entry, infos)
-		view.Models = append(view.Models, m)
-	}
-	return view
-}
-
-// Providers returns every active catalog provider with per-model support.
+// Providers returns the built-in provider templates. Model lists stay empty
+// because the gateway's /api/catalog is the source of truth for models/prices.
 func Providers(now time.Time) []Provider {
-	catalog := providercatalog.Builtin()
-	if catalog == nil {
-		return nil
-	}
-	infos := protocolInfos()
-	active := catalog.Active(now)
-	out := make([]Provider, 0, len(active))
-	for _, p := range active {
-		out = append(out, providerView(p, infos))
-	}
-	return out
+	_ = now
+	return builtinProviders()
 }
 
 // FindProvider looks up one catalog provider by id.
@@ -411,12 +371,24 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 		}
 	}
 	if len(chosen) == 0 {
-		return nil, fmt.Errorf("%s 没有可导入的模型（当前版本缺少对应协议清单）", id)
+		return nil, fmt.Errorf("%s 没有可导入的模型（请先联网获取网关目录，或检查当前版本协议清单）", id)
 	}
 
 	infos := protocolInfos()
 	catalogBase := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	override := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
+
+	// Expand companion protocols for the same gateway model (context-ir,
+	// audio separation, ...) so one connect imports every usable surface.
+	expanded := make([]Model, 0, len(chosen))
+	for _, m := range chosen {
+		expanded = append(expanded, m)
+		for _, cm := range m.Companions {
+			if cm.Supported {
+				expanded = append(expanded, cm)
+			}
+		}
+	}
 
 	// Group selected models by protocol; each protocol becomes one provider
 	// entry whose id equals the protocol id (e.g. vivat-api-chat).
@@ -426,7 +398,7 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 	}
 	order := make([]string, 0)
 	groups := map[string]*group{}
-	for _, m := range chosen {
+	for _, m := range expanded {
 		g := groups[m.Protocol]
 		if g == nil {
 			g = &group{protocol: m.Protocol}
@@ -443,7 +415,7 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 		cfg.Models.Defaults = map[string]string{}
 	}
 
-	result := &InstallResult{ProviderID: id, Defaults: map[string]string{}}
+	result := &InstallResult{ProviderID: id, Defaults: map[string]string{}, ModelCount: len(chosen)}
 	for _, proto := range order {
 		g := groups[proto]
 		pid := proto
@@ -452,6 +424,7 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 		p.Protocol = proto
 		p.APIKey = key
 		p.Models = append([]string{}, g.models...)
+		p.DisabledModels = config.PruneDisabledModels(p.Models, p.DisabledModels)
 		base := ""
 		if override != "" {
 			base = override + gatewayPathSuffix(infos[proto].baseURL, catalogBase)
@@ -461,7 +434,6 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 		result.Providers = append(result.Providers, InstalledProvider{
 			ID: pid, Protocol: proto, Models: append([]string{}, g.models...), BaseURL: base, Created: !exists,
 		})
-		result.ModelCount += len(g.models)
 	}
 
 	byCapability := map[string][]Model{}

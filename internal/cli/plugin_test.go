@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vivat-ai/vivat/internal/manifests"
 )
 
 func runCLI(t *testing.T, args ...string) (int, string, string) {
@@ -112,5 +114,71 @@ func TestPluginValidateRejectsInvalidManifest(t *testing.T) {
 	}
 	if !strings.Contains(out, `"ok": false`) {
 		t.Fatalf("validate error payload = %s", out)
+	}
+}
+
+func TestPluginAddBundledConflictRequiresOverride(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	manifestPath := filepath.Join("..", "manifests", "volcengine-mediakit-image", "manifest.json")
+	// Default: refuse to shadow a bundled plugin id.
+	code, out, errOut := runCLI(t, "plugin", "add", manifestPath, "--json")
+	if code == ExitOK || !strings.Contains(errOut, "already bundled") || !strings.Contains(errOut, "--override-bundled") {
+		t.Fatalf("bundled conflict add = exit %d out=%s err=%s", code, out, errOut)
+	}
+	if list, _ := manifests.List(); func() bool {
+		for _, m := range list {
+			if m.ID == "volcengine-mediakit-image" && m.Source != "bundled" {
+				return false
+			}
+		}
+		return true
+	}() == false {
+		t.Fatal("bundled manifest was modified by rejected add")
+	}
+	// Explicit override works, is listed as overrides-bundled, and can be removed.
+	code, out, errOut = runCLI(t, "plugin", "add", manifestPath, "--override-bundled", "--json")
+	if code != ExitOK || !strings.Contains(out, `"overridesBundled": true`) {
+		t.Fatalf("override add = exit %d out=%s err=%s", code, out, errOut)
+	}
+	code, out, errOut = runCLI(t, "plugin", "list", "--json")
+	if code != ExitOK || !strings.Contains(out, `"status": "overrides-bundled"`) {
+		t.Fatalf("plugin list override = exit %d out=%s err=%s", code, out, errOut)
+	}
+	code, _, errOut = runCLI(t, "plugin", "remove", "volcengine-mediakit-image")
+	if code != ExitOK {
+		t.Fatalf("remove override = exit %d err=%s", code, errOut)
+	}
+	if list, _ := manifests.List(); func() bool {
+		for _, m := range list {
+			if m.ID == "volcengine-mediakit-image" {
+				return m.Source == "bundled"
+			}
+		}
+		return false
+	}() == false {
+		t.Fatal("bundled manifest not restored after removing override")
+	}
+}
+
+func TestPluginAddRejectsProviderIDCollisionAcrossPlugins(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	raw, err := os.ReadFile(filepath.Join("..", "manifests", "volcengine-mediakit-image", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest["id"] = "conflict-plugin-under-test"
+	modified, _ := json.Marshal(manifest)
+	path := filepath.Join(t.TempDir(), "manifest.json")
+	if err := os.WriteFile(path, modified, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := runCLI(t, "plugin", "add", path, "--json")
+	if code == ExitOK || !strings.Contains(errOut, "already declared by plugin") {
+		t.Fatalf("provider id collision add = exit %d out=%s err=%s", code, out, errOut)
 	}
 }

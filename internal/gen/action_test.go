@@ -89,6 +89,22 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	if _, ok := seen["volcengine-mediakit-remove-image-background"]; !ok {
 		t.Fatalf("optional MediaKit cutout provider missing from action providers: %+v", providers)
 	}
+	enhanceProviders := ActionProviders("image-enhance", protocol.CapabilityImage)
+	enhanceSeen := map[string]bool{}
+	for _, p := range enhanceProviders {
+		enhanceSeen[p.Protocol] = true
+	}
+	if !enhanceSeen["volcengine-mediakit-enhance-image"] {
+		t.Fatalf("MediaKit image enhancement provider missing from action providers: %+v", enhanceProviders)
+	}
+	voiceProviders := ActionProviders("voice-separate", protocol.CapabilityAudio)
+	voiceSeen := map[string]bool{}
+	for _, p := range voiceProviders {
+		voiceSeen[p.Protocol] = true
+	}
+	if !voiceSeen["volcengine-mediakit-separate-voice"] {
+		t.Fatalf("MediaKit separate-voice provider missing from action providers: %+v", voiceProviders)
+	}
 	if _, ok := seen["volcengine-image-seg"]; ok {
 		t.Fatalf("removed CVProcess provider still present in action providers: %+v", providers)
 	}
@@ -109,5 +125,20 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	}
 	if !foundLayers {
 		t.Fatalf("layer-decomposition action provider missing: %+v", layers)
+	}
+}
+
+func TestResolveActionFixedToolWithoutModelList(t *testing.T) {
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"mk-enhance-video": {Protocol: "volcengine-mediakit-enhance-video"},
+		"mk-depth":         {Protocol: "volcengine-mediakit-video-depth"},
+	}}
+	provider, model, err := ResolveAction(cfg, protocol.CapabilityVideo, "video-enhance")
+	if err != nil || provider != "mk-enhance-video" || model != "volcengine-mediakit-enhance-video" {
+		t.Fatalf("video-enhance implicit model = %s/%s err=%v", provider, model, err)
+	}
+	provider, model, err = ResolveAction(cfg, protocol.CapabilityVideo, "video-depth")
+	if err != nil || provider != "mk-depth" || model != "volcengine-mediakit-video-depth" {
+		t.Fatalf("video-depth implicit model = %s/%s err=%v", provider, model, err)
 	}
 }

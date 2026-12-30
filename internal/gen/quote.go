@@ -58,7 +58,7 @@ func inputDerivedUsage(req Request) pricing.Usage {
 			u.TTSChars = weighted
 		}
 	}
-	if req.Capability == protocol.CapabilityImage && len(req.Images) > 0 {
+	if (req.Capability == protocol.CapabilityImage || req.Capability == protocol.CapabilityVideo) && len(req.Images) > 0 {
 		u.InputImages = int64(len(req.Images))
 	}
 	if req.Capability == protocol.CapabilityVideo && req.Duration > 0 {
@@ -242,7 +242,7 @@ func quoteKeys(req Request, adapter protocol.Adapter) []string {
 }
 
 // selectorContext exposes request-derived facts to selector-based price tiers
-// (built-in provider catalog: vquality, videoSeconds, mode, …).
+// (price pack selector: vquality, videoSeconds, mode, …).
 func selectorContext(req Request, mode string) map[string]string {
 	ctx := map[string]string{}
 	if m := strings.TrimSpace(mode); m != "" {

@@ -89,19 +89,6 @@ func (ix *Index) findEntry(keys []string) (*Pack, *Entry, string) {
 			}
 		}
 	}
-	// 2) Built-in provider catalog price tiers as fallback (no install needed).
-	if ix.catalog != nil {
-		for _, key := range keys {
-			key = strings.TrimSpace(key)
-			if key == "" {
-				continue
-			}
-			if entry, ok := ix.catalog.Entries[key]; ok {
-				copied := entry
-				return ix.catalog, &copied, key
-			}
-		}
-	}
 	return nil, nil, ""
 }
 

@@ -436,6 +436,41 @@ func retryAfterDuration(header http.Header) time.Duration {
 	return 0
 }
 
+const maxConsecutivePollErrors = 6
+
+// isTransientPollError reports whether a poll failure is worth retrying: rate
+// limits, server-side errors and transport failures are transient; other 4xx
+// responses are permanent (bad auth, unknown task, invalid request).
+func isTransientPollError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var httpErr *HTTPError
+	if errors.As(err, &httpErr) {
+		switch {
+		case httpErr.StatusCode == http.StatusRequestTimeout,
+			httpErr.StatusCode == http.StatusTooEarly,
+			httpErr.StatusCode == http.StatusTooManyRequests,
+			httpErr.StatusCode >= 500:
+			return true
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func nextPollDelay(current, max time.Duration) time.Duration {
+	if current <= 0 {
+		current = time.Second
+	}
+	next := time.Duration(float64(current) * 1.5)
+	if max > 0 && next > max {
+		next = max
+	}
+	return next
+}
+
 // pollCreated is the shared poll loop of Execute and Resume.
 func (h *Host) pollCreated(ctx context.Context, p Provider, adapter protocol.Adapter, request protocol.GenerationRequest, taskID, resultID string, opts Options) (*Outcome, error) {
 	delay := opts.PollInterval
@@ -445,6 +480,7 @@ func (h *Host) pollCreated(ctx context.Context, p Provider, adapter protocol.Ada
 	if opts.PollMax <= 0 {
 		opts.PollMax = 5 * time.Second
 	}
+	consecutiveErrors := 0
 	for {
 		select {
 		case <-ctx.Done():
@@ -458,8 +494,23 @@ func (h *Host) pollCreated(ctx context.Context, p Provider, adapter protocol.Ada
 		}
 		payload, _, _, err := h.do(ctx, p, pollSpec)
 		if err != nil {
-			return nil, err
+			if ctx.Err() != nil {
+				return nil, fmt.Errorf("timed out waiting for task %s: %w", taskID, ctx.Err())
+			}
+			if !isTransientPollError(err) {
+				return nil, err
+			}
+			consecutiveErrors++
+			if consecutiveErrors > maxConsecutivePollErrors {
+				return nil, fmt.Errorf("poll task %s failed after %d transient errors: %w", taskID, consecutiveErrors, err)
+			}
+			if opts.Progress != nil {
+				opts.Progress("poll retry: " + err.Error())
+			}
+			delay = nextPollDelay(delay, opts.PollMax)
+			continue
 		}
+		consecutiveErrors = 0
 		state, err := adapter.ParsePoll(ctx, pollCtx, payload)
 		if err != nil {
 			return nil, err
@@ -492,11 +543,7 @@ func (h *Host) pollCreated(ctx context.Context, p Provider, adapter protocol.Ada
 		if opts.Progress != nil {
 			opts.Progress(firstNonEmpty(state.Stage, "processing"))
 		}
-		next := time.Duration(float64(delay) * 1.5)
-		if next > opts.PollMax {
-			next = opts.PollMax
-		}
-		delay = next
+		delay = nextPollDelay(delay, opts.PollMax)
 	}
 }
 

@@ -507,6 +507,9 @@ func generateResultFields(result *gen.Result) map[string]any {
 	if len(result.Usage) > 0 {
 		fields["usage"] = result.Usage
 	}
+	if len(result.Metadata) > 0 {
+		fields["metadata"] = result.Metadata
+	}
 	if result.Text != "" {
 		fields["text"] = result.Text
 	}
@@ -1086,7 +1089,14 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 	localModels["embed"] = embedList
 	localModels["cutout"] = cutoutList
 	localModels["ocr"] = ocrList
-	return jsonPayload("vivat.mcp-models@1", map[string]any{"count": len(entries), "models": entries, "localModels": localModels}), false
+	payload := map[string]any{"count": len(entries), "models": entries, "localModels": localModels}
+	if actionFilter := strings.TrimSpace(argString(args, "action")); actionFilter != "" && len(entries) == 0 {
+		if bundled := gen.ActionProviders(actionFilter, protocol.Capability(strings.ToLower(strings.TrimSpace(argString(args, "capability"))))); len(bundled) > 0 {
+			payload["bundledProviders"] = bundled
+			payload["hint"] = "no configured model has this action; configure one with `vivat provider add <id> --protocol <provider-id> --key-env <VAR> --model <model>`"
+		}
+	}
+	return jsonPayload("vivat.mcp-models@1", payload), false
 }
 
 func handleDoctor(_ context.Context, _ map[string]any) (string, bool) {
@@ -1328,6 +1338,7 @@ func addProviderFromArgs(cfg *config.Config, args map[string]any) (string, bool,
 		}
 		p.Models = kept
 	}
+	p.DisabledModels = config.PruneDisabledModels(p.Models, p.DisabledModels)
 	if headers := argStringMap(args, "headers"); len(headers) > 0 {
 		if p.Headers == nil {
 			p.Headers = map[string]string{}

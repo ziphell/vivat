@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -803,6 +804,51 @@ func (m *MediaInfo) WithAspect() *MediaInfo {
 		m.AspectRatio = math.Round(float64(m.Width)/float64(m.Height)*10000) / 10000
 	}
 	return m
+}
+
+// Summary renders a compact one-line description of the probed metadata for
+// CLI text output: dimensions, duration, fps, audio layout and codecs, e.g.
+// "832x480 4.46s 24fps 32kHz stereo avc+aac" or "1024x1024 png alpha".
+func (m *MediaInfo) Summary() string {
+	if m == nil {
+		return ""
+	}
+	parts := make([]string, 0, 7)
+	if m.Width > 0 && m.Height > 0 {
+		parts = append(parts, fmt.Sprintf("%dx%d", m.Width, m.Height))
+	}
+	if m.DurationSeconds != nil && *m.DurationSeconds > 0 {
+		parts = append(parts, strconv.FormatFloat(math.Round(*m.DurationSeconds*100)/100, 'f', -1, 64)+"s")
+	}
+	if m.FPS > 0 {
+		parts = append(parts, strconv.FormatFloat(math.Round(m.FPS*100)/100, 'f', -1, 64)+"fps")
+	}
+	if m.SampleRate > 0 {
+		parts = append(parts, strconv.FormatFloat(math.Round(float64(m.SampleRate)/100)/10, 'f', -1, 64)+"kHz")
+	}
+	switch m.Channels {
+	case 1:
+		parts = append(parts, "mono")
+	case 2:
+		parts = append(parts, "stereo")
+	case 0:
+	default:
+		parts = append(parts, strconv.Itoa(m.Channels)+"ch")
+	}
+	codecs := make([]string, 0, 2)
+	if m.Codec != "" {
+		codecs = append(codecs, m.Codec)
+	}
+	if m.AudioCodec != "" && m.AudioCodec != m.Codec {
+		codecs = append(codecs, m.AudioCodec)
+	}
+	if len(codecs) > 0 {
+		parts = append(parts, strings.Join(codecs, "+"))
+	}
+	if m.HasAlpha != nil && *m.HasAlpha {
+		parts = append(parts, "alpha")
+	}
+	return strings.Join(parts, " ")
 }
 
 // ProbeMediaFile probes images (standard library + WebP header) and container

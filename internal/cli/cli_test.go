@@ -66,6 +66,94 @@ func TestProtocolListJSON(t *testing.T) {
 	}
 }
 
+func TestProtocolListFilters(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	type payload struct {
+		Count           int                    `json:"count"`
+		Providers       int                    `json:"providers"`
+		Protocols       []protocolItem         `json:"protocols"`
+		ProviderDetails []protocolProviderItem `json:"providerDetails"`
+	}
+	list := func(args ...string) payload {
+		t.Helper()
+		var out, errb bytes.Buffer
+		if code := run(append([]string{"protocol", "list", "--json"}, args...), &out, &errb); code != ExitOK {
+			t.Fatalf("protocol list %v exit = %d, stderr = %s", args, code, errb.String())
+		}
+		var p payload
+		if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+			t.Fatalf("protocol list %v invalid json: %v", args, err)
+		}
+		return p
+	}
+	all := list()
+	if all.Count < 100 {
+		t.Fatalf("baseline count = %d", all.Count)
+	}
+	video := list("--capability", "video")
+	if video.Count == 0 || video.Count >= all.Count {
+		t.Fatalf("video count = %d (all %d)", video.Count, all.Count)
+	}
+	for _, p := range video.Protocols {
+		if !protocolMatchPatterns([]string{"video"}, p.Capabilities...) {
+			t.Fatalf("%s lacks video capability: %v", p.ID, p.Capabilities)
+		}
+	}
+	metaso := list("--search", "metaso")
+	if metaso.Count == 0 {
+		t.Fatal("search metaso returned nothing")
+	}
+	foundMetaso := false
+	for _, p := range metaso.Protocols {
+		if p.ID == "metaso-h3" {
+			foundMetaso = true
+		}
+	}
+	if !foundMetaso {
+		t.Fatalf("search metaso missing metaso-h3: %+v", metaso.Protocols)
+	}
+	byProvider := list("--search", "metaso", "--capability", "text", "--by-provider")
+	if byProvider.Count != 1 || len(byProvider.ProviderDetails) != 1 || byProvider.ProviderDetails[0].ID != "metaso-h3-context-ir" {
+		t.Fatalf("metaso text by-provider = %+v", byProvider)
+	}
+	if byProvider.Providers != 1 || len(byProvider.Protocols) != 1 || len(byProvider.Protocols[0].ProviderDetails) != 1 {
+		t.Fatalf("metaso text by-provider counts = %+v", byProvider)
+	}
+	ir := list("--provider", "metaso-h3-context-ir")
+	if ir.Count != 1 || ir.Protocols[0].ID != "metaso-h3" {
+		t.Fatalf("provider filter = %+v", ir)
+	}
+	processing := list("--kind", "processing", "--by-provider")
+	if processing.Count == 0 {
+		t.Fatal("processing filter returned nothing")
+	}
+	for _, pd := range processing.ProviderDetails {
+		if pd.Kind != "processing" {
+			t.Fatalf("provider %s kind = %q", pd.ID, pd.Kind)
+		}
+	}
+	publicURL := list("--requires-public-url", "--by-provider")
+	if publicURL.Count == 0 {
+		t.Fatal("requires-public-url filter returned nothing")
+	}
+	for _, pd := range publicURL.ProviderDetails {
+		if !pd.RequiresPublicURL {
+			t.Fatalf("provider %s does not require public URL", pd.ID)
+		}
+	}
+	var out, errb bytes.Buffer
+	if code := run([]string{"protocol", "list", "--search", "metaso", "--by-provider"}, &out, &errb); code != ExitOK {
+		t.Fatalf("text by-provider exit = %d stderr=%s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "metaso-h3-context-ir") || !strings.Contains(out.String(), "metaso-h3-image") {
+		t.Fatalf("text by-provider output = %s", out.String())
+	}
+	errb.Reset()
+	if code := run([]string{"protocol", "list", "--capability", "bogus"}, &out, &errb); code != ExitUsage {
+		t.Fatalf("bad capability exit = %d, want %d", code, ExitUsage)
+	}
+}
+
 func TestProtocolShowJSON(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	var out, errb bytes.Buffer
@@ -242,6 +330,81 @@ func TestProviderConfigFlow(t *testing.T) {
 	}
 	if code, out, _ = runCli("config", "show", "--json"); code != ExitOK || strings.Contains(out, "secret-from-env") || !strings.Contains(out, "<redacted>") {
 		t.Fatalf("config show: exit %d out=%s", code, out)
+	}
+}
+
+func TestLocalProviderModelSwitches(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	runCli := func(args ...string) (int, string, string) {
+		var out, errb bytes.Buffer
+		code := run(args, &out, &errb)
+		return code, out.String(), errb.String()
+	}
+	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key", "k", "--model", "model-a", "--model", "model-b", "--json"); code != ExitOK {
+		t.Fatalf("provider add: exit %d: %s", code, errOut)
+	}
+	if code, out, errOut := runCli("models", "disable", "fake://model-a", "--json"); code != ExitOK || !strings.Contains(out, `"disabled": true`) {
+		t.Fatalf("models disable: exit %d out=%s err=%s", code, out, errOut)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Providers["fake"].ModelDisabled("model-a") {
+		t.Fatalf("disabledModels = %v", cfg.Providers["fake"].DisabledModels)
+	}
+	code, out, _ := runCli("models", "list", "--json")
+	if code != ExitOK || strings.Contains(out, "model-a") || !strings.Contains(out, "model-b") {
+		t.Fatalf("models list default: exit %d out=%s", code, out)
+	}
+	code, out, _ = runCli("models", "list", "--all", "--json")
+	if code != ExitOK || !strings.Contains(out, `"id": "fake://model-a"`) || !strings.Contains(out, `"disabled": true`) {
+		t.Fatalf("models list --all: exit %d out=%s", code, out)
+	}
+	code, out, errOut := runCli("gen", "image", "--provider", "fake", "--model", "model-a", "--prompt", "hi", "--dry-run", "--json")
+	if code == ExitOK || !strings.Contains(out+errOut, "disabled") {
+		t.Fatalf("disabled model gen: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut = runCli("provider", "disable", "fake", "--json"); code != ExitOK || !strings.Contains(out, `"disabled": true`) {
+		t.Fatalf("provider disable: exit %d out=%s err=%s", code, out, errOut)
+	}
+	code, out, _ = runCli("models", "list", "--json")
+	if code != ExitOK || strings.Contains(out, "fake://") {
+		t.Fatalf("models list with disabled provider: exit %d out=%s", code, out)
+	}
+	code, out, _ = runCli("models", "list", "--all", "--json")
+	if code != ExitOK || !strings.Contains(out, `"id": "fake://model-b"`) || !strings.Contains(out, `"disabled": true`) {
+		t.Fatalf("models list --all with disabled provider: exit %d out=%s", code, out)
+	}
+	code, out, errOut = runCli("gen", "image", "--provider", "fake", "--model", "model-b", "--prompt", "hi", "--dry-run", "--json")
+	if code == ExitOK || !strings.Contains(out+errOut, "provider \"fake\" is disabled") {
+		t.Fatalf("disabled provider gen: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut = runCli("provider", "show", "fake"); code != ExitOK || !strings.Contains(out, "disabled:  true") || !strings.Contains(out, "disabledModels: model-a") {
+		t.Fatalf("provider show: exit %d out=%s err=%s", code, out, errOut)
+	}
+	if code, out, errOut = runCli("provider", "enable", "fake", "--json"); code != ExitOK || !strings.Contains(out, `"disabled": false`) {
+		t.Fatalf("provider enable: exit %d out=%s err=%s", code, out, errOut)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers["fake"].Disabled || !cfg.Providers["fake"].ModelDisabled("model-a") {
+		t.Fatalf("provider enable should keep model switch: %+v", cfg.Providers["fake"])
+	}
+	if code, out, errOut = runCli("models", "enable", "fake", "model-a", "--json"); code != ExitOK || !strings.Contains(out, `"disabled": false`) {
+		t.Fatalf("models enable: exit %d out=%s err=%s", code, out, errOut)
+	}
+	cfg, err = config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Providers["fake"].ModelDisabled("model-a") {
+		t.Fatalf("model-a still disabled: %+v", cfg.Providers["fake"])
+	}
+	if code, _, _ := runCli("models", "disable", "fake://nope"); code == ExitOK {
+		t.Fatal("disabling unknown model should fail")
 	}
 }
 

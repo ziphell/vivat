@@ -187,6 +187,21 @@ func TestComputeQuoteVideoRefEstimatedFromProbe(t *testing.T) {
 	}
 }
 
+func TestInputDerivedUsageIncludesVideoInputImages(t *testing.T) {
+	req := Request{
+		Capability: protocol.CapabilityVideo,
+		Images: []protocol.MediaReference{
+			{URL: "https://cdn.example/1.png"},
+			{URL: "https://cdn.example/2.png"},
+			{URL: "https://cdn.example/3.png"},
+		},
+	}
+	u := inputDerivedUsage(req)
+	if u.InputImages != 3 {
+		t.Fatalf("InputImages = %d, want 3", u.InputImages)
+	}
+}
+
 func TestComputeQuoteSeparateFromWAV(t *testing.T) {
 	installSeedAudioPack(t)
 	adapter, err := LoadAdapter("volcengine-ark-audio-separate", protocol.CapabilityAudio)

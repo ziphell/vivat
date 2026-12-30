@@ -223,9 +223,9 @@ Core commands:
   capabilities ls|show <name> [--kind tool|skill|model] [--available] [--for <provider>://<model>] [--json]   Discover tools, skills and configured models with source, policy, availability and reasons
   session list|show|tree|resume|fork|clone|rm   Inspect and branch local agent sessions ($VIVAT_HOME/sessions)
   memory show|edit|append|clear [--user]   Inspect or edit agent memory files (MEMORY.md / USER.md)
-  protocol list|show <id>   Inspect generation protocols (bundled + $VIVAT_HOME/plugins)
+  protocol list|show <id>   Inspect generation protocols (bundled + $VIVAT_HOME/plugins); list filters: --capability --kind --provider --vendor --search --requires-public-url --by-provider
   plugin list|add|remove    Manage runtime protocol plugins (add a .yingce-plugin or manifest.json; auto-loaded from $VIVAT_HOME/plugins)
-  provider add|list|show|test|remove   Configure BYOK providers ("channels")
+  provider add|list|show|enable|disable|test|remove   Configure BYOK providers ("channels"); enable/disable switches a provider off locally without deleting it
   config show [--json]      Show the redacted local config
   tools ls|size|packs [--json]   Inspect the tool catalog and packs (platform: mcp|cli|webui)
   surface list|show|resolve|set|rm   Named exposure presets: which tools, models and policies an entry point may use (bind with --surface <name> or VIVAT_SURFACE)
@@ -240,7 +240,7 @@ Core commands:
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
   ui [--port N]             Same as serve, and open the WebUI in the browser
-  models list [--full|--brief] [--json]  List models on configured providers (compact by default: no protocolParams; --full adds protocol metadata, --brief keeps provider://model + capability)
+  models list [--full|--brief] [--all] [--json] | enable|disable <provider>://<model>  List models on configured providers (compact default; --all includes locally disabled entries; enable/disable switches a model locally without removing it)
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids
   gen image|video|audio|transcription|text [flags]  Generate media (text: chat / multimodal understanding; transcription: ASR → text + SRT assets, --format both|text|srt, --srt file; video dubbing: --video-ref + --srt-ref; --background returns a job id immediately)
   task list|show|wait|resume|cancel|prune   Tasks = execution records (generation, transcription, export, index; --kind all|generate|export|index, --status, --provider, --model, --capability, --limit): status/stage/progress/output refs/cost; wait blocks until finished; resume keeps polling the recorded remote task; cancel stops it (index syncs stop cooperatively); prune removes finished task records older than --older-than (default 7d); tasks own no files

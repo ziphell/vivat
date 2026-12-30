@@ -68,7 +68,12 @@ func TestMiniMaxH3ImageSizeAspectAndAreaCombinations(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			_, body := minimaxH3Body(t, GenerationRequest{Capability: CapabilityImage, Model: "MiniMax-H3-Image-Highspeed", Prompt: "城市夜景", AspectRatio: test.aspect, Resolution: test.resolution})
+			req := GenerationRequest{Capability: CapabilityImage, Model: "MiniMax-H3-Image-Highspeed", Prompt: "城市夜景", AspectRatio: test.aspect, Resolution: test.resolution}
+			if test.wantAspect == "" {
+				// 默认关闭提示词增强时要求具体比例或像素尺寸；本组用例验证增强开启时的 size/area 兼容行为。
+				req.ProviderOptions = map[string]map[string]any{"minimax-image": {"disable_prompt_enhanced": false}}
+			}
+			_, body := minimaxH3Body(t, req)
 			if body["size"] != test.wantSize {
 				t.Fatalf("size = %#v, want %q", body["size"], test.wantSize)
 			}

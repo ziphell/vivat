@@ -8,6 +8,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -172,5 +173,35 @@ func TestAssetImageEXIFOrientationSwapsDimensions(t *testing.T) {
 	}
 	if m.Width != 8 || m.Height != 4 || m.AspectRatio != 2 {
 		t.Fatalf("oriented dimensions = %dx%d ratio %.3f, want 8x4 ratio 2", m.Width, m.Height, m.AspectRatio)
+	}
+}
+
+func TestAssetIngestSniffsGenericMimeThenProbes(t *testing.T) {
+	store := &Store{Root: t.TempDir()}
+
+	// A download with no useful Content-Type still lands as audio and gets
+	// probed (previously the generic MIME became mediaType "other" and probe
+	// was skipped).
+	audio, err := store.PutBytes(testWAV(1.5), "application/octet-stream", Source{Kind: "generate"})
+	if err != nil {
+		t.Fatalf("put wav: %v", err)
+	}
+	if audio.Mime != "audio/wav" || audio.MediaType != "audio" {
+		t.Fatalf("mime/type = %q/%q, want audio/wav audio", audio.Mime, audio.MediaType)
+	}
+	if audio.Media == nil || audio.Media.DurationSeconds == nil || *audio.Media.DurationSeconds < 1.49 || *audio.Media.DurationSeconds > 1.51 {
+		t.Fatalf("probed media = %+v", audio.Media)
+	}
+	if got := audio.Media.Summary(); got == "" || !strings.Contains(got, "1.5s") || !strings.Contains(got, "8kHz") || !strings.Contains(got, "mono") {
+		t.Fatalf("summary = %q", got)
+	}
+
+	// Empty declared MIME is sniffed the same way.
+	empty, err := store.PutBytes(testWAV(1), "", Source{Kind: "generate"})
+	if err != nil {
+		t.Fatalf("put empty mime: %v", err)
+	}
+	if empty.Mime != "audio/wav" || empty.Media == nil {
+		t.Fatalf("empty-mime asset = %q media=%+v", empty.Mime, empty.Media)
 	}
 }

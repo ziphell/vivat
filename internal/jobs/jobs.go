@@ -66,6 +66,10 @@ type Job struct {
 	InputAssets []string       `json:"inputAssets,omitempty"`
 	Usage       map[string]any `json:"usage,omitempty"`
 	Error       string         `json:"error,omitempty"`
+	// CancelNote records side effects/limits of a cancellation (e.g. a gateway
+	// in-flight request cancellation result) so a canceled job never reads as
+	// silently free when a remote charge may still settle.
+	CancelNote string `json:"cancelNote,omitempty"`
 	// PID is the process running the job (used to detect interrupted jobs).
 	PID int `json:"pid,omitempty"`
 	// Helper is true when the job runs in the detached helper process spawned

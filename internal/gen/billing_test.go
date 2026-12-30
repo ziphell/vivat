@@ -219,7 +219,7 @@ func TestComputeBillingHappyWanUsesUsageTotalSeconds(t *testing.T) {
   "name": "dashscope-video",
   "currency": "CNY",
   "entries": {
-    "vivat-api-dashscope-video/dashscope/happywan": {
+    "vivat-api-dashscope-happywan-video/dashscope/happywan": {
       "tiers": [{"meter": "video_total_seconds", "unit": "per_second", "unitPrice": 0.5}]
     }
   }
@@ -227,7 +227,7 @@ func TestComputeBillingHappyWanUsesUsageTotalSeconds(t *testing.T) {
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatalf("install pack: %v", err)
 	}
-	adapter, err := LoadAdapter("vivat-api-dashscope-video", protocol.CapabilityVideo)
+	adapter, err := LoadAdapter("vivat-api-dashscope-happywan-video", protocol.CapabilityVideo)
 	if err != nil {
 		t.Fatalf("load adapter: %v", err)
 	}

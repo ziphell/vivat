@@ -28,6 +28,9 @@ type Manifest struct {
 	// ID is the plugin id (directory name for bundled plugins, manifest id or
 	// file stem for runtime plugins).
 	ID string
+	// Version is the manifest's top-level version string (for conflict display;
+	// version comparison is intentionally advisory, bundled wins by default).
+	Version string
 	// Data is the raw manifest.json.
 	Data []byte
 	// Source is "bundled" for embedded plugins and "plugin" for runtime
@@ -35,9 +38,17 @@ type Manifest struct {
 	Source string
 	// Path is the file or directory a runtime plugin was loaded from.
 	Path string
+	// OverrideBundled marks a runtime plugin installed with explicit
+	// --override-bundled consent (marker file beside its manifest). Without it
+	// a runtime plugin with a bundled id is shadowed by the bundled version.
+	OverrideBundled bool
 	// Error is non-empty when a runtime plugin entry could not be read.
 	Error string
 }
+
+// OverrideBundledMarker is written into an installed plugin directory when the
+// user explicitly chose to shadow a bundled plugin of the same id.
+const OverrideBundledMarker = ".override-bundled"
 
 // PluginsDir returns the directory scanned for runtime protocol plugins.
 func PluginsDir() string { return filepath.Join(config.Home(), "plugins") }
@@ -56,14 +67,42 @@ func bundledList() ([]Manifest, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Manifest{ID: entry.Name(), Data: data, Source: "bundled"})
+		out = append(out, Manifest{ID: entry.Name(), Version: manifestVersion(data), Data: data, Source: "bundled"})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
 }
 
-// List returns every available manifest (bundled plus runtime plugins sorted
-// by ID). A runtime plugin with the same id as a bundled one overrides it.
+// Bundled returns the embedded manifests only.
+func Bundled() ([]Manifest, error) { return bundledList() }
+
+// Shadowed returns runtime plugins whose id also exists as a bundled plugin
+// and which were not installed with explicit override consent. They are
+// inactive (bundled wins) until removed or reinstalled with --override-bundled.
+func Shadowed() ([]Manifest, error) {
+	bundled, err := bundledList()
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]bool, len(bundled))
+	for _, m := range bundled {
+		byID[m.ID] = true
+	}
+	out := make([]Manifest, 0)
+	for _, m := range scanUserPlugins() {
+		if byID[m.ID] && !m.OverrideBundled {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// List returns every active manifest (bundled plus runtime plugins sorted by
+// ID). A runtime plugin with the same id as a bundled one is ignored unless it
+// was installed with explicit override consent (OverrideBundled), so a CLI
+// upgrade's newer bundled manifest is never silently hidden by a stale runtime
+// copy.
 func List() ([]Manifest, error) {
 	bundled, err := bundledList()
 	if err != nil {
@@ -71,10 +110,15 @@ func List() ([]Manifest, error) {
 	}
 	user := scanUserPlugins()
 	merged := make(map[string]Manifest, len(bundled)+len(user))
+	bundledIDs := make(map[string]bool, len(bundled))
 	for _, m := range bundled {
 		merged[m.ID] = m
+		bundledIDs[m.ID] = true
 	}
 	for _, m := range user {
+		if bundledIDs[m.ID] && !m.OverrideBundled {
+			continue // shadowed: bundled version stays active
+		}
 		merged[m.ID] = m
 	}
 	out := make([]Manifest, 0, len(merged))
@@ -123,7 +167,11 @@ func scanUserPlugins() []Manifest {
 				out = append(out, Manifest{ID: name, Source: "plugin", Path: full, Error: fmt.Sprintf("manifest.json exceeds %d bytes", maxUserManifestBytes)})
 				continue
 			}
-			out = append(out, Manifest{ID: manifestID(raw, name), Data: raw, Source: "plugin", Path: full})
+			_, overrideErr := os.Stat(filepath.Join(full, OverrideBundledMarker))
+			out = append(out, Manifest{
+				ID: manifestID(raw, name), Version: manifestVersion(raw), Data: raw, Source: "plugin", Path: full,
+				OverrideBundled: overrideErr == nil,
+			})
 			continue
 		}
 		lower := strings.ToLower(name)
@@ -144,9 +192,19 @@ func scanUserPlugins() []Manifest {
 			out = append(out, Manifest{ID: fallback, Source: "plugin", Path: full, Error: err.Error()})
 			continue
 		}
-		out = append(out, Manifest{ID: manifestID(raw, fallback), Data: raw, Source: "plugin", Path: full})
+		out = append(out, Manifest{ID: manifestID(raw, fallback), Version: manifestVersion(raw), Data: raw, Source: "plugin", Path: full})
 	}
 	return out
+}
+
+func manifestVersion(raw []byte) string {
+	var shape struct {
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(raw, &shape) == nil {
+		return strings.TrimSpace(shape.Version)
+	}
+	return ""
 }
 
 func manifestID(raw []byte, fallback string) string {

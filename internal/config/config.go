@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/vivat-ai/vivat/internal/pathx"
 )
@@ -139,13 +140,57 @@ type Provider struct {
 	SecretKey string            `json:"secretKey,omitempty"`
 	BaseURL   string            `json:"baseUrl,omitempty"`
 	Models    []string          `json:"models,omitempty"`
-	Headers   map[string]string `json:"headers,omitempty"`
-	Transport map[string]string `json:"transport,omitempty"`
-	Defaults  map[string]string `json:"defaults,omitempty"`
+	// Disabled switches the whole provider off locally while keeping its
+	// credentials, base URL and model list intact.
+	Disabled bool `json:"disabled,omitempty"`
+	// DisabledModels lists model ids switched off inside this provider without
+	// removing them from the allowlist.
+	DisabledModels []string          `json:"disabledModels,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Transport      map[string]string `json:"transport,omitempty"`
+	Defaults       map[string]string `json:"defaults,omitempty"`
 	// RequestDefaults are applied by the generation path only when the caller
 	// leaves the corresponding field unset (explicit call arguments always
 	// win). providerOptions is keyed by the protocol provider namespace.
 	RequestDefaults *RequestDefaults `json:"requestDefaults,omitempty"`
+}
+
+// ModelDisabled reports whether model is locally switched off on this
+// provider instance.
+func (p Provider) ModelDisabled(model string) bool {
+	model = strings.TrimSpace(model)
+	if model == "" || len(p.DisabledModels) == 0 {
+		return false
+	}
+	for _, m := range p.DisabledModels {
+		if strings.TrimSpace(m) == model {
+			return true
+		}
+	}
+	return false
+}
+
+// PruneDisabledModels drops disabled model entries no longer present in the
+// provider's model allowlist. An empty allowlist (any model accepted) keeps
+// the disabled list as-is.
+func PruneDisabledModels(models, disabled []string) []string {
+	if len(disabled) == 0 || len(models) == 0 {
+		return disabled
+	}
+	allowed := make(map[string]bool, len(models))
+	for _, m := range models {
+		allowed[strings.TrimSpace(m)] = true
+	}
+	out := make([]string, 0, len(disabled))
+	for _, m := range disabled {
+		if allowed[strings.TrimSpace(m)] {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // RequestDefaults holds per-provider request option defaults (provider-level

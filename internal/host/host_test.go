@@ -349,3 +349,12 @@ func TestIdempotentCreateNoRetryOn4xxOrMissingKey(t *testing.T) {
 		t.Fatalf("no-key err=%v attempts=%d", err, attempts)
 	}
 }
+
+func TestAPIURLGatewayToolPrefix(t *testing.T) {
+	if got := apiURL("https://api.vivat-ai.com", "/api/tools/volcengine/asr/tasks"); got != "https://api.vivat-ai.com/api/tools/volcengine/asr/tasks" {
+		t.Fatalf("tool api url = %q", got)
+	}
+	if got := apiURL("https://api.vivat-ai.com", "/v1/images/generations"); got != "https://api.vivat-ai.com/v1/images/generations" {
+		t.Fatalf("v1 api url = %q", got)
+	}
+}

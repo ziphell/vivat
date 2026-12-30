@@ -72,3 +72,55 @@ func TestModelTransportLimitsUsageSkillsAndArgLabels(t *testing.T) {
 		t.Fatalf("usageSkills without Home = %v", m3.UsageSkills)
 	}
 }
+
+func TestDescribeDisabledSwitches(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{
+		Providers: map[string]config.Provider{
+			"off":   {Protocol: "volcengine-ark-audio", Models: []string{"doubao-seed-audio-1-5-261128"}, Disabled: true},
+			"muted": {Protocol: "volcengine-ark-audio", Models: []string{"doubao-seed-audio-1-5-261128"}, DisabledModels: []string{"doubao-seed-audio-1-5-261128"}},
+		},
+	}
+	if entries := Describe(cfg, Options{Home: home}); len(entries) != 0 {
+		t.Fatalf("default describe = %+v", entries)
+	}
+	entries := Describe(cfg, Options{Home: home, IncludeDisabled: true})
+	if len(entries) != 2 {
+		t.Fatalf("--all describe = %d", len(entries))
+	}
+	for _, e := range entries {
+		if !e.Disabled {
+			t.Fatalf("%s should be marked disabled: %+v", e.ID, e)
+		}
+	}
+}
+
+func TestMetasoH3UsageSkillAppliesToAllProtocols(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	cfg := &config.Config{
+		Providers: map[string]config.Provider{
+			"metaso-video": {Protocol: "metaso-h3", Models: []string{"MiniMax-H3"}},
+			"metaso-ir":    {Protocol: "metaso-h3-context-ir", Models: []string{"MiniMax-H3"}},
+			"metaso-regen": {Protocol: "metaso-h3-regeneration", Models: []string{"MiniMax-H3"}},
+			"metaso-image": {Protocol: "metaso-h3-image", Models: []string{"MiniMax-H3-Image"}},
+		},
+	}
+	entries := Describe(cfg, Options{Home: home})
+	if len(entries) != 4 {
+		t.Fatalf("entries = %d", len(entries))
+	}
+	for _, entry := range entries {
+		found := false
+		for _, name := range entry.UsageSkills {
+			if name == "metaso-h3" {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("%s (%s) usageSkills = %v, want metaso-h3", entry.ID, entry.Protocol, entry.UsageSkills)
+		}
+	}
+}

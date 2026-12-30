@@ -93,7 +93,7 @@ func cmdGen(e *env, args []string) int {
 	fs := newFlagSet("gen " + args[0])
 	provider := fs.String("provider", "", "provider instance id (from `vivat provider list`)")
 	model := fs.String("model", "", "model id, or <provider>://<model>")
-	action := fs.String("action", "", "resolve a configured processing tool by media action (e.g. cutout, layer-decomposition, video-matte, video-enhance, video-depth); cannot be combined with --provider/--model")
+	action := fs.String("action", "", "resolve a configured processing tool by media action (e.g. cutout, image-enhance, layer-decomposition, video-matte, video-enhance, video-depth, voice-separate, audio-separate); cannot be combined with --provider/--model")
 	prompt := fs.String("prompt", "", "prompt text")
 	promptFile := fs.String("prompt-file", "", "read prompt text from a file")
 	system := fs.String("system", "", "system instructions (text capability, where the protocol supports it)")
@@ -702,7 +702,11 @@ func cmdTask(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "task %s: %s\n", res.Job.ID, res.Job.Status)
 		for _, a := range res.Assets {
-			fmt.Fprintf(e.out, "  %s  %-10s %s  %d bytes\n", a.ID, a.MediaType, a.Mime, a.Size)
+			line := fmt.Sprintf("  %s  %-10s %s  %d bytes", a.ID, a.MediaType, a.Mime, a.Size)
+			if summary := assetProbeSummary(a); summary != "" {
+				line += "  " + summary
+			}
+			fmt.Fprintln(e.out, line)
 		}
 		return ExitOK
 	case "cancel":
@@ -739,6 +743,9 @@ func cmdTask(e *env, args []string) int {
 			return ExitOK
 		}
 		fmt.Fprintf(e.out, "task %s is %s\n", job.ID, job.Status)
+		if job.CancelNote != "" {
+			fmt.Fprintf(e.out, "  note: %s\n", job.CancelNote)
+		}
 		return ExitOK
 	default:
 		fmt.Fprintf(e.err, "unknown task subcommand %q\n", args[0])
@@ -813,7 +820,11 @@ func cmdAsset(e *env, args []string) int {
 			if !a.CreatedAt.IsZero() {
 				created = "  " + timefmt.Full(a.CreatedAt)
 			}
-			fmt.Fprintf(e.out, "%-26s %-6s %-16s %d bytes%s\n", a.ID, a.MediaType, a.Mime, a.Size, created)
+			line := fmt.Sprintf("%-26s %-6s %-16s %d bytes", a.ID, a.MediaType, a.Mime, a.Size)
+			if summary := assetProbeSummary(a); summary != "" {
+				line += "  " + summary
+			}
+			fmt.Fprintln(e.out, line+created)
 		}
 		if filtered {
 			end := res.Offset + len(res.Assets)
@@ -921,7 +932,11 @@ func cmdAsset(e *env, args []string) int {
 			_ = writeJSON(e.out, "vivat.cli-asset-add@1", map[string]any{"ok": true, "asset": asset})
 			return ExitOK
 		}
-		fmt.Fprintf(e.out, "%s  %s %s %d bytes  (source: %s)\n", asset.ID, asset.MediaType, asset.Mime, asset.Size, path)
+		line := fmt.Sprintf("%s  %s %s %d bytes", asset.ID, asset.MediaType, asset.Mime, asset.Size)
+		if summary := assetProbeSummary(asset); summary != "" {
+			line += "  " + summary
+		}
+		fmt.Fprintf(e.out, "%s  (source: %s)\n", line, path)
 		return ExitOK
 	case "get":
 		fs := newFlagSet("asset get")
@@ -965,6 +980,15 @@ func cmdAsset(e *env, args []string) int {
 		fmt.Fprintf(e.err, "unknown asset subcommand %q\n", args[0])
 		return ExitUsage
 	}
+}
+
+// assetProbeSummary renders the probed media metadata stored on an asset for
+// CLI text lines (dimensions, duration, fps, codecs, audio layout, alpha).
+func assetProbeSummary(a assets.Asset) string {
+	if a.Media == nil {
+		return ""
+	}
+	return a.Media.Summary()
 }
 
 func extensionForMime(mimeType string) string {

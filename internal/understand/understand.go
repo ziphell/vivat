@@ -1620,7 +1620,10 @@ func resolveTarget(cfg *config.Config, capability protocol.Capability, providerF
 	sort.Strings(ids)
 	for _, id := range ids {
 		p := cfg.Providers[id]
-		if def := strings.TrimSpace(p.Defaults[string(capability)]); def != "" {
+		if p.Disabled {
+			continue
+		}
+		if def := strings.TrimSpace(p.Defaults[string(capability)]); def != "" && !p.ModelDisabled(def) {
 			return surface.ResolveTarget(cfg, capability, id, def)
 		}
 	}

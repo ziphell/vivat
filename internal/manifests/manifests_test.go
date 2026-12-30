@@ -90,3 +90,54 @@ func TestRuntimePluginDirectoryAndPackage(t *testing.T) {
 		t.Fatalf("dropped plugin still exists: %v", err)
 	}
 }
+
+func TestBundledPluginWinsUnlessExplicitOverride(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	pluginsDir := filepath.Join(home, "plugins")
+	if err := os.MkdirAll(filepath.Join(pluginsDir, "vivat-api"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"apiVersion":"yingce.plugin/v2","id":"vivat-api","version":"0.0.1","contributes":{"providers":[]}}`)
+	if err := os.WriteFile(filepath.Join(pluginsDir, "vivat-api", "manifest.json"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Without an explicit override marker the bundled manifest stays active.
+	list, err := List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundBundled := false
+	for _, m := range list {
+		if m.ID == "vivat-api" {
+			foundBundled = m.Source == "bundled"
+		}
+	}
+	if !foundBundled {
+		t.Fatal("bundled vivat-api should win over runtime plugin without override marker")
+	}
+	shadowed, err := Shadowed()
+	if err != nil || len(shadowed) != 1 || shadowed[0].ID != "vivat-api" {
+		t.Fatalf("shadowed = %+v err=%v", shadowed, err)
+	}
+	// Explicit override marker activates the runtime plugin instead.
+	if err := os.WriteFile(filepath.Join(pluginsDir, "vivat-api", OverrideBundledMarker), []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err = List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundRuntime := false
+	for _, m := range list {
+		if m.ID == "vivat-api" {
+			foundRuntime = m.Source == "plugin" && m.OverrideBundled && m.Version == "0.0.1"
+		}
+	}
+	if !foundRuntime {
+		t.Fatal("explicit override marker should activate runtime plugin")
+	}
+	if shadowed, _ := Shadowed(); len(shadowed) != 0 {
+		t.Fatalf("shadowed after override = %+v", shadowed)
+	}
+}

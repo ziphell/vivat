@@ -40,6 +40,15 @@ func HasAction(actions []string, want string) bool {
 	return false
 }
 
+func manifestHasModelParameter(md protocol.Metadata) bool {
+	for _, param := range md.Parameters {
+		if strings.EqualFold(strings.TrimSpace(param.Name), "model") {
+			return true
+		}
+	}
+	return false
+}
+
 func capLabel(capability protocol.Capability) string {
 	if strings.TrimSpace(string(capability)) == "" {
 		return "model"
@@ -129,6 +138,9 @@ func ResolveAction(cfg *config.Config, capability protocol.Capability, action st
 	sort.Strings(ids)
 	for _, id := range ids {
 		p := cfg.Providers[id]
+		if p.Disabled {
+			continue
+		}
 		proto := strings.TrimSpace(p.Protocol)
 		if proto == "" {
 			proto = id
@@ -141,7 +153,17 @@ func ResolveAction(cfg *config.Config, capability protocol.Capability, action st
 		if capability != "" && !hasCapability(md.Categories, capability) {
 			continue
 		}
-		for _, m := range p.Models {
+		models := p.Models
+		if len(models) == 0 && !manifestHasModelParameter(md) {
+			// Fixed processing tools (e.g. MediaKit enhance-video / video-depth)
+			// have no model parameter; a model-less provider still exposes its
+			// provider-level actions through an implicit model equal to the protocol id.
+			models = []string{proto}
+		}
+		for _, m := range models {
+			if p.ModelDisabled(m) {
+				continue
+			}
 			actions := ModelActions(md, m)
 			if !HasAction(actions, action) {
 				continue
@@ -168,7 +190,7 @@ func ResolveAction(cfg *config.Config, capability protocol.Capability, action st
 			}
 			hint = "; bundled providers with this action: " + strings.Join(parts, "; ")
 		} else {
-			hint = "; no bundled provider declares this action (known actions: cutout, layer-decomposition, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth)"
+			hint = "; no bundled provider declares this action (known actions: cutout, image-enhance, layer-decomposition, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate)"
 		}
 		return "", "", fmt.Errorf("no configured %s has action %q — configure one with `vivat provider add <id> --protocol <provider-id> --key-env <VAR>`%s", capLabel(capability), action, hint)
 	default:

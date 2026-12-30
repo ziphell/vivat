@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/pricing"
-	"github.com/vivat-ai/vivat/internal/providercatalog"
 )
 
 // VivatCatalog is the online model catalog returned by vivat-maas
@@ -122,7 +121,7 @@ func (c *VivatCatalog) Provider(base Provider) Provider {
 			continue
 		}
 		capability := strings.ToLower(strings.TrimSpace(om.Capability))
-		proto := vivatProtocolForModel(capability, om.SupportedProtocols)
+		proto := vivatProtocolForModel(capability, om.SupportedProtocols, key)
 		display := strings.TrimSpace(om.DisplayName)
 		if display == "" {
 			display = key
@@ -130,43 +129,96 @@ func (c *VivatCatalog) Provider(base Provider) Provider {
 		m := Model{Key: key, ProviderModelKey: key, DisplayName: display, Capability: capability, Protocol: proto}
 		if proto == "" {
 			m.Supported = false
-			m.UnsupportedReason = "当前版本不支持该模型的协议"
+			m.UnsupportedReason = "当前版本不支持该模型的协议（请升级 vivat CLI 或安装对应协议插件）"
 		} else {
-			entry := providercatalog.Model{ModelKey: key, ProviderModelKey: key, DisplayName: display, Capability: capability, Protocol: proto}
-			m.Supported, m.UnsupportedReason = modelSupport(entry, infos)
+			m.Supported, m.UnsupportedReason = modelSupport(proto, capability, infos)
+		}
+		for _, cm := range vivatCompanionModels(capability, om.SupportedProtocols, key, display) {
+			cm.Supported, cm.UnsupportedReason = modelSupport(cm.Protocol, cm.Capability, infos)
+			if cm.Supported {
+				m.Companions = append(m.Companions, cm)
+			}
 		}
 		out.Models = append(out.Models, m)
 	}
 	return out
 }
 
-func vivatProtocolForModel(capability string, protocols []string) string {
-	has := func(want string) bool {
-		for _, p := range protocols {
-			if strings.EqualFold(strings.TrimSpace(p), want) {
-				return true
-			}
+func hasProtocol(protocols []string, want string) bool {
+	for _, p := range protocols {
+		if strings.EqualFold(strings.TrimSpace(p), want) {
+			return true
 		}
-		return false
+	}
+	return false
+}
+
+// vivatCompanionModels returns extra CLI provider protocols for the same
+// gateway model (non-primary surfaces that share the model id and gateway key).
+func vivatCompanionModels(capability string, protocols []string, modelKey, display string) []Model {
+	companions := make([]Model, 0, 1)
+	appendCompanion := func(proto, cap, label string) {
+		companions = append(companions, Model{
+			Key: modelKey, ProviderModelKey: modelKey, DisplayName: display + " " + label,
+			Capability: cap, Protocol: proto,
+		})
 	}
 	switch capability {
-	case "text":
-		return "vivat-api-chat"
 	case "image":
-		return "vivat-api-image"
+		if hasProtocol(protocols, "minimax:image-context-ir") {
+			appendCompanion("vivat-api-minimax-image-context-ir", "text", "Context IR")
+		}
+	case "audio":
+		if strings.Contains(strings.ToLower(modelKey), "doubao-seed-audio-1-5") {
+			appendCompanion("vivat-api-seed-audio-separate", "audio", "Separate")
+		}
+	}
+	return companions
+}
+
+func vivatProtocolForModel(capability string, protocols []string, modelKey string) string {
+	has := func(want string) bool { return hasProtocol(protocols, want) }
+	switch capability {
+	case "text":
+		if has("openai:chat-completions") || has("openai:responses") || has("anthropic:messages") || has("google:generate-content") {
+			return "vivat-api-chat"
+		}
+		return ""
+	case "image":
+		if has("minimax:image-generations") || has("minimax:image-edits") || has("minimax:image-context-ir") {
+			return "vivat-api-minimax-image"
+		}
+		if has("openai:image-generations") {
+			return "vivat-api-image"
+		}
+		return ""
 	case "video":
 		if has("dashscope:video-synthesis") {
-			return "vivat-api-dashscope-video"
+			if strings.Contains(strings.ToLower(modelKey), "happywan") {
+				return "vivat-api-dashscope-happywan-video"
+			}
+			return "vivat-api-dashscope-wan3-video"
 		}
 		if has("minimax:video-generation") {
 			return "vivat-api-minimax-video"
 		}
-		return "vivat-api-seedance"
+		if has("seedance:generations") {
+			return "vivat-api-seedance"
+		}
+		return ""
 	case "audio":
 		if has("ark:tts-v3") {
 			return "vivat-api-ark-tts-3-0"
 		}
-		return "vivat-api-seed-audio-1-5"
+		if has("ark:audio-generations") {
+			return "vivat-api-seed-audio-1-5"
+		}
+		return ""
+	case "transcription":
+		if has("volcengine:asr-tasks") || has("volcengine:asr-query") {
+			return "vivat-api-volcengine-asr"
+		}
+		return ""
 	default:
 		return ""
 	}
@@ -217,7 +269,7 @@ func (c *VivatCatalog) pricePack(sourceURL string, now time.Time) *pricing.Pack 
 			continue
 		}
 		capability := strings.ToLower(strings.TrimSpace(m.Capability))
-		proto := vivatProtocolForModel(capability, m.SupportedProtocols)
+		proto := vivatProtocolForModel(capability, m.SupportedProtocols, key)
 		tiers := vivatModelTiers(capability, proto, m)
 		if len(tiers) == 0 {
 			continue
@@ -361,7 +413,10 @@ func vivatTierToPricing(capability, protocol string, ot VivatCatalogTier) []pric
 			switch {
 			case capability == "audio":
 				meter = "audio_out_seconds"
-			case capability == "video" && protocol == "vivat-api-dashscope-video":
+			case capability == "transcription":
+				// ASR tools (e.g. Volcengine ASR) bill input audio duration.
+				meter = "audio_in_seconds"
+			case capability == "video" && (protocol == "vivat-api-dashscope-wan3-video" || protocol == "vivat-api-dashscope-happywan-video"):
 				// DashScope video (Wan / HappyWan) bills input reference video
 				// seconds + output video seconds; maas uses usage.duration.
 				meter = "video_total_seconds"

@@ -42,6 +42,7 @@ const jsonBody = (body: unknown): RequestInit => ({
 });
 export const post = <T = any>(path: string, body?: unknown) => api<T>(path, jsonBody(body));
 export const put = <T = any>(path: string, body?: unknown) => api<T>(path, { ...jsonBody(body), method: 'PUT' });
+export const patch = <T = any>(path: string, body?: unknown) => api<T>(path, { ...jsonBody(body), method: 'PATCH' });
 export const del = <T = any>(path: string) => api<T>(path, { method: 'DELETE' });
 
 export const assetURL = (id: string) => '/api/assets/' + encodeURIComponent(id) + '/blob';

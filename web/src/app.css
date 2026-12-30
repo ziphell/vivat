@@ -738,6 +738,10 @@ details.body { margin-top: 8px; }
 .provider-meta { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--ink-3); }
 .provider-meta .mono { font-size: 11.5px; color: var(--ink-2); overflow-wrap: anywhere; }
 .provider-actions { display: flex; gap: 4px; flex: none; }
+.model-toggle-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.model-toggle-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 6px; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--bg-1); }
+.model-toggle-chip.off { opacity: 0.55; text-decoration: line-through; }
+.model-toggle-chip button { padding: 1px 5px; font-size: 11px; }
 
 .usage-hero { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; padding: 6px 0 18px; border-bottom: 1px solid var(--line-soft); }
 .usage-total { font-family: var(--font-display); font-size: 38px; font-weight: 500; line-height: 1; letter-spacing: -0.01em; }

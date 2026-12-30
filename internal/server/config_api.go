@@ -237,6 +237,8 @@ type providerInput struct {
 	Headers        map[string]string `json:"headers,omitempty"`
 	Transport      map[string]string `json:"transport,omitempty"`
 	Defaults       map[string]string `json:"defaults,omitempty"`
+	Disabled       *bool             `json:"disabled,omitempty"`
+	DisabledModels *[]string         `json:"disabledModels,omitempty"`
 }
 
 func validProviderID(id string) bool {
@@ -333,6 +335,12 @@ func upsertProvider(cfg *config.Config, id string, in providerInput) (providerVi
 	}
 	if in.Defaults != nil {
 		p.Defaults = in.Defaults
+	}
+	if in.Disabled != nil {
+		p.Disabled = *in.Disabled
+	}
+	if in.DisabledModels != nil {
+		p.DisabledModels = config.PruneDisabledModels(p.Models, dedupeStrings(*in.DisabledModels))
 	}
 	cfg.Providers[id] = p
 	if err := config.Save(cfg); err != nil {

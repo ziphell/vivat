@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, del, get, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
+import { api, del, get, patch, post, put, toolCall, type Asset, type ToolResult, type ToolRow } from '../api';
 import { JsonView } from '../components/JsonView';
 import { ProviderCatalogWizard } from '../components/ProviderCatalogWizard';
 import { SchemaForm } from '../components/SchemaForm';
@@ -78,6 +78,7 @@ function ProvidersSection() {
   const [open, setOpen] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [state, setState] = useState('');
+  const [busy, setBusy] = useState('');
 
   const load = () => {
     get('/api/providers')
@@ -163,6 +164,34 @@ function ProvidersSection() {
     }
   };
 
+  const toggleProvider = async (p: any) => {
+    setBusy('provider:' + p.id);
+    try {
+      await patch('/api/providers/' + encodeURIComponent(p.id), { disabled: !p.disabled });
+      push(p.disabled ? t('已启用 {id}', { id: p.id }) : t('已停用 {id}', { id: p.id }), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const toggleModel = async (p: any, model: string) => {
+    setBusy('model:' + p.id + ':' + model);
+    try {
+      const current: string[] = p.disabledModels || [];
+      const next = current.includes(model) ? current.filter((m) => m !== model) : [...current, model];
+      await patch('/api/providers/' + encodeURIComponent(p.id), { disabledModels: next });
+      push(current.includes(model) ? t('已启用 {model}', { model }) : t('已停用 {model}', { model }), 'ok');
+      load();
+    } catch (e) {
+      push(errorText(e), 'err');
+    } finally {
+      setBusy('');
+    }
+  };
+
   const remove = async (id: string) => {
     if (!confirm(t('删除供应商 {id}？', { id }))) return;
     try {
@@ -177,7 +206,7 @@ function ProvidersSection() {
   return (
     <div className="settings-section">
       <div className="page-actions" style={{ justifyContent: 'space-between' }}>
-        <div className="muted">{t('模型通过供应商（渠道）接入。密钥只保存在本机，界面不会再次显示。')}</div>
+        <div className="muted">{t('模型与工具（包括官方 MediaKit 工具和 vivat-api/MaaS 工具，只是协议不同）都通过供应商接入，可按供应商或单个模型/工具启用停用。密钥只保存在本机，界面不会再次显示。')}</div>
         <div className="row gap-sm">
           <button type="button" onClick={() => setCatalogOpen((v) => !v)}>
             {t('从服务商目录接入')}
@@ -198,24 +227,51 @@ function ProvidersSection() {
       />
 
       <div>
-        {providers.map((p) => (
-          <div className="provider-row" key={p.id}>
-            <span className={`status-dot ${p.hasApiKey || p.keyEnv ? 'ok' : 'warn'}`} title={p.hasApiKey ? t('已保存密钥') : p.keyEnv ? t('读取环境变量 {env}', { env: p.keyEnv }) : t('缺少密钥')} />
-            <span className="provider-id">{p.id}</span>
-            <div className="provider-meta">
-              <span>
-                {p.protocol}
-                {p.baseUrl ? <> · <span className="mono">{p.baseUrl}</span></> : null}
-              </span>
-              <span>{(p.models || []).join(t('、')) || t('未列出模型')}</span>
+        {providers.map((p) => {
+          const disabledModels: string[] = p.disabledModels || [];
+          return (
+            <div className="provider-row" key={p.id}>
+              <span className={`status-dot ${p.disabled ? 'warn' : p.hasApiKey || p.keyEnv ? 'ok' : 'warn'}`} title={p.disabled ? t('供应商已停用') : p.hasApiKey ? t('已保存密钥') : p.keyEnv ? t('读取环境变量 {env}', { env: p.keyEnv }) : t('缺少密钥')} />
+              <span className="provider-id">{p.id}{p.disabled ? <span className="badge warn" style={{ marginLeft: 6 }}>{t('已停用')}</span> : null}</span>
+              <div className="provider-meta">
+                <span>
+                  {p.protocol}
+                  {p.baseUrl ? <> · <span className="mono">{p.baseUrl}</span></> : null}
+                </span>
+                {(p.models || []).length === 0 ? (
+                  <span>{t('未列出模型')}</span>
+                ) : (
+                  <div className="model-toggle-list">
+                    {(p.models || []).map((m: string) => {
+                      const off = disabledModels.includes(m) || !!p.disabled;
+                      const key = 'model:' + p.id + ':' + m;
+                      return (
+                        <span className={`model-toggle-chip ${off ? 'off' : ''}`} key={m}>
+                          <span className="mono">{m}</span>
+                          <button
+                            type="button"
+                            className="sm ghost"
+                            disabled={busy === key || !!p.disabled}
+                            title={p.disabled ? t('请先启用供应商') : off ? t('启用该模型/工具') : t('停用该模型/工具')}
+                            onClick={() => void toggleModel(p, m)}
+                          >
+                            {off ? t('启用') : t('停用')}
+                          </button>
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div className="provider-actions">
+                <button type="button" className="sm ghost" disabled={busy === 'provider:' + p.id} onClick={() => void toggleProvider(p)}>{p.disabled ? t('启用') : t('停用')}</button>
+                <button type="button" className="sm ghost" onClick={() => void test(p.id)}>{t('测试')}</button>
+                <button type="button" className="sm ghost" onClick={() => edit(p)}>{t('编辑')}</button>
+                <button type="button" className="sm ghost danger" onClick={() => void remove(p.id)}>{t('删除')}</button>
+              </div>
             </div>
-            <div className="provider-actions">
-              <button type="button" className="sm ghost" onClick={() => void test(p.id)}>{t('测试')}</button>
-              <button type="button" className="sm ghost" onClick={() => edit(p)}>{t('编辑')}</button>
-              <button type="button" className="sm ghost danger" onClick={() => void remove(p.id)}>{t('删除')}</button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
         {providers.length === 0 && (
           <div className="empty" style={{ minHeight: '30vh' }}>
             <div className="empty-title">{t('还没有供应商')}</div>

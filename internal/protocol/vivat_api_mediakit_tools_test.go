@@ -32,7 +32,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		t.Fatal("MediaKit image tools must require public image URLs")
 	}
 
-	// 画质增强：POST /api/tools/volc-enhance-image/invoke，body 直接是 MediaKit 上游字段。
+	// 画质增强：POST /v1/tools/invoke，body {model, input}，input 是 MediaKit 上游字段。
 	enhSpec, err := enhance.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
 		Model:      "volcengine/enhance-image",
@@ -46,16 +46,20 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if enhSpec.Method != "POST" || enhSpec.Path != "/api/tools/volc-enhance-image/invoke" {
+	if enhSpec.Method != "POST" || enhSpec.Path != "/v1/tools/invoke" {
 		t.Fatalf("enhance spec = %#v", enhSpec)
 	}
 	enhBody := manifestTestBody(t, enhSpec)
-	if enhBody["image_url"] != "https://cdn.example/in.jpg" || enhBody["tool_version"] != "professional" ||
-		enhBody["multiple"] != float64(2) || enhBody["target_width"] != float64(1920) || enhBody["enable_correct_color"] != true {
-		t.Fatalf("enhance body = %#v", enhBody)
+	if enhBody["model"] != "volcengine/enhance-image" {
+		t.Fatalf("enhance model = %#v", enhBody["model"])
+	}
+	enhInput, _ := enhBody["input"].(map[string]any)
+	if enhInput["image_url"] != "https://cdn.example/in.jpg" || enhInput["tool_version"] != "professional" ||
+		enhInput["multiple"] != float64(2) || enhInput["target_width"] != float64(1920) || enhInput["enable_correct_color"] != true {
+		t.Fatalf("enhance input = %#v", enhInput)
 	}
 
-	// 背景移除：POST /api/tools/volc-remove-image-background/invoke。
+	// 背景移除：POST /v1/tools/invoke。
 	bgSpec, err := bg.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
 		Model:      "volcengine/remove-image-background",
@@ -69,13 +73,17 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bgSpec.Method != "POST" || bgSpec.Path != "/api/tools/volc-remove-image-background/invoke" {
+	if bgSpec.Method != "POST" || bgSpec.Path != "/v1/tools/invoke" {
 		t.Fatalf("bg spec = %#v", bgSpec)
 	}
 	bgBody := manifestTestBody(t, bgSpec)
-	if bgBody["image_url"] != "https://cdn.example/object.jpg" || bgBody["scene"] != "human" ||
-		bgBody["output_format"] != "webp" || bgBody["need_contour"] != true || bgBody["contour_size"] != float64(12) {
-		t.Fatalf("bg body = %#v", bgBody)
+	if bgBody["model"] != "volcengine/remove-image-background" {
+		t.Fatalf("bg model = %#v", bgBody["model"])
+	}
+	bgInput, _ := bgBody["input"].(map[string]any)
+	if bgInput["image_url"] != "https://cdn.example/object.jpg" || bgInput["scene"] != "human" ||
+		bgInput["output_format"] != "webp" || bgInput["need_contour"] != true || bgInput["contour_size"] != float64(12) {
+		t.Fatalf("bg input = %#v", bgInput)
 	}
 
 	// 同步响应：result.image_url -> images（ephemeral，宿主保存为图片资产）。

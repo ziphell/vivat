@@ -631,7 +631,7 @@ func TestVivatAPIVolcengineASRProvider(t *testing.T) {
 	if adapter == nil {
 		t.Fatal("vivat-api-volcengine-asr missing")
 	}
-	// 提交：网关内置工具路由 /api/tools/volcengine/asr/tasks。
+	// 提交：统一工具入口 POST /v1/tools/invoke，body {model, input}。
 	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityTranscription,
 		Model:      "volcengine/volcengine-asr",
@@ -647,12 +647,16 @@ func TestVivatAPIVolcengineASRProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if spec.Method != "POST" || spec.Path != "/api/tools/volcengine/asr/tasks" || spec.ContentType != "application/json" {
+	if spec.Method != "POST" || spec.Path != "/v1/tools/invoke" || spec.ContentType != "application/json" {
 		t.Fatalf("volcengine asr create spec = %#v", spec)
 	}
 	body := manifestTestBody(t, spec)
-	audio, _ := body["audio"].(map[string]any)
-	reqObj, _ := body["request"].(map[string]any)
+	if body["model"] != "volcengine/volcengine-asr" {
+		t.Fatalf("volcengine asr model = %#v", body["model"])
+	}
+	input, _ := body["input"].(map[string]any)
+	audio, _ := input["audio"].(map[string]any)
+	reqObj, _ := input["request"].(map[string]any)
 	if audio["url"] != "https://cdn.example/recording.mp3" || audio["format"] != "mp3" || audio["language"] != "zh-CN" {
 		t.Fatalf("volcengine asr audio body = %#v", audio)
 	}
@@ -663,8 +667,8 @@ func TestVivatAPIVolcengineASRProvider(t *testing.T) {
 		t.Fatalf("volcengine asr request body = %#v", reqObj)
 	}
 	for _, forbidden := range []string{"callback", "callback_data"} {
-		if _, present := body[forbidden]; present {
-			t.Fatalf("volcengine asr body should omit %s: %#v", forbidden, body)
+		if _, present := input[forbidden]; present {
+			t.Fatalf("volcengine asr body should omit %s: %#v", forbidden, input)
 		}
 	}
 
@@ -673,13 +677,10 @@ func TestVivatAPIVolcengineASRProvider(t *testing.T) {
 	if err != nil || created.TaskID != "volc-asr-1" || created.Status != StatusPending {
 		t.Fatalf("volcengine asr create parse = %#v err=%v", created, err)
 	}
-	// 查询：POST JSON {task_id}。
-	poll, err := adapter.BuildPoll(context.Background(), PollContext{TaskID: "volc-asr-1"})
-	if err != nil || poll.Method != "POST" || poll.Path != "/api/tools/volcengine/asr/tasks/query" || poll.ContentType != "application/json" {
+	// 查询：GET /v1/tools/tasks/{taskId}。
+	poll, err := adapter.BuildPoll(context.Background(), PollContext{TaskID: "tsk_asr_1"})
+	if err != nil || poll.Method != "GET" || poll.Path != "/v1/tools/tasks/tsk_asr_1" {
 		t.Fatalf("volcengine asr poll spec = %#v err=%v", poll, err)
-	}
-	if pb, ok := poll.Body.(map[string]any); !ok || pb["task_id"] != "volc-asr-1" {
-		t.Fatalf("volcengine asr poll body = %#v", poll.Body)
 	}
 	// 未完成查询：无 result，仍为处理中。
 	pending, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "volc-asr-1"}, []byte(`{"task_id":"volc-asr-1","status_code":"20000001","message":"processing"}`))

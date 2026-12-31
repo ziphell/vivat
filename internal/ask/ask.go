@@ -285,10 +285,13 @@ func buildAttachments(opts Options, caps modelcaps.Caps) ([]llmthread.Attachment
 		if path == "" {
 			continue
 		}
-		abs := path
-		if a, aerr := pathx.Abs(path); aerr == nil {
-			abs = a
+		// Paths resolve like media references: asset:<id> (e.g. a file uploaded
+		// through a remote MCP upload_required hint) or a local path.
+		local, lerr := mediaref.Resolve(path)
+		if lerr != nil {
+			return nil, lerr
 		}
+		abs := local.Path
 		data, err := os.ReadFile(abs)
 		if err != nil {
 			return nil, err
@@ -297,6 +300,9 @@ func buildAttachments(opts Options, caps modelcaps.Caps) ([]llmthread.Attachment
 			return nil, fmt.Errorf("%s is not UTF-8 text; pass images via images", abs)
 		}
 		name := filepath.Base(abs)
+		if local.Asset != nil && strings.TrimSpace(local.Asset.Source.Name) != "" {
+			name = local.Asset.Source.Name
+		}
 		text := string(data)
 		if f.StartLine > 0 || f.EndLine > 0 {
 			lines := strings.Split(text, "\n")

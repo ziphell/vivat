@@ -368,6 +368,8 @@ export function AgentPage() {
   const [sessionId, setSessionId] = useState('');
   const [entries, setEntries] = useState<AgentEntry[]>([]);
   const [prompt, setPrompt] = useState('');
+  const [attachments, setAttachments] = useState<{ id: string; filename?: string; mime_type?: string }[]>([]);
+  const [attUploading, setAttUploading] = useState(false);
   const [yes, setYes] = useState(false);
   const [agentDefs, setAgentDefs] = useState<AgentDef[]>([]);
   const [agentId, setAgentId] = useState<string>(() => {
@@ -487,6 +489,7 @@ export function AgentPage() {
     setPrompt('');
     try {
       const body: Record<string, any> = { prompt: text, yes, background: true };
+      if (attachments.length) body.attachments = attachments.map((a) => 'asset:' + a.id);
       if (sessionId) body.session = sessionId;
       if (agentId) body.agent = agentId;
       if (maxSteps.trim()) body.max_steps = Number(maxSteps);
@@ -498,6 +501,7 @@ export function AgentPage() {
       });
       setRunId(r.run);
       setRunStatus('running');
+      setAttachments([]);
       if (r.session && r.session !== sessionIdRef.current) {
         setSessionId(r.session);
         loadSessions();
@@ -855,6 +859,35 @@ export function AgentPage() {
           )}
 
           <div className="agent-composer">
+            {attachments.length > 0 && (
+              <div className="agent-attachments" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '6px 8px', borderBottom: '1px solid var(--line)' }}>
+                {attachments.map((a, i) => (
+                  <span
+                    key={a.id}
+                    className="att-chip"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '2px 6px', borderRadius: 8, border: '1px solid var(--line)', fontSize: 12 }}
+                  >
+                    {(a.mime_type || '').startsWith('image/') ? (
+                      <img src={'/api/assets/' + encodeURIComponent(a.id) + '/blob'} alt="" style={{ width: 24, height: 24, objectFit: 'cover', borderRadius: 4 }} />
+                    ) : (
+                      <span className="muted">{(a.mime_type || 'file').split('/')[0]}</span>
+                    )}
+                    {a.filename || a.id}
+                    <button
+                      type="button"
+                      className="link"
+                      title={t('移除')}
+                      onClick={() => {
+                        setAttachments((cur) => cur.filter((_, j) => j !== i));
+                        void fetch('/api/assets/' + encodeURIComponent(a.id), { method: 'DELETE' });
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
             <textarea
               ref={taRef}
               rows={1}
@@ -868,6 +901,35 @@ export function AgentPage() {
               <button type="button" className="sm ghost" onClick={() => setOptsOpen((v) => !v)} aria-expanded={optsOpen}>
                 {yes ? t('选项 · 自动批准') : t('选项')}
               </button>
+              <label className="sm ghost" style={{ cursor: attUploading ? 'default' : 'pointer' }}>
+                {attUploading ? t('上传中…') : t('附件')}
+                <input
+                  type="file"
+                  hidden
+                  multiple
+                  disabled={attUploading}
+                  onChange={async (e) => {
+                    const files = Array.from(e.target.files || []);
+                    e.target.value = '';
+                    if (!files.length) return;
+                    setAttUploading(true);
+                    try {
+                      for (const f of files) {
+                        const fd = new FormData();
+                        fd.append('file', f, f.name);
+                        const res = await fetch('/api/assets?scope=attachment', { method: 'POST', body: fd });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(data?.error || 'HTTP ' + res.status);
+                        setAttachments((cur) => [...cur, data.asset]);
+                      }
+                    } catch (err) {
+                      push(errorText(err), 'err');
+                    } finally {
+                      setAttUploading(false);
+                    }
+                  }}
+                />
+              </label>
               <span className="hint">{t('⌘/Ctrl + Enter 发送')}</span>
               <span className="spacer" />
               {busy ? (

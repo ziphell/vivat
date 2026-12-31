@@ -15,6 +15,9 @@ func handleOCR(ctx context.Context, args map[string]any) (string, bool) {
 	if ref == "" {
 		return jsonPayload("vivat.mcp-ocr@1", map[string]any{"ok": false, "error": "media (asset:<id> or local path) is required"}), true
 	}
+	if payload, ok := remotePathProblem(ctx, "attachment", "", ref); ok {
+		return payload, true
+	}
 	action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
 	if action == "" {
 		action = "run"

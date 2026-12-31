@@ -69,6 +69,16 @@ func splitMediaRefRole(raw string) (role, value string, err error) {
 	return "", trimmed, nil
 }
 
+// MediaRefTarget returns a reference without its optional "<role>=" /
+// "<role>:" prefix ("first_frame=C:\\a.png" -> "C:\\a.png"); unknown role
+// prefixes are returned unchanged.
+func MediaRefTarget(raw string) string {
+	if _, value, err := splitMediaRefRole(raw); err == nil {
+		return value
+	}
+	return strings.TrimSpace(raw)
+}
+
 // ResolveMediaRefs resolves a list of references (path | URL | asset:<id>,
 // each with an optional "<role>=" / "<role>:" prefix such as
 // "first_frame=asset:<id>") into protocol media references for the given kind.
@@ -229,6 +239,10 @@ func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 	if err != nil {
 		return protocol.MediaReference{}, err
 	}
+	// Consuming an attachment as a generation input marks it used: it becomes
+	// the basis of an output and is no longer staging garbage (explicit delete
+	// or promote only).
+	store.MarkUsed(id)
 	data, err := store.Read(id)
 	if err != nil {
 		return protocol.MediaReference{}, err

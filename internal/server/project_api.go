@@ -3,10 +3,13 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/project"
 )
 
@@ -24,6 +27,157 @@ func (s *Server) projectRoutes() {
 	m.HandleFunc("/api/project/timeline/remove", handleProjectTimelineRemove)
 	m.HandleFunc("/api/project/timeline/move", handleProjectTimelineMove)
 	m.HandleFunc("/api/project/resources", handleProjectResources)
+	m.HandleFunc("/api/project/media", handleProjectMedia)
+}
+
+// handleProjectMedia manages project media (kind=project content records,
+// referenced from clips as asset:<id> without entering the library index).
+//
+//	GET  /api/project/media?project=<name|id>          list project media
+//	POST /api/project/media                            multipart upload (field "project" + file parts)
+//	POST /api/project/media {"project","path"|"paths"}         import local files (JSON)
+//	POST /api/project/media {"project","action":"replace","from","to"}
+//	POST /api/project/media {"project","action":"remove","id"}
+func handleProjectMedia(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		ref := strings.TrimSpace(r.URL.Query().Get("project"))
+		if ref == "" {
+			ref = strings.TrimSpace(r.URL.Query().Get("name"))
+		}
+		if ref == "" {
+			writeError(w, http.StatusBadRequest, "project query parameter is required")
+			return
+		}
+		p, err := project.ResolveStoredProject(ref)
+		if err != nil {
+			writeProjectError(w, err)
+			return
+		}
+		items, lerr := p.ListMedia()
+		if lerr != nil {
+			writeError(w, http.StatusInternalServerError, lerr.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "project": p.ID(), "count": len(items), "media": items})
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "GET or POST required")
+		return
+	}
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if mediaType == "multipart/form-data" {
+		if err := r.ParseMultipartForm(64 << 20); err != nil {
+			writeError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
+			return
+		}
+		ref := strings.TrimSpace(r.FormValue("project"))
+		if ref == "" {
+			ref = strings.TrimSpace(r.FormValue("name"))
+		}
+		p, ok := resolveProjectBody(w, ref)
+		if !ok {
+			return
+		}
+		imported := make([]assets.Asset, 0)
+		if r.MultipartForm != nil {
+			for _, fhs := range r.MultipartForm.File {
+				for _, fh := range fhs {
+					f, ferr := fh.Open()
+					if ferr != nil {
+						writeError(w, http.StatusBadRequest, "read upload: "+ferr.Error())
+						return
+					}
+					asset, ierr := p.ImportMediaReader(f, fh.Filename, fh.Header.Get("Content-Type"))
+					_ = f.Close()
+					if ierr != nil {
+						writeError(w, http.StatusInternalServerError, ierr.Error())
+						return
+					}
+					imported = append(imported, asset)
+				}
+			}
+		}
+		if len(imported) == 0 {
+			writeError(w, http.StatusBadRequest, "no file part: send multipart files with a filename")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "project": p.ID(), "count": len(imported), "asset": imported[0], "imported": imported})
+		return
+	}
+	if mediaType != "application/json" {
+		writeError(w, http.StatusBadRequest, "send multipart/form-data (project + files) or application/json")
+		return
+	}
+	var body struct {
+		Project string   `json:"project"`
+		Action  string   `json:"action"`
+		Path    string   `json:"path"`
+		Paths   []string `json:"paths"`
+		Mime    string   `json:"mime"`
+		ID      string   `json:"id"`
+		From    string   `json:"from"`
+		To      string   `json:"to"`
+		Old     string   `json:"old"`
+		New     string   `json:"new"`
+	}
+	if !decodeProjectBody(w, r, &body) {
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(body.Action))
+	switch action {
+	case "", "add", "import":
+		paths := append([]string{}, body.Paths...)
+		if strings.TrimSpace(body.Path) != "" {
+			paths = append(paths, body.Path)
+		}
+		if len(paths) == 0 {
+			writeError(w, http.StatusBadRequest, "path or paths is required")
+			return
+		}
+		imported := make([]assets.Asset, 0, len(paths))
+		for _, path := range paths {
+			asset, ierr := p.ImportMediaPath(path, body.Mime)
+			if ierr != nil {
+				writeProjectError(w, ierr)
+				return
+			}
+			imported = append(imported, asset)
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "project": p.ID(), "count": len(imported), "asset": imported[0], "imported": imported})
+	case "remove", "rm", "delete":
+		if strings.TrimSpace(body.ID) == "" {
+			writeError(w, http.StatusBadRequest, "id is required")
+			return
+		}
+		deleted, derr := p.RemoveMedia(body.ID)
+		if derr != nil {
+			writeProjectError(w, derr)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": body.ID, "deleted": deleted})
+	case "replace":
+		from := strings.TrimSpace(body.From)
+		if from == "" {
+			from = strings.TrimSpace(body.Old)
+		}
+		to := strings.TrimSpace(body.To)
+		if to == "" {
+			to = strings.TrimSpace(body.New)
+		}
+		res, rerr := p.ReplaceMedia(from, to)
+		if rerr != nil {
+			writeProjectError(w, rerr)
+			return
+		}
+		writeJSON(w, http.StatusOK, res)
+	default:
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown media action %q (add|remove|replace)", action))
+	}
 }
 
 func writeProjectError(w http.ResponseWriter, err error) {

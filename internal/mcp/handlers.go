@@ -179,6 +179,23 @@ func argProviderOptions(args map[string]any) map[string]map[string]any {
 }
 
 func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
+	// Remote callers can only hand over assets: guard every reference argument
+	// (arrays, first/last_frame_ref, and "<role>=<path>" role-prefixed values)
+	// before anything reads a file.
+	guardRefs := make([]string, 0, 8)
+	for _, key := range []string{"image_refs", "video_refs", "audio_refs", "srt_refs"} {
+		for _, raw := range argStringSlice(args, key) {
+			guardRefs = append(guardRefs, gen.MediaRefTarget(raw))
+		}
+	}
+	for _, key := range []string{"first_frame_ref", "last_frame_ref"} {
+		if v := strings.TrimSpace(argString(args, key)); v != "" {
+			guardRefs = append(guardRefs, gen.MediaRefTarget(v))
+		}
+	}
+	if payload, ok := FirstRemotePathIn(ctx, "attachment", "", guardRefs); ok {
+		return payload, true
+	}
 	capStr := strings.ToLower(argString(args, "capability"))
 	var capability protocol.Capability
 	switch capStr {
@@ -412,6 +429,37 @@ func replayGenerateMCP(ctx context.Context, req gen.Request, reservation *gen.Id
 	return waitForGenerateJobMCP(ctx, store, job.ID, *job, req.Timeout, true)
 }
 
+// progressTracker turns job polling into notifications/progress updates for
+// clients that asked for progress (progressToken): at most one update every
+// two seconds, or immediately when the job status or its percent changes. The
+// progress number is elapsed seconds (monotonic, as the spec requires); total
+// is the wait budget when known.
+type progressTracker struct {
+	start      time.Time
+	last       time.Time
+	lastStatus string
+	lastPct    int
+}
+
+func newProgressTracker() *progressTracker { return &progressTracker{start: time.Now()} }
+
+func (p *progressTracker) tick(ctx context.Context, status string, pct float64, totalSeconds float64) {
+	now := time.Now()
+	pctInt := int(pct * 100)
+	if status == p.lastStatus && pctInt == p.lastPct && now.Sub(p.last) < 2*time.Second {
+		return
+	}
+	p.lastStatus, p.lastPct, p.last = status, pctInt, now
+	msg := "job status: " + status
+	if status == "" {
+		msg = "waiting for job"
+	}
+	if pctInt > 0 {
+		msg = fmt.Sprintf("%s (%d%%)", msg, pctInt)
+	}
+	ReportProgress(ctx, now.Sub(p.start).Seconds(), totalSeconds, msg)
+}
+
 // waitForGenerateJobMCP polls a job until terminal and renders the MCP
 // payload. replayed marks results served from the local idempotency ledger.
 func waitForGenerateJobMCP(ctx context.Context, store *jobs.Store, jobID string, placeholder jobs.Job, timeout time.Duration, replayed bool) (string, bool) {
@@ -420,11 +468,13 @@ func waitForGenerateJobMCP(ctx context.Context, store *jobs.Store, jobID string,
 		effectiveTimeout = gen.DefaultTimeout
 	}
 	deadline := time.Now().Add(effectiveTimeout + 2*time.Minute)
+	tracker := newProgressTracker()
 	for {
 		job, lerr := store.Load(jobID)
 		if lerr != nil {
 			return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": lerr.Error(), "job": placeholder}), true
 		}
+		tracker.tick(ctx, string(job.Status), job.Progress, effectiveTimeout.Seconds())
 		switch job.Status {
 		case jobs.StatusSucceeded:
 			res, rerr := gen.ResultFromJob(job)
@@ -590,7 +640,7 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 	store := jobs.NewStore(config.Home())
 	switch argString(args, "action") {
 	case "add":
-		return handleAssetAdd(args)
+		return handleAssetAdd(ctx, args)
 	case "list":
 		kind := strings.ToLower(strings.TrimSpace(argString(args, "kind")))
 		var list []jobs.Job
@@ -740,6 +790,7 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 			pollSec = 1
 		}
 		deadline := time.Now().Add(time.Duration(timeoutSec * float64(time.Second)))
+		tracker := newProgressTracker()
 		for {
 			job, lerr := store.Load(id)
 			if lerr != nil {
@@ -751,6 +802,7 @@ func handleTask(ctx context.Context, args map[string]any) (string, bool) {
 			if lerr != nil {
 				return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": false, "error": lerr.Error()}), true
 			}
+			tracker.tick(ctx, string(job.Status), job.Progress, timeoutSec)
 			switch job.Status {
 			case jobs.StatusSucceeded:
 				return jsonPayload("vivat.mcp-task@1", map[string]any{"ok": true, "status": job.Status, "task": job}), false
@@ -820,16 +872,22 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 	store := assets.NewStore(config.Home())
 	switch argString(args, "action") {
 	case "add":
-		return handleAssetAdd(args)
+		return handleAssetAdd(ctx, args)
 	case "list":
-		list, err := store.List()
-		if err != nil {
-			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
+		scope := argString(args, "scope")
+		res, lerr := store.Search(assets.ListOptions{Scope: scope})
+		if lerr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": lerr.Error()}), true
 		}
+		list := res.Assets
 		if list == nil {
 			list = []assets.Asset{}
 		}
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"count": len(list), "assets": list}), false
+		payload := map[string]any{"count": len(list), "assets": list}
+		if res.Scope != "" {
+			payload["scope"] = res.Scope
+		}
+		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "search", "find":
 		q := strings.TrimSpace(argString(args, "query"))
 		if q == "" {
@@ -928,8 +986,54 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-asset@1", payload), false
 	case "url":
 		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
+		// Local paths (path / paths): materialize the bytes directly to a
+		// fetchable URL without importing them into the library.
+		rawPaths := append([]string{}, argStringSlice(args, "paths")...)
+		if p := argString(args, "path"); p != "" {
+			rawPaths = append([]string{p}, rawPaths...)
+		}
+		if id == "" && len(rawPaths) > 0 {
+			if payload, ok := FirstRemotePathIn(ctx, "attachment", "", rawPaths); ok {
+				return payload, true
+			}
+			cfg, cerr := config.Load()
+			if cerr != nil {
+				return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": cerr.Error()}), true
+			}
+			up, uerr := materialize.NewOSS(cfg)
+			if uerr != nil {
+				return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "asset url requires your own object storage (storage.oss); official temporary files only return vivat_file://<id> through the gateway: " + uerr.Error()}), true
+			}
+			urls := make([]map[string]any, 0, len(rawPaths))
+			for _, raw := range rawPaths {
+				path := strings.TrimSpace(raw)
+				if path == "" {
+					continue
+				}
+				data, rerr := os.ReadFile(path)
+				if rerr != nil {
+					return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": rerr.Error(), "path": path}), true
+				}
+				head := data
+				if len(head) > 512 {
+					head = head[:512]
+				}
+				mimeType := assets.GuessMime("", head, path)
+				fetchURL, uploaded, perr := up.PublicFetchURLFrom(ctx, data, mimeType, path)
+				if perr != nil {
+					return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": perr.Error(), "path": path}), true
+				}
+				urls = append(urls, map[string]any{"path": path, "url": fetchURL, "uploaded": uploaded, "mime": mimeType})
+			}
+			payload := map[string]any{"ok": true, "action": "url", "urls": urls, "count": len(urls),
+				"provider": up.Setting.Provider, "bucket": up.Setting.Bucket}
+			if len(urls) == 1 {
+				payload["url"] = urls[0]["url"]
+			}
+			return jsonPayload("vivat.mcp-asset@1", payload), false
+		}
 		if id == "" {
-			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id is required for action url"}), true
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id (or path/paths) is required for action url"}), true
 		}
 		asset, err := store.Get(id)
 		if err != nil {
@@ -939,9 +1043,9 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 		if err != nil {
 			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": err.Error()}), true
 		}
-		up, uerr := materialize.New(cfg)
+		up, uerr := materialize.NewOSS(cfg)
 		if uerr != nil {
-			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": uerr.Error(), "asset": asset}), true
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "asset url requires your own object storage (storage.oss); official temporary files only return vivat_file://<id> through the gateway: " + uerr.Error(), "asset": asset}), true
 		}
 		url, uploaded, err := up.PublicAssetURL(ctx, store, id)
 		if err != nil {
@@ -956,8 +1060,32 @@ func handleAsset(ctx context.Context, args map[string]any) (string, bool) {
 			"ok": true, "action": "url", "asset": asset, "url": url, "uploaded": uploaded,
 			"objectTtl": ttlText, "provider": up.Setting.Provider, "bucket": up.Setting.Bucket, "pathPrefix": up.Setting.PathPrefix,
 		}), false
+	case "promote":
+		id := strings.TrimPrefix(strings.TrimSpace(argString(args, "id")), "asset:")
+		if id == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": "id is required for action promote"}), true
+		}
+		asset, perr := store.PromoteToLibrary(id)
+		if perr != nil {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": perr.Error()}), true
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": true, "action": "promote", "asset": asset, "ref": "asset:" + asset.ID}), false
+	case "upload_hint":
+		kind := strings.ToLower(strings.TrimSpace(argString(args, "scope")))
+		if kind == "" {
+			kind = "asset"
+		}
+		projectRef := strings.TrimSpace(argString(args, "project"))
+		if kind == "project" && projectRef == "" {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "error": "upload_hint with scope=project needs project (name or id)"}), true
+		}
+		hint, ok := requestUploadHint(ctx, kind, projectRef, argString(args, "filename"))
+		if !ok {
+			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "error": "upload_hint is only available on the remote MCP endpoint (HTTP); the local stdio MCP runs on the same machine and reads local paths directly"}), true
+		}
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": true, "action": "upload_hint", "upload": hint}), false
 	default:
-		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|search|index|show|delete|url)", argString(args, "action"))}), true
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"error": fmt.Sprintf("unknown action %q (add|list|search|index|show|delete|url|upload_hint|promote)", argString(args, "action"))}), true
 	}
 }
 
@@ -1395,7 +1523,7 @@ func handleVoices(_ context.Context, args map[string]any) (string, bool) {
 
 // handleAssetAdd imports one or more local files into the content-addressed
 // asset library (same streamed import as `vivat asset add`).
-func handleAssetAdd(args map[string]any) (string, bool) {
+func handleAssetAdd(ctx context.Context, args map[string]any) (string, bool) {
 	paths := make([]string, 0, 4)
 	if p := argString(args, "path"); p != "" {
 		paths = append(paths, p)
@@ -1406,7 +1534,20 @@ func handleAssetAdd(args map[string]any) (string, bool) {
 	if len(paths) == 0 {
 		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": "path or paths is required for action add"}), true
 	}
+	if payload, ok := FirstRemotePathIn(ctx, "asset", "", paths); ok {
+		return payload, true
+	}
 	mimeOverride := argString(args, "mime")
+	scopeKind := strings.ToLower(strings.TrimSpace(argString(args, "scope")))
+	scope := assets.Scope{}
+	switch scopeKind {
+	case "", "asset", "library":
+		scopeKind = "asset"
+	case "attachment":
+		scope = assets.Scope{Kind: assets.KindAttachment}
+	default:
+		return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": fmt.Sprintf("unknown scope %q (asset|attachment)", scopeKind)}), true
+	}
 	store := assets.NewStore(config.Home())
 	imported := make([]assets.Asset, 0, len(paths))
 	for _, raw := range paths {
@@ -1430,7 +1571,7 @@ func handleAssetAdd(args map[string]any) (string, bool) {
 		n, _ := io.ReadFull(f, head)
 		head = head[:n]
 		mimeType := assets.GuessMime(mimeOverride, head, abs)
-		asset, perr := store.PutReader(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(abs)})
+		asset, perr := store.PutReaderScoped(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(abs)}, scope)
 		_ = f.Close()
 		if perr != nil {
 			return jsonPayload("vivat.mcp-asset@1", map[string]any{"ok": false, "action": "add", "error": perr.Error()}), true

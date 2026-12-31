@@ -802,14 +802,20 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		if req.DryRun {
 			materializeNote = fmt.Sprintf("media transport url (%s): %d inline reference(s) would be uploaded to object storage on demand before sending", md.ID, urlInline)
 		} else {
-			up, merr := materialize.New(cfg)
+			// Route by provider type, independent of storage.backend:
+			//   official vivat-api gateway → Files API file id (vivat_file://)
+			//   third-party provider       → the USER's own OSS URL (storage.oss)
+			up, throughGateway, merr := materialize.NewForProvider(cfg, md.ID, baseURL, p.APIKey)
 			if merr != nil {
-				if protocol.SeedAudioVideoRequiresPublicURL(md.ID) {
-					return fail(fmt.Errorf("media transport url (%s): Seed Audio video input only accepts public URLs for %d inline reference(s) but %w — configure storage.oss or pass an http(s) URL as the video reference", md.ID, urlInline, merr))
+				if materialize.IsOfficialGatewayProvider(md.ID) {
+					return fail(fmt.Errorf("media transport url (%s) needs the official Files API file id for %d inline reference(s) but %w", md.ID, urlInline, merr))
 				}
-				return fail(fmt.Errorf("media transport url (%s) needs object storage for %d inline reference(s) but %w — alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID))
+				if protocol.SeedAudioVideoRequiresPublicURL(md.ID) {
+					return fail(fmt.Errorf("media transport url (%s): Seed Audio video input only accepts public URLs for %d inline reference(s) but %w — third-party providers need your own storage.oss; pass an http(s) URL as the video reference", md.ID, urlInline, merr))
+				}
+				return fail(fmt.Errorf("media transport url (%s) needs your own object storage (storage.oss) for %d inline reference(s) but %w — official providers use file ids; alternatively pin the provider to another transport: vivat config set providers.%s.transport.<kind> upload|inline", md.ID, urlInline, merr, req.ProviderID))
 			}
-			if err := materializeRefs(ctx, up, &req); err != nil {
+			if err := materializeRefs(ctx, up, &req, throughGateway); err != nil {
 				return fail(fmt.Errorf("media transport url (%s): %w", md.ID, err))
 			}
 			gr = buildGenerationRequest(req, adapter, baseURL)

@@ -24,6 +24,19 @@ type Tool struct {
 	// Source is "builtin" for the embedded catalog and "plugin" for a tool
 	// contributed by an installed plugin (empty is treated as builtin).
 	Source string `json:"source,omitempty"`
+	// Annotations are the MCP tool annotations advertised in tools/list
+	// (readOnlyHint / destructiveHint / idempotentHint / openWorldHint).
+	Annotations map[string]any `json:"annotations,omitempty"`
+}
+
+// hints builds the MCP tool annotations map for a builtin tool.
+func hints(readOnly, destructive, idempotent, openWorld bool) map[string]any {
+	return map[string]any{
+		"readOnlyHint":    readOnly,
+		"destructiveHint": destructive,
+		"idempotentHint":  idempotent,
+		"openWorldHint":   openWorld,
+	}
 }
 
 type object = map[string]any
@@ -58,9 +71,10 @@ func Catalog() []Tool {
 func builtinCatalog() []Tool {
 	return []Tool{
 		{
-			Name:  "vivat_generate",
-			Pack:  "generate",
-			Title: "Generate media",
+			Name:        "vivat_generate",
+			Annotations: hints(false, false, false, true),
+			Pack:        "generate",
+			Title:       "Generate media",
 			Description: "Run a generation request (image / video / audio / transcription / text) through a configured provider and return stored asset ids; text requests also return the model output in `text`; transcription returns timed segments and stores text + SRT assets by default (transcript_format: both|text|srt). " +
 				"Inspect the model first with vivat_models (protocolParams, modes, mediaTransports, limitations, usageSkills); when usageSkills names a skill, load it with the `skill` tool — model/provider-specific usage (prompt conventions, required refs, provider_options/extra keys) lives there. " +
 				"Non-dry-run calls run as a detached job and wait by default (background=true returns the job id immediately; vivat_task show/wait/resume/cancel manages it). dry_run=true returns the request plan without sending. " +
@@ -102,9 +116,10 @@ func builtinCatalog() []Tool {
 			}, "capability"),
 		},
 		{
-			Name:  "vivat_understand",
-			Pack:  "understand",
-			Title: "Understand media (high-level workflow)",
+			Name:        "vivat_understand",
+			Annotations: hints(false, false, false, true),
+			Pack:        "understand",
+			Title:       "Understand media (high-level workflow)",
 			Description: "One model answer about a recording or image, cloud-only (no local models, no masking). " +
 				"vivat probes the media locally, picks a route from facts + configured model capabilities, prepares the evidence locally " +
 				"(frames placed on locally measured picture-change windows plus even/fps filling, sampling as fallback; windowed audio, optional ASR transcript), then asks the configured vision/text " +
@@ -139,9 +154,10 @@ func builtinCatalog() []Tool {
 			}, "prompt"),
 		},
 		{
-			Name:  "vivat_ask",
-			Pack:  "ask",
-			Title: "Ask a secondary model (call_llm)",
+			Name:        "vivat_ask",
+			Annotations: hints(false, false, false, true),
+			Pack:        "ask",
+			Title:       "Ask a secondary model (call_llm)",
 			Description: "Invoke a secondary cloud text/vision model for focused subtasks: classification, structured extraction, per-frame prompt drafting, yes/no checks, or image Q&A. " +
 				"Attach text files (files: path or {path,start_line,end_line}, UTF-8, bounded) and images (images: asset:<id> or local path, up to model maxImages); images are sent to the configured vision/text model, " +
 				"text files are included in the prompt under -- filename -- headers. Results are text + a thread handle; pass thread to continue or branch (system prompt and provider/model are fixed per thread; " +
@@ -158,9 +174,10 @@ func builtinCatalog() []Tool {
 			}, "prompt"),
 		},
 		{
-			Name:  "vivat_recording",
-			Pack:  "recording",
-			Title: "Inspect source recordings / media",
+			Name:        "vivat_recording",
+			Annotations: hints(false, false, true, false),
+			Pack:        "recording",
+			Title:       "Inspect source recordings / media",
 			Description: "Read-only source media inspection/analysis (no shell, no model): recording = look at a source, vivat_video = transform it. " +
 				"action=probe returns container metadata (duration, size, fps, codec, audio) only (programmatic analysis stays in recording; understand routing lives in vivat_understand); " +
 				"action=frames samples frames into a scratch directory (files only, NOT added to the asset library; save=true stores them as image assets with provenance instead): sampling=timeline (uniform across the window; every/fps or count, whole span kept when capped), changes (movement only, pixel threshold, samples ~3x finer; explicit changes never falls back), auto (uniform under 60s, movement above, falls back when too little moves; first+last always included by understand); options times[], count, every, fps, sampling, threshold, first, last, include_ends, from/to window, max_edge; " +
@@ -193,9 +210,10 @@ func builtinCatalog() []Tool {
 			}, "action", "media"),
 		},
 		{
-			Name:  "vivat_video",
-			Pack:  "video",
-			Title: "Transform a single video",
+			Name:        "vivat_video",
+			Annotations: hints(false, false, true, false),
+			Pack:        "video",
+			Title:       "Transform a single video",
 			Description: "Deterministic single-file media transforms (no timeline needed), no bytes returned. By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the output as a library asset (asset id + blob path), out writes the file to a path instead: video = mutate a source file, vivat_recording = read/analyse it (actions probe/frames/analyze/sheet/beats). " +
 				"action=probe is a convenience alias of vivat_recording probe (reads container metadata); " +
 				"action=trim cuts [from, to] seconds: lossless packet-copy remux by default (fast, no quality loss; cuts snap to packet boundaries), or re-encoded via WebCodecs when render options are given or reencode=true; " +
@@ -228,9 +246,10 @@ func builtinCatalog() []Tool {
 			}, "action", "media"),
 		},
 		{
-			Name:  "vivat_ocr",
-			Pack:  "video",
-			Title: "Recognize subtitles / visible text (local OCR)",
+			Name:        "vivat_ocr",
+			Annotations: hints(false, false, true, false),
+			Pack:        "video",
+			Title:       "Recognize subtitles / visible text (local OCR)",
 			Description: "Local PP-OCRv6 OCR (detection + recognition ONNX in the render host, WebGPU with WASM fallback). Runs on a video asset/path (or image) and returns timed cues: hard-subtitle recognition by default (subtitle mode crops the bottom band; detailed mode reads the whole frame). " +
 				"Outputs are drafts under $VIVAT_HOME/tmp by default and are NOT added to the asset library; out writes the subtitle file to a path only; save=true stores the SRT as a subtitle asset (Source.kind=ocr, Parent=source video asset). " +
 				"Install the local OCR model with vivat_models action=install target=ocr (pp-ocrv6-small, ~30 MiB; 50 languages: Simplified/Traditional Chinese, English, Japanese + 46 Latin-script; no Korean/Thai). " +
@@ -254,9 +273,10 @@ func builtinCatalog() []Tool {
 			}, "media"),
 		},
 		{
-			Name:  "vivat_image",
-			Pack:  "image",
-			Title: "Inspect, transform and cut out images",
+			Name:        "vivat_image",
+			Annotations: hints(false, false, true, true),
+			Pack:        "image",
+			Title:       "Inspect, transform and cut out images",
 			Description: "Image operations on an asset or path (no bytes returned). By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the result as a library asset (asset id + blob path), out writes it to a file path instead: " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
@@ -290,6 +310,7 @@ func builtinCatalog() []Tool {
 		},
 		{
 			Name:        "vivat_task",
+			Annotations: hints(false, false, true, false),
 			Pack:        "tasks",
 			Title:       "Track tasks (generation, transcription, export, index)",
 			Description: "Tasks are execution records (they own no files). List tasks (generation, transcription, embedding index, export via kind), show one record (status running|succeeded|failed|canceled|interrupted, stage, progress, remoteTaskId, provider/model, output asset ids, error) or block until a task finishes. Index tasks (kind=index) can be canceled; the index sync stops between batches. Export tasks live in the export-job store and appear in list with kind=export. Jobs record the upstream task id and a sanitized resume context, so action=resume keeps polling the same remote task after a restart or timeout (never re-creates it) and stores its result; action=cancel asks the provider to cancel the remote task (best effort) and marks the job canceled. action=wait blocks until the job reaches a terminal state or timeout_seconds elapses (default 1800s; the job keeps running on timeout). A running job whose process vanished is shown as interrupted. The job record also carries `quote` (pre-run cost estimate from local price packs), `billing` (cost computed from the provider usage after success) and `meta` (caller string metadata; list filters by meta key=value, e.g. {\"shot\":\"s1\"}).",
@@ -310,14 +331,18 @@ func builtinCatalog() []Tool {
 		},
 		{
 			Name:        "vivat_asset",
+			Annotations: hints(false, true, false, false),
 			Pack:        "assets",
 			Title:       "Inspect, search and import assets",
-			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index: query text (query) or a reference image (image: asset:<id>|path, 以图搜图 / find similar) -> hits with kind image|frame|prompt|text|transcript, score, assetId, parent, snippet, atSec, keyword; min_score drops weak hits, hybrid=true fuses keyword search with vector hits; empty index error says to run action=index; action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); indexing is explicit by default — installing the embedding model, uploading or generating assets does not start it unless the user opted in with config embed.autoIndex=true; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=delete removes an asset and prunes its vector records; action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. Imported assets are referenced as asset:<id> everywhere.",
+			Description: "Local content-addressed asset library: action=add imports one or more local files (same streamed import as `vivat asset add`, deduplicated by content); action=list lists assets; action=search runs semantic search over the local embedding index: query text (query) or a reference image (image: asset:<id>|path, 以图搜图 / find similar) -> hits with kind image|frame|prompt|text|transcript, score, assetId, parent, snippet, atSec, keyword; min_score drops weak hits, hybrid=true fuses keyword search with vector hits; empty index error says to run action=index; action=index builds/syncs that index (local embedding model + WebGPU render host required: `vivat embed install`); indexing is explicit by default — installing the embedding model, uploading or generating assets does not start it unless the user opted in with config embed.autoIndex=true; action=show returns metadata (id, mediaType, mime, size, sha256, provenance); action=delete removes an asset and prunes its vector records; action=url uploads an asset blob to the configured object storage on demand (content-addressed, TTL-managed; works for any kind, including SRT subtitles and text) and returns its fetchable URL — e.g. an SRT link for a video dubbing / translation API. action=upload_hint (remote MCP only; filename, scope=asset|project|attachment, project for scope=project) returns a one-time upload URL and a curl hint: the remote agent uploads a local file itself over HTTP and then references the returned asset:<id> (MCP never carries base64/binary bytes); action=add accepts scope=asset (default, library) or scope=attachment (session attachment, staging until a session references it); action=url also accepts path/paths (local files materialized straight to fetchable URLs without importing them); action=promote (id) turns a project/attachment record into a library asset (same asset:<id> handle, kind flips). Imported assets are referenced as asset:<id> everywhere.",
 			InputSchema: schema(object{
-				"action":         map[string]any{"type": "string", "enum": []string{"add", "list", "search", "index", "show", "delete", "url"}, "description": "add (import local files), list, search (semantic query over the local embedding index), index (explicitly build/sync the embedding index — never automatic unless embed.autoIndex opted in), show, delete (remove asset + vector records), or url (materialize to object storage and return a fetchable URL)"},
+				"action":         map[string]any{"type": "string", "enum": []string{"add", "list", "search", "index", "show", "delete", "url", "upload_hint", "promote"}, "description": "add (import local files; scope=asset default | attachment), list, search (semantic query over the local embedding index), index (explicitly build/sync the embedding index — never automatic unless embed.autoIndex opted in), show, delete (remove asset + vector records), url (id → materialize an asset to a fetchable URL; path/paths → materialize local files directly without importing), upload_hint (remote MCP: one-time upload URL + curl hint for uploading a local file from the agent's machine), promote (id: project/attachment → library asset, handle unchanged)"},
+				"scope":          str("for add/upload_hint/list: asset (library, default) | attachment | project | all (list: which scope to list; attachments that were used by a generation are kept until explicitly deleted)"),
+				"filename":       str("for upload_hint: suggested file name for the curl hint"),
+				"project":        str("for upload_hint with scope=project: project name or id"),
 				"id":             str("asset id, e.g. asset_ab12cd34ef56 (show / delete / url)"),
-				"path":           str("for add: local file path to import"),
-				"paths":          arrOf("string", "for add: multiple local file paths to import"),
+				"path":           str("for add / url: local file path (add imports it; url materializes it to a fetchable URL without importing)"),
+				"paths":          arrOf("string", "for add / url: multiple local file paths (add imports them; url materializes them to fetchable URLs without importing)"),
 				"mime":           str("for add: MIME type override (default: sniffed / from extension)"),
 				"query":          str("for search: natural-language query text"),
 				"image":          str("for search: reference image (asset:<id> or local path) to find similar assets instead of a text query (以图搜图)"),
@@ -335,6 +360,7 @@ func builtinCatalog() []Tool {
 		},
 		{
 			Name:        "vivat_models",
+			Annotations: hints(false, false, true, true),
 			Pack:        "models",
 			Title:       "List models",
 			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout/OCR models on this machine). action=install / action=remove manage a local model (target asr|embed|cutout|ocr, optional id; install downloads it — the embedding index is still never built automatically; OCR models never add assets automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (id/label/description/constraints/selectable/preset + defaultMode), referenceInputs/referenceLimits/referenceRoles/slotNaming, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, image quality enhancement, layer decomposition, video matte/enhance/depth, audio voice-separation), not generation models. Pass action=<media action> (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) to list configured candidates; when none are configured the response includes bundledProviders to configure.",
@@ -347,9 +373,10 @@ func builtinCatalog() []Tool {
 			}),
 		},
 		{
-			Name:  "vivat_voices",
-			Pack:  "models",
-			Title: "List preset voices",
+			Name:        "vivat_voices",
+			Annotations: hints(true, false, true, false),
+			Pack:        "models",
+			Title:       "List preset voices",
 			Description: "List embedded Doubao preset voice ids: tts-3.0 (doubao-seed-tts-3.0, pass as extra.audioVoice) and " +
 				"tts-2.0 (seed-tts-2.0, extra.audioVoice; also the Seed Audio 1.5 speaker:// presets for providerOptions voice). " +
 				"Filter by family and a case-insensitive substring over id, name, scene, language and tags. Cloned/custom voice ids also work and are not listed.",
@@ -360,6 +387,7 @@ func builtinCatalog() []Tool {
 		},
 		{
 			Name:         "vivat_config",
+			Annotations:  hints(false, true, false, false),
 			Pack:         "config",
 			Title:        "Configure providers",
 			Description:  "Inspect or edit vivat configuration: provider list/show/test/add/remove and config show. Writes require tools.allowConfig=true; secrets should be passed as key_env (environment variable name), not as literal keys.",
@@ -381,9 +409,10 @@ func builtinCatalog() []Tool {
 			}, "action"),
 		},
 		{
-			Name:  "vivat_timeline",
-			Pack:  "timeline",
-			Title: "Edit and render timelines",
+			Name:        "vivat_timeline",
+			Annotations: hints(false, false, false, false),
+			Pack:        "timeline",
+			Title:       "Edit and render timelines",
 			Description: "Work with one timeline: timelines live inside vivat projects under $VIVAT_HOME/projects/<project>/<timeline>. Target with path (an explicit timeline directory/source file, project/timeline, a unique timeline id/name, or a project name for its first/default timeline) or project + timeline (project name/id; see vivat_project). Pure actions (state, apply, srt_*, check, vocabulary, preview, probe, templates, fonts, components, fcpxml, jianying, jianying_otio, export status/cancel) work without a browser; rendering actions (snapshot, storyboard, export, beats, loudness, check with render=true) need the system Chromium (see vivat browser status) and fail with a clear error when it is missing. " +
 				"action=create makes a timeline: pass project (an existing project, or a new project name to auto-create a single-timeline project) and optional name (the timeline name; defaults to the next unused 时间线 NN; for a new project overrides the initial name 时间线 01); timeline ids are always generated by the server as opaque short strings and never change; names are freely editable (width/height/fps; no browser needed; writes the browser runtime beside index.tlml.html); " +
 				"action=state lists tracks/clips/overlays with ids and revision (narrow a long cut with track: id|index, kind: track kind, from/to: overlap window in seconds, limit: max clip & overlay rows, no_text: omit caption text); " +
@@ -402,7 +431,7 @@ func builtinCatalog() []Tool {
 				"action=srt_export writes the caption overlays to an SRT asset and returns its asset id + file:// resource_link; " +
 				"action=check validates the source (parse issues, overlapping clips/items, masks pointing at missing clips, font files/glyph coverage when a fonts/ dir exists; render=true draws sample frames twice across the whole timeline by default (from/to/every/samples narrow it) and checks determinism); " +
 				"action=vocabulary lists the TLML names and ops; " +
-				"action=preview starts a loopback HTTP preview server (served by the MCP process for its lifetime) and returns the http://127.0.0.1:<port>/index.tlml.html URL (runtime, fonts, templates, media, assets all same-origin); " +
+				"action=preview returns a signed preview link served by the `vivat serve` daemon on its port (auto-starting vivat serve when none is running; no in-process fallback — errors if no daemon can be started, use CLI `vivat timeline preview <dir> --ephemeral` for a one-off loopback server); the link opens without a session token (LAN: add the host to --allow-hosts) and is reachable wherever serve is; " +
 				"action=probe reads a media file's container metadata (src); action=beats analyses tempo/beat grid of src (or of a clip's source, mapped onto the timeline with clip); action=loudness measures src's loudness (ITU-R BS.1770-4 / EBU R128: integratedLufs, truePeakDbtp, maxMomentaryLufs, maxShortTermLufs, loudnessRangeLu; null = silence); " +
 				"actions templates (category) and fonts list the text-template and safe-font catalogs; action=jianying builds a 剪映 / CapCut draft (content + meta + media manifest; flavor jianying|capcut, name, os) as JSON — no files are written; action=jianying_otio builds a 剪映专业版 OTIO exchange package (.otioz zip: content.otio + media/) and stores it as an asset (+ resource_link) — name and cover are optional; the interchange exports (fcpxml, jianying, jianying_otio) include a fidelity report; action=components lists motion components (built-in: title-rise, glass-card-three, lower-third, count-up, progress-bar, promo-badge, countdown-ring, confetti-burst, karaoke-caption, bar-chart, ranking-list, line-chart, chat-bubble, kinetic-title, checklist, quote-card, annotation-callout, waveform-visualizer, donut-chart, vlog-stamp, neon-flicker-title, score-stars, image-parallax, logo-reveal-3d, photo-card-3d, product-stand, album-card, screen-mockup, before-after, photo-wall, previz-shot, chapter-card, comment-card, cta-endcard, compare-vs, kpi-dashboard, spec-table, interview-split, timeline-events + bundle templates/<id> + global plugins in $VIVAT_HOME/motion/<namespace>/<name>/ installed via CLI `vivat motion scaffold|validate|test|install|remove|pack|list`); graphics tracks take kind=motion (add_overlay with component, params, seed, version) and kind=shape (shape rect|ellipse|line|arrow, fill, gradient, stroke, radius, rotate) items; add_overlay without a track picks a matching-kind track with room for its time range and inserts a new lane when all are busy (overlapping items auto-stack, no item-overlap), while trackId/track place it explicitly; overlays of any kind accept animation {preset, inDuration, outDuration, delay, easing (ease-out|linear|ease-in|ease-in-out|back), distance, loop (none|pulse|float|sway|spin), loopPeriod} and keyframes [{at, x, y, scale, rotate, opacity, easing}] (set_overlay_keyframes op too; keyframes compose with the preset motion); action=fcpxml exports the cut as an FCPXML 1.9 asset (+ resource_link); srt_export accepts track to pick one caption track; " +
 				"Speech is orthogonal to the timeline: synthesize with vivat_generate (audio capability) and place the asset with apply add_clip; transcribe with vivat_generate (transcription capability, transcript_format srt gives an SRT asset) then apply add_subtitles (srt/path/cues; sourceClipId maps source seconds through a clip's in/start/duration/speed). " +
@@ -473,9 +502,10 @@ func builtinCatalog() []Tool {
 			}, "action"),
 		},
 		{
-			Name:  "vivat_project",
-			Pack:  "timeline",
-			Title: "Manage vivat projects and timelines",
+			Name:        "vivat_project",
+			Annotations: hints(false, false, false, false),
+			Pack:        "timeline",
+			Title:       "Manage vivat projects and timelines",
 			Description: "A vivat project is a folder containing vivat.project.json with multiple timelines (TLML documents) and shared media/fonts/templates/notes. " +
 				"Named projects live in the local project store ($VIVAT_HOME/projects) and are addressed by project name or id everywhere. " +
 				"action=list lists stored projects (no project argument needed); " +
@@ -488,10 +518,16 @@ func builtinCatalog() []Tool {
 				"action=timeline_remove removes any timeline except the last remaining one (id or unique name); " +
 				"action=timeline_move moves a timeline to a 0-based position (id or unique name, position); position 0 makes it the default timeline; " +
 				"Timeline ids are generated automatically (opaque short strings) and never change; names are editable and may repeat. Timelines are ordered and the FIRST timeline in display order is the project's default; all timelines can be renamed and reordered; " +
+				"Project media (kind=project, referenced by clips as asset:<id> and hidden from the library index): action=media_list lists the project's imported media; action=media_add imports local files (path/paths; network URLs are refused — download first) and returns their asset:<id> handles; action=media_remove (id) detaches one record; action=media_replace (from/old, to/new — asset:<id> or path) rewrites every clip/take/overlay source across all project timelines (content-addressed ids are immutable, so replacing a resource points references at the new asset id in one revision). " +
 				"action=export renders one or more named timelines (timelines: array of ids or exact names, or all=true) to media assets — optional preset/container/width/height/fps/bitrate/quality/loudness/from/to/audio_only/out directory; background=true starts one detached job per timeline/preset (poll with vivat_timeline action=export status=all or cancel=<job id>). " +
 				"Timelines are addressed by their stable id; use vivat_timeline with project + timeline for edits/renders.",
 			InputSchema: schema(object{
-				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "project_rename", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "timeline_move", "export"}, "description": "what to do"},
+				"action":              map[string]any{"type": "string", "enum": []string{"list", "state", "create", "project_rename", "timeline_create", "timeline_duplicate", "timeline_rename", "timeline_remove", "timeline_move", "media_list", "media_add", "media_remove", "media_replace", "export"}, "description": "what to do"},
+				"path":                str("for media_add: local file path to import as project media"),
+				"paths":               arrOf("string", "for media_add: multiple local file paths to import as project media"),
+				"mime":                str("for media_add: MIME type override"),
+				"old":                 str("for media_replace: reference to replace (asset:<id> or path; alias from)"),
+				"new":                 str("for media_replace: reference to replace it with (asset:<id> or path; alias to)"),
 				"project":             str("project name/id from the project store (`vivat project list`); for action=create: the new project's name"),
 				"new_name":            str("for action=project_rename: the new project display name (unique case-insensitively; the project id stays the same)"),
 				"name":                str("timeline name for timeline_create / timeline_duplicate / timeline_rename (optional on create/duplicate: next unused 时间线 NN)"),
@@ -519,9 +555,10 @@ func builtinCatalog() []Tool {
 			}, "action"),
 		},
 		{
-			Name:  "vivat_story",
-			Pack:  "story",
-			Title: "Write and check story / script documents (script-source@1) and the IP kernel",
+			Name:        "vivat_story",
+			Annotations: hints(false, false, false, true),
+			Pack:        "story",
+			Title:       "Write and check story / script documents (script-source@1) and the IP kernel",
 			Description: "Write, check, navigate and produce story documents. Files in one episode directory: script.xml (script-source@1: scenes → beats → blocks — prose = novel, action/dialogue/transition = script, shot = storyboard; global stable ids, symbolic storyTime), ip.xml (ip-source@1 canon, optional), series.xml (series-source@1 ordered episodes) and shots.xml (shots-source@1 shot production ledger). Sources are XML; every edit is an atomic ops batch with revision CAS (expected_revision) returning notes; apply also returns changed + a line-level diff (dry_run gives the same without writing). " +
 				"Authoring & checks: create (path, name?, form=script|novel|storyboard, force?), show (path, full?, depth?, from?, limit? → summary: revision, counts, outline scene window; full=true → the whole document), apply (path, ops = array | {ops:[...]} | single op | JSON string, expected_revision?, dry_run?), check (path, runtime_scenes? → ok, errors/warnings, issues, runtime {totalSeconds, pages, targetSeconds, issues}; runtime_scenes=true adds the per-scene list), pov (path, scene, character? → scene packet: scene card, cast, knows + learns, red-line secrets capped at 30 most relevant + secretsTotal (all_secrets=true for the full list), audience + irony, memories, relations, state, arcs; unknown facts never appear in knows), export (path, form?, out?). " +
 				"Ops (apply): set_meta (name/form/ip/omits/adds/targetSeconds, pacing coefficients dialogueCps/actionCps/sceneBaseSeconds/shotSeconds); add/update/remove_scene|beat|block (scene card goal/conflict/outcome/valueShift + targetSeconds; beat roles setup|develop|obstacle|complication|decision|turn|reversal|reveal|payoff|hook|cliffhanger|resolve; dialogue intent; shot framing/movement/durationSec/ref); move_scene|move_beat|move_block (after|index; ids and anchors unchanged); add/update/remove_character (core want/need/lie/truth/wound)|fact|flag|memory|state|arc|relation|knowledge (knowledge resolved per beat, several entries per fact allowed — the latest anchor at or before a point wins; beat when/sets/clears + characters; arc core fields inherit the character core; memory stream includes beat-derived memories). simulate (path → flag replay: precondition_unmet, quest_chain_deadlock, flag_never_set, arc turn replay, steps, final state). " +
@@ -579,6 +616,7 @@ func builtinCatalog() []Tool {
 		},
 		{
 			Name:        "vivat_doctor",
+			Annotations: hints(true, false, true, true),
 			Pack:        "doctor",
 			Title:       "Diagnose environment",
 			Description: "Check the local environment (config, bundled manifests, catalog, browser) and report problems.",

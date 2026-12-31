@@ -11,11 +11,14 @@
 //     asset:<id> resolved to a data URL); http(s) references pass through.
 //   - Uploads are content-addressed: object key derived from sha256, uploaded
 //     once per storage profile and remembered in a small local index.
-//   - Objects expire after storage.oss.objectTtl (default 7d). An expired (or
-//     legacy, timeless) index entry is re-uploaded on next use — PUT of the
-//     same key is idempotent and renews the object — and `vivat storage gc`
-//     deletes expired objects best-effort and drops their index entries. A
-//     bucket lifecycle rule on <pathPrefix>/viv/ is recommended as a backstop.
+//   - Objects do not expire by default (storage.oss.objectTtl unset / "0"):
+//     deleting materialized copies is an explicit operation (`vivat storage rm`
+//     or `vivat storage gc` once an objectTtl is configured). When
+//     storage.oss.objectTtl is set (e.g. "7d"), an expired index entry is
+//     re-uploaded on next use — PUT of the same key is idempotent and renews
+//     the object — and `vivat storage gc` deletes expired objects best-effort
+//     and drops their index entries. A bucket lifecycle rule on
+//     <pathPrefix>/viv/ is optional as a backstop.
 package materialize
 
 import (
@@ -26,6 +29,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -40,8 +45,22 @@ import (
 )
 
 // DefaultObjectTTL is how long a materialized object stays valid when
-// storage.oss.objectTtl is unset.
-const DefaultObjectTTL = 7 * 24 * time.Hour
+// storage.oss.objectTtl is unset. Zero means never expires: deleting
+// materialized copies is a delete operation and stays explicit (vivat storage
+// rm / gc with an opted-in TTL).
+const DefaultObjectTTL time.Duration = 0
+
+// credentialTag returns a short stable fingerprint of storage credentials /
+// URL-affecting configuration. It is part of the profile key so switching
+// account/bucket/credentials never reuses cache entries from another profile.
+func credentialTag(parts ...string) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
 
 // ErrNotConfigured is returned when a request needs public URLs but
 // storage.oss is not configured.
@@ -64,9 +83,9 @@ var deleteObject = func(setting storage.Settings, key string) error {
 	}
 }
 
-// ParseObjectTTL parses storage.oss.objectTtl: "" → DefaultObjectTTL, "0" /
-// "off" / "never" → 0 (never expire), otherwise a Go duration ("24h") or a
-// day/week shorthand ("7d", "2w").
+// ParseObjectTTL parses storage.oss.objectTtl: "" / "0" / "off" / "never" →
+// 0 (never expire, the default), otherwise a Go duration ("24h") or a
+// day/week shorthand ("7d", "2w") to opt into automatic expiry.
 func ParseObjectTTL(value string) (time.Duration, error) {
 	s := strings.ToLower(strings.TrimSpace(value))
 	if s == "" {
@@ -99,9 +118,20 @@ func ParseObjectTTL(value string) (time.Duration, error) {
 
 // IndexEntry is one materialized object remembered for this storage profile.
 type IndexEntry struct {
-	CacheKey   string    `json:"-"` // "<profile>|<sha256>"
-	Key        string    `json:"key"`
-	UploadedAt time.Time `json:"uploadedAt"`
+	CacheKey string `json:"-"` // "<profile>|<sha256>"
+	Key      string `json:"key"`
+	// FileID is the vivat Files API id (storage.backend=vivat); Key mirrors it.
+	FileID string `json:"fileId,omitempty"`
+	// ServerExpiresAt is the server-side file expiry (vivat backend); the
+	// entry is refreshed (re-uploaded) once it is close or past.
+	ServerExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	UploadedAt      time.Time  `json:"uploadedAt"`
+	// Management metadata (local object-storage usage view):
+	SHA        string     `json:"sha256,omitempty"`
+	Backend    string     `json:"backend,omitempty"` // oss | vivat
+	Size       int64      `json:"size,omitempty"`
+	Source     string     `json:"source,omitempty"` // local path, asset:<id>, ref name
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
 }
 
 // indexFile is the on-disk shape of materialized.json (version 2). Version 1
@@ -121,9 +151,106 @@ type Uploader struct {
 	ttl       time.Duration // signed URL lifetime
 	objectTTL time.Duration // object lifetime in the bucket (0 = never expires)
 
-	mu    sync.Mutex
-	index map[string]IndexEntry
+	// vivat backend fields (storage.backend=vivat): Files API client state.
+	mode       string // "oss" (default) | "vivat"
+	vivatBase  string
+	vivatKey   string
+	httpClient *http.Client
+
+	mu       sync.Mutex
+	index    map[string]IndexEntry
+	verified map[string]time.Time // key -> last successful existence check
 }
+
+// verifyCacheTTL bounds how often a reused index entry is checked against the
+// bucket with a tiny ranged GET (object gone → re-upload instead of handing the
+// provider a dead URL).
+const verifyCacheTTL = 60 * time.Second
+
+// verifyObject is the existence-check seam (tests replace it).
+var verifyObject = defaultVerifyObject
+
+func defaultVerifyObject(ctx context.Context, u *Uploader, key string) (bool, error) {
+	loc, err := u.ObjectURL(key)
+	if err != nil {
+		return true, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, loc, nil)
+	if err != nil {
+		return true, nil
+	}
+	// A ranged GET of one byte: cheaper than the full object and valid for the
+	// signed/public URL on every provider.
+	req.Header.Set("Range", "bytes=0-0")
+	client := u.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 15 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		// Transient network errors must not trigger re-upload storms; assume
+		// the object is still there.
+		return true, nil
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64))
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
+		return false, nil
+	}
+	return true, nil
+}
+
+// verifyReusable reports whether an index entry's object still exists. A
+// positive result is cached for verifyCacheTTL so repeated references in one
+// process do not each pay a request.
+func (u *Uploader) verifyReusable(ctx context.Context, key string) bool {
+	if key == "" {
+		return false
+	}
+	u.mu.Lock()
+	if t, ok := u.verified[key]; ok && time.Since(t) < verifyCacheTTL {
+		u.mu.Unlock()
+		return true
+	}
+	u.mu.Unlock()
+	exists, err := verifyObject(ctx, u, key)
+	if err != nil {
+		return true
+	}
+	if !exists {
+		return false
+	}
+	u.mu.Lock()
+	if u.verified == nil {
+		u.verified = map[string]time.Time{}
+	}
+	u.verified[key] = time.Now()
+	u.mu.Unlock()
+	return true
+}
+
+func (u *Uploader) markVerified(key string) {
+	if key == "" {
+		return
+	}
+	u.mu.Lock()
+	if u.verified == nil {
+		u.verified = map[string]time.Time{}
+	}
+	u.verified[key] = time.Now()
+	u.mu.Unlock()
+}
+
+// Mode reports the backend mode: "oss" (self-hosted bucket) or "vivat".
+func (u *Uploader) Mode() string {
+	if u == nil || u.mode == "" {
+		return "oss"
+	}
+	return u.mode
+}
+
+// BackendURL is the vivat API base URL when Mode()=="vivat".
+func (u *Uploader) BackendURL() string { return u.vivatBase }
 
 // validateStorage validates cfg into normalized object-storage settings without
 // reading the local upload index. It returns the same errors New reports.
@@ -175,6 +302,12 @@ func validateStorage(cfg *config.Config) (storage.Settings, time.Duration, error
 // carries the same reason New would fail with; backend is the storage provider
 // (e.g. "aliyun") when ready.
 func Status(cfg *config.Config) (ready bool, reason, backend string) {
+	if cfg != nil && strings.EqualFold(strings.TrimSpace(cfg.Storage.Backend), "vivat") {
+		if _, _, err := vivatSettings(cfg); err != nil {
+			return false, err.Error(), ""
+		}
+		return true, "", "vivat"
+	}
 	setting, _, err := validateStorage(cfg)
 	if err != nil {
 		return false, err.Error(), ""
@@ -186,16 +319,65 @@ func Status(cfg *config.Config) (ready bool, reason, backend string) {
 // object storage is configured, and with a descriptive error when it is
 // incomplete.
 func New(cfg *config.Config) (*Uploader, error) {
+	if cfg == nil {
+		return nil, ErrNotConfigured
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.Storage.Backend), "vivat") {
+		return newVivatUploader(cfg)
+	}
+	if b := strings.ToLower(strings.TrimSpace(cfg.Storage.Backend)); b != "" && b != "oss" && b != "s3" {
+		return nil, fmt.Errorf("storage.backend=%q is not object storage (use \"oss\")", cfg.Storage.Backend)
+	}
+	return NewOSS(cfg)
+}
+
+// IsOfficialGatewayProvider reports whether a protocol/provider is the
+// official vivat-api gateway (which accepts vivat_file://<file_id> handles).
+func IsOfficialGatewayProvider(protocolID string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(protocolID)), "vivat-api")
+}
+
+// NewForProvider picks the reference materialization route per provider:
+//   - official vivat-api gateway providers: upload to the gateway Files API
+//     using the provider's own base URL/API key and hand out vivat_file://<id>
+//     handles (never a public URL; throughGateway=true);
+//   - third-party providers: materialize to the USER'S configured OSS only
+//     (storage.oss); official storage is never used for them, and
+//     throughGateway=false (they receive the user's OSS URL).
+func NewForProvider(cfg *config.Config, protocolID, providerBaseURL, providerAPIKey string) (up *Uploader, throughGateway bool, err error) {
+	if IsOfficialGatewayProvider(protocolID) {
+		u, verr := NewVivatFor(providerBaseURL, providerAPIKey)
+		return u, verr == nil, verr
+	}
+	if cfg == nil || cfg.Storage.OSS == nil {
+		return nil, false, errors.New("third-party providers require your own object storage: set storage.oss.{provider,bucket,endpoint,accessKeyId,accessKeySecret} (official vivat-api providers use file ids and need no OSS)")
+	}
+	u, oerr := NewOSS(cfg)
+	return u, false, oerr
+}
+
+// NewOSS builds the OSS-backed uploader regardless of storage.backend (for
+// managing an already-configured bucket from `vivat storage … --backend oss`
+// and for third-party providers, which must use the user's own OSS).
+func NewOSS(cfg *config.Config) (*Uploader, error) {
 	if cfg == nil || cfg.Storage.OSS == nil {
 		return nil, ErrNotConfigured
 	}
-	setting, objectTTL, err := validateStorage(cfg)
+	// validateStorage rejects storage.backend values other than oss/s3; for an
+	// explicit OSS uploader the backend switch is irrelevant.
+	c2 := *cfg
+	c2.Storage = cfg.Storage
+	c2.Storage.Backend = "oss"
+	setting, objectTTL, err := validateStorage(&c2)
 	if err != nil {
 		return nil, err
 	}
+	profile := setting.Provider + "|" + setting.Bucket + "|" + setting.Endpoint + "|" +
+		credentialTag(cfg.Storage.OSS.AccessKeyID, cfg.Storage.OSS.PathPrefix, cfg.Storage.OSS.PublicBaseURL)
 	u := &Uploader{
 		Setting:   setting,
-		profile:   setting.Provider + "|" + setting.Bucket + "|" + setting.Endpoint,
+		mode:      "oss",
+		profile:   profile,
 		indexPath: filepath.Join(config.Home(), "storage", "materialized.json"),
 		ttl:       setting.Runtime.ProviderAccessURLTTL,
 		objectTTL: objectTTL,
@@ -211,8 +393,18 @@ func (u *Uploader) IndexPath() string { return u.indexPath }
 // ObjectTTL is the configured object lifetime (0 = never expires).
 func (u *Uploader) ObjectTTL() time.Duration { return u.objectTTL }
 
+// Profile is the storage profile key (backend + bucket/endpoint + credential /
+// path fingerprint) that namespaces this uploader's cache entries.
+func (u *Uploader) Profile() string { return u.profile }
+
 // ExpiresAt is when an entry expires (zero time = never).
 func (u *Uploader) ExpiresAt(e IndexEntry) time.Time {
+	if u.mode == "vivat" {
+		if e.ServerExpiresAt != nil {
+			return *e.ServerExpiresAt
+		}
+		return time.Time{}
+	}
 	if u.objectTTL <= 0 || e.UploadedAt.IsZero() {
 		return time.Time{}
 	}
@@ -220,7 +412,24 @@ func (u *Uploader) ExpiresAt(e IndexEntry) time.Time {
 }
 
 func (u *Uploader) fresh(e IndexEntry, now time.Time) bool {
-	if e.Key == "" || e.UploadedAt.IsZero() {
+	if e.Key == "" {
+		return false
+	}
+	if u.mode == "vivat" {
+		if e.FileID == "" && !strings.HasPrefix(e.Key, "file_") {
+			return false
+		}
+		if e.ServerExpiresAt != nil {
+			// Refresh slightly before the server-side expiry so in-flight
+			// requests never reference an about-to-expire file.
+			return now.Add(5 * time.Minute).Before(*e.ServerExpiresAt)
+		}
+		if e.UploadedAt.IsZero() {
+			return false
+		}
+		return u.objectTTL <= 0 || now.Sub(e.UploadedAt) < u.objectTTL
+	}
+	if e.UploadedAt.IsZero() {
 		return false
 	}
 	if u.objectTTL <= 0 {
@@ -236,24 +445,40 @@ func (u *Uploader) fresh(e IndexEntry, now time.Time) bool {
 // key, which renews the object. Signed URLs are re-signed on every call, so
 // their expiry never goes stale.
 func (u *Uploader) PublicURL(ctx context.Context, data []byte, mimeType string) (url string, uploaded bool, err error) {
+	return u.PublicURLFrom(ctx, data, mimeType, "")
+}
+
+// PublicURLFrom is PublicURL with a provenance label recorded on the index
+// entry (local path, asset:<id>, reference name) for `vivat storage ls/where`.
+func (u *Uploader) PublicURLFrom(ctx context.Context, data []byte, mimeType, source string) (url string, uploaded bool, err error) {
 	if len(data) == 0 {
 		return "", false, errors.New("materialize: empty media")
 	}
 	if strings.TrimSpace(mimeType) == "" {
 		mimeType = "application/octet-stream"
 	}
-	sum := sha256.Sum256(data)
-	sha := hex.EncodeToString(sum[:])
+	if u.mode == "vivat" {
+		// Gateway consumers accept the stable handle; the gateway resolves it
+		// to a fetchable URL (or inline data) per upstream protocol.
+		id, up, uerr := u.vivatEnsure(ctx, data, mimeType, false, source)
+		if uerr != nil {
+			return "", up, uerr
+		}
+		return "vivat_file://" + id, up, nil
+	}
+	sha := shaHex(data)
 	key := ""
-	if entry, ok := u.lookup(sha); ok && u.fresh(entry, time.Now()) {
+	if entry, ok := u.lookup(sha); ok && u.fresh(entry, time.Now()) && u.verifyReusable(ctx, entry.Key) {
 		key = entry.Key
+		u.touch(sha)
 	}
 	if key == "" {
 		key = ObjectKey(u.Setting.PathPrefix, sha, extForMime(mimeType))
 		if _, perr := putObject(ctx, u.Setting, key, mimeType, int64(len(data)), bytes.NewReader(data)); perr != nil {
 			return "", false, fmt.Errorf("upload media to object storage: %w", perr)
 		}
-		u.remember(sha, key)
+		u.remember(sha, key, int64(len(data)), source)
+		u.markVerified(key)
 		uploaded = true
 	}
 	out, err := u.ObjectURL(key)
@@ -261,6 +486,50 @@ func (u *Uploader) PublicURL(ctx context.Context, data []byte, mimeType string) 
 		return "", uploaded, err
 	}
 	return out, uploaded, nil
+}
+
+// PublicFetchURL returns a URL a remote provider can fetch directly. With the
+// OSS backend it is the same as PublicURL. With storage.backend=vivat it asks
+// the gateway for a short-lived fetchable URL (GET /v1/files/{id}/url) — used
+// for providers called directly (custom providers, `vivat asset url`) and for
+// non-media documents (srt/txt). If the server reports the file expired, the
+// bytes are re-uploaded once (the server refreshes the same file id).
+func (u *Uploader) PublicFetchURL(ctx context.Context, data []byte, mimeType string) (string, bool, error) {
+	return u.PublicFetchURLFrom(ctx, data, mimeType, "")
+}
+
+// PublicFetchURLFrom is PublicFetchURL with a provenance label for the index.
+func (u *Uploader) PublicFetchURLFrom(ctx context.Context, data []byte, mimeType, source string) (string, bool, error) {
+	if u.mode != "vivat" {
+		return u.PublicURLFrom(ctx, data, mimeType, source)
+	}
+	if len(data) == 0 {
+		return "", false, errors.New("materialize: empty media")
+	}
+	if strings.TrimSpace(mimeType) == "" {
+		mimeType = "application/octet-stream"
+	}
+	sha := shaHex(data)
+	uploadedAny := false
+	for attempt := 0; attempt < 2; attempt++ {
+		id, up, err := u.vivatEnsure(ctx, data, mimeType, attempt > 0, source)
+		if err != nil {
+			return "", uploadedAny, err
+		}
+		if up {
+			uploadedAny = true
+		}
+		fetchURL, ferr := u.vivatFetchURL(ctx, id)
+		if errors.Is(ferr, errVivatFileExpired) && attempt == 0 {
+			u.forget(sha)
+			continue
+		}
+		if ferr != nil {
+			return "", uploadedAny, ferr
+		}
+		return fetchURL, uploadedAny, nil
+	}
+	return "", uploadedAny, errVivatFileExpired
 }
 
 // PublicAssetURL materializes a stored asset's blob on demand and returns a
@@ -285,12 +554,17 @@ func (u *Uploader) PublicAssetURL(ctx context.Context, store *assets.Store, id s
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
-	return u.PublicURL(ctx, data, mimeType)
+	// PublicAssetURL is the fetchable-URL path (`vivat asset url`), so use
+	// PublicFetchURL for both backends; record the asset as provenance.
+	return u.PublicFetchURLFrom(ctx, data, mimeType, "asset:"+id)
 }
 
 // ObjectURL builds the fetchable URL for an object key: the public base URL
 // when configured (public bucket / CDN), otherwise a signed origin URL.
 func (u *Uploader) ObjectURL(key string) (string, error) {
+	if u.mode == "vivat" {
+		return "vivat_file://" + key, nil
+	}
 	if base := strings.TrimRight(strings.TrimSpace(u.Setting.PublicBaseURL), "/"); base != "" {
 		return base + "/" + storage.EscapeObjectKey(key), nil
 	}
@@ -316,11 +590,40 @@ func (u *Uploader) lookup(sha string) (IndexEntry, bool) {
 	return entry, ok
 }
 
-func (u *Uploader) remember(sha, key string) {
+func (u *Uploader) remember(sha, key string, size int64, source string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	u.index[u.cacheKey(sha)] = IndexEntry{CacheKey: u.cacheKey(sha), Key: key, UploadedAt: time.Now().UTC()}
+	now := time.Now().UTC()
+	entry := IndexEntry{
+		CacheKey: u.cacheKey(sha), Key: key, UploadedAt: now, SHA: sha,
+		Backend: "oss", Size: size, Source: strings.TrimSpace(source),
+	}
+	if u.objectTTL > 0 {
+		exp := now.Add(u.objectTTL)
+		entry.ServerExpiresAt = &exp
+	}
+	u.index[entry.CacheKey] = entry
 	u.saveIndexLocked()
+}
+
+// touch records the last time an entry was reused (management visibility).
+func (u *Uploader) touch(sha string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	ck := u.cacheKey(sha)
+	entry, ok := u.index[ck]
+	if !ok {
+		return
+	}
+	now := time.Now().UTC()
+	entry.LastUsedAt = &now
+	u.index[ck] = entry
+	u.saveIndexLocked()
+}
+
+func shaHex(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
 }
 
 // Entries lists this profile's remembered objects, oldest upload first.
@@ -393,8 +696,9 @@ func (u *Uploader) Summary(now time.Time) map[string]any {
 			expired++
 		}
 	}
-	return map[string]any{
+	out := map[string]any{
 		"configured":       true,
+		"mode":             u.Mode(),
 		"provider":         u.Setting.Provider,
 		"bucket":           u.Setting.Bucket,
 		"region":           u.Setting.Region,
@@ -407,6 +711,10 @@ func (u *Uploader) Summary(now time.Time) map[string]any {
 		"expired":          expired,
 		"indexPath":        u.indexPath,
 	}
+	if u.mode == "vivat" {
+		out["baseUrl"] = u.vivatBase
+	}
+	return out
 }
 
 // Delete removes one remembered object from the bucket and its index entries
@@ -416,6 +724,36 @@ func (u *Uploader) Delete(key string) (indexRemoved int, err error) {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		return 0, errors.New("materialize: object key is required")
+	}
+	if u.mode == "vivat" {
+		fileID := strings.TrimPrefix(key, "vivat_file://")
+		u.mu.Lock()
+		prefix := u.profile + "|"
+		matched := 0
+		for ck, entry := range u.index {
+			if strings.HasPrefix(ck, prefix) && (entry.Key == key || entry.FileID == fileID || entry.Key == fileID) {
+				matched++
+			}
+		}
+		u.mu.Unlock()
+		if matched == 0 {
+			return 0, fmt.Errorf("file %q is not tracked in the materialized index", key)
+		}
+		if derr := u.vivatDelete(context.Background(), fileID); derr != nil {
+			return 0, derr
+		}
+		u.mu.Lock()
+		for ck, entry := range u.index {
+			if strings.HasPrefix(ck, prefix) && (entry.Key == key || entry.FileID == fileID || entry.Key == fileID) {
+				delete(u.index, ck)
+				indexRemoved++
+			}
+		}
+		if indexRemoved > 0 {
+			u.saveIndexLocked()
+		}
+		u.mu.Unlock()
+		return indexRemoved, nil
 	}
 	u.mu.Lock()
 	prefix := u.profile + "|"
@@ -483,7 +821,17 @@ func (u *Uploader) GC(now time.Time, dryRun bool) GCResult {
 		if dryRun {
 			continue
 		}
-		if err := deleteObject(u.Setting, entry.Key); err != nil {
+		if u.mode == "vivat" {
+			fileID := entry.FileID
+			if fileID == "" {
+				fileID = entry.Key
+			}
+			if err := u.vivatDelete(context.Background(), fileID); err != nil {
+				res.Failed = append(res.Failed, entry.Key+": "+err.Error())
+			} else {
+				res.Deleted++
+			}
+		} else if err := deleteObject(u.Setting, entry.Key); err != nil {
 			res.Failed = append(res.Failed, entry.Key+": "+err.Error())
 		} else {
 			res.Deleted++

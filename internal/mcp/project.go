@@ -153,10 +153,66 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 		return jsonPayload("vivat.mcp-project@1", projectInfoFields(info)), false
 	case "set_default", "default":
 		return fail("set_default was removed: timelines are ordered and the first one is the default; use timeline_move with to=0")
+	case "media_list", "media":
+		items, lerr := stored.ListMedia()
+		if lerr != nil {
+			return fail(lerr.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "project": stored.ID(), "count": len(items), "media": items}), false
+	case "media_add", "media_import":
+		paths := argStringList(args, "paths")
+		if p := strings.TrimSpace(argString(args, "path")); p != "" {
+			paths = append([]string{p}, paths...)
+		}
+		if len(paths) == 0 {
+			return fail("media_add needs path or paths (local files; network URLs must be downloaded first)")
+		}
+		if payload, ok := FirstRemotePathIn(ctx, "project", stored.ID(), paths); ok {
+			return payload, true
+		}
+		imported := make([]map[string]any, 0, len(paths))
+		for _, path := range paths {
+			asset, ierr := stored.ImportMediaPath(path, argString(args, "mime"))
+			if ierr != nil {
+				return fail(ierr.Error())
+			}
+			imported = append(imported, map[string]any{"id": asset.ID, "name": asset.Source.Name, "mime": asset.Mime, "size": asset.Size, "mediaType": asset.MediaType, "kind": asset.Kind})
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "project": stored.ID(), "count": len(imported), "imported": imported, "ref": "asset:" + imported[0]["id"].(string)}), false
+	case "media_remove", "media_rm":
+		id := argString(args, "id")
+		if id == "" {
+			return fail("media_remove needs id (asset id)")
+		}
+		deleted, derr := stored.RemoveMedia(id)
+		if derr != nil {
+			return fail(derr.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "project": stored.ID(), "id": id, "deleted": deleted}), false
+	case "media_replace":
+		from := strings.TrimSpace(argString(args, "from"))
+		if from == "" {
+			from = strings.TrimSpace(argString(args, "old"))
+		}
+		to := strings.TrimSpace(argString(args, "to"))
+		if to == "" {
+			to = strings.TrimSpace(argString(args, "new"))
+		}
+		if payload, ok := remotePathProblem(ctx, "project", stored.ID(), to); ok {
+			return payload, true
+		}
+		res, rerr := stored.ReplaceMedia(from, to)
+		if rerr != nil {
+			return fail(rerr.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{
+			"ok": true, "project": stored.ID(), "from": res.From, "to": res.To,
+			"replaced": res.Replaced, "timelines": res.Timelines,
+		}), false
 	case "export":
 		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (list|state|create|project_rename|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|timeline_move|export)", action))
+		return fail(fmt.Sprintf("unknown action %q (list|state|create|project_rename|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|timeline_move|media_list|media_add|media_remove|media_replace|export)", action))
 	}
 }
 

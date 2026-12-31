@@ -1561,7 +1561,9 @@ func opAddSubtitles(doc *Document, op Op) error {
 		}
 	case opStringPresent(op, "path"):
 		path, _ := opString(op, "path")
-		path = pathx.Normalize(path)
+		// Same reference rules as clip sources: asset:<id> (e.g. an SRT uploaded
+		// via a remote MCP upload_required hint) or a local path.
+		path = ResolveSrc("", path)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -1993,6 +1995,9 @@ func opAddClipTake(doc *Document, op Op) error {
 		return errors.New("add_clip_take needs src")
 	}
 	src = pathx.Normalize(src)
+	if IsNetworkSrc(src) {
+		return NetworkSrcError(src)
+	}
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil
@@ -2017,6 +2022,9 @@ func opSetClipTake(doc *Document, op Op) error {
 		return errors.New("set_clip_take needs src")
 	}
 	src = pathx.Normalize(src)
+	if IsNetworkSrc(src) {
+		return NetworkSrcError(src)
+	}
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil

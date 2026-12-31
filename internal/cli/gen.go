@@ -755,11 +755,28 @@ func cmdTask(e *env, args []string) int {
 
 func cmdAsset(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--sort newest|oldest|id] [--limit N] [--offset N] [--json] | search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json] | show|get <id> [--out <path>] | delete <id> | add <file> [--mime <type>] | url <id>")
+		fmt.Fprintln(e.err, "usage: vivat asset ls [--query <text>] [--type image|video|audio|text|other] [--kind <source kind>] [--scope library|attachment|project|all] [--sort newest|oldest|id] [--limit N] [--offset N] [--json] | search (<query...> | --image <ref>) [--limit N] [--kind image|frame|prompt|text|transcript|all] [--min-score 0-1] [--hybrid] [--json] | show|get <id> [--out <path>] | delete <id> | add <file> [--mime <type>] | url <id|path> | promote <id>")
 		return ExitUsage
 	}
 	store := assets.NewStore(config.Home())
 	switch args[0] {
+	case "promote":
+		rest, asJSON := splitJSON(args[1:])
+		if len(rest) != 1 {
+			fmt.Fprintln(e.err, "usage: vivat asset promote <asset_id> [--json]")
+			return ExitUsage
+		}
+		asset, err := store.PromoteToLibrary(rest[0])
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset@1", map[string]any{"ok": true, "asset": asset})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "promoted asset:%s to the library (kind=%q)\n", asset.ID, asset.Kind)
+		return ExitOK
 	case "list", "ls":
 		fs := newFlagSet("asset ls")
 		query := fs.String("query", "", "keyword filter over id, mime, media type and source (kind/name/provider/model/jobId); whitespace-separated terms are ANDed")
@@ -768,6 +785,7 @@ func cmdAsset(e *env, args []string) int {
 		mediaType := fs.String("type", "", "category filter: image|video|audio|text|other")
 		fs.StringVar(mediaType, "category", "", "alias of --type")
 		kind := fs.String("kind", "", "source kind filter: generate|upload|render|recording|cutout|...")
+		scope := fs.String("scope", "", "scope filter: library (default) | attachment | project | all")
 		sortBy := fs.String("sort", "newest", "sort order: newest | oldest | id")
 		limit := fs.Int("limit", 0, "page size (0 = all)")
 		offset := fs.Int("offset", 0, "page offset")
@@ -791,7 +809,7 @@ func cmdAsset(e *env, args []string) int {
 			fmt.Fprintf(e.err, "unknown category %q (use image|video|audio|text|other)\n", strings.TrimSpace(*mediaType))
 			return ExitUsage
 		}
-		res, err := store.Search(assets.ListOptions{Query: *query, MediaType: mt, Kind: *kind, Sort: normalizedSort, Limit: *limit, Offset: *offset})
+		res, err := store.Search(assets.ListOptions{Query: *query, MediaType: mt, Kind: *kind, Scope: *scope, Sort: normalizedSort, Limit: *limit, Offset: *offset})
 		if err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitError
@@ -799,7 +817,7 @@ func cmdAsset(e *env, args []string) int {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-asset-list@1", map[string]any{
 				"count": len(res.Assets), "total": res.Total, "offset": res.Offset, "limit": res.Limit,
-				"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind, "sort": res.Sort,
+				"hasMore": res.HasMore, "query": res.Query, "type": res.MediaType, "kind": res.Kind, "scope": res.Scope, "sort": res.Sort,
 				"categories": res.Categories, "assets": res.Assets,
 			})
 			return ExitOK

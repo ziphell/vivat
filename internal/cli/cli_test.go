@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 )
 
@@ -792,7 +793,15 @@ func TestStorageStatusAndGCDryRun(t *testing.T) {
 	// seed the materialized-object index: one expired, one fresh
 	oldSha := strings.Repeat("a", 64)
 	newSha := strings.Repeat("b", 64)
-	profile := "aliyun|b|https://oss-cn-hangzhou.aliyuncs.com"
+	cfg, cerr := config.Load()
+	if cerr != nil {
+		t.Fatal(cerr)
+	}
+	up, uerr := materialize.New(cfg)
+	if uerr != nil {
+		t.Fatal(uerr)
+	}
+	profile := up.Profile()
 	index := map[string]any{"version": 2, "entries": map[string]any{
 		profile + "|" + oldSha: map[string]any{"key": "vivat/viv/aa/" + oldSha + ".png", "uploadedAt": time.Now().UTC().Add(-2 * time.Hour).Format(time.RFC3339)},
 		profile + "|" + newSha: map[string]any{"key": "vivat/viv/bb/" + newSha + ".png", "uploadedAt": time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)},

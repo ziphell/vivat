@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/agent"
 	"github.com/vivat-ai/vivat/internal/agentspec"
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 )
 
@@ -128,6 +130,7 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		Provider        string                `json:"provider"`
 		Model           string                `json:"model"`
 		Agent           string                `json:"agent"`
+		Attachments     []string              `json:"attachments"`
 		TimelineContext *agentTimelineContext `json:"timeline_context"`
 	}
 	if raw, rerr := io.ReadAll(io.LimitReader(r.Body, 1<<20)); rerr != nil {
@@ -148,6 +151,32 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 		prompt = prefix + "\n\n" + prompt
 	}
 	home := config.Home()
+	// Attachments uploaded before sending (POST /api/assets?scope=attachment):
+	// validate them BEFORE creating/loading the session so a bad attachment
+	// cannot leave an orphan session behind; binding happens once the session
+	// exists (no longer staging / TTL-expiring).
+	var attachStore *assets.Store
+	var attachIDs, attachLines []string
+	if len(body.Attachments) > 0 {
+		attachStore = assets.NewStore(home)
+		for _, raw := range body.Attachments {
+			id := strings.TrimPrefix(strings.TrimSpace(raw), "asset:")
+			if id == "" {
+				continue
+			}
+			a, aerr := attachStore.Get(id)
+			if aerr != nil {
+				writeError(w, http.StatusBadRequest, "attachment not found: "+raw)
+				return
+			}
+			attachIDs = append(attachIDs, a.ID)
+			name := a.Source.Name
+			if name == "" {
+				name = a.MediaType
+			}
+			attachLines = append(attachLines, fmt.Sprintf("- asset:%s (%s, %s)", a.ID, name, a.Mime))
+		}
+	}
 	var sess *agent.Session
 	var err error
 	if strings.TrimSpace(body.Session) != "" {
@@ -158,6 +187,11 @@ func (s *Server) handleAgentRun(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if len(attachIDs) > 0 {
+		_, _ = attachStore.AttachToSession(attachIDs, sess.ID)
+		prompt = strings.TrimRight(prompt, "\n") +
+			"\n\n[attached inputs — reference them as asset:<id> in tool calls]\n" + strings.Join(attachLines, "\n")
 	}
 	cfg, err := config.Load()
 	if err != nil {

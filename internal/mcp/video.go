@@ -69,6 +69,9 @@ func handleVideo(ctx context.Context, args map[string]any) (string, bool) {
 	if ref == "" {
 		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "error": "media (asset:<id> or local path) is required"}), true
 	}
+	if payload, ok := remotePathProblem(ctx, "attachment", "", ref); ok {
+		return payload, true
+	}
 	fail := func(err error) (string, bool) {
 		return jsonPayload("vivat.mcp-video@1", map[string]any{"ok": false, "action": action, "media": ref, "error": err.Error()}), true
 	}

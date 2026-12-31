@@ -199,7 +199,14 @@ func (s *Server) secure(next http.Handler) http.Handler {
 				return
 			}
 		}
-		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
+		// One-time upload tickets (from remote MCP upload_required hints)
+		// authenticate themselves via the unguessable ticket in the path; the
+		// handler enforces one-time use and expiry.
+		if strings.HasPrefix(r.URL.Path, "/api/uploads/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" || r.URL.Path == "/mcp" {
 			// CSRF guard for state-changing requests: browsers always send
 			// Origin (and Sec-Fetch-Site) on cross-origin POSTs.
 			switch r.Method {

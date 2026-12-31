@@ -17,9 +17,13 @@ type ListOptions struct {
 	Query     string
 	MediaType string
 	Kind      string
-	Sort      string // newest (default) | oldest | id
-	Limit     int
-	Offset    int
+	// Scope selects which records to include: "" / "library" (default) lists
+	// library assets only; "attachment" lists session attachments; "project"
+	// lists project media; "all" lists every kind (explicit management view).
+	Scope  string
+	Sort   string // newest (default) | oldest | id
+	Limit  int
+	Offset int
 }
 
 // ListResult is one page of assets plus the totals needed for paging and
@@ -35,6 +39,7 @@ type ListResult struct {
 	Query     string `json:"query,omitempty"`
 	MediaType string `json:"mediaType,omitempty"`
 	Kind      string `json:"kind,omitempty"`
+	Scope     string `json:"scope,omitempty"`
 	Sort      string `json:"sort,omitempty"`
 	Limit     int    `json:"limit,omitempty"`
 	Offset    int    `json:"offset"`
@@ -57,6 +62,21 @@ func NormalizeSort(v string) string {
 
 // MediaTypes are the library's asset categories, in display order.
 var MediaTypes = []string{"image", "video", "audio", "text", "other"}
+
+// NormalizeScope normalizes an asset scope filter: "" / "library" (default),
+// "attachment", "project", "all".
+func NormalizeScope(v string) string {
+	switch strings.ToLower(strings.TrimSpace(v)) {
+	case "attachment", "attachments":
+		return "attachment"
+	case "project", "projects":
+		return "project"
+	case "all", "any":
+		return "all"
+	default:
+		return ""
+	}
+}
 
 // NormalizeMediaType lowercases a category filter ("" / "all" -> "").
 func NormalizeMediaType(v string) string {
@@ -100,10 +120,22 @@ func (s *Store) Search(opts ListOptions) (ListResult, error) {
 	if res.Kind == "all" || res.Kind == "any" {
 		res.Kind = ""
 	}
+	res.Scope = NormalizeScope(opts.Scope)
 	if res.Offset < 0 {
 		res.Offset = 0
 	}
-	all, err := s.List()
+	all, err := s.list(func(a Asset) bool {
+		switch res.Scope {
+		case "attachment":
+			return a.Kind == KindAttachment
+		case "project":
+			return a.Kind == KindProject || len(a.ProjectIDs) > 0
+		case "all":
+			return true
+		default:
+			return IsLibraryAsset(a)
+		}
+	})
 	if err != nil {
 		return res, err
 	}

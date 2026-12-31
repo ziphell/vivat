@@ -2,15 +2,21 @@ package cli
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/timefmt"
 )
 
 const storageUsage = `usage: vivat storage status [--json]
-       vivat storage gc [--dry-run] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]`
+       vivat storage gc [--dry-run] [--backend oss|vivat|all] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]
+       vivat storage ls [--backend oss|vivat] [--expired] [--source <text>] [--json]
+       vivat storage where <path|sha256|asset:<id>> [--json]
+       vivat storage rm <path|sha256|asset:<id>> [--backend oss|vivat] [--json]
+       vivat storage verify [--backend oss|vivat|all] [--prune] [--json]`
 
 func cmdStorage(e *env, args []string) int {
 	if len(args) == 0 {
@@ -22,6 +28,14 @@ func cmdStorage(e *env, args []string) int {
 		return storageStatus(e, args[1:])
 	case "gc", "prune":
 		return storageGC(e, args[1:])
+	case "ls", "list", "objects":
+		return storageLs(e, args[1:])
+	case "where":
+		return storageWhere(e, args[1:])
+	case "rm", "remove", "delete":
+		return storageRm(e, args[1:])
+	case "verify":
+		return storageVerify(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown storage subcommand %q\n%s\n", args[0], storageUsage)
 		return ExitUsage
@@ -78,10 +92,13 @@ func storageStatus(e *env, args []string) int {
 	ttlText := "never"
 	if ttl > 0 {
 		ttlText = ttl.String()
+	} else if up.Mode() == "vivat" {
+		ttlText = "server-managed"
 	}
 	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-storage-status@1", map[string]any{
+		payload := map[string]any{
 			"configured":    true,
+			"mode":          up.Mode(),
 			"provider":      up.Setting.Provider,
 			"bucket":        up.Setting.Bucket,
 			"endpoint":      up.Setting.Endpoint,
@@ -93,10 +110,18 @@ func storageStatus(e *env, args []string) int {
 			"expired":       len(expired),
 			"entries":       views,
 			"local":         local,
-		})
+		}
+		if up.Mode() == "vivat" {
+			payload["baseUrl"] = up.BackendURL()
+		}
+		_ = writeJSON(e.out, "vivat.cli-storage-status@1", payload)
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "object storage: %s / %s / %s (prefix %s)\n", up.Setting.Provider, up.Setting.Bucket, up.Setting.Endpoint, up.Setting.PathPrefix)
+	if up.Mode() == "vivat" {
+		fmt.Fprintf(e.out, "object storage: vivat (vivat-maas Files API) / %s (server-managed expiry)\n", up.BackendURL())
+	} else {
+		fmt.Fprintf(e.out, "object storage: %s / %s / %s (prefix %s)\n", up.Setting.Provider, up.Setting.Bucket, up.Setting.Endpoint, up.Setting.PathPrefix)
+	}
 	fmt.Fprintf(e.out, "objectTtl: %s · objects: %d · expired: %d · index: %s\n", ttlText, len(views), len(expired), up.IndexPath())
 	for _, v := range views {
 		state := "ok"
@@ -136,6 +161,7 @@ func toInt64(v any) int64 {
 func storageGC(e *env, args []string) int {
 	fs := newFlagSet("storage gc")
 	dryRun := fs.Bool("dry-run", false, "list what would be deleted without deleting anything")
+	backend := fs.String("backend", "", "which storage backend to clean: oss | vivat | all (default: the active backend)")
 	tmpMaxAge := fs.Duration("tmp-max-age", 24*time.Hour, "remove scratch runs under $VIVAT_HOME/tmp older than this")
 	jobsMaxAge := fs.Duration("export-jobs-max-age", 7*24*time.Hour, "remove finished export-job records/logs older than this")
 	asJSON := fs.Bool("json", false, "JSON output")
@@ -144,7 +170,7 @@ func storageGC(e *env, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(e.err, "usage: vivat storage gc [--dry-run] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat storage gc [--dry-run] [--backend oss|vivat|all] [--tmp-max-age 24h] [--export-jobs-max-age 168h] [--json]")
 		return ExitUsage
 	}
 	if *tmpMaxAge < 0 || *jobsMaxAge < 0 {
@@ -158,14 +184,49 @@ func storageGC(e *env, args []string) int {
 	}
 	now := time.Now()
 	local := gcLocal(now, *dryRun, *tmpMaxAge, *jobsMaxAge)
+	// Staging attachments (uploaded but never sent to a session) expire after
+	// DefaultStagingAttachmentTTL; session-bound attachments are never touched.
+	if stgDeleted, stgFreed, stgErr := assets.NewStore(config.Home()).CleanupStagingAttachments(now, assets.DefaultStagingAttachmentTTL, *dryRun); stgErr == nil {
+		local["stagingAttachmentsDeleted"] = stgDeleted
+		local["stagingAttachmentsFreedBytes"] = stgFreed
+	}
 
-	up, uerr := materialize.New(cfg)
-	if uerr != nil {
-		// Local cleanup still happened; object storage is simply not configured.
+	res := materialize.GCResult{DryRun: *dryRun}
+	backends := make([]string, 0, 2)
+	var factories []func() (*materialize.Uploader, error)
+	switch b := strings.ToLower(strings.TrimSpace(*backend)); b {
+	case "oss", "vivat", "all":
+		factories = storageUploaderFactories(cfg, b)
+	default:
+		// "" / auto: the single configured backend (storage.backend).
+		factories = []func() (*materialize.Uploader, error){
+			func() (*materialize.Uploader, error) { return materialize.New(cfg) },
+		}
+	}
+	// Build each backend uploader only when its turn comes: an uploader holds
+	// the shared index in memory and saves the whole map, so constructing them
+	// all up front would let a stale copy overwrite the other backend's changes.
+	for _, mk := range factories {
+		up, e := mk()
+		if e != nil {
+			continue
+		}
+		backends = append(backends, up.Mode())
+		r := up.GC(now, *dryRun)
+		res.ObjectTTL = r.ObjectTTL
+		res.Entries += r.Entries
+		res.Expired += r.Expired
+		res.Deleted += r.Deleted
+		res.Removed += r.Removed
+		res.Failed = append(res.Failed, r.Failed...)
+		res.Keys = append(res.Keys, r.Keys...)
+	}
+	if len(backends) == 0 {
+		// Object storage is not configured (local cleanup still happened).
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-storage-gc@1", map[string]any{
 				"ok": true, "dryRun": *dryRun, "configured": false,
-				"objectReason": uerr.Error(), "local": local,
+				"objectReason": materialize.ErrNotConfigured.Error(), "local": local,
 			})
 			return ExitOK
 		}
@@ -177,13 +238,12 @@ func storageGC(e *env, args []string) int {
 			mode, len(local["tmpRemoved"].([]string)), humanBytes(toInt64(local["tmpFreedBytes"])),
 			len(local["exportJobsRemoved"].([]string)), humanBytes(toInt64(local["exportJobsFreed"])),
 			len(local["framePreviewsRemoved"].([]string)), humanBytes(toInt64(local["framePreviewsFreedBytes"])))
-		fmt.Fprintln(e.out, "object storage: not configured —", uerr)
+		fmt.Fprintln(e.out, "object storage: not configured —", materialize.ErrNotConfigured)
 		if *dryRun && len(local["tmpRemoved"].([]string))+len(local["exportJobsRemoved"].([]string)) > 0 {
 			fmt.Fprintln(e.out, "(dry-run: nothing deleted)")
 		}
 		return ExitOK
 	}
-	res := up.GC(now, *dryRun)
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-storage-gc@1", map[string]any{
 			"ok":        true,
@@ -195,6 +255,7 @@ func storageGC(e *env, args []string) int {
 			"removed":   res.Removed,
 			"failed":    res.Failed,
 			"keys":      res.Keys,
+			"backends":  backends,
 			"local":     local,
 		})
 		return ExitOK

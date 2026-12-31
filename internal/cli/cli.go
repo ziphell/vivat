@@ -238,7 +238,7 @@ Core commands:
   story create|show|apply|schema|check|export <dir|script.xml> [--form script|novel|storyboard] [--expression <text>]   Edit a script-source@1 story document (scenes → beats → typed blocks: prose/action/dialogue/shot) with ops+CAS; «story schema --json» lists every op with fields/types/required/enums; check plot rules; export Fountain/novel/storyboard views
   motion list|show|scaffold|validate|test|install|remove|pack|dir   Manage global motion plugins ($VIVAT_HOME/motion/<namespace>/<name>; component.json + component.js; available to every timeline)
   storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
-  sync status|push|pull|rm|trash   Private cloud sync drive: assets + project folders + sessions (content-addressed blobs + CAS manifests; rm moves cloud items to a 30-day trash; needs storage.vivat / vivat-api credentials)
+  sync status|ls|push|pull|rm|trash   Cloud Drive: private cloud library for assets + project folders + sessions (content-addressed blobs + CAS manifests; rm moves cloud items to a 30-day trash; needs storage.vivat / vivat-api credentials)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
   serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI; --background/--status/--stop manage it)

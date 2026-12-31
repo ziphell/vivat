@@ -16,14 +16,14 @@ import (
 const syncUsage = `vivat sync <command> [flags]
 
 Commands:
-  status [--json]           Compare the local library/projects/sessions with the cloud sync drive
+  status [--json]           Compare the local library/projects/sessions with the Cloud Drive
   ls [assets|projects|sessions|all] [--json]  List cloud items without downloading (default: assets)
   push [--dry-run] [--json] Upload missing local blobs and merge cloud manifests (assets/projects/sessions)
   pull [--dry-run] [--json] Download missing cloud files (never deletes local files)
   rm <project|asset|session> <id|name> [file <relative-path>] --yes   Move a cloud item (or one project file) to the 30-day trash (preview without --yes; local files stay)
   trash list|restore <id>|purge <id> --yes     Inspect/restore/purge cloud trash entries
 
-The sync drive is a private cloud mirror of the local library: content-addressed
+Cloud Drive is a private cloud mirror of the local library: content-addressed
 assets, project folders (manifest / timelines / shared resources) and session
 JSONL files (merged by entry id). Blobs are deduplicated by sha256; manifests use
 optimistic concurrency. It needs storage.vivat (or vivat-api provider)

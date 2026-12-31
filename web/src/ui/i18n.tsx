@@ -39,6 +39,14 @@ export function getLang(): Lang {
  */
 const en: Record<string, string> = {
   '生成': 'Generate',
+  'stdio（本机 agent 直连）': 'stdio (agent on this machine)',
+  '仅用于运行 vivat 的这一台机器上的 agent：直接读写本地路径，不需要 token；可与上面的 HTTP 端点同时使用。': 'For agents on the machine running vivat only: reads and writes local paths directly, no token; works alongside the HTTP endpoint above.',
+  'vivat serve 运行在容器里：下面的可执行文件路径是容器内的路径，宿主机上不可用。请在宿主机安装 vivat 用 stdio，或用上面的 HTTP 端点。': 'vivat serve is running in a container: the executable path below is inside the container and not usable on the host. Install vivat on the host for stdio, or use the HTTP endpoint above.',
+  'stdio Claude Code 配置': 'stdio Claude Code config',
+  'stdio JSON 配置': 'stdio JSON config',
+  'stdio Codex 配置': 'stdio Codex config',
+  '也可在 vivat 所在机器上执行 vivat mcp --install claude|cursor|codex 直接写入客户端配置。': 'On the machine running vivat you can also run vivat mcp --install claude|cursor|codex to write the client config directly.',
+
   'MCP 端点（Streamable HTTP）': 'MCP endpoint (Streamable HTTP)',
   'vivat serve 启动后在 /mcp 固定提供 MCP；鉴权与 API 相同。局域网客户端需在 serve 的 --allow-hosts 中放行对应主机。': 'vivat serve always exposes MCP at /mcp with the same auth as the API. LAN clients need the host allowed in serve --allow-hosts.',
   'MCP 端点': 'MCP endpoint',

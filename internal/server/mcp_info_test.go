@@ -43,4 +43,18 @@ func TestMCPInfoEndpoint(t *testing.T) {
 	if u, _ := out["urlWithToken"].(string); !strings.HasPrefix(u, "https://vivat.lan/mcp?token=") || !strings.Contains(u, token) {
 		t.Fatalf("urlWithToken=%v", out["urlWithToken"])
 	}
+	stdio, _ := out["stdio"].(map[string]any)
+	if stdio == nil {
+		t.Fatalf("stdio missing: %v", out)
+	}
+	if cmd, _ := stdio["command"].(string); strings.TrimSpace(cmd) == "" {
+		t.Fatalf("stdio.command=%v", stdio["command"])
+	}
+	args, _ := stdio["args"].([]any)
+	if len(args) != 1 || args[0] != "mcp" {
+		t.Fatalf("stdio.args=%v", stdio["args"])
+	}
+	if _, ok := stdio["inContainer"].(bool); !ok {
+		t.Fatalf("stdio.inContainer missing: %v", stdio)
+	}
 }

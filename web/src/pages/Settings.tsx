@@ -1370,6 +1370,14 @@ function McpSection() {
   );
   const codexConfig = `[mcp_servers.vivat]\nurl = "${url}"\n` + (header ? `http_headers = { Authorization = "${header}" }\n` : '');
   const claudeCmd = `claude mcp add --transport http vivat ${url}` + (header ? ` --header "Authorization: Bearer ${token}"` : '');
+  const stdio = info.stdio || {};
+  const exe: string = stdio.command || 'vivat';
+  const stdioArgs: string[] = Array.isArray(stdio.args) && stdio.args.length ? stdio.args : ['mcp'];
+  const inContainer = !!stdio.inContainer;
+  const quoteArg = (v: string) => (/\s/.test(v) ? `"${v}"` : v);
+  const stdioJSON = JSON.stringify({ mcpServers: { vivat: { command: exe, args: stdioArgs } } }, null, 2);
+  const stdioCodex = `[mcp_servers.vivat]\ncommand = ${JSON.stringify(exe)}\nargs = [${stdioArgs.map((a: string) => JSON.stringify(a)).join(', ')}]\n`;
+  const stdioClaudeCmd = `claude mcp add vivat -- ${[exe, ...stdioArgs].map(quoteArg).join(' ')}`;
   const rows: { label: string; text: string; copyLabel: string }[] = [
     { label: t('MCP 端点（Streamable HTTP）'), text: url, copyLabel: t('MCP 端点') },
     ...(header ? [{ label: t('Authorization 请求头'), text: header, copyLabel: t('请求头') }] : []),
@@ -1408,6 +1416,29 @@ function McpSection() {
         <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(codexConfig, t('Codex 配置'))}>{t('复制')}</button></div>
         <p className="muted small" style={{ marginTop: 10 }}>
           {t('远程调用方传本地路径时工具会返回 upload_required（一次性上传 URL + curl 提示），上传后改用 asset:<id> 再调用。')}
+        </p>
+      </div>
+      <div className="settings-block">
+        <h3>{t('stdio（本机 agent 直连）')}</h3>
+        <p className="muted small">
+          {t('仅用于运行 vivat 的这一台机器上的 agent：直接读写本地路径，不需要 token；可与上面的 HTTP 端点同时使用。')}
+        </p>
+        {inContainer && (
+          <p className="muted small" style={{ color: 'var(--warn, #c80)' }}>
+            {t('vivat serve 运行在容器里：下面的可执行文件路径是容器内的路径，宿主机上不可用。请在宿主机安装 vivat 用 stdio，或用上面的 HTTP 端点。')}
+          </p>
+        )}
+        <div className="muted small" style={{ marginBottom: 4 }}>{t('Claude Code')}</div>
+        <pre className="text">{stdioClaudeCmd}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(stdioClaudeCmd, t('stdio Claude Code 配置'))}>{t('复制')}</button></div>
+        <div className="muted small" style={{ marginTop: 10, marginBottom: 4 }}>{t('Claude Code / Cursor .mcp.json')}</div>
+        <pre className="text">{stdioJSON}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(stdioJSON, t('stdio JSON 配置'))}>{t('复制')}</button></div>
+        <div className="muted small" style={{ marginTop: 10, marginBottom: 4 }}>{t('Codex ~/.codex/config.toml')}</div>
+        <pre className="text">{stdioCodex}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(stdioCodex, t('stdio Codex 配置'))}>{t('复制')}</button></div>
+        <p className="muted small" style={{ marginTop: 10 }}>
+          {t('也可在 vivat 所在机器上执行 vivat mcp --install claude|cursor|codex 直接写入客户端配置。')}
         </p>
       </div>
     </div>

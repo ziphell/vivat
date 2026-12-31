@@ -3,7 +3,10 @@ package server
 import (
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
+
+	"github.com/vivat-ai/vivat/internal/proc"
 )
 
 // handleMCPInfo answers GET /api/mcp/info with what a client needs to configure
@@ -23,6 +26,14 @@ func (s *Server) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		authHeader = "Bearer " + token
 		urlWithToken = endpoint + "?token=" + url.QueryEscape(token)
 	}
+	exe, err := os.Executable()
+	if err != nil || strings.TrimSpace(exe) == "" {
+		exe = "vivat"
+	}
+	stdioArgs := []string{"mcp"}
+	if strings.TrimSpace(s.surface) != "" {
+		stdioArgs = append(stdioArgs, "--surface", s.surface)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"url":              endpoint,
@@ -32,6 +43,11 @@ func (s *Server) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		"authHeader":       authHeader,
 		"passwordRequired": s.passwordHash != "",
 		"surface":          s.surface,
+		"stdio": map[string]any{
+			"command":     exe,
+			"args":        stdioArgs,
+			"inContainer": proc.InContainer(),
+		},
 	})
 }
 

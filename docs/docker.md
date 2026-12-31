@@ -2,7 +2,7 @@
 
 `vivat serve` 是本地 daemon：HTTP API + 内嵌 WebUI（生成 / 对话 / 故事 / 资产 / 任务 / 项目 / 设置）。
 仓库根目录的 `Dockerfile` 把它做成常驻服务镜像：容器主进程是 `vivat serve --addr 0.0.0.0:11616`，
-带 headless Chromium（时间线渲染/快照、视频变换、OCR、ASR、嵌入）与中文字体，数据落在卷 `/data/vivat`。
+带 **Chrome for Testing**（时间线渲染/快照、视频变换、OCR、ASR、嵌入；含 H.264/AAC 编解码）与中文字体，数据落在卷 `/data/vivat`。
 
 ## 快速开始
 
@@ -46,7 +46,9 @@ docker run -d --name vivat --restart unless-stopped \
 
 ```bash
 SITE=cn DOCKER_REGISTRY=docker.m.daocloud.io APT_MIRROR=https://mirrors.tuna.tsinghua.edu.cn \
-  GOPROXY=https://goproxy.cn,direct docker compose up -d --build
+  GOPROXY=https://goproxy.cn,direct \
+  CFT_BASE_URL=https://cdn.npmmirror.com/binaries/chrome-for-testing \
+  docker compose up -d --build
 ```
 
 ## 数据卷 `/data/vivat`（= `VIVAT_HOME`）
@@ -82,9 +84,9 @@ docker compose exec vivat vivat models list
 
 ## 渲染 / 本地模型说明
 
-- 镜像内置 Debian `chromium` + `fonts-noto-cjk`（中文渲染/字幕）；无 GPU，WebGL/WebGPU 走软件（SwiftShader）或降级 WASM，
+- 镜像内置 Chrome for Testing（`CFT_VERSION` 可覆盖，默认 159.0.8154.112；不是 Debian chromium——后者缺 AAC）与 `fonts-noto-cjk`（中文渲染/字幕）；无 GPU，WebGL/WebGPU 走软件（SwiftShader）或降级 WASM，
   小体量时间线导出/截图、OCR、嵌入可用；大批量视频导出请评估 CPU。
-- 以 root 运行时 vivat 会自动给 Chromium 加 `--no-sandbox`（容器内必需）。
+- 以 root 运行时 vivat 会自动给浏览器加 `--no-sandbox`（容器内必需）；`vivat browser smoke --json` 可验证 h264/aac/offscreenCanvas。
 - 本地模型（OCR ~30MiB、ASR、嵌入 301MiB）首次安装/使用时下载到数据卷，需出网。
 - 镜像默认 `TZ=Asia/Shanghai`，可用 `VIVAT_TZ` 覆盖。
 

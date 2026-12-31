@@ -15,6 +15,8 @@ services:
         GOPROXY: ${GOPROXY:-https://proxy.golang.org,direct}
         REGISTRY: ${DOCKER_REGISTRY:-docker.io}
         APT_MIRROR: ${APT_MIRROR:-}
+        CFT_VERSION: ${CFT_VERSION:-}
+        CFT_BASE_URL: ${CFT_BASE_URL:-}
         VIVAT_VERSION: ${VIVAT_VERSION:-dev}
     container_name: vivat
     restart: unless-stopped

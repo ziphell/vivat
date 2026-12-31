@@ -39,6 +39,13 @@ export function getLang(): Lang {
  */
 const en: Record<string, string> = {
   '生成': 'Generate',
+  '请输入访问密码': 'Enter the access password',
+  '密码': 'Password',
+  '登录': 'Sign in',
+  '登录中…': 'Signing in…',
+  '密码错误': 'Incorrect password',
+  '尝试次数过多，请稍后再试': 'Too many attempts — try again later',
+  '退出登录': 'Sign out',
   '生成图像、视频、音频与文本': 'Generate images, video, audio and text',
   '对话': 'Chat',
   '和媒体 Agent 一起工作': 'Work with the media agent',

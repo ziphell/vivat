@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"net"
@@ -34,9 +35,44 @@ func serveCmd(e *env, args []string, open bool) int {
 	tokenFlag := fs.String("token", "", "bearer token for /api/* (default: $VIVAT_SERVE_TOKEN, else $VIVAT_HOME/serve-token, generated on first run)")
 	noAuth := fs.Bool("no-auth", false, "disable token auth (loopback only — not recommended)")
 	allowHostsFlag := fs.String("allow-hosts", "", "extra Host values allowed besides loopback (comma separated; e.g. localhost,192.168.1.10,*.example.com or * for any — default: $VIVAT_SERVE_ALLOW_HOSTS)")
+	setPassword := fs.Bool("set-password", false, "set the WebUI login password (one line from stdin, or prompt + confirm on a terminal), write its hash to $VIVAT_HOME/serve-password, and exit")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
+	}
+	if *setPassword {
+		reader := bufio.NewReader(os.Stdin)
+		fmt.Fprint(e.err, "New WebUI login password: ")
+		line, err := reader.ReadString('\n')
+		password := strings.TrimRight(line, "\r\n")
+		if (err != nil && password == "") || password == "" {
+			fmt.Fprintln(e.err, "no password entered")
+			return ExitUsage
+		}
+		if len(password) < 6 {
+			fmt.Fprintln(e.err, "password must be at least 6 characters")
+			return ExitUsage
+		}
+		if stdinIsTerminal() {
+			fmt.Fprint(e.err, "Confirm password: ")
+			line2, _ := reader.ReadString('\n')
+			if strings.TrimRight(line2, "\r\n") != password {
+				fmt.Fprintln(e.err, "passwords do not match")
+				return ExitUsage
+			}
+		}
+		hash, herr := server.HashPassword(password)
+		if herr != nil {
+			fmt.Fprintln(e.err, "hash password:", herr)
+			return ExitError
+		}
+		if werr := server.WritePasswordHash(config.Home(), hash); werr != nil {
+			fmt.Fprintln(e.err, "write password:", werr)
+			return ExitError
+		}
+		fmt.Fprintf(e.out, "WebUI login password saved -> %s\n", server.PasswordPath(config.Home()))
+		fmt.Fprintln(e.out, "start `vivat serve` to use password login (the bearer token stays valid for API/automation)")
+		return ExitOK
 	}
 	listenAddr := *addr
 	if *port != 0 {
@@ -104,6 +140,15 @@ func serveCmd(e *env, args []string, open bool) int {
 			fmt.Fprintf(e.err, "open browser: %v\n", err)
 		}
 	}
+	passwordHash := server.ReadPasswordHash(config.Home())
+	if pw := strings.TrimSpace(os.Getenv("VIVAT_SERVE_PASSWORD")); pw != "" {
+		h, herr := server.HashPassword(pw)
+		if herr != nil {
+			fmt.Fprintln(e.err, "hash password:", herr)
+			return ExitError
+		}
+		passwordHash = h
+	}
 	allowHosts := strings.TrimSpace(*allowHostsFlag)
 	if allowHosts == "" {
 		allowHosts = strings.TrimSpace(os.Getenv("VIVAT_SERVE_ALLOW_HOSTS"))
@@ -117,7 +162,10 @@ func serveCmd(e *env, args []string, open bool) int {
 	if len(allowHostList) > 0 {
 		fmt.Fprintf(e.out, "allowed hosts: %s\n", strings.Join(allowHostList, ", "))
 	}
-	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound, AllowHosts: allowHostList})}
+	if passwordHash != "" {
+		fmt.Fprintln(e.out, "login: WebUI password required (single-user login; the bearer token still works for API/automation)")
+	}
+	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound, AllowHosts: allowHostList, PasswordHash: passwordHash})}
 	defer render.CloseShared()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

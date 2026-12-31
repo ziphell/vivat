@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/browser"
@@ -34,10 +35,16 @@ import (
 
 // Server is the local daemon HTTP handler.
 type Server struct {
-	mux        *http.ServeMux
-	token      string
-	surface    string
-	allowHosts []string
+	mux          *http.ServeMux
+	token        string
+	surface      string
+	allowHosts   []string
+	passwordHash string
+
+	sessionsMu sync.Mutex
+	sessions   map[string]time.Time
+	loginMu    sync.Mutex
+	loginFails map[string]*loginThrottle
 
 	// In-memory registry of background agent runs (WebUI interactive runs).
 	agentMu   sync.Mutex
@@ -51,14 +58,22 @@ func New() *Server { return NewWithOptions(Options{}) }
 // NewWithOptions returns a server with all routes registered; a non-empty
 // Token enables /api/* authentication and Origin/Host guards (auth.go).
 func NewWithOptions(opts Options) *Server {
-	s := &Server{mux: http.NewServeMux(), token: strings.TrimSpace(opts.Token), surface: strings.TrimSpace(opts.Surface), allowHosts: normalizeHostPatterns(opts.AllowHosts)}
+	s := &Server{
+		mux:          http.NewServeMux(),
+		token:        strings.TrimSpace(opts.Token),
+		surface:      strings.TrimSpace(opts.Surface),
+		allowHosts:   normalizeHostPatterns(opts.AllowHosts),
+		passwordHash: strings.TrimSpace(opts.PasswordHash),
+		sessions:     map[string]time.Time{},
+		loginFails:   map[string]*loginThrottle{},
+	}
 	s.routes()
 	return s
 }
 
 // Handler returns the root handler (useful with httptest).
 func (s *Server) Handler() http.Handler {
-	if s.token == "" {
+	if s.token == "" && s.passwordHash == "" {
 		return s.mux
 	}
 	return s.secure(s.mux)
@@ -70,6 +85,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.Handler()
 func (s *Server) routes() {
 	m := s.mux
 	m.HandleFunc("/api/health", handleHealth)
+	m.HandleFunc("/api/auth/status", s.handleAuthStatus)
+	m.HandleFunc("/api/auth/login", s.handleAuthLogin)
+	m.HandleFunc("/api/auth/logout", s.handleAuthLogout)
 	m.HandleFunc("/api/status", s.handleStatus)
 	m.HandleFunc("/api/config", s.handleConfig)
 	m.HandleFunc("/api/providers", s.handleProviders)

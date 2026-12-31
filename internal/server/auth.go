@@ -1,16 +1,22 @@
 package server
 
 import (
+	"crypto/pbkdf2"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Options configures the local daemon. The zero value keeps the historical
@@ -26,6 +32,9 @@ type Options struct {
 	// /api/* read sees only the surface's tools/models and config writes are
 	// refused when its policy disallows them.
 	Surface string
+	// PasswordHash enables single-user password login for the WebUI (pbkdf2 hash
+	// from HashPassword). The bearer token keeps working for API/automation.
+	PasswordHash string
 	// AllowHosts lists extra Host values (besides loopback) the daemon answers —
 	// exact hostnames/IPs, "*.example.com" suffix wildcards, or "*" for any host.
 	// Needed when the daemon runs in a container or behind a reverse proxy
@@ -42,6 +51,80 @@ const (
 
 // TokenFileName is the token file inside VIVAT_HOME.
 const TokenFileName = "serve-token"
+
+// PasswordFileName is the login-password hash file inside VIVAT_HOME.
+const PasswordFileName = "serve-password"
+
+// SessionCookie is the WebUI login session cookie (password login mode).
+const SessionCookie = "vivat_session"
+
+// SessionTTL is how long a password login lasts.
+const SessionTTL = 30 * 24 * time.Hour
+
+// PasswordPath returns the password hash file path for a VIVAT_HOME.
+func PasswordPath(home string) string { return filepath.Join(home, PasswordFileName) }
+
+// ReadPasswordHash reads the stored password hash, or "" when absent.
+func ReadPasswordHash(home string) string {
+	data, err := os.ReadFile(PasswordPath(home))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// WritePasswordHash stores a password hash (0600) for `vivat serve`.
+func WritePasswordHash(home, encoded string) error {
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(PasswordPath(home), []byte(strings.TrimSpace(encoded)+"\n"), 0o600)
+}
+
+const passwordIterations = 310000
+
+// HashPassword derives a pbkdf2-sha256 hash: "pbkdf2-sha256$<iter>$<salt>$<key>".
+func HashPassword(password string) (string, error) {
+	if password == "" {
+		return "", errors.New("empty password")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, 32)
+	if err != nil {
+		return "", err
+	}
+	return "pbkdf2-sha256$" + strconv.Itoa(passwordIterations) + "$" +
+		base64.RawStdEncoding.EncodeToString(salt) + "$" +
+		base64.RawStdEncoding.EncodeToString(key), nil
+}
+
+// VerifyPassword checks a password against a HashPassword-encoded hash.
+func VerifyPassword(password, encoded string) bool {
+	parts := strings.Split(strings.TrimSpace(encoded), "$")
+	if len(parts) != 4 || parts[0] != "pbkdf2-sha256" {
+		return false
+	}
+	iter, err := strconv.Atoi(parts[1])
+	if err != nil || iter < 1000 || iter > 10_000_000 {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[2])
+	if err != nil || len(salt) == 0 {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[3])
+	if err != nil || len(want) == 0 {
+		return false
+	}
+	got, err := pbkdf2.Key(sha256.New, password, salt, iter, len(want))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(got, want) == 1
+}
 
 // TokenPath returns the token file path for a VIVAT_HOME.
 func TokenPath(home string) string { return filepath.Join(home, TokenFileName) }
@@ -101,7 +184,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 					return
 				}
 			}
-			if r.URL.Path != "/api/health" && !s.authorized(r) {
+			if r.URL.Path != "/api/health" && !isPublicAuthPath(r.URL.Path) && !s.authorized(r) {
 				w.Header().Set("WWW-Authenticate", `Bearer realm="vivat"`)
 				writeError(w, http.StatusUnauthorized, "missing or invalid token: open the WebUI URL printed by `vivat serve` (it carries ?token=…), or send Authorization: Bearer <token>; the token is in "+TokenFileName+" under VIVAT_HOME")
 				return
@@ -111,32 +194,221 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	})
 }
 
-func (s *Server) authorized(r *http.Request) bool {
-	if s.token == "" {
+func isPublicAuthPath(path string) bool {
+	switch path {
+	case "/api/auth/login", "/api/auth/logout", "/api/auth/status":
 		return true
 	}
-	var candidates []string
-	if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
-		parts := strings.Fields(auth)
-		if len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
-			candidates = append(candidates, parts[1])
+	return false
+}
+
+func (s *Server) authorized(r *http.Request) bool {
+	if s.token == "" && s.passwordHash == "" {
+		return true
+	}
+	if s.token != "" {
+		var candidates []string
+		if auth := strings.TrimSpace(r.Header.Get("Authorization")); auth != "" {
+			parts := strings.Fields(auth)
+			if len(parts) == 2 && strings.EqualFold(parts[0], "bearer") {
+				candidates = append(candidates, parts[1])
+			}
+		}
+		if v := strings.TrimSpace(r.Header.Get(TokenHeader)); v != "" {
+			candidates = append(candidates, v)
+		}
+		if v := r.URL.Query().Get("token"); v != "" {
+			candidates = append(candidates, v)
+		}
+		if c, err := r.Cookie(TokenCookie); err == nil && c.Value != "" {
+			candidates = append(candidates, c.Value)
+		}
+		for _, c := range candidates {
+			if subtle.ConstantTimeCompare([]byte(c), []byte(s.token)) == 1 {
+				return true
+			}
 		}
 	}
-	if v := strings.TrimSpace(r.Header.Get(TokenHeader)); v != "" {
-		candidates = append(candidates, v)
-	}
-	if v := r.URL.Query().Get("token"); v != "" {
-		candidates = append(candidates, v)
-	}
-	if c, err := r.Cookie(TokenCookie); err == nil && c.Value != "" {
-		candidates = append(candidates, c.Value)
-	}
-	for _, c := range candidates {
-		if subtle.ConstantTimeCompare([]byte(c), []byte(s.token)) == 1 {
+	if s.passwordHash != "" {
+		if c, err := r.Cookie(SessionCookie); err == nil && s.validSession(c.Value) {
 			return true
 		}
 	}
 	return false
+}
+
+// ── single-user password login (WebUI) ───────────────────────────────────────
+
+type loginThrottle struct {
+	fails int
+	reset time.Time
+}
+
+const (
+	loginMaxFails   = 8
+	loginFailWindow = 5 * time.Minute
+)
+
+func (s *Server) createSession() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	id := hex.EncodeToString(buf)
+	now := time.Now()
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+	if s.sessions == nil {
+		s.sessions = map[string]time.Time{}
+	}
+	for k, exp := range s.sessions {
+		if now.After(exp) {
+			delete(s.sessions, k)
+		}
+	}
+	s.sessions[id] = now.Add(SessionTTL)
+	return id, nil
+}
+
+func (s *Server) validSession(id string) bool {
+	if id == "" {
+		return false
+	}
+	s.sessionsMu.Lock()
+	defer s.sessionsMu.Unlock()
+	exp, ok := s.sessions[id]
+	if !ok {
+		return false
+	}
+	if time.Now().After(exp) {
+		delete(s.sessions, id)
+		return false
+	}
+	return true
+}
+
+func (s *Server) dropSession(id string) {
+	if id == "" {
+		return
+	}
+	s.sessionsMu.Lock()
+	delete(s.sessions, id)
+	s.sessionsMu.Unlock()
+}
+
+func (s *Server) loginThrottled(ip string) bool {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	st, ok := s.loginFails[ip]
+	if !ok {
+		return false
+	}
+	if time.Now().After(st.reset) {
+		delete(s.loginFails, ip)
+		return false
+	}
+	return st.fails >= loginMaxFails
+}
+
+func (s *Server) recordLoginFail(ip string) {
+	s.loginMu.Lock()
+	defer s.loginMu.Unlock()
+	if s.loginFails == nil {
+		s.loginFails = map[string]*loginThrottle{}
+	}
+	st, ok := s.loginFails[ip]
+	if !ok || time.Now().After(st.reset) {
+		s.loginFails[ip] = &loginThrottle{fails: 1, reset: time.Now().Add(loginFailWindow)}
+		return
+	}
+	st.fails++
+}
+
+func (s *Server) clearLoginFails(ip string) {
+	s.loginMu.Lock()
+	delete(s.loginFails, ip)
+	s.loginMu.Unlock()
+}
+
+func isSecureRequest(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func remoteIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return host
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, id string) {
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: id, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		MaxAge: int(SessionTTL / time.Second), Secure: isSecureRequest(r),
+	})
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"passwordRequired": s.passwordHash != "",
+		"tokenAuth":        s.token != "",
+		"authenticated":    s.authorized(r),
+	})
+}
+
+func (s *Server) handleAuthLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.passwordHash == "" {
+		writeError(w, http.StatusBadRequest, "password login is not configured (run `vivat serve --set-password`)")
+		return
+	}
+	ip := remoteIP(r)
+	if s.loginThrottled(ip) {
+		writeError(w, http.StatusTooManyRequests, "too many failed attempts; try again later")
+		return
+	}
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if !VerifyPassword(body.Password, s.passwordHash) {
+		s.recordLoginFail(ip)
+		writeError(w, http.StatusUnauthorized, "incorrect password")
+		return
+	}
+	s.clearLoginFails(ip)
+	id, err := s.createSession()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "could not create session")
+		return
+	}
+	s.setSessionCookie(w, r, id)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if c, err := r.Cookie(SessionCookie); err == nil {
+		s.dropSession(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		MaxAge: -1, Secure: isSecureRequest(r),
+	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // isLoopbackHost reports whether a Host header names the local machine.

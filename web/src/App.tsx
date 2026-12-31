@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { get, type Asset } from './api';
 import { ToastProvider } from './components/Toast';
 import { AgentPage } from './pages/Agent';
@@ -70,7 +70,101 @@ function applyTheme(t: Theme) {
   else el.setAttribute('data-theme', t);
 }
 
+/** Single-user password gate shown when `vivat serve` has a login password. */
+function LoginGate({ onAuthed }: { onAuthed: () => void }) {
+  const { t } = useI18n();
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      if (!res.ok) {
+        if (res.status === 429) throw new Error(t('尝试次数过多，请稍后再试'));
+        throw new Error(res.status === 401 ? t('密码错误') : `${res.status}`);
+      }
+      setPassword('');
+      onAuthed();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="login-gate">
+      <form className="login-card" onSubmit={submit}>
+        <img className="login-lockup" src="/brand/logo-lockup.svg" alt="vivat" />
+        <p className="login-hint">{t('请输入访问密码')}</p>
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder={t('密码')}
+          autoFocus
+          autoComplete="current-password"
+          aria-label={t('密码')}
+        />
+        {error && (
+          <div className="login-error" role="alert">
+            {error}
+          </div>
+        )}
+        <button type="submit" className="primary" disabled={busy || !password}>
+          {busy ? t('登录中…') : t('登录')}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+type AuthState = { passwordRequired: boolean; authenticated: boolean };
+
 export function App() {
+  // Password login (optional): the bearer token in the URL still authenticates
+  // automatically; when a password is configured the WebUI shows the gate.
+  const [auth, setAuth] = useState<AuthState | null>(null);
+
+  const checkAuth = useCallback(() => {
+    fetch('/api/auth/status')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((s) => {
+        if (s && typeof s.passwordRequired === 'boolean') {
+          setAuth({ passwordRequired: !!s.passwordRequired, authenticated: !!s.authenticated });
+        } else {
+          // Older daemon without /api/auth/status: behave as before (token only).
+          setAuth({ passwordRequired: false, authenticated: true });
+        }
+      })
+      .catch(() => setAuth({ passwordRequired: false, authenticated: true }));
+  }, []);
+
+  useEffect(() => {
+    checkAuth();
+  }, [checkAuth]);
+
+  if (!auth) return null;
+  if (auth.passwordRequired && !auth.authenticated) {
+    return (
+      <ToastProvider>
+        <LoginGate onAuthed={checkAuth} />
+      </ToastProvider>
+    );
+  }
+  return <AppShell passwordLogin={auth.passwordRequired} onLoggedOut={checkAuth} />;
+}
+
+function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLoggedOut: () => void }) {
   const [route, setRoute] = useState<[Tab, string | undefined]>(parseHash);
   const [tab, sub] = route;
   const [nleFullscreen, setNleFullscreen] = useState(false);
@@ -163,6 +257,19 @@ export function App() {
             <div className="sidebar-foot">
               <span className={`status-dot ${status ? 'ok' : 'err'}`} title={status ? t('本地服务已连接') : t('本地服务未连接')} />
               <span className="ver" title={status?.home || ''}>{status?.version ? `vivat ${status.version}` : t('离线')}</span>
+              {passwordLogin && (
+                <button
+                  type="button"
+                  className="icon-btn"
+                  onClick={() => {
+                    fetch('/api/auth/logout', { method: 'POST' }).finally(onLoggedOut);
+                  }}
+                  title={t('退出登录')}
+                  aria-label={t('退出登录')}
+                >
+                  <Icon name="close" size={14} />
+                </button>
+              )}
               <button
                 type="button"
                 className="icon-btn lang-btn"

@@ -39,6 +39,23 @@ docker run -d --name vivat --restart unless-stopped \
   对应 CLI 参数：`vivat serve --allow-hosts ...`。
 - 对公网开放时，请放在 HTTPS 反向代理后面（Caddy/Nginx），不要用 `--no-auth`。
 
+## 单用户密码登录（可选）
+
+默认是 bearer token 认证（`?token=` 链接 / `Authorization: Bearer`）。需要"打开网页输密码"（局域网多设备）时，
+可以设置一个单用户登录密码，WebUI 会显示登录页：
+
+```bash
+# 交互设置（写入 $VIVAT_HOME/serve-password，PBKDF2 哈希，不存明文）
+docker compose exec vivat vivat serve --set-password
+
+# 或容器环境变量（启动时哈希；compose 的 .env 里设 VIVAT_SERVE_PASSWORD=...）
+```
+
+- 设置后 WebUI 未登录时显示密码输入框；登录成功下发 `vivat_session`（HttpOnly、SameSite=Strict、30 天，可退出登录）。
+- 同一 IP 5 分钟内输错 8 次会被限速（429）。
+- **bearer token 仍然有效**（CLI/MCP/自动化继续用 `Authorization: Bearer`，`?token=` 链接也照旧自动登录）。
+- 单用户模式：所有设备共享同一份资产/项目/会话；对公网暴露仍应放在 HTTPS 反代后面。
+
 ## 国内构建（CN 预设）
 
 镜像支持构建参数 `SITE=cn`：内置 `vivat-api` 模板指向 `https://vivat-ai.cn`、默认 `pricing.currency=CNY`、

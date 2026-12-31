@@ -938,3 +938,31 @@ details.body { margin-top: 8px; }
   .story-layout { grid-template-columns: 1fr; }
   .story-tree { position: static; max-height: 60vh; }
 }
+
+
+/* ── single-user password login gate ─────────────────────────────────────── */
+.login-gate {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.login-card {
+  width: 320px;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 30px 26px 26px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+}
+.login-card .login-lockup { height: 30px; align-self: center; }
+.login-card .login-hint { margin: 0; text-align: center; color: var(--ink-2); font-size: 13px; }
+.login-card input[type='password'] { width: 100%; padding: 9px 12px; }
+.login-card .login-error { color: var(--err); font-size: 13px; }
+.login-card button { width: 100%; padding: 9px 12px; }

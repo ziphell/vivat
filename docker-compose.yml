@@ -27,6 +27,9 @@ services:
     environment:
       VIVAT_HOME: /data/vivat
       VIVAT_SERVE_TOKEN: ${VIVAT_SERVE_TOKEN:-}
+      # Optional single-user WebUI login password (hashed in memory at startup;
+      # leave empty to use bearer-token auth only, or run `vivat serve --set-password`).
+      VIVAT_SERVE_PASSWORD: ${VIVAT_SERVE_PASSWORD:-}
       VIVAT_SERVE_ALLOW_HOSTS: ${VIVAT_SERVE_ALLOW_HOSTS:-*}
       VIVAT_TZ: ${VIVAT_TZ:-Asia/Shanghai}
       TZ: ${VIVAT_TZ:-Asia/Shanghai}

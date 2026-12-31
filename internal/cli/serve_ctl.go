@@ -167,7 +167,7 @@ func cmdServeStop(e *env, asJSON bool) int {
 // spawns a detached `vivat serve` with the same flags, waits for health, and prints
 // its WebUI URL. Idempotent: an already-running daemon is reported instead of
 // starting a second one.
-func cmdServeBackground(e *env, addr string, port int, tokenFlag string, noAuth bool, allowHosts string, asJSON bool) int {
+func cmdServeBackground(e *env, addr string, port int, tokenFlag string, noAuth bool, allowHosts string, force bool, asJSON bool) int {
 	home := config.Home()
 	report := func(already bool, info timeline.ServeInfo, base, logPath string) int {
 		token := timeline.ReadServeToken(home)
@@ -229,6 +229,9 @@ func cmdServeBackground(e *env, addr string, port int, tokenFlag string, noAuth 
 	}
 	if strings.TrimSpace(allowHosts) != "" {
 		childArgs = append(childArgs, "--allow-hosts", strings.TrimSpace(allowHosts))
+	}
+	if force {
+		childArgs = append(childArgs, "--force")
 	}
 	cmd := exec.Command(exe, childArgs...)
 	cmd.Env = append(os.Environ(), "VIVAT_HOME="+home)

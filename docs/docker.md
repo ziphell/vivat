@@ -52,6 +52,7 @@ vivat serve --stop   [--json]     # 经 POST /api/shutdown 优雅停止（读 se
 - `--background` 会写 `$VIVAT_HOME/tmp/serve.log`、`$VIVAT_HOME/serve.json`；关掉终端窗口不会退出。
 - 已有 `serve-password`（或 `VIVAT_SERVE_PASSWORD`）时，输出提示需要密码登录（不给 token URL）。
 - 透传 `--addr/--port/--allow-hosts/--token/--no-auth` 给后台进程。
+- **单实例**：同一个 `VIVAT_HOME` 只允许一个 `vivat serve`——已有健康 daemon 时 `vivat serve` 会拒绝启动并打印现有实例的 pid/端口/URL（`vivat ui` 则直接打开现有 WebUI）；确需再起一个用 `--force`。
 - **容器内（Docker 镜像）`--background` 与 `--stop` 会直接报错**：容器里 `vivat serve` 是前台主进程，常驻/停止交给 `restart: unless-stopped`、`docker stop` / `docker compose down`；`--status` 在容器内仍可用（只读）。
 - 没有空闲自动退出（`--idle-timeout` 暂未实现）；`timeline preview` / MCP preview 自动拉起的 daemon 同样是 detached 常驻，可随时 `vivat serve --stop`。
 

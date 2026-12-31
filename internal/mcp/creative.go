@@ -125,6 +125,9 @@ func mediaRefsFromArgs(args map[string]any) []string {
 
 func handleUnderstand(ctx context.Context, args map[string]any) (string, bool) {
 	refs := mediaRefsFromArgs(args)
+	if payload, ok := FirstRemotePathIn(ctx, "attachment", "", refs); ok {
+		return payload, true
+	}
 	thread := argString(args, "thread")
 	prompt := argString(args, "prompt")
 	projectRef := strings.TrimSpace(argString(args, "project"))
@@ -267,6 +270,9 @@ func handleRecording(ctx context.Context, args map[string]any) (string, bool) {
 	}
 	if ref == "" {
 		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": "media (asset:<id> or local path) is required"}), true
+	}
+	if payload, ok := remotePathProblem(ctx, "attachment", "", ref); ok {
+		return payload, true
 	}
 	fail := func(err error) (string, bool) {
 		return jsonPayload("vivat.mcp-recording@1", map[string]any{"ok": false, "action": action, "error": err.Error()}), true
@@ -479,6 +485,9 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 	}
 	if ref == "" {
 		return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": "ref (asset:<id> or local path) is required"}), true
+	}
+	if payload, ok := remotePathProblem(ctx, "attachment", "", ref); ok {
+		return payload, true
 	}
 	if action == "cutout" {
 		cfg, err := config.Load()

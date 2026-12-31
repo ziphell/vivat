@@ -1561,7 +1561,9 @@ func opAddSubtitles(doc *Document, op Op) error {
 		}
 	case opStringPresent(op, "path"):
 		path, _ := opString(op, "path")
-		path = pathx.Normalize(path)
+		// Same reference rules as clip sources: asset:<id> (e.g. an SRT uploaded
+		// via a remote MCP upload_required hint) or a local path.
+		path = ResolveSrc("", path)
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return err

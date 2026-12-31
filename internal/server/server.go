@@ -50,6 +50,11 @@ type Server struct {
 	// In-memory registry of background agent runs (WebUI interactive runs).
 	agentMu   sync.Mutex
 	agentRuns map[string]*agentRun
+
+	// One-time upload tickets handed to remote MCP clients (upload_required
+	// hints). In-memory: a daemon restart invalidates outstanding hints.
+	uploadMu      sync.Mutex
+	uploadTickets map[string]uploadTicket
 }
 
 // New returns a server with all routes registered and no auth (historical
@@ -117,6 +122,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/prices/", s.handlePricePath)
 	m.HandleFunc("/api/plugins", s.handlePluginsAPI)
 	m.HandleFunc("/api/plugins/", s.handlePluginPath)
+	m.HandleFunc("/api/uploads/", s.handleUploadTicket)
+	m.HandleFunc("/mcp", s.handleMCPHTTP)
 	m.HandleFunc("/api/storage", handleStorage)
 	m.HandleFunc("/api/storage/gc", s.handleStorageGC)
 	m.HandleFunc("/api/storage/objects", s.handleStorageObjects)

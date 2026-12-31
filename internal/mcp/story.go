@@ -145,6 +145,9 @@ func storyDefaultKernelName(file string) string {
 func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 	action := strings.ToLower(strings.TrimSpace(argString(args, "action")))
 	path := strings.TrimSpace(argString(args, "path"))
+	if path != "" && IsRemote(ctx) && RemoteForeignPath(path) {
+		return storyErr("story paths are directories/files on the server: pass a daemon-side path (e.g. story create with a new path like stories/ep1), not a path local to your machine", map[string]any{"path": path})
+	}
 	switch action {
 	case "devices":
 		cat := strings.ToLower(strings.TrimSpace(argString(args, "category")))
@@ -982,6 +985,10 @@ func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 		model := argString(args, "model")
 		if model == "" {
 			model = spec.Model
+		}
+		rawRefs := append([]string{}, argStringSlice(args, "image_refs")...)
+		if payload, ok := FirstRemotePathIn(ctx, "attachment", "", rawRefs); ok {
+			return storyErr(payload, nil)
 		}
 		refs := make([]any, 0, len(spec.Refs)+len(argStringSlice(args, "image_refs")))
 		for _, r := range spec.Refs {

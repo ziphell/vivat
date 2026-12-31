@@ -12,7 +12,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -50,6 +49,19 @@ func BuildContentHandlers() map[string]ContentHandler {
 
 func timelineText(fields map[string]any, isError bool) ([]map[string]any, bool) {
 	return []map[string]any{{"type": "text", "text": jsonPayload("vivat.mcp-timeline@1", fields)}}, isError
+}
+
+// timelineRemotePathGuard answers upload_required when a remote caller passes
+// a path that does not exist on the server; ok=false for local callers or
+// server-side paths.
+func timelineRemotePathGuard(ctx context.Context, p string) ([]map[string]any, bool) {
+	if !RemotePathMissing(ctx, p) {
+		return nil, false
+	}
+	if fields, ok := UploadRequiredFields(ctx, "attachment", "", remoteBaseName(p), ""); ok {
+		return timelineText(fields, true)
+	}
+	return timelineText(map[string]any{"ok": false, "error": "local file path does not exist on the server: " + p}, true)
 }
 
 func argFloat(args map[string]any, key string, def float64) float64 {
@@ -213,7 +225,7 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 	case "refs":
 		return timelineRefsMCP(path, args)
 	case "apply":
-		return timelineApplyMCP(path, args)
+		return timelineApplyMCP(ctx, path, args)
 	case "snapshot":
 		return timelineSnapshotMCP(ctx, path, args)
 	case "storyboard":
@@ -229,6 +241,9 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		if src == "" {
 			return timelineText(map[string]any{"ok": false, "error": "probe needs src (a media file)"}, true)
 		}
+		if out, handled := timelineRemotePathGuard(ctx, src); handled {
+			return out, true
+		}
 		info := timeline.ProbeResolved(filepath.Dir(path), src)
 		fields := map[string]any{}
 		if data, merr := json.Marshal(info); merr == nil {
@@ -237,8 +252,18 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		fields["ok"] = info.Duration != nil
 		return timelineText(fields, info.Duration == nil)
 	case "beats":
+		if src := strings.TrimSpace(argString(args, "src")); src != "" {
+			if out, handled := timelineRemotePathGuard(ctx, src); handled {
+				return out, true
+			}
+		}
 		return timelineBeatsMCP(path, args)
 	case "loudness":
+		if src := strings.TrimSpace(argString(args, "src")); src != "" {
+			if out, handled := timelineRemotePathGuard(ctx, src); handled {
+				return out, true
+			}
+		}
 		return timelineLoudnessMCP(path, args)
 	case "check", "validate":
 		report := timeline.CheckFile(path)
@@ -282,27 +307,41 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineText(fields, !report.OK)
 	case "preview":
-		// Prefer a signed preview link on the running `vivat serve` daemon
-		// (auto-starting it when needed); fall back to an in-process loopback
-		// preview server when no daemon can be used.
-		if link, lerr := timeline.EnsureDaemonPreview(config.Home(), path, time.Hour); lerr == nil {
+		// The link is served by the `vivat serve` daemon (auto-started when none
+		// is running): one port, one auth surface, valid for the token TTL and
+		// reachable wherever serve is. No in-process fallback: a loopback server
+		// tied to this MCP process dies with the agent session, and over remote
+		// HTTP a loopback link is unreachable anyway. CLI `--ephemeral` stays
+		// for explicit one-off use.
+		link, lerr := timeline.EnsureDaemonPreview(config.Home(), path, time.Hour)
+		if lerr != nil {
 			return timelineText(map[string]any{
-				"ok": true, "mode": "daemon", "source": link.Source, "dir": link.Dir,
-				"url": link.URL, "port": link.Port, "expiresAt": link.ExpiresAt,
-			}, false)
+				"ok": false,
+				"error": "timeline preview needs the vivat serve daemon: " + lerr.Error() +
+					" (start `vivat serve`, or use `vivat timeline preview <dir> --ephemeral` on that machine for a one-off loopback server)",
+			}, true)
 		}
-		srv, perr := startMCPPreviewServer(path)
-		if perr != nil {
-			return timelineText(map[string]any{"ok": false, "error": perr.Error()}, true)
-		}
-		return timelineText(map[string]any{"ok": true, "mode": "ephemeral", "source": srv.Source, "dir": srv.Dir, "url": srv.URL, "port": srv.Port}, false)
+		return timelineText(map[string]any{
+			"ok": true, "mode": "daemon", "source": link.Source, "dir": link.Dir,
+			"url": RewriteRemoteURL(ctx, link.URL), "port": link.Port, "expiresAt": link.ExpiresAt,
+		}, false)
 	case "srt_import", "srt_add":
+		if p := strings.TrimSpace(argString(args, "srt_path")); p != "" {
+			if out, handled := timelineRemotePathGuard(ctx, p); handled {
+				return out, true
+			}
+		}
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":
 		return timelineSRTExportMCP(path, argString(args, "track"))
 	case "jianying":
 		return timelineJianyingMCP(path, args)
 	case "jianying_otio", "jianying-otio":
+		if cover := strings.TrimSpace(argString(args, "cover")); cover != "" {
+			if out, handled := timelineRemotePathGuard(ctx, cover); handled {
+				return out, true
+			}
+		}
 		return timelineJianyingOtioMCP(ctx, path, args)
 	case "fcpxml":
 		file, _, ferr := timeline.ResolveSource(path)
@@ -428,7 +467,7 @@ func timelineRefsMCP(path string, args map[string]any) ([]map[string]any, bool) 
 	return timelineText(map[string]any{"ok": true, "result": res}, false)
 }
 
-func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool) {
+func timelineApplyMCP(ctx context.Context, path string, args map[string]any) ([]map[string]any, bool) {
 	file, _, err := timeline.ResolveSource(path)
 	if err != nil {
 		return timelineText(map[string]any{"ok": false, "error": err.Error()}, true)
@@ -450,12 +489,25 @@ func timelineApplyMCP(path string, args map[string]any) ([]map[string]any, bool)
 		return timelineText(map[string]any{"ok": false, "error": "ops is required for action apply (array of operation objects)"}, true)
 	}
 	ops := make([]timeline.Op, 0, len(rawOps))
+	var opPaths []string
 	for i, item := range rawOps {
 		m, ok := item.(map[string]any)
 		if !ok {
 			return timelineText(map[string]any{"ok": false, "error": fmt.Sprintf("ops[%d] is not an object", i)}, true)
 		}
+		// File-bearing op fields: clip/overlay sources (src), subtitle files
+		// (path), and replace_source's from/to with their old/new aliases.
+		for _, key := range []string{"src", "path", "from", "to", "old", "new"} {
+			if v, _ := m[key].(string); strings.TrimSpace(v) != "" {
+				opPaths = append(opPaths, v)
+			}
+		}
 		ops = append(ops, timeline.Op(m))
+	}
+	for _, p := range opPaths {
+		if out, handled := timelineRemotePathGuard(ctx, p); handled {
+			return out, true
+		}
 	}
 	if _, has := args["expected_revision"]; has {
 		expected := argInt(args, "expected_revision")
@@ -987,6 +1039,16 @@ func srtFromArgs(args map[string]any) (string, error) {
 		return text, nil
 	}
 	if path := strings.TrimSpace(argString(args, "srt_path")); path != "" {
+		// asset:<id> is accepted here too: an SRT uploaded via a remote MCP
+		// upload_required hint comes back as asset:<id> and is often passed
+		// back through the same srt_path argument.
+		if strings.HasPrefix(strings.ToLower(path), "asset:") {
+			data, err := assets.NewStore(config.Home()).Read(strings.TrimPrefix(path, "asset:"))
+			if err != nil {
+				return "", err
+			}
+			return string(data), nil
+		}
 		data, err := os.ReadFile(pathx.Normalize(path))
 		if err != nil {
 			return "", err
@@ -1200,27 +1262,4 @@ func timelineLoudnessMCP(path string, args map[string]any) ([]map[string]any, bo
 	fields["ok"] = true
 	fields["source"] = source
 	return timelineText(fields, false)
-}
-
-var (
-	previewServersMu sync.Mutex
-	previewServers   = map[string]*timeline.PreviewServer{}
-)
-
-// startMCPPreviewServer starts (or reuses) a loopback HTTP preview server for
-// a timeline dir inside this MCP server process. The server lives as long as
-// the MCP process; a new preview request for the same source replaces the old
-// one.
-func startMCPPreviewServer(arg string) (*timeline.PreviewServer, error) {
-	srv, err := timeline.StartPreviewServer(arg)
-	if err != nil {
-		return nil, err
-	}
-	previewServersMu.Lock()
-	defer previewServersMu.Unlock()
-	if old := previewServers[srv.Source]; old != nil {
-		_ = old.Close()
-	}
-	previewServers[srv.Source] = srv
-	return srv, nil
 }

@@ -53,6 +53,15 @@ func handleAsk(ctx context.Context, args map[string]any) (string, bool) {
 	if prompt == "" {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": "prompt is required"}), true
 	}
+	images := argStringSlice(args, "images")
+	files := filesFromArgs(args)
+	filePaths := make([]string, 0, len(files))
+	for _, f := range files {
+		filePaths = append(filePaths, f.Path)
+	}
+	if payload, ok := FirstRemotePathIn(ctx, "attachment", "", append(images, filePaths...)); ok {
+		return payload, true
+	}
 	cfg, err := surface.LoadCtx(ctx)
 	if err != nil {
 		return jsonPayload("vivat.mcp-ask@1", map[string]any{"error": err.Error()}), true
@@ -63,8 +72,8 @@ func handleAsk(ctx context.Context, args map[string]any) (string, bool) {
 		Thread:   argString(args, "thread"),
 		Provider: argString(args, "provider"),
 		Model:    argString(args, "model"),
-		Images:   argStringSlice(args, "images"),
-		Files:    filesFromArgs(args),
+		Images:   images,
+		Files:    files,
 		Timeout:  timeoutSecondsFrom(args, 0),
 	})
 	payload := map[string]any{}

@@ -42,7 +42,6 @@ func serveCmd(e *env, args []string, open bool) int {
 	statusFlag := fs.Bool("status", false, "report whether a `vivat serve` daemon is running (port, pid, URL) and exit")
 	stopFlag := fs.Bool("stop", false, "gracefully stop a running `vivat serve` daemon and exit (refused inside a container)")
 	asJSON := fs.Bool("json", false, "JSON output for --background / --status / --stop")
-	force := fs.Bool("force", false, "start even when another `vivat serve` daemon is already running (not recommended)")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
@@ -63,7 +62,7 @@ func serveCmd(e *env, args []string, open bool) int {
 			fmt.Fprintln(e.err, "vivat serve --background is disabled inside a container: run `vivat serve` in the foreground (the container runtime manages it — restart: unless-stopped)")
 			return ExitError
 		}
-		return cmdServeBackground(e, *addr, *port, *tokenFlag, *noAuth, *allowHostsFlag, *force, *asJSON)
+		return cmdServeBackground(e, *addr, *port, *tokenFlag, *noAuth, *allowHostsFlag, *asJSON)
 	}
 	if *setPassword {
 		reader := bufio.NewReader(os.Stdin)
@@ -100,18 +99,17 @@ func serveCmd(e *env, args []string, open bool) int {
 		return ExitOK
 	}
 	// Single daemon instance per VIVAT_HOME: refuse to start when another
-	// healthy `vivat serve` is already tracked in serve.json.
-	if !*force {
-		if info, base, running := runningServe(config.Home()); running && info.PID != os.Getpid() {
-			target := serveWebURL(base, timeline.ReadServeToken(config.Home()))
-			if open {
-				_ = openBrowser(target)
-				fmt.Fprintf(e.out, "vivat serve is already running (pid %d, %s) — opened %s\n", info.PID, info.Addr, target)
-				return ExitOK
-			}
-			fmt.Fprintf(e.err, "vivat serve is already running (pid %d, %s)\n  webui: %s\n  stop it first with `vivat serve --stop`, or pass --force to start another instance\n", info.PID, info.Addr, target)
-			return ExitError
+	// healthy `vivat serve` is already tracked in serve.json. (A separate
+	// instance needs a separate VIVAT_HOME.)
+	if info, base, running := runningServe(config.Home()); running && info.PID != os.Getpid() {
+		target := serveWebURL(base, timeline.ReadServeToken(config.Home()))
+		if open {
+			_ = openBrowser(target)
+			fmt.Fprintf(e.out, "vivat serve is already running (pid %d, %s) — opened %s\n", info.PID, info.Addr, target)
+			return ExitOK
 		}
+		fmt.Fprintf(e.err, "vivat serve is already running (pid %d, %s)\n  webui: %s\n  stop it first with `vivat serve --stop` (or use a different VIVAT_HOME for a separate instance)\n", info.PID, info.Addr, target)
+		return ExitError
 	}
 	listenAddr := *addr
 	if *port != 0 {
@@ -160,14 +158,12 @@ func serveCmd(e *env, args []string, open bool) int {
 		fmt.Fprintf(e.err, "listen %s: %v\n", listenAddr, err)
 		return ExitError
 	}
-	if !*force {
-		// Re-check after binding: another instance may have won the race and
-		// published serve.json between our first check and this listen.
-		if info, _, running := runningServe(config.Home()); running && info.PID != os.Getpid() {
-			_ = ln.Close()
-			fmt.Fprintf(e.err, "another vivat serve daemon started concurrently (pid %d, port %d); stopping this instance\n", info.PID, info.Port)
-			return ExitError
-		}
+	// Re-check after binding: another instance may have won the race and
+	// published serve.json between our first check and this listen.
+	if info, _, running := runningServe(config.Home()); running && info.PID != os.Getpid() {
+		_ = ln.Close()
+		fmt.Fprintf(e.err, "another vivat serve daemon started concurrently (pid %d, port %d); stopping this instance\n", info.PID, info.Port)
+		return ExitError
 	}
 	// Publish a discovery file so `vivat timeline preview` / MCP preview can
 	// build signed preview links on this same daemon port.

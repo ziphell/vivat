@@ -1,4 +1,4 @@
-// Package syncdrive implements the private cloud sync drive for vivat's local
+// Package clouddrive implements the private cloud Cloud Drive for vivat's local
 // content-addressed asset library.
 //
 // The cloud side is a single account-wide manifest (list of asset records) plus
@@ -8,7 +8,7 @@
 // no cross-OS filename issues (blob keys are hashes). Deletions are not synced
 // in this first version (cloud is a superset backup; use `vivat storage rm`
 // with the API key for explicit cloud cleanup).
-package syncdrive
+package clouddrive
 
 import (
 	"bytes"
@@ -58,7 +58,7 @@ type Client struct {
 }
 
 // loadOrCreateDeviceID returns the stable per-install sync device id stored in
-// $VIVAT_HOME/storage/sync-state.json (never synced; sent as X-Sync-Device).
+// $VIVAT_HOME/storage/sync-state.json (never synced; sent as X-Cloud-Device).
 func loadOrCreateDeviceID(home string) string {
 	path := filepath.Join(home, "storage", "sync-state.json")
 	var st struct {
@@ -155,7 +155,7 @@ func (c *Client) GetManifest(ctx context.Context) (*Manifest, bool, error) {
 	return m, found, err
 }
 
-// GetManifestWithSha also returns the server's x-sync-sha for optimistic
+// GetManifestWithSha also returns the server's x-cloud-sha for optimistic
 // concurrency (pass it to PutManifestCAS as expectedSha).
 func (c *Client) GetManifestWithSha(ctx context.Context) (*Manifest, string, bool, error) {
 	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/manifest", nil, "")
@@ -175,14 +175,14 @@ func (c *Client) GetManifestWithSha(ctx context.Context) (*Manifest, string, boo
 	if m.Version == 0 {
 		m.Version = 1
 	}
-	return &m, strings.TrimSpace(resp.Header.Get("x-sync-sha")), true, nil
+	return &m, strings.TrimSpace(resp.Header.Get("x-cloud-sha")), true, nil
 }
 
 func isSyncConflict(resp *http.Response, data []byte) bool {
 	if resp == nil || resp.StatusCode != http.StatusConflict {
 		return false
 	}
-	return strings.Contains(string(data), "sync_conflict")
+	return strings.Contains(string(data), "cloud_conflict")
 }
 
 // PutManifestCAS replaces the remote manifest with optimistic concurrency.
@@ -334,7 +334,7 @@ func (c *Client) UploadReader(ctx context.Context, r io.Reader, filename, purpos
 	req.Header.Set("authorization", "Bearer "+c.APIKey)
 	req.Header.Set("content-type", mw.FormDataContentType())
 	if c.DeviceID != "" {
-		req.Header.Set("X-Sync-Device", c.DeviceID)
+		req.Header.Set("X-Cloud-Device", c.DeviceID)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
@@ -385,7 +385,7 @@ func (c *Client) tryDirectUpload(ctx context.Context, rs io.ReadSeeker, size int
 	req.Header.Set("authorization", "Bearer "+c.APIKey)
 	req.Header.Set("content-type", "application/json")
 	if c.DeviceID != "" {
-		req.Header.Set("X-Sync-Device", c.DeviceID)
+		req.Header.Set("X-Cloud-Device", c.DeviceID)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
@@ -474,7 +474,7 @@ func (c *Client) tryDirectUpload(ctx context.Context, rs io.ReadSeeker, size int
 		}
 		compReq.Header.Set("authorization", "Bearer "+c.APIKey)
 		if c.DeviceID != "" {
-			compReq.Header.Set("X-Sync-Device", c.DeviceID)
+			compReq.Header.Set("X-Cloud-Device", c.DeviceID)
 		}
 		compResp, derr := c.client().Do(compReq)
 		if derr != nil {
@@ -840,7 +840,7 @@ func Pull(ctx context.Context, store *assets.Store, client *Client, dryRun bool)
 		if strings.TrimSpace(a.Sha256) == "" {
 			a.Sha256 = sha
 		}
-		got, ierr := store.ImportSynced(a, rc)
+		got, ierr := store.ImportFromCloud(a, rc)
 		_ = rc.Close()
 		if ierr != nil {
 			res.Failed = append(res.Failed, e.ID+": "+ierr.Error())

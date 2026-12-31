@@ -78,7 +78,7 @@ func vivatSettings(cfg *config.Config) (baseURL, apiKey string, err error) {
 
 // VivatStorageSettings resolves the vivat-maas API base URL and API key for
 // storage.vivat (falling back to a configured vivat-api provider). Exported
-// for clients outside materialize (e.g. the sync drive).
+// for clients outside materialize (e.g. the Cloud Drive).
 func VivatStorageSettings(cfg *config.Config) (baseURL, apiKey string, err error) {
 	return vivatSettings(cfg)
 }

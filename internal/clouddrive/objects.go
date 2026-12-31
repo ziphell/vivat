@@ -1,4 +1,4 @@
-package syncdrive
+package clouddrive
 
 import (
 	"bytes"
@@ -57,7 +57,7 @@ func (c *Client) GetObject(ctx context.Context, kind, id string) (*RemoteObject,
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, false, apiErr(resp, data)
 	}
-	return &RemoteObject{Payload: data, SHA: strings.TrimSpace(resp.Header.Get("x-sync-sha"))}, true, nil
+	return &RemoteObject{Payload: data, SHA: strings.TrimSpace(resp.Header.Get("x-cloud-sha"))}, true, nil
 }
 
 // PutObjectCAS writes one object manifest with optimistic concurrency:

@@ -1,4 +1,4 @@
-package syncdrive
+package clouddrive
 
 import (
 	"bytes"
@@ -108,7 +108,7 @@ func (c *Client) conditionalDelete(ctx context.Context, path, expectedSha, devic
 	req.Header.Set("content-type", "application/json")
 	req.Header.Set("If-Match", expectedSha)
 	if deviceID != "" {
-		req.Header.Set("X-Sync-Device", deviceID)
+		req.Header.Set("X-Cloud-Device", deviceID)
 	}
 	resp, err := c.client().Do(req)
 	if err != nil {
@@ -117,7 +117,7 @@ func (c *Client) conditionalDelete(ctx context.Context, path, expectedSha, devic
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode == http.StatusConflict {
-		if strings.Contains(string(data), "sync_conflict") {
+		if strings.Contains(string(data), "cloud_conflict") {
 			return deleteOutcome{Conflict: true}, nil
 		}
 		return deleteOutcome{}, apiErr(resp, data)

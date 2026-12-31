@@ -1,4 +1,4 @@
-package syncdrive
+package clouddrive
 
 import (
 	"bytes"
@@ -147,23 +147,23 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 				data = append(data, item{ID: id, SHA256: sha, Size: int64(len(fc.blobs[id]))})
 			}
 			w.Header().Set("content-type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.inventory", "data": data})
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": "cloud.inventory", "data": data})
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/manifest":
 			if len(fc.manifest) == 0 {
 				http.Error(w, `{"error":{"code":"manifest_not_found","message":"none"}}`, http.StatusNotFound)
 				return
 			}
 			w.Header().Set("content-type", "application/json")
-			w.Header().Set("x-sync-sha", fc.manifestSha)
+			w.Header().Set("x-cloud-sha", fc.manifestSha)
 			_, _ = w.Write(fc.manifest)
 		case r.Method == http.MethodPut && r.URL.Path == "/v1/cloud/manifest":
 			body, _ := io.ReadAll(r.Body)
 			if r.Header.Get("If-None-Match") == "*" && len(fc.manifest) > 0 {
-				http.Error(w, `{"error":{"code":"sync_conflict","message":"exists"}}`, http.StatusConflict)
+				http.Error(w, `{"error":{"code":"cloud_conflict","message":"exists"}}`, http.StatusConflict)
 				return
 			}
 			if im := r.Header.Get("If-Match"); im != "" && im != fc.manifestSha {
-				http.Error(w, `{"error":{"code":"sync_conflict","message":"changed"}}`, http.StatusConflict)
+				http.Error(w, `{"error":{"code":"cloud_conflict","message":"changed"}}`, http.StatusConflict)
 				return
 			}
 			var m Manifest
@@ -174,7 +174,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			fc.manifest = body
 			fc.manifestSha = shaHex(body)
 			w.Header().Set("content-type", "application/json")
-			_, _ = w.Write([]byte(`{"object":"sync.manifest","assetCount":` + fmt.Sprint(len(m.Assets)) + `}`))
+			_, _ = w.Write([]byte(`{"object":"cloud.manifest","assetCount":` + fmt.Sprint(len(m.Assets)) + `}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/objects":
 			kind := r.URL.Query().Get("kind")
 			data := []map[string]any{}
@@ -185,7 +185,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 				data = append(data, map[string]any{"kind": o.kind, "id": o.id, "sha256": o.sha, "sizeBytes": len(o.payload), "updatedAt": "2026-01-01T00:00:00.000Z"})
 			}
 			w.Header().Set("content-type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.objects", "data": data})
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": "cloud.objects", "data": data})
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/cloud/projects/") && strings.HasSuffix(r.URL.Path, "/files"):
 			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/cloud/projects/"), "/files")
 			filePath := r.URL.Query().Get("path")
@@ -196,7 +196,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 				return
 			}
 			if r.Header.Get("If-Match") != o.sha {
-				http.Error(w, `{"error":{"code":"sync_conflict","message":"changed"}}`, http.StatusConflict)
+				http.Error(w, `{"error":{"code":"cloud_conflict","message":"changed"}}`, http.StatusConflict)
 				return
 			}
 			var m map[string]json.RawMessage
@@ -234,7 +234,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 				data = append(data, t)
 			}
 			w.Header().Set("content-type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.tombstones", "data": data})
+			_ = json.NewEncoder(w).Encode(map[string]any{"object": "cloud.tombstones", "data": data})
 		case strings.HasPrefix(r.URL.Path, "/v1/cloud/objects/"):
 			rest := strings.TrimPrefix(r.URL.Path, "/v1/cloud/objects/")
 			parts := strings.SplitN(rest, "/", 2)
@@ -251,7 +251,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 					return
 				}
 				if r.Header.Get("If-Match") != o.sha {
-					http.Error(w, `{"error":{"code":"sync_conflict","message":"changed"}}`, http.StatusConflict)
+					http.Error(w, `{"error":{"code":"cloud_conflict","message":"changed"}}`, http.StatusConflict)
 					return
 				}
 				fc.nextID++
@@ -269,32 +269,32 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 					return
 				}
 				w.Header().Set("content-type", "application/json")
-				w.Header().Set("x-sync-sha", o.sha)
+				w.Header().Set("x-cloud-sha", o.sha)
 				_, _ = w.Write(o.payload)
 				return
 			}
 			if r.Method == http.MethodPut {
 				if _, deleted := fc.tombstones[key]; deleted {
-					http.Error(w, `{"error":{"code":"sync_deleted","message":"restore first"}}`, http.StatusConflict)
+					http.Error(w, `{"error":{"code":"cloud_deleted","message":"restore first"}}`, http.StatusConflict)
 					return
 				}
 				body, _ := io.ReadAll(r.Body)
 				if r.Header.Get("If-None-Match") == "*" {
 					if _, exists := fc.objects[key]; exists {
-						http.Error(w, `{"error":{"code":"sync_conflict","message":"exists"}}`, http.StatusConflict)
+						http.Error(w, `{"error":{"code":"cloud_conflict","message":"exists"}}`, http.StatusConflict)
 						return
 					}
 				}
 				if im := r.Header.Get("If-Match"); im != "" {
 					if cur, exists := fc.objects[key]; !exists || cur.sha != im {
-						http.Error(w, `{"error":{"code":"sync_conflict","message":"changed"}}`, http.StatusConflict)
+						http.Error(w, `{"error":{"code":"cloud_conflict","message":"changed"}}`, http.StatusConflict)
 						return
 					}
 				}
 				sha := shaHex(body)
 				fc.objects[key] = fakeObject{kind: kind, id: id, payload: body, sha: sha}
 				w.Header().Set("content-type", "application/json")
-				_, _ = fmt.Fprintf(w, `{"object":"sync.object","kind":%q,"id":%q,"sha256":%q}`, kind, id, sha)
+				_, _ = fmt.Fprintf(w, `{"object":"cloud.object","kind":%q,"id":%q,"sha256":%q}`, kind, id, sha)
 				return
 			}
 			http.NotFound(w, r)

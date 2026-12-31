@@ -1,4 +1,4 @@
-package syncdrive
+package clouddrive
 
 import (
 	"bytes"

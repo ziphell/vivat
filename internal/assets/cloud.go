@@ -12,12 +12,12 @@ import (
 	"time"
 )
 
-// ImportSynced stores a content object received from the cloud sync drive,
+// ImportFromCloud stores a content object received from the cloud Cloud Drive,
 // preserving the metadata the source device recorded. The blob is verified
 // against the declared sha256 (and size, when non-zero) before it is kept;
 // existing local metadata is merged (scope unions, never overwrites content).
 // Assets are content-addressed and immutable, so this merge is conflict-free.
-func (s *Store) ImportSynced(a Asset, r io.Reader) (Asset, error) {
+func (s *Store) ImportFromCloud(a Asset, r io.Reader) (Asset, error) {
 	sha := strings.ToLower(strings.TrimSpace(a.Sha256))
 	if len(sha) != 64 {
 		return Asset{}, fmt.Errorf("sync asset %q: invalid sha256", a.ID)

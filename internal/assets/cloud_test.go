@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestImportSyncedVerifiesAndMerges(t *testing.T) {
+func TestImportFromCloudVerifiesAndMerges(t *testing.T) {
 	home := t.TempDir()
 	store := NewStore(home)
 	data := []byte("synced-bytes-123")
@@ -19,9 +19,9 @@ func TestImportSyncedVerifiesAndMerges(t *testing.T) {
 		Source: Source{Kind: "upload", Name: "a.png"},
 		Kind:   KindProject, ProjectIDs: []string{"prj_1"},
 	}
-	got, err := store.ImportSynced(a, bytes.NewReader(data))
+	got, err := store.ImportFromCloud(a, bytes.NewReader(data))
 	if err != nil {
-		t.Fatalf("ImportSynced: %v", err)
+		t.Fatalf("ImportFromCloud: %v", err)
 	}
 	if got.ID != a.ID || got.Sha256 != sha || got.Size != int64(len(data)) {
 		t.Fatalf("imported = %+v", got)
@@ -31,7 +31,7 @@ func TestImportSyncedVerifiesAndMerges(t *testing.T) {
 		t.Fatalf("blob not stored: %v", err)
 	}
 	// Second import with extra scope merges (library promotion + session id).
-	merged, err := store.ImportSynced(Asset{
+	merged, err := store.ImportFromCloud(Asset{
 		ID: a.ID, Sha256: sha, Kind: KindLibrary, SessionIDs: []string{"sess_1"}, Mime: "image/png",
 	}, bytes.NewReader(data))
 	if err != nil {
@@ -45,7 +45,7 @@ func TestImportSyncedVerifiesAndMerges(t *testing.T) {
 	if bad == sha {
 		bad = sha[:len(sha)-1] + "1"
 	}
-	if _, err := store.ImportSynced(Asset{Sha256: bad}, bytes.NewReader(data)); err == nil {
-		t.Fatal("ImportSynced must reject a sha256 mismatch")
+	if _, err := store.ImportFromCloud(Asset{Sha256: bad}, bytes.NewReader(data)); err == nil {
+		t.Fatal("ImportFromCloud must reject a sha256 mismatch")
 	}
 }

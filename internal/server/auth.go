@@ -37,6 +37,10 @@ type Options struct {
 	// PasswordHash enables single-user password login for the WebUI (pbkdf2 hash
 	// from HashPassword). The bearer token keeps working for API/automation.
 	PasswordHash string
+	// OnShutdown, when set, is invoked by POST /api/shutdown (after the response)
+	// for a graceful stop requested by `vivat serve --stop`. The route is
+	// authenticated like every other /api route.
+	OnShutdown func()
 	// AllowHosts lists extra Host values (besides loopback) the daemon answers —
 	// exact hostnames/IPs, "*.example.com" suffix wildcards, or "*" for any host.
 	// Needed when the daemon runs in a container or behind a reverse proxy

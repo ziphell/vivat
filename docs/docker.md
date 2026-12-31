@@ -39,6 +39,22 @@ docker run -d --name vivat --restart unless-stopped \
   对应 CLI 参数：`vivat serve --allow-hosts ...`。
 - 对公网开放时，请放在 HTTPS 反向代理后面（Caddy/Nginx），不要用 `--no-auth`。
 
+## 本地常驻 / 状态 / 停止（非容器场景）
+
+桌面或裸机 CLI 上想让 WebUI/API 常驻，用 `vivat serve` 的后台控制（容器内禁用，见下）：
+
+```bash
+vivat serve --background          # 后台 detached 启动，等到健康后打印 WebUI URL（已运行则报告现有实例）
+vivat serve --status [--json]     # 是否在跑、端口、pid、URL
+vivat serve --stop   [--json]     # 经 POST /api/shutdown 优雅停止（读 serve.json 的端口/pid）
+```
+
+- `--background` 会写 `$VIVAT_HOME/tmp/serve.log`、`$VIVAT_HOME/serve.json`；关掉终端窗口不会退出。
+- 已有 `serve-password`（或 `VIVAT_SERVE_PASSWORD`）时，输出提示需要密码登录（不给 token URL）。
+- 透传 `--addr/--port/--allow-hosts/--token/--no-auth` 给后台进程。
+- **容器内（Docker 镜像）`--background` 与 `--stop` 会直接报错**：容器里 `vivat serve` 是前台主进程，常驻/停止交给 `restart: unless-stopped`、`docker stop` / `docker compose down`；`--status` 在容器内仍可用（只读）。
+- 没有空闲自动退出（`--idle-timeout` 暂未实现）；`timeline preview` / MCP preview 自动拉起的 daemon 同样是 detached 常驻，可随时 `vivat serve --stop`。
+
 ## 单用户密码登录（可选）
 
 默认是 bearer token 认证（`?token=` 链接 / `Authorization: Bearer`）。需要"打开网页输密码"（局域网多设备）时，

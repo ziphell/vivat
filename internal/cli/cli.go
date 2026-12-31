@@ -238,7 +238,7 @@ Core commands:
   storage status|gc [--dry-run]   Local usage grouped by dimension (assets / tasks / resources) + object-storage cache; gc expires objects past objectTtl and prunes old scratch runs / finished export-job records (never assets)
   draft init|show|add|pick|rm [dir]   Optional draft.json manifest in a working directory (items reference asset/job ids or a timeline; no global project name)
   tmp [--root]              Create a scratch run directory under $VIVAT_HOME/tmp (or $VIVAT_TMP); expendable, removed by storage gc
-  serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI)
+  serve [--addr host:port]  Start the local daemon (HTTP API + embedded WebUI; --background/--status/--stop manage it)
   ui [--port N]             Same as serve, and open the WebUI in the browser
   models list [--full|--brief] [--all] [--json] | enable|disable <provider>://<model>  List models on configured providers (compact default; --all includes locally disabled entries; enable/disable switches a model locally without removing it)
   voices [list] [--family tts-2.0|tts-3.0] [--search <text>]   List preset Doubao TTS voice ids

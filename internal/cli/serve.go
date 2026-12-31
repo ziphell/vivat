@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/proc"
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/server"
 	"github.com/vivat-ai/vivat/internal/surface"
@@ -37,9 +38,31 @@ func serveCmd(e *env, args []string, open bool) int {
 	noAuth := fs.Bool("no-auth", false, "disable token auth (loopback only — not recommended)")
 	allowHostsFlag := fs.String("allow-hosts", "", "extra Host values allowed besides loopback (comma separated; e.g. localhost,192.168.1.10,*.example.com or * for any — default: $VIVAT_SERVE_ALLOW_HOSTS)")
 	setPassword := fs.Bool("set-password", false, "set the WebUI login password (one line from stdin, or prompt + confirm on a terminal), write its hash to $VIVAT_HOME/serve-password, and exit")
+	background := fs.Bool("background", false, "start the daemon detached in the background, wait until healthy, print its WebUI URL and exit (refused inside a container)")
+	statusFlag := fs.Bool("status", false, "report whether a `vivat serve` daemon is running (port, pid, URL) and exit")
+	stopFlag := fs.Bool("stop", false, "gracefully stop a running `vivat serve` daemon and exit (refused inside a container)")
+	asJSON := fs.Bool("json", false, "JSON output for --background / --status / --stop")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
+	}
+	inContainer := proc.InContainer()
+	if *statusFlag {
+		return cmdServeStatus(e, *asJSON)
+	}
+	if *stopFlag {
+		if inContainer {
+			fmt.Fprintln(e.err, "vivat serve --stop is disabled inside a container: use `docker stop <container>` or `docker compose down` instead")
+			return ExitError
+		}
+		return cmdServeStop(e, *asJSON)
+	}
+	if *background {
+		if inContainer {
+			fmt.Fprintln(e.err, "vivat serve --background is disabled inside a container: run `vivat serve` in the foreground (the container runtime manages it — restart: unless-stopped)")
+			return ExitError
+		}
+		return cmdServeBackground(e, *addr, *port, *tokenFlag, *noAuth, *allowHostsFlag, *asJSON)
 	}
 	if *setPassword {
 		reader := bufio.NewReader(os.Stdin)
@@ -180,10 +203,13 @@ func serveCmd(e *env, args []string, open bool) int {
 	if passwordHash != "" {
 		fmt.Fprintln(e.out, "login: WebUI password required (single-user login; the bearer token still works for API/automation)")
 	}
-	srv := &http.Server{Handler: server.NewWithOptions(server.Options{Token: token, Surface: bound, AllowHosts: allowHostList, PasswordHash: passwordHash})}
-	defer render.CloseShared()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	srv := &http.Server{Handler: server.NewWithOptions(server.Options{
+		Token: token, Surface: bound, AllowHosts: allowHostList, PasswordHash: passwordHash,
+		OnShutdown: stop, // POST /api/shutdown (vivat serve --stop) cancels this context → graceful shutdown
+	})}
+	defer render.CloseShared()
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

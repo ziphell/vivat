@@ -40,6 +40,7 @@ type Server struct {
 	surface      string
 	allowHosts   []string
 	passwordHash string
+	onShutdown   func()
 
 	sessionsMu sync.Mutex
 	sessions   map[string]time.Time
@@ -64,6 +65,7 @@ func NewWithOptions(opts Options) *Server {
 		surface:      strings.TrimSpace(opts.Surface),
 		allowHosts:   normalizeHostPatterns(opts.AllowHosts),
 		passwordHash: strings.TrimSpace(opts.PasswordHash),
+		onShutdown:   opts.OnShutdown,
 		sessions:     map[string]time.Time{},
 		loginFails:   map[string]*loginThrottle{},
 	}
@@ -88,6 +90,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/auth/status", s.handleAuthStatus)
 	m.HandleFunc("/api/auth/login", s.handleAuthLogin)
 	m.HandleFunc("/api/auth/logout", s.handleAuthLogout)
+	m.HandleFunc("/api/shutdown", s.handleShutdown)
 	m.HandleFunc("/api/status", s.handleStatus)
 	m.HandleFunc("/api/config", s.handleConfig)
 	m.HandleFunc("/api/providers", s.handleProviders)
@@ -957,3 +960,19 @@ func serveWebUI(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = context.Background
+
+// handleShutdown asks the serve process to stop (used by `vivat serve --stop`).
+// It responds first, then runs the registered shutdown hook (cancels the serve
+// context, which triggers the graceful http.Server.Shutdown path).
+func (s *Server) handleShutdown(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s.onShutdown == nil {
+		writeError(w, http.StatusServiceUnavailable, "shutdown is not available")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "shuttingDown": true})
+	go s.onShutdown()
+}

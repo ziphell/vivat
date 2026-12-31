@@ -29,7 +29,7 @@ type RemoteObject struct {
 // ListObjects returns the account's stored object manifests for a kind
 // (project | session).
 func (c *Client) ListObjects(ctx context.Context, kind string) ([]ObjectSummary, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/objects?kind="+url.QueryEscape(kind), nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/objects?kind="+url.QueryEscape(kind), nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (c *Client) ListObjects(ctx context.Context, kind string) ([]ObjectSummary,
 
 // GetObject fetches one object manifest; found=false on 404.
 func (c *Client) GetObject(ctx context.Context, kind, id string) (*RemoteObject, bool, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/objects/"+url.PathEscape(kind)+"/"+url.PathEscape(id), nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/objects/"+url.PathEscape(kind)+"/"+url.PathEscape(id), nil, "")
 	if err != nil {
 		return nil, false, err
 	}
@@ -65,7 +65,7 @@ func (c *Client) GetObject(ctx context.Context, kind, id string) (*RemoteObject,
 // Returns conflict=true (no error) on 409 so the caller can re-fetch, merge and retry.
 func (c *Client) PutObjectCAS(ctx context.Context, kind, id string, payload []byte, expectedSha string, createOnly bool) (newSha string, conflict bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut,
-		c.BaseURL+"/v1/sync/objects/"+url.PathEscape(kind)+"/"+url.PathEscape(id), bytes.NewReader(payload))
+		c.BaseURL+"/v1/cloud/objects/"+url.PathEscape(kind)+"/"+url.PathEscape(id), bytes.NewReader(payload))
 	if err != nil {
 		return "", false, err
 	}

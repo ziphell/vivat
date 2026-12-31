@@ -34,7 +34,7 @@ type TrashItem struct {
 
 // ListTombstones lists active cloud tombstones (deleted assets/projects/sessions).
 func (c *Client) ListTombstones(ctx context.Context) ([]Tombstone, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/tombstones", nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/tombstones", nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (c *Client) ListTombstones(ctx context.Context) ([]Tombstone, error) {
 }
 
 func (c *Client) ListTrash(ctx context.Context) ([]TrashItem, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/trash", nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/trash", nil, "")
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (c *Client) ListTrash(ctx context.Context) ([]TrashItem, error) {
 }
 
 func (c *Client) RestoreTrash(ctx context.Context, trashID string) error {
-	resp, data, err := c.doJSON(ctx, http.MethodPost, "/v1/sync/trash/"+url.PathEscape(trashID)+"/restore", nil, "application/json")
+	resp, data, err := c.doJSON(ctx, http.MethodPost, "/v1/cloud/trash/"+url.PathEscape(trashID)+"/restore", nil, "application/json")
 	if err != nil {
 		return err
 	}
@@ -79,7 +79,7 @@ func (c *Client) RestoreTrash(ctx context.Context, trashID string) error {
 }
 
 func (c *Client) PurgeTrash(ctx context.Context, trashID string) error {
-	resp, data, err := c.doJSON(ctx, http.MethodDelete, "/v1/sync/trash/"+url.PathEscape(trashID), nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodDelete, "/v1/cloud/trash/"+url.PathEscape(trashID), nil, "")
 	if err != nil {
 		return err
 	}
@@ -142,7 +142,7 @@ func (c *Client) RemoveProject(ctx context.Context, projectID, deviceID, reason 
 	if !found || obj == nil {
 		return "", "", false, fmt.Errorf("project %q is not on the cloud", projectID)
 	}
-	out, derr := c.conditionalDelete(ctx, "/v1/sync/objects/project/"+url.PathEscape(projectID), obj.SHA, deviceID, reason)
+	out, derr := c.conditionalDelete(ctx, "/v1/cloud/objects/project/"+url.PathEscape(projectID), obj.SHA, deviceID, reason)
 	return out.TrashID, out.PurgeAfter, out.Conflict, derr
 }
 
@@ -156,7 +156,7 @@ func (c *Client) RemoveProjectFile(ctx context.Context, projectID, filePath, dev
 	if !found || obj == nil {
 		return "", "", false, fmt.Errorf("project %q is not on the cloud", projectID)
 	}
-	path := "/v1/sync/projects/" + url.PathEscape(projectID) + "/files?path=" + url.QueryEscape(filePath)
+	path := "/v1/cloud/projects/" + url.PathEscape(projectID) + "/files?path=" + url.QueryEscape(filePath)
 	out, derr := c.conditionalDelete(ctx, path, obj.SHA, deviceID, reason)
 	return out.TrashID, out.PurgeAfter, out.Conflict, derr
 }
@@ -194,7 +194,7 @@ func (c *Client) RemoveAsset(ctx context.Context, assetID, deviceID, reason stri
 	if !exists {
 		return "", "", false, fmt.Errorf("asset %q is not in the cloud manifest", assetID)
 	}
-	out, derr := c.conditionalDelete(ctx, "/v1/sync/assets/"+url.PathEscape(assetID), sha, deviceID, reason)
+	out, derr := c.conditionalDelete(ctx, "/v1/cloud/assets/"+url.PathEscape(assetID), sha, deviceID, reason)
 	return out.TrashID, out.PurgeAfter, out.Conflict, derr
 }
 
@@ -222,6 +222,6 @@ func (c *Client) RemoveSession(ctx context.Context, sessionID, deviceID, reason 
 	if !exists {
 		return "", "", false, fmt.Errorf("session %q is not in the cloud index", sessionID)
 	}
-	out, derr := c.conditionalDelete(ctx, "/v1/sync/sessions/"+url.PathEscape(sessionID), obj.SHA, deviceID, reason)
+	out, derr := c.conditionalDelete(ctx, "/v1/cloud/sessions/"+url.PathEscape(sessionID), obj.SHA, deviceID, reason)
 	return out.TrashID, out.PurgeAfter, out.Conflict, derr
 }

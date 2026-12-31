@@ -158,7 +158,7 @@ func (c *Client) GetManifest(ctx context.Context) (*Manifest, bool, error) {
 // GetManifestWithSha also returns the server's x-sync-sha for optimistic
 // concurrency (pass it to PutManifestCAS as expectedSha).
 func (c *Client) GetManifestWithSha(ctx context.Context) (*Manifest, string, bool, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/manifest", nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/manifest", nil, "")
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -197,7 +197,7 @@ func (c *Client) PutManifestCAS(ctx context.Context, m *Manifest, expectedSha st
 	if err != nil {
 		return false, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/v1/sync/manifest", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.BaseURL+"/v1/cloud/manifest", bytes.NewReader(body))
 	if err != nil {
 		return false, err
 	}
@@ -231,7 +231,7 @@ func (c *Client) PutManifest(ctx context.Context, m *Manifest) error {
 
 // Inventory lists the live remote blobs by sha256 → file id.
 func (c *Client) Inventory(ctx context.Context) (map[string]InventoryItem, error) {
-	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/sync/inventory", nil, "")
+	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/inventory", nil, "")
 	if err != nil {
 		return nil, err
 	}

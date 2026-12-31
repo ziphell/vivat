@@ -136,7 +136,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 				return
 			}
 			_, _ = w.Write(b)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/sync/inventory":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/inventory":
 			type item struct {
 				ID     string `json:"fileId"`
 				SHA256 string `json:"sha256"`
@@ -148,7 +148,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			}
 			w.Header().Set("content-type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.inventory", "data": data})
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/sync/manifest":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/manifest":
 			if len(fc.manifest) == 0 {
 				http.Error(w, `{"error":{"code":"manifest_not_found","message":"none"}}`, http.StatusNotFound)
 				return
@@ -156,7 +156,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			w.Header().Set("content-type", "application/json")
 			w.Header().Set("x-sync-sha", fc.manifestSha)
 			_, _ = w.Write(fc.manifest)
-		case r.Method == http.MethodPut && r.URL.Path == "/v1/sync/manifest":
+		case r.Method == http.MethodPut && r.URL.Path == "/v1/cloud/manifest":
 			body, _ := io.ReadAll(r.Body)
 			if r.Header.Get("If-None-Match") == "*" && len(fc.manifest) > 0 {
 				http.Error(w, `{"error":{"code":"sync_conflict","message":"exists"}}`, http.StatusConflict)
@@ -175,7 +175,7 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			fc.manifestSha = shaHex(body)
 			w.Header().Set("content-type", "application/json")
 			_, _ = w.Write([]byte(`{"object":"sync.manifest","assetCount":` + fmt.Sprint(len(m.Assets)) + `}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/sync/objects":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/objects":
 			kind := r.URL.Query().Get("kind")
 			data := []map[string]any{}
 			for _, o := range fc.objects {
@@ -186,8 +186,8 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			}
 			w.Header().Set("content-type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.objects", "data": data})
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/sync/projects/") && strings.HasSuffix(r.URL.Path, "/files"):
-			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/sync/projects/"), "/files")
+		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/cloud/projects/") && strings.HasSuffix(r.URL.Path, "/files"):
+			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/cloud/projects/"), "/files")
 			filePath := r.URL.Query().Get("path")
 			key := "project/" + id
 			o, ok := fc.objects[key]
@@ -228,15 +228,15 @@ func newFakeCloud(t *testing.T) (*fakeCloud, *httptest.Server) {
 			fc.tombstones["project_file/"+id+"/"+filePath] = Tombstone{Kind: "project_file", ObjectID: id, Path: filePath, BaseSHA: base}
 			w.Header().Set("content-type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"ok":true,"trashId":%q,"purgeAfter":"2027-01-30T00:00:00.000Z"}`, trashID)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/sync/tombstones":
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/cloud/tombstones":
 			data := []Tombstone{}
 			for _, t := range fc.tombstones {
 				data = append(data, t)
 			}
 			w.Header().Set("content-type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]any{"object": "sync.tombstones", "data": data})
-		case strings.HasPrefix(r.URL.Path, "/v1/sync/objects/"):
-			rest := strings.TrimPrefix(r.URL.Path, "/v1/sync/objects/")
+		case strings.HasPrefix(r.URL.Path, "/v1/cloud/objects/"):
+			rest := strings.TrimPrefix(r.URL.Path, "/v1/cloud/objects/")
 			parts := strings.SplitN(rest, "/", 2)
 			if len(parts) != 2 {
 				http.NotFound(w, r)

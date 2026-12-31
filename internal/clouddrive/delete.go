@@ -32,7 +32,7 @@ type TrashItem struct {
 	Reason     string `json:"reason"`
 }
 
-// ListTombstones lists active cloud tombstones (deleted assets/projects/sessions).
+// ListTombstones lists active cloud tombstones (deleted assets/projects).
 func (c *Client) ListTombstones(ctx context.Context) ([]Tombstone, error) {
 	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/tombstones", nil, "")
 	if err != nil {
@@ -195,33 +195,5 @@ func (c *Client) RemoveAsset(ctx context.Context, assetID, deviceID, reason stri
 		return "", "", false, fmt.Errorf("asset %q is not in the cloud manifest", assetID)
 	}
 	out, derr := c.conditionalDelete(ctx, "/v1/cloud/assets/"+url.PathEscape(assetID), sha, deviceID, reason)
-	return out.TrashID, out.PurgeAfter, out.Conflict, derr
-}
-
-// RemoveSession soft-deletes one session from the cloud session index (CAS on
-// the index object sha).
-func (c *Client) RemoveSession(ctx context.Context, sessionID, deviceID, reason string) (trashID, purgeAfter string, conflict bool, err error) {
-	obj, found, gerr := c.GetObject(ctx, "session", sessionIndexObjectID)
-	if gerr != nil {
-		return "", "", false, gerr
-	}
-	if !found || obj == nil {
-		return "", "", false, fmt.Errorf("session index not found on the cloud")
-	}
-	var idx SessionIndex
-	if jerr := json.Unmarshal(obj.Payload, &idx); jerr != nil {
-		return "", "", false, fmt.Errorf("invalid session index: %w", jerr)
-	}
-	exists := false
-	for _, e := range idx.Sessions {
-		if e.ID == sessionID {
-			exists = true
-			break
-		}
-	}
-	if !exists {
-		return "", "", false, fmt.Errorf("session %q is not in the cloud index", sessionID)
-	}
-	out, derr := c.conditionalDelete(ctx, "/v1/cloud/sessions/"+url.PathEscape(sessionID), obj.SHA, deviceID, reason)
 	return out.TrashID, out.PurgeAfter, out.Conflict, derr
 }

@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestAttachmentStagingBindPromoteLifecycle(t *testing.T) {
+func TestAttachmentStagingPromoteLifecycle(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	store := NewStore(t.TempDir())
 
@@ -19,19 +19,6 @@ func TestAttachmentStagingBindPromoteLifecycle(t *testing.T) {
 	}
 	if lib, _ := store.List(); len(lib) != 0 {
 		t.Fatalf("attachment must not appear in the library list: %+v", lib)
-	}
-	// Bound to a session: no longer staging, survives staging GC.
-	if n, aerr := store.AttachToSession([]string{"asset:" + staging.ID}, "sess-1"); aerr != nil || n != 1 {
-		t.Fatalf("AttachToSession = %d, %v", n, aerr)
-	}
-	if n, _ := store.AttachToSession([]string{staging.ID}, "sess-1"); n != 0 {
-		t.Fatalf("AttachToSession should be idempotent, changed %d", n)
-	}
-	if deleted, _, _ := store.CleanupStagingAttachments(time.Now().Add(72*time.Hour), time.Hour, false); deleted != 0 {
-		t.Fatalf("session-bound attachment must not be cleaned as staging: deleted=%d", deleted)
-	}
-	if bySess, _ := store.ListBySession("sess-1"); len(bySess) != 1 || bySess[0].ID != staging.ID {
-		t.Fatalf("ListBySession = %+v", bySess)
 	}
 	// Promote to library: same id, kind flips, now visible in the library.
 	promoted, err := store.PromoteToLibrary(staging.ID)
@@ -48,34 +35,12 @@ func TestAttachmentStagingBindPromoteLifecycle(t *testing.T) {
 		t.Fatalf("promote should be idempotent")
 	}
 
-	// Detaching a session from a library asset only drops ownership.
-	if updated, deleted, derr := store.DetachFromSession("sess-1"); derr != nil || updated != 1 || deleted != 0 {
-		t.Fatalf("DetachFromSession(library) updated=%d deleted=%d err=%v", updated, deleted, derr)
-	}
-	if got, gerr := store.Get(staging.ID); gerr != nil || len(got.SessionIDs) != 0 || !IsLibraryAsset(got) {
-		t.Fatalf("library asset after detach = %+v %v", got, gerr)
-	}
-
-	// Attachment-only record: last session detach deletes record + blob.
-	bound, err := store.PutBytesScoped([]byte("bound-attachment"), "image/png", Source{Kind: "upload"}, Scope{Kind: KindAttachment})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _ = store.AttachToSession([]string{bound.ID}, "sess-2")
-	if updated, deleted, derr := store.DetachFromSession("sess-2"); derr != nil || updated != 0 || deleted != 1 {
-		t.Fatalf("DetachFromSession(attachment) updated=%d deleted=%d err=%v", updated, deleted, derr)
-	}
-	if _, gerr := store.Get(bound.ID); gerr == nil {
-		t.Fatalf("attachment-only record should be deleted after last detach")
-	}
-
 	// Staging TTL cleanup deletes unsent attachments older than ttl, ignoring
 	// fresh ones.
 	old, err := store.PutBytesScoped([]byte("old-staging"), "image/png", Source{Kind: "upload"}, Scope{Kind: KindAttachment})
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := old.CreatedAt.Add(DefaultStagingAttachmentTTL + time.Minute)
 	fresh, err := store.PutBytesScoped([]byte("fresh-staging"), "image/png", Source{Kind: "upload"}, Scope{Kind: KindAttachment})
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +65,6 @@ func TestAttachmentStagingBindPromoteLifecycle(t *testing.T) {
 	if _, gerr := store.Get(fresh.ID); gerr != nil {
 		t.Fatalf("fresh attachment should survive: %v", gerr)
 	}
-	_ = now
 }
 
 func TestUsedAttachmentIsRetainedAndListedByScope(t *testing.T) {
@@ -132,14 +96,6 @@ func TestUsedAttachmentIsRetainedAndListedByScope(t *testing.T) {
 	}
 	if _, gerr := store.Get(used.ID); gerr != nil {
 		t.Fatalf("used attachment must be retained: %v", gerr)
-	}
-	// Deleting the owning session keeps a used attachment too.
-	_, _ = store.AttachToSession([]string{used.ID}, "sess-used")
-	if updated, deleted, derr := store.DetachFromSession("sess-used"); derr != nil || deleted != 0 || updated != 1 {
-		t.Fatalf("detach used attachment updated=%d deleted=%d err=%v", updated, deleted, derr)
-	}
-	if _, gerr := store.Get(used.ID); gerr != nil {
-		t.Fatalf("used attachment must survive session detach: %v", gerr)
 	}
 	// Scope listing: attachment scope shows explicitly managed attachments;
 	// library scope stays empty.

@@ -257,8 +257,8 @@ func (c *Client) Inventory(ctx context.Context) (map[string]InventoryItem, error
 	return out, nil
 }
 
-func tombstoneSets(ctx context.Context, client *Client) (assets, projects, sessions map[string]bool) {
-	assets, projects, sessions = map[string]bool{}, map[string]bool{}, map[string]bool{}
+func tombstoneSets(ctx context.Context, client *Client) (assets, projects map[string]bool) {
+	assets, projects = map[string]bool{}, map[string]bool{}
 	tombs, err := client.ListTombstones(ctx)
 	if err != nil {
 		return
@@ -269,8 +269,6 @@ func tombstoneSets(ctx context.Context, client *Client) (assets, projects, sessi
 			assets[t.ObjectID] = true
 		case "project":
 			projects[t.ObjectID] = true
-		case "session":
-			sessions[t.ObjectID] = true
 		}
 	}
 	return
@@ -611,7 +609,6 @@ func mergeOne(a, b ManifestAsset) ManifestAsset {
 		out.Media = b.Media
 	}
 	out.ProjectIDs, _ = appendUnique(out.ProjectIDs, b.ProjectIDs...)
-	out.SessionIDs, _ = appendUnique(out.SessionIDs, b.SessionIDs...)
 	if out.UsedAt == nil || (b.UsedAt != nil && b.UsedAt.Before(*out.UsedAt)) {
 		if b.UsedAt != nil {
 			out.UsedAt = b.UsedAt
@@ -639,9 +636,6 @@ type PushResult struct {
 	Projects             int      `json:"projects,omitempty"`
 	ProjectFilesUploaded int      `json:"projectFilesUploaded,omitempty"`
 	ProjectBytesUploaded int64    `json:"projectBytesUploaded,omitempty"`
-	Sessions             int      `json:"sessions,omitempty"`
-	SessionBlobsUploaded int      `json:"sessionBlobsUploaded,omitempty"`
-	SessionBytesUploaded int64    `json:"sessionBytesUploaded,omitempty"`
 	BundleFailed         []string `json:"bundleFailed,omitempty"`
 }
 
@@ -726,10 +720,10 @@ func pushAssetsManifest(ctx context.Context, store *assets.Store, client *Client
 
 // Push uploads missing local blobs and merges local asset records into the
 // remote manifest (additive: remote entries are kept), then syncs project
-// bundles and the session index. Manifest writes use optimistic concurrency:
-// on 409 the client re-fetches, merges again and retries.
+// bundles. Manifest writes use optimistic concurrency: on 409 the client
+// re-fetches, merges again and retries.
 func Push(ctx context.Context, store *assets.Store, client *Client, dryRun bool) (PushResult, error) {
-	skipAssets, skipProjects, skipSessions := tombstoneSets(ctx, client)
+	skipAssets, skipProjects := tombstoneSets(ctx, client)
 	res, inv, err := pushAssetsManifest(ctx, store, client, dryRun, skipAssets)
 	if err != nil {
 		return res, err
@@ -743,14 +737,6 @@ func Push(ctx context.Context, store *assets.Store, client *Client, dryRun bool)
 	res.ProjectFilesUploaded = ps.filesUploaded
 	res.ProjectBytesUploaded = ps.bytesUploaded
 	res.BundleFailed = append(res.BundleFailed, ps.failed...)
-	ss, serr := pushSessions(ctx, client, inv, dryRun, skipSessions)
-	if serr != nil && len(ss.failed) == 0 {
-		ss.failed = append(ss.failed, serr.Error())
-	}
-	res.Sessions = ss.sessions
-	res.SessionBlobsUploaded = ss.filesUploaded
-	res.SessionBytesUploaded = ss.bytesUploaded
-	res.BundleFailed = append(res.BundleFailed, ss.failed...)
 	return res, nil
 }
 
@@ -768,9 +754,6 @@ type PullResult struct {
 	ProjectFilesDownloaded int      `json:"projectFilesDownloaded,omitempty"`
 	ProjectBytesDownloaded int64    `json:"projectBytesDownloaded,omitempty"`
 	ProjectConflicts       []string `json:"projectConflicts,omitempty"`
-	Sessions               int      `json:"sessions,omitempty"`
-	SessionBlobsDownloaded int      `json:"sessionBlobsDownloaded,omitempty"`
-	SessionBytesDownloaded int64    `json:"sessionBytesDownloaded,omitempty"`
 	BundleFailed           []string `json:"bundleFailed,omitempty"`
 }
 
@@ -782,7 +765,7 @@ func Pull(ctx context.Context, store *assets.Store, client *Client, dryRun bool)
 		return PullResult{}, err
 	}
 	res := PullResult{DryRun: dryRun}
-	skipAssets, skipProjects, skipSessions := tombstoneSets(ctx, client)
+	skipAssets, skipProjects := tombstoneSets(ctx, client)
 	inv, err := client.Inventory(ctx)
 	if err != nil {
 		return PullResult{}, err
@@ -864,15 +847,6 @@ func Pull(ctx context.Context, store *assets.Store, client *Client, dryRun bool)
 	res.ProjectConflicts = pp.conflicts
 	res.BundleFailed = append(res.BundleFailed, pp.failed...)
 	res.MissingBlob = append(res.MissingBlob, pp.missingBlob...)
-	sp, serr := pullSessions(ctx, client, inv, dryRun, skipSessions)
-	if serr != nil && len(sp.failed) == 0 {
-		sp.failed = append(sp.failed, serr.Error())
-	}
-	res.Sessions = sp.sessions
-	res.SessionBlobsDownloaded = sp.filesDownloaded
-	res.SessionBytesDownloaded = sp.bytesDownloaded
-	res.BundleFailed = append(res.BundleFailed, sp.failed...)
-	res.MissingBlob = append(res.MissingBlob, sp.missingBlob...)
 	return res, nil
 }
 
@@ -888,8 +862,6 @@ type StatusResult struct {
 	Storage             *StorageStatus `json:"storage,omitempty"`
 	LocalProjects       int            `json:"localProjects,omitempty"`
 	RemoteProjects      int            `json:"remoteProjects,omitempty"`
-	LocalSessions       int            `json:"localSessions,omitempty"`
-	RemoteSessions      int            `json:"remoteSessions,omitempty"`
 	LocalAssets         int            `json:"localAssets"`
 	LocalBytes          int64          `json:"localBytes"`
 	RemoteManifest      bool           `json:"remoteManifest"`
@@ -939,12 +911,8 @@ func Status(ctx context.Context, store *assets.Store, client *Client) (StatusRes
 		res.Storage = st
 	}
 	res.LocalProjects = countLocalProjects()
-	res.LocalSessions = countLocalSessions()
 	if objs, oerr := client.ListObjects(ctx, "project"); oerr == nil {
 		res.RemoteProjects = len(objs)
-	}
-	if objs, oerr := client.ListObjects(ctx, "session"); oerr == nil {
-		res.RemoteSessions = len(objs)
 	}
 	localSHAs := map[string]bool{}
 	for _, a := range local {

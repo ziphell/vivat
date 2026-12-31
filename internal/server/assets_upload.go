@@ -18,7 +18,7 @@ import (
 )
 
 // uploadScopeFrom resolves the ?scope= query / JSON scope field for an asset
-// upload: "" / asset → library; attachment → session attachment (staging until
+// upload: "" / asset → library; attachment → staging upload attachment (expires
 // a session references it); project (+ project=name|id) → project media.
 func uploadScopeFrom(scope, projectRef string) (assets.Scope, bool, error) {
 	scope = strings.ToLower(strings.TrimSpace(scope))

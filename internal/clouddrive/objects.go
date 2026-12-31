@@ -27,7 +27,7 @@ type RemoteObject struct {
 }
 
 // ListObjects returns the account's stored object manifests for a kind
-// (project | session).
+// (project).
 func (c *Client) ListObjects(ctx context.Context, kind string) ([]ObjectSummary, error) {
 	resp, data, err := c.doJSON(ctx, http.MethodGet, "/v1/cloud/objects?kind="+url.QueryEscape(kind), nil, "")
 	if err != nil {

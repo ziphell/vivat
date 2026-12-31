@@ -64,19 +64,13 @@ type Asset struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Source    Source    `json:"source"`
 	// Kind is the asset scope ("" / "asset" = library; "project" = project
-	// media; "attachment" = session attachment). Non-library kinds are hidden
-	// from library listing/search/embedding.
+	// media; "attachment" = staging upload attachment). Non-library kinds are
+	// hidden from library listing/search/embedding.
 	Kind string `json:"kind,omitempty"`
 	// ProjectIDs lists the projects that own a copy of this content when it
 	// was imported as project media (a blob can be shared by several projects
 	// and by the library at the same time).
 	ProjectIDs []string `json:"projectIds,omitempty"`
-	// SessionIDs lists the agent sessions this content is attached to. An
-	// attachment (kind=attachment) with no session/project owner is staging:
-	// it expires by TTL; once bound to a session it lives as long as the
-	// session (RemoveSession detaches). Promoting to the library flips the
-	// kind without changing the asset:<id> handle.
-	SessionIDs []string `json:"sessionIds,omitempty"`
 	// UsedAt is set the first time the content is consumed as an input of a
 	// generation/tool call. An attachment that was actually used is no longer
 	// staging garbage — it is the basis of some output and is kept until the

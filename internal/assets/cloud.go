@@ -77,14 +77,6 @@ func (s *Store) ImportFromCloud(a Asset, r io.Reader) (Asset, error) {
 				}
 			}
 		}
-		if len(a.SessionIDs) > 0 {
-			for _, sid := range a.SessionIDs {
-				if sid != "" && !containsString(merged.SessionIDs, sid) {
-					merged.SessionIDs = append(merged.SessionIDs, sid)
-					changed = true
-				}
-			}
-		}
 		if IsLibraryAsset(a) && !IsLibraryAsset(merged) {
 			merged.Kind = KindLibrary
 			changed = true

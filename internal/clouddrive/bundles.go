@@ -1,7 +1,6 @@
 package clouddrive
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -14,15 +13,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/project"
 )
 
-// Project and session bundles: the local asset store only holds media assets,
-// while a usable project lives in its project folder (manifest, timeline docs,
-// shared resources) and a usable session lives in ~/.vivat/sessions/*.jsonl.
-// Each project/session becomes a per-object manifest in the cloud; every file
-// payload is a content-addressed blob in the same Files API inventory.
+// Project bundles: the local asset store only holds media assets, while a
+// usable project lives in its project folder (manifest, timeline docs, shared
+// resources). Each project becomes a per-object manifest in the cloud; every
+// file payload is a content-addressed blob in the same Files API inventory.
 
 type bundleFile struct {
 	Path   string `json:"path"`
@@ -38,21 +35,6 @@ type ProjectBundle struct {
 	Files     []bundleFile `json:"files"`
 }
 
-type sessionIndexEntry struct {
-	ID        string `json:"id"`
-	SHA256    string `json:"sha256"`
-	Size      int64  `json:"size"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
-}
-
-type SessionIndex struct {
-	Version   int                 `json:"version"`
-	UpdatedAt string              `json:"updatedAt,omitempty"`
-	Sessions  []sessionIndexEntry `json:"sessions"`
-}
-
-const sessionIndexObjectID = "index"
-
 func shaFile(path string) (string, int64, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -65,11 +47,6 @@ func shaFile(path string) (string, int64, error) {
 		return "", 0, err
 	}
 	return hex.EncodeToString(h.Sum(nil)), n, nil
-}
-
-func shaBytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
 }
 
 func ignoredProjectName(name string) bool {
@@ -154,22 +131,6 @@ func uploadFileBlob(ctx context.Context, client *Client, inv map[string]Inventor
 	}
 	inv[sha] = InventoryItem{ID: id, SHA256: sha, SizeBytes: size}
 	return true, nil
-}
-
-func uploadBytesBlob(ctx context.Context, client *Client, inv map[string]InventoryItem, data []byte, name string, dryRun bool) (string, bool, error) {
-	sha := shaBytes(data)
-	if _, ok := inv[sha]; ok {
-		return sha, false, nil
-	}
-	if dryRun {
-		return sha, true, nil
-	}
-	id, err := client.UploadSmart(ctx, bytes.NewReader(data), int64(len(data)), sha, name, "blob")
-	if err != nil {
-		return "", false, err
-	}
-	inv[sha] = InventoryItem{ID: id, SHA256: sha, SizeBytes: int64(len(data))}
-	return sha, true, nil
 }
 
 func downloadWriteAtomic(ctx context.Context, client *Client, fileID, dest, wantSHA string) (int64, error) {
@@ -514,80 +475,11 @@ func pullProjects(ctx context.Context, client *Client, inv map[string]InventoryI
 	return stats, nil
 }
 
-func downloadBytesRetry(ctx context.Context, client *Client, fileID string, limit int64) ([]byte, error) {
-	var lastErr error
-	for attempt := 1; attempt <= 3; attempt++ {
-		if attempt > 1 {
-			if err := sleepCtx(ctx, time.Duration(attempt)*300*time.Millisecond); err != nil {
-				return nil, err
-			}
-		}
-		rc, err := client.Download(ctx, fileID)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		b, rerr := io.ReadAll(io.LimitReader(rc, limit))
-		_ = rc.Close()
-		if rerr == nil {
-			return b, nil
-		}
-		lastErr = rerr
-	}
-	return nil, lastErr
-}
-
 func shortSHA(sha string) string {
 	if len(sha) >= 8 {
 		return sha[:8]
 	}
 	return sha
-}
-
-// --- sessions ---
-
-type sessionPushStats struct {
-	sessions      int
-	filesUploaded int
-	bytesUploaded int64
-	failed        []string
-}
-
-type sessionPullStats struct {
-	sessions        int
-	filesDownloaded int
-	bytesDownloaded int64
-	missingBlob     []string
-	failed          []string
-}
-
-type localSession struct {
-	ID   string
-	Path string
-	SHA  string
-	Size int64
-}
-
-func localSessions() []localSession {
-	dir := filepath.Join(config.Home(), "sessions")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	out := make([]localSession, 0, len(entries))
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jsonl") {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
-		sha, size, herr := shaFile(path)
-		if herr != nil {
-			continue
-		}
-		out = append(out, localSession{ID: strings.TrimSuffix(e.Name(), ".jsonl"), Path: path, SHA: sha, Size: size})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-	return out
 }
 
 func countLocalProjects() int {
@@ -596,266 +488,4 @@ func countLocalProjects() int {
 		return 0
 	}
 	return len(projects)
-}
-
-func countLocalSessions() int { return len(localSessions()) }
-
-// mergeJSONL unions two append-only session files by entry id (raw lines kept
-// verbatim; local order first, then unseen remote lines).
-func mergeJSONL(local, remote []byte) []byte {
-	lineKey := func(line []byte) string {
-		var head struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(line, &head) == nil && strings.TrimSpace(head.ID) != "" {
-			return head.ID
-		}
-		return "raw:" + shaBytes(line)
-	}
-	seen := map[string]bool{}
-	var lines [][]byte
-	addAll := func(data []byte) {
-		for _, raw := range bytes.Split(data, []byte("\n")) {
-			trimmed := bytes.TrimSpace(raw)
-			if len(trimmed) == 0 {
-				continue
-			}
-			key := lineKey(trimmed)
-			if seen[key] {
-				continue
-			}
-			seen[key] = true
-			cp := make([]byte, len(trimmed))
-			copy(cp, trimmed)
-			lines = append(lines, cp)
-		}
-	}
-	addAll(local)
-	addAll(remote)
-	if len(lines) == 0 {
-		return nil
-	}
-	return append(bytes.Join(lines, []byte("\n")), '\n')
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".vivat-sync-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
-}
-
-func pushSessions(ctx context.Context, client *Client, inv map[string]InventoryItem, dryRun bool, skipSessions map[string]bool) (sessionPushStats, error) {
-	var stats sessionPushStats
-	for attempt := 0; attempt < 5; attempt++ {
-		obj, found, gerr := client.GetObject(ctx, "session", sessionIndexObjectID)
-		if gerr != nil {
-			return stats, gerr
-		}
-		remoteSha := ""
-		var idx SessionIndex
-		idx.Version = 1
-		if found && obj != nil {
-			remoteSha = obj.SHA
-			if jerr := json.Unmarshal(obj.Payload, &idx); jerr != nil {
-				idx = SessionIndex{Version: 1}
-			}
-		}
-		if idx.Version == 0 {
-			idx.Version = 1
-		}
-		remoteByID := map[string]sessionIndexEntry{}
-		for _, e := range idx.Sessions {
-			remoteByID[e.ID] = e
-		}
-		local := localSessions()
-		entries := map[string]sessionIndexEntry{}
-		for id, e := range remoteByID {
-			if skipSessions[id] {
-				continue
-			}
-			entries[id] = e
-		}
-		for _, ls := range local {
-			if skipSessions[ls.ID] {
-				continue
-			}
-			sha := ls.SHA
-			size := ls.Size
-			if re, has := remoteByID[ls.ID]; has && re.SHA256 != "" && re.SHA256 != sha {
-				// Another device pushed a different snapshot: merge both JSONL
-				// files (append-only entries union) instead of overwriting.
-				if it, hasBlob := inv[re.SHA256]; hasBlob && !dryRun {
-					if remoteBytes, rerr := downloadBytesRetry(ctx, client, it.ID, 64<<20); rerr == nil {
-						localBytes, _ := os.ReadFile(ls.Path)
-						merged := mergeJSONL(localBytes, remoteBytes)
-						if len(merged) > 0 {
-							msha := shaBytes(merged)
-							if msha != sha {
-								if _, up, uerr := uploadBytesBlob(ctx, client, inv, merged, ls.ID+".jsonl", false); uerr == nil && up {
-									stats.filesUploaded++
-									stats.bytesUploaded += int64(len(merged))
-								}
-								if werr := writeFileAtomic(ls.Path, merged); werr == nil {
-									sha, size = msha, int64(len(merged))
-								}
-							}
-						}
-					}
-				}
-			}
-			if _, hasBlob := inv[sha]; !hasBlob {
-				if dryRun {
-					stats.filesUploaded++
-					stats.bytesUploaded += size
-				} else {
-					up, uerr := uploadFileBlob(ctx, client, inv, ls.Path, sha, size, false)
-					if uerr != nil {
-						stats.failed = append(stats.failed, "session "+ls.ID+": "+uerr.Error())
-						continue
-					}
-					if up {
-						stats.filesUploaded++
-						stats.bytesUploaded += size
-					}
-				}
-			}
-			entries[ls.ID] = sessionIndexEntry{ID: ls.ID, SHA256: sha, Size: size, UpdatedAt: time.Now().UTC().Format(time.RFC3339)}
-		}
-		mergedEntries := make([]sessionIndexEntry, 0, len(entries))
-		for _, e := range entries {
-			mergedEntries = append(mergedEntries, e)
-		}
-		sort.Slice(mergedEntries, func(i, j int) bool { return mergedEntries[i].ID < mergedEntries[j].ID })
-		idx.Sessions = mergedEntries
-		idx.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-		if dryRun {
-			stats.sessions = len(local)
-			return stats, nil
-		}
-		payload, merr := json.Marshal(idx)
-		if merr != nil {
-			return stats, merr
-		}
-		_, conflict, perr := client.PutObjectCAS(ctx, "session", sessionIndexObjectID, payload, remoteSha, !found)
-		if perr != nil {
-			return stats, perr
-		}
-		if conflict {
-			continue
-		}
-		stats.sessions = len(local)
-		return stats, nil
-	}
-	stats.failed = append(stats.failed, "session index conflict persisted after retries")
-	return stats, nil
-}
-
-func pullSessions(ctx context.Context, client *Client, inv map[string]InventoryItem, dryRun bool, skipSessions map[string]bool) (sessionPullStats, error) {
-	var stats sessionPullStats
-	objs, err := client.ListObjects(ctx, "session")
-	if err != nil {
-		return stats, err
-	}
-	dir := filepath.Join(config.Home(), "sessions")
-	for _, sum := range objs {
-		obj, found, gerr := client.GetObject(ctx, "session", sum.ID)
-		if gerr != nil || !found {
-			if gerr != nil {
-				stats.failed = append(stats.failed, "session "+sum.ID+": "+gerr.Error())
-			}
-			continue
-		}
-		var idx SessionIndex
-		if jerr := json.Unmarshal(obj.Payload, &idx); jerr != nil {
-			stats.failed = append(stats.failed, "session "+sum.ID+": invalid index")
-			continue
-		}
-		ok := true
-		for _, e := range idx.Sessions {
-			if skipSessions[e.ID] {
-				continue
-			}
-			rel, rerr := safeRelPath(e.ID + ".jsonl")
-			if rerr != nil {
-				stats.failed = append(stats.failed, "session "+e.ID+": unsafe id")
-				ok = false
-				continue
-			}
-			target := filepath.Join(dir, filepath.FromSlash(rel))
-			localSha := ""
-			if s, _, herr := shaFile(target); herr == nil {
-				localSha = s
-			}
-			if localSha == e.SHA256 {
-				continue
-			}
-			if dryRun {
-				if _, has := inv[e.SHA256]; !has {
-					stats.missingBlob = append(stats.missingBlob, "session:"+e.ID)
-					ok = false
-					continue
-				}
-				stats.filesDownloaded++
-				stats.bytesDownloaded += e.Size
-				continue
-			}
-			it, hasBlob := inv[e.SHA256]
-			if !hasBlob {
-				stats.missingBlob = append(stats.missingBlob, "session:"+e.ID)
-				ok = false
-				continue
-			}
-			if localSha == "" {
-				n, derr := downloadWriteAtomic(ctx, client, it.ID, target, e.SHA256)
-				if derr != nil {
-					stats.failed = append(stats.failed, "session "+e.ID+": "+derr.Error())
-					ok = false
-					continue
-				}
-				stats.filesDownloaded++
-				stats.bytesDownloaded += n
-				continue
-			}
-			// Both sides have content: download the remote snapshot and union
-			// the append-only JSONL entries; fall back to a conflict copy.
-			remoteBytes, rerr := downloadBytesRetry(ctx, client, it.ID, 64<<20)
-			if rerr != nil {
-				stats.failed = append(stats.failed, "session "+e.ID+": "+rerr.Error())
-				ok = false
-				continue
-			}
-			localBytes, _ := os.ReadFile(target)
-			merged := mergeJSONL(localBytes, remoteBytes)
-			if len(merged) == 0 {
-				stats.failed = append(stats.failed, "session "+e.ID+": empty merge")
-				ok = false
-				continue
-			}
-			if werr := writeFileAtomic(target, merged); werr != nil {
-				stats.failed = append(stats.failed, "session "+e.ID+": "+werr.Error())
-				ok = false
-				continue
-			}
-			stats.filesDownloaded++
-			stats.bytesDownloaded += int64(len(merged))
-		}
-		if ok {
-			stats.sessions++
-		}
-	}
-	return stats, nil
 }

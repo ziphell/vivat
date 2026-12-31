@@ -17,7 +17,6 @@ import (
 	"testing"
 
 	"github.com/vivat-ai/vivat/internal/assets"
-	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/project"
 )
 
@@ -372,7 +371,7 @@ func TestPushPullStatus(t *testing.T) {
 	}
 }
 
-func TestProjectAndSessionBundleSync(t *testing.T) {
+func TestProjectBundleSync(t *testing.T) {
 	_, srv := newFakeCloud(t)
 	client := &Client{BaseURL: srv.URL, APIKey: "sk-test"}
 	ctx := context.Background()
@@ -393,16 +392,6 @@ func TestProjectAndSessionBundleSync(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.Root, "notes.txt"), []byte("project notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	sessDir := filepath.Join(config.Home(), "sessions")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line1 := `{"id":"e1","at":"2026-01-01T00:00:00Z","type":"message","role":"user","content":"hi"}`
-	line2 := `{"id":"e2","parentId":"e1","at":"2026-01-01T00:00:01Z","type":"message","role":"assistant","content":"hello"}`
-	if err := os.WriteFile(filepath.Join(sessDir, "sess_a.jsonl"), []byte(line1+"\n"+line2+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
 	pushRes, err := Push(ctx, assets.NewStore(homeA), client, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
@@ -410,33 +399,19 @@ func TestProjectAndSessionBundleSync(t *testing.T) {
 	if pushRes.Projects != 1 || pushRes.ProjectFilesUploaded == 0 || pushRes.ProjectBytesUploaded == 0 {
 		t.Fatalf("push project stats = %+v", pushRes)
 	}
-	if pushRes.Sessions != 1 || pushRes.SessionBlobsUploaded == 0 {
-		t.Fatalf("push session stats = %+v", pushRes)
-	}
 	if len(pushRes.BundleFailed) != 0 {
 		t.Fatalf("bundle failures: %+v", pushRes.BundleFailed)
 	}
 
-	// Device B: empty project store; one session with an overlapping + unique entry.
+	// Device B: empty project store.
 	homeB := t.TempDir()
 	t.Setenv("VIVAT_HOME", homeB)
-	sessDirB := filepath.Join(config.Home(), "sessions")
-	if err := os.MkdirAll(sessDirB, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	line3 := `{"id":"e3","parentId":"e2","at":"2026-01-01T00:00:02Z","type":"message","role":"user","content":"local only"}`
-	if err := os.WriteFile(filepath.Join(sessDirB, "sess_a.jsonl"), []byte(line1+"\n"+line3+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
 	pullRes, err := Pull(ctx, assets.NewStore(homeB), client, false)
 	if err != nil {
 		t.Fatalf("pull: %v", err)
 	}
 	if pullRes.Projects != 1 || pullRes.ProjectFilesDownloaded == 0 || pullRes.ProjectBytesDownloaded == 0 {
 		t.Fatalf("pull project stats = %+v", pullRes)
-	}
-	if pullRes.Sessions != 1 || pullRes.SessionBlobsDownloaded == 0 {
-		t.Fatalf("pull session stats = %+v", pullRes)
 	}
 	if len(pullRes.BundleFailed) != 0 {
 		t.Fatalf("pull bundle failures: %+v", pullRes.BundleFailed)
@@ -451,19 +426,6 @@ func TestProjectAndSessionBundleSync(t *testing.T) {
 	}
 	if gotNotes, err := os.ReadFile(filepath.Join(projects[0].Root, "notes.txt")); err != nil || string(gotNotes) != "project notes" {
 		t.Fatalf("restored notes = %q err=%v", gotNotes, err)
-	}
-	// Session JSONL entries merged by id: local e1/e3 + remote e2.
-	sessB, err := os.ReadFile(filepath.Join(sessDirB, "sess_a.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{`"id":"e1"`, `"id":"e2"`, `"id":"e3"`} {
-		if !bytes.Contains(sessB, []byte(want)) {
-			t.Fatalf("merged session missing %s: %s", want, sessB)
-		}
-	}
-	if strings.Count(string(sessB), `"id":"e1"`) != 1 {
-		t.Fatalf("session merge duplicated entries: %s", sessB)
 	}
 }
 

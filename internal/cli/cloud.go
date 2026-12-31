@@ -16,18 +16,18 @@ import (
 const cloudUsage = `vivat cloud <command> [flags]
 
 Commands:
-  status [--json]           Compare the local library/projects/sessions with the Cloud Drive
-  ls [assets|projects|sessions|all] [--json]  List cloud items without downloading (default: assets)
-  push [--dry-run] [--json] Upload missing local blobs and merge cloud manifests (assets/projects/sessions)
+  status [--json]           Compare the local library/projects with the Cloud Drive
+  ls [assets|projects|all] [--json]  List cloud items without downloading (default: assets)
+  push [--dry-run] [--json] Upload missing local blobs and merge cloud manifests (assets/projects)
   pull [--dry-run] [--json] Download missing cloud files (never deletes local files)
-  rm <project|asset|session> <id|name> [file <relative-path>] --yes   Move a cloud item (or one project file) to the 30-day trash (preview without --yes; local files stay)
+  rm <project|asset> <id|name> [file <relative-path>] --yes   Move a cloud item (or one project file) to the 30-day trash (preview without --yes; local files stay)
   trash list|restore <id>|purge <id> --yes     Inspect/restore/purge cloud trash entries
 
 Cloud Drive is a private cloud mirror of the local library: content-addressed
-assets, project folders (manifest / timelines / shared resources) and session
-JSONL files (merged by entry id). Blobs are deduplicated by sha256; manifests use
-optimistic concurrency. It needs storage.vivat (or vivat-api provider)
-credentials, the same as object storage: ` + "`vivat connect vivat-api`" + `.`
+assets and project folders (manifest / timelines / shared resources). Blobs are
+deduplicated by sha256; manifests use optimistic concurrency. It needs
+storage.vivat (or vivat-api provider) credentials, the same as object storage:
+` + "`vivat connect vivat-api`" + `.`
 
 func cmdCloud(e *env, args []string) int {
 	if len(args) == 0 {
@@ -51,7 +51,7 @@ func cmdCloud(e *env, args []string) int {
 		fmt.Fprint(e.out, cloudUsage)
 		return ExitOK
 	default:
-		fmt.Fprintf(e.err, "unknown sync command %q\n\n%s\n", args[0], cloudUsage)
+		fmt.Fprintf(e.err, "unknown cloud command %q\n\n%s\n", args[0], cloudUsage)
 		return ExitUsage
 	}
 }
@@ -94,11 +94,11 @@ func cloudStatus(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-sync-status@1", map[string]any{"ok": true, "status": res})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "local:  assets=%d bytes=%d · projects=%d · sessions=%d\n", res.LocalAssets, res.LocalBytes, res.LocalProjects, res.LocalSessions)
+	fmt.Fprintf(e.out, "local:  assets=%d bytes=%d · projects=%d\n", res.LocalAssets, res.LocalBytes, res.LocalProjects)
 	if res.RemoteManifest {
-		fmt.Fprintf(e.out, "cloud:  manifest assets=%d updated=%s · blobs=%d · projects=%d · sessions=%d\n", res.RemoteAssets, res.RemoteUpdatedAt, res.RemoteBlobs, res.RemoteProjects, res.RemoteSessions)
+		fmt.Fprintf(e.out, "cloud:  manifest assets=%d updated=%s · blobs=%d · projects=%d\n", res.RemoteAssets, res.RemoteUpdatedAt, res.RemoteBlobs, res.RemoteProjects)
 	} else {
-		fmt.Fprintf(e.out, "cloud:  no manifest yet · blobs=%d · projects=%d · sessions=%d\n", res.RemoteBlobs, res.RemoteProjects, res.RemoteSessions)
+		fmt.Fprintf(e.out, "cloud:  no manifest yet · blobs=%d · projects=%d\n", res.RemoteBlobs, res.RemoteProjects)
 	}
 	if res.Storage != nil {
 		next := ""
@@ -129,7 +129,7 @@ func cloudList(e *env, args []string) int {
 	}
 	kind := "assets"
 	if fs.NArg() > 1 {
-		fmt.Fprintln(e.err, "usage: vivat cloud ls [assets|projects|sessions|all] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud ls [assets|projects|all] [--json]")
 		return ExitUsage
 	}
 	if fs.NArg() == 1 {
@@ -140,11 +140,9 @@ func cloudList(e *env, args []string) int {
 		kind = "assets"
 	case "project", "projects":
 		kind = "projects"
-	case "session", "sessions":
-		kind = "sessions"
 	case "all":
 	default:
-		fmt.Fprintln(e.err, "ls kind must be assets, projects, sessions or all")
+		fmt.Fprintln(e.err, "ls kind must be assets, projects or all")
 		return ExitUsage
 	}
 	_, client, code := cloudSetup(e)
@@ -154,7 +152,7 @@ func cloudList(e *env, args []string) int {
 	ctx := context.Background()
 	payload := map[string]any{"ok": true, "kind": kind}
 	var assetList []map[string]any
-	var projects, sessions []clouddrive.ObjectSummary
+	var projects []clouddrive.ObjectSummary
 	if kind == "assets" || kind == "all" {
 		manifest, found, err := client.GetManifest(ctx)
 		if err != nil {
@@ -188,15 +186,6 @@ func cloudList(e *env, args []string) int {
 		projects = list
 		payload["projects"] = projects
 	}
-	if kind == "sessions" || kind == "all" {
-		list, err := client.ListObjects(ctx, "session")
-		if err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
-		}
-		sessions = list
-		payload["sessions"] = sessions
-	}
 	if *asJSON {
 		_ = writeJSON(e.out, "vivat.cli-sync-ls@1", payload)
 		return ExitOK
@@ -227,14 +216,6 @@ func cloudList(e *env, args []string) int {
 		} else {
 			for _, p := range projects {
 				fmt.Fprintf(e.out, "%-26s %10s  %s\n", p.ID, humanBytes(p.SizeBytes), p.UpdatedAt)
-			}
-		}
-	case "sessions":
-		if len(sessions) == 0 {
-			fmt.Fprintln(e.out, "no cloud sessions")
-		} else {
-			for _, s := range sessions {
-				fmt.Fprintf(e.out, "%-26s %10s  %s\n", s.ID, humanBytes(s.SizeBytes), s.UpdatedAt)
 			}
 		}
 	}
@@ -300,8 +281,8 @@ func cloudPush(e *env, args []string) int {
 	}
 	fmt.Fprintf(e.out, "%s: assets uploaded=%d (%s) already-remote=%d manifest=%d\n",
 		mode, res.Uploaded, humanBytes(res.UploadedBytes), res.AlreadyRemote, res.ManifestAssets)
-	fmt.Fprintf(e.out, "      projects=%d files-uploaded=%d (%s) · sessions=%d blobs-uploaded=%d (%s)\n",
-		res.Projects, res.ProjectFilesUploaded, humanBytes(res.ProjectBytesUploaded), res.Sessions, res.SessionBlobsUploaded, humanBytes(res.SessionBytesUploaded))
+	fmt.Fprintf(e.out, "      projects=%d files-uploaded=%d (%s)\n",
+		res.Projects, res.ProjectFilesUploaded, humanBytes(res.ProjectBytesUploaded))
 	for _, f := range res.Failed {
 		fmt.Fprintln(e.err, "failed:", f)
 	}
@@ -356,9 +337,6 @@ func cloudPull(e *env, args []string) int {
 	if res.Projects > 0 || res.ProjectFilesDownloaded > 0 || len(res.ProjectConflicts) > 0 {
 		fmt.Fprintf(e.out, "      projects=%d files-downloaded=%d (%s)\n", res.Projects, res.ProjectFilesDownloaded, humanBytes(res.ProjectBytesDownloaded))
 	}
-	if res.Sessions > 0 || res.SessionBlobsDownloaded > 0 {
-		fmt.Fprintf(e.out, "      sessions=%d blobs-downloaded=%d (%s)\n", res.Sessions, res.SessionBlobsDownloaded, humanBytes(res.SessionBytesDownloaded))
-	}
 	for _, c := range res.ProjectConflicts {
 		fmt.Fprintln(e.err, "conflict kept local (+ cloud copy as .conflict-<sha>):", c)
 	}
@@ -388,13 +366,13 @@ func cloudRemove(e *env, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() < 2 {
-		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
 		return ExitUsage
 	}
 	kind := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
 	target := strings.TrimSpace(fs.Arg(1))
-	if kind != "project" && kind != "asset" && kind != "session" {
-		fmt.Fprintln(e.err, "rm kind must be project, asset or session")
+	if kind != "project" && kind != "asset" {
+		fmt.Fprintln(e.err, "rm kind must be project or asset")
 		return ExitUsage
 	}
 	filePart := ""
@@ -411,7 +389,7 @@ func cloudRemove(e *env, args []string) int {
 		}
 		filePart = cleaned
 	} else if fs.NArg() != 2 {
-		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
 		return ExitUsage
 	}
 	resolved := target
@@ -520,8 +498,6 @@ func cloudRemove(e *env, args []string) int {
 		trashID, purgeAfter, conflict, err = client.RemoveProject(ctx, resolved, *deviceID, *reason)
 	case "asset":
 		trashID, purgeAfter, conflict, err = client.RemoveAsset(ctx, resolved, *deviceID, *reason)
-	case "session":
-		trashID, purgeAfter, conflict, err = client.RemoveSession(ctx, resolved, *deviceID, *reason)
 	}
 	if err != nil {
 		fmt.Fprintln(e.err, err)

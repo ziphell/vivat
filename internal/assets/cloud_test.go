@@ -30,14 +30,14 @@ func TestImportFromCloudVerifiesAndMerges(t *testing.T) {
 	if b, err := os.ReadFile(blob); err != nil || !bytes.Equal(b, data) {
 		t.Fatalf("blob not stored: %v", err)
 	}
-	// Second import with extra scope merges (library promotion + session id).
+	// Second import with extra scope merges (library promotion).
 	merged, err := store.ImportFromCloud(Asset{
-		ID: a.ID, Sha256: sha, Kind: KindLibrary, SessionIDs: []string{"sess_1"}, Mime: "image/png",
+		ID: a.ID, Sha256: sha, Kind: KindLibrary, Mime: "image/png",
 	}, bytes.NewReader(data))
 	if err != nil {
 		t.Fatalf("merge import: %v", err)
 	}
-	if !IsLibraryAsset(merged) || len(merged.ProjectIDs) != 1 || len(merged.SessionIDs) != 1 {
+	if !IsLibraryAsset(merged) || len(merged.ProjectIDs) != 1 {
 		t.Fatalf("merged = %+v", merged)
 	}
 	// Wrong sha is rejected and not stored.

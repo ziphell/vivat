@@ -17,6 +17,7 @@ const syncUsage = `vivat sync <command> [flags]
 
 Commands:
   status [--json]           Compare the local library/projects/sessions with the cloud sync drive
+  ls [assets|projects|sessions|all] [--json]  List cloud items without downloading (default: assets)
   push [--dry-run] [--json] Upload missing local blobs and merge cloud manifests (assets/projects/sessions)
   pull [--dry-run] [--json] Download missing cloud files (never deletes local files)
   rm <project|asset|session> <id|name> [file <relative-path>] --yes   Move a cloud item (or one project file) to the 30-day trash (preview without --yes; local files stay)
@@ -36,6 +37,8 @@ func cmdSync(e *env, args []string) int {
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "status":
 		return syncStatus(e, args[1:])
+	case "ls", "list":
+		return syncList(e, args[1:])
 	case "push":
 		return syncPush(e, args[1:])
 	case "pull":
@@ -115,6 +118,151 @@ func syncStatus(e *env, args []string) int {
 		fmt.Fprintln(e.out, "run `vivat sync pull` to download cloud assets")
 	}
 	return ExitOK
+}
+
+func syncList(e *env, args []string) int {
+	fs := newFlagSet("sync ls")
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := parseFlagSet(fs, args); err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	kind := "assets"
+	if fs.NArg() > 1 {
+		fmt.Fprintln(e.err, "usage: vivat sync ls [assets|projects|sessions|all] [--json]")
+		return ExitUsage
+	}
+	if fs.NArg() == 1 {
+		kind = strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+	}
+	switch kind {
+	case "asset", "assets":
+		kind = "assets"
+	case "project", "projects":
+		kind = "projects"
+	case "session", "sessions":
+		kind = "sessions"
+	case "all":
+	default:
+		fmt.Fprintln(e.err, "ls kind must be assets, projects, sessions or all")
+		return ExitUsage
+	}
+	_, client, code := syncSetup(e)
+	if code != ExitOK {
+		return code
+	}
+	ctx := context.Background()
+	payload := map[string]any{"ok": true, "kind": kind}
+	var assetList []map[string]any
+	var projects, sessions []syncdrive.ObjectSummary
+	if kind == "assets" || kind == "all" {
+		manifest, found, err := client.GetManifest(ctx)
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		inv, _ := client.Inventory(ctx)
+		assetList = make([]map[string]any, 0)
+		if found && manifest != nil {
+			for _, a := range manifest.Assets {
+				sha := strings.ToLower(strings.TrimSpace(a.Sha256))
+				_, hasBlob := inv[sha]
+				entry := map[string]any{
+					"id": a.ID, "mediaType": a.MediaType, "mime": a.Mime, "size": a.Size,
+					"sha256": a.Sha256, "createdAt": a.CreatedAt, "source": a.Source,
+					"fileId": a.FileID, "missingBlob": !hasBlob,
+				}
+				assetList = append(assetList, entry)
+			}
+		}
+		payload["found"] = found
+		payload["assets"] = assetList
+		payload["count"] = len(assetList)
+	}
+	if kind == "projects" || kind == "all" {
+		list, err := client.ListObjects(ctx, "project")
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		projects = list
+		payload["projects"] = projects
+	}
+	if kind == "sessions" || kind == "all" {
+		list, err := client.ListObjects(ctx, "session")
+		if err != nil {
+			fmt.Fprintln(e.err, err)
+			return ExitError
+		}
+		sessions = list
+		payload["sessions"] = sessions
+	}
+	if *asJSON {
+		_ = writeJSON(e.out, "vivat.cli-sync-ls@1", payload)
+		return ExitOK
+	}
+	switch kind {
+	case "assets", "all":
+		if kind == "all" {
+			fmt.Fprintln(e.out, "assets:")
+		}
+		if len(assetList) == 0 {
+			fmt.Fprintln(e.out, "no cloud assets")
+		} else {
+			for _, a := range assetList {
+				missing := ""
+				if mb, _ := a["missingBlob"].(bool); mb {
+					missing = " [missing blob]"
+				}
+				prompt := ""
+				if src, ok := a["source"].(assets.Source); ok && src.Prompt != "" {
+					prompt = " · " + truncateOneLine(src.Prompt, 60)
+				}
+				fmt.Fprintf(e.out, "%-26s %-6s %10s  %s%s%s\n", fmt.Sprint(a["id"]), fmt.Sprint(a["mediaType"]), humanBytes(int64(numberAny(a["size"]))), fmt.Sprint(a["createdAt"]), prompt, missing)
+			}
+		}
+	case "projects":
+		if len(projects) == 0 {
+			fmt.Fprintln(e.out, "no cloud projects")
+		} else {
+			for _, p := range projects {
+				fmt.Fprintf(e.out, "%-26s %10s  %s\n", p.ID, humanBytes(p.SizeBytes), p.UpdatedAt)
+			}
+		}
+	case "sessions":
+		if len(sessions) == 0 {
+			fmt.Fprintln(e.out, "no cloud sessions")
+		} else {
+			for _, s := range sessions {
+				fmt.Fprintf(e.out, "%-26s %10s  %s\n", s.ID, humanBytes(s.SizeBytes), s.UpdatedAt)
+			}
+		}
+	}
+	if kind == "assets" || kind == "all" {
+		fmt.Fprintln(e.out, "download with `vivat sync pull`; remove with `vivat sync rm asset <id> --yes` (30-day trash)")
+	}
+	return ExitOK
+}
+
+func numberAny(v any) float64 {
+	switch n := v.(type) {
+	case int64:
+		return float64(n)
+	case int:
+		return float64(n)
+	case float64:
+		return n
+	}
+	return 0
+}
+
+func truncateOneLine(s string, max int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	rs := []rune(s)
+	if max > 0 && len(rs) > max {
+		return string(rs[:max]) + "…"
+	}
+	return s
 }
 
 func syncPush(e *env, args []string) int {

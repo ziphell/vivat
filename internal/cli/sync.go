@@ -13,7 +13,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/syncdrive"
 )
 
-const syncUsage = `vivat sync <command> [flags]
+const syncUsage = `vivat cloud <command> [flags]
 
 Commands:
   status [--json]           Compare the local library/projects/sessions with the Cloud Drive
@@ -29,7 +29,7 @@ JSONL files (merged by entry id). Blobs are deduplicated by sha256; manifests us
 optimistic concurrency. It needs storage.vivat (or vivat-api provider)
 credentials, the same as object storage: ` + "`vivat connect vivat-api`" + `.`
 
-func cmdSync(e *env, args []string) int {
+func cmdCloud(e *env, args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(e.out, syncUsage)
 		return ExitOK
@@ -71,14 +71,14 @@ func syncSetup(e *env) (*assets.Store, *syncdrive.Client, int) {
 }
 
 func syncStatus(e *env, args []string) int {
-	fs := newFlagSet("sync status")
+	fs := newFlagSet("cloud status")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(e.err, "usage: vivat sync status [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud status [--json]")
 		return ExitUsage
 	}
 	store, client, code := syncSetup(e)
@@ -112,16 +112,16 @@ func syncStatus(e *env, args []string) int {
 	fmt.Fprintf(e.out, "pending: upload=%d (%s) · download=%d (%s)\n",
 		res.MissingUpload, humanBytes(res.MissingUploadBytes), res.MissingDownload, humanBytes(res.MissingDownloadSize))
 	if res.MissingUpload > 0 {
-		fmt.Fprintln(e.out, "run `vivat sync push` to upload local assets")
+		fmt.Fprintln(e.out, "run `vivat cloud push` to upload local assets")
 	}
 	if res.MissingDownload > 0 {
-		fmt.Fprintln(e.out, "run `vivat sync pull` to download cloud assets")
+		fmt.Fprintln(e.out, "run `vivat cloud pull` to download cloud assets")
 	}
 	return ExitOK
 }
 
 func syncList(e *env, args []string) int {
-	fs := newFlagSet("sync ls")
+	fs := newFlagSet("cloud ls")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
 		fmt.Fprintln(e.err, err)
@@ -129,7 +129,7 @@ func syncList(e *env, args []string) int {
 	}
 	kind := "assets"
 	if fs.NArg() > 1 {
-		fmt.Fprintln(e.err, "usage: vivat sync ls [assets|projects|sessions|all] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud ls [assets|projects|sessions|all] [--json]")
 		return ExitUsage
 	}
 	if fs.NArg() == 1 {
@@ -239,7 +239,7 @@ func syncList(e *env, args []string) int {
 		}
 	}
 	if kind == "assets" || kind == "all" {
-		fmt.Fprintln(e.out, "download with `vivat sync pull`; remove with `vivat sync rm asset <id> --yes` (30-day trash)")
+		fmt.Fprintln(e.out, "download with `vivat cloud pull`; remove with `vivat cloud rm asset <id> --yes` (30-day trash)")
 	}
 	return ExitOK
 }
@@ -266,7 +266,7 @@ func truncateOneLine(s string, max int) string {
 }
 
 func syncPush(e *env, args []string) int {
-	fs := newFlagSet("sync push")
+	fs := newFlagSet("cloud push")
 	dryRun := fs.Bool("dry-run", false, "report what would be uploaded without changing anything")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
@@ -274,7 +274,7 @@ func syncPush(e *env, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(e.err, "usage: vivat sync push [--dry-run] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud push [--dry-run] [--json]")
 		return ExitUsage
 	}
 	store, client, code := syncSetup(e)
@@ -315,7 +315,7 @@ func syncPush(e *env, args []string) int {
 }
 
 func syncPull(e *env, args []string) int {
-	fs := newFlagSet("sync pull")
+	fs := newFlagSet("cloud pull")
 	dryRun := fs.Bool("dry-run", false, "report what would be downloaded without changing anything")
 	asJSON := fs.Bool("json", false, "JSON output")
 	if err := parseFlagSet(fs, args); err != nil {
@@ -323,7 +323,7 @@ func syncPull(e *env, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(e.err, "usage: vivat sync pull [--dry-run] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud pull [--dry-run] [--json]")
 		return ExitUsage
 	}
 	store, client, code := syncSetup(e)
@@ -378,7 +378,7 @@ func syncPull(e *env, args []string) int {
 }
 
 func syncRemove(e *env, args []string) int {
-	fs := newFlagSet("sync rm")
+	fs := newFlagSet("cloud rm")
 	yes := fs.Bool("yes", false, "confirm moving the cloud item to trash")
 	asJSON := fs.Bool("json", false, "JSON output")
 	deviceID := fs.String("device", "", "device id recorded on the tombstone")
@@ -388,7 +388,7 @@ func syncRemove(e *env, args []string) int {
 		return ExitUsage
 	}
 	if fs.NArg() < 2 {
-		fmt.Fprintln(e.err, "usage: vivat sync rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
 		return ExitUsage
 	}
 	kind := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
@@ -411,7 +411,7 @@ func syncRemove(e *env, args []string) int {
 		}
 		filePart = cleaned
 	} else if fs.NArg() != 2 {
-		fmt.Fprintln(e.err, "usage: vivat sync rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud rm <project|asset|session> <id|name> [file <relative-path>] --yes [--device id] [--reason text] [--json]")
 		return ExitUsage
 	}
 	resolved := target
@@ -475,7 +475,7 @@ func syncRemove(e *env, args []string) int {
 			}
 		}
 		if idx < 0 {
-			fmt.Fprintf(e.err, "file %q is not in cloud project %q (run `vivat sync status` / `vivat sync pull` first)\n", filePart, bundle.Name)
+			fmt.Fprintf(e.err, "file %q is not in cloud project %q (run `vivat cloud status` / `vivat cloud pull` first)\n", filePart, bundle.Name)
 			return ExitError
 		}
 		exactPath := bundle.Files[idx].Path
@@ -497,7 +497,7 @@ func syncRemove(e *env, args []string) int {
 			_ = writeJSON(e.out, "vivat.cli-sync-rm@1", map[string]any{"ok": true, "kind": "project_file", "id": resolved, "path": exactPath, "trashId": trashID, "purgeAfter": purgeAfter})
 			return ExitOK
 		}
-		fmt.Fprintf(e.out, "moved cloud project file %s (project %s) to trash (restore with `vivat sync trash restore %s`; purge after %s)\n", exactPath, bundle.Name, trashID, purgeAfter)
+		fmt.Fprintf(e.out, "moved cloud project file %s (project %s) to trash (restore with `vivat cloud trash restore %s`; purge after %s)\n", exactPath, bundle.Name, trashID, purgeAfter)
 		fmt.Fprintln(e.out, "local files were not changed")
 		return ExitOK
 	}
@@ -535,26 +535,26 @@ func syncRemove(e *env, args []string) int {
 		_ = writeJSON(e.out, "vivat.cli-sync-rm@1", map[string]any{"ok": true, "kind": kind, "id": resolved, "trashId": trashID, "purgeAfter": purgeAfter})
 		return ExitOK
 	}
-	fmt.Fprintf(e.out, "moved cloud %s %s to trash (restore with `vivat sync trash restore %s`; purge after %s)\n", kind, resolved, trashID, purgeAfter)
+	fmt.Fprintf(e.out, "moved cloud %s %s to trash (restore with `vivat cloud trash restore %s`; purge after %s)\n", kind, resolved, trashID, purgeAfter)
 	fmt.Fprintln(e.out, "local files were not changed")
 	return ExitOK
 }
 
 func syncTrash(e *env, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(e.err, "usage: vivat sync trash list [--json] | restore <trashId> [--json] | purge <trashId> --yes [--json]")
+		fmt.Fprintln(e.err, "usage: vivat cloud trash list [--json] | restore <trashId> [--json] | purge <trashId> --yes [--json]")
 		return ExitUsage
 	}
 	switch strings.ToLower(strings.TrimSpace(args[0])) {
 	case "list":
-		fs := newFlagSet("sync trash list")
+		fs := newFlagSet("cloud trash list")
 		asJSON := fs.Bool("json", false, "JSON output")
 		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}
 		if fs.NArg() != 0 {
-			fmt.Fprintln(e.err, "usage: vivat sync trash list [--json]")
+			fmt.Fprintln(e.err, "usage: vivat cloud trash list [--json]")
 			return ExitUsage
 		}
 		_, client, code := syncSetup(e)
@@ -579,14 +579,14 @@ func syncTrash(e *env, args []string) int {
 		}
 		return ExitOK
 	case "restore":
-		fs := newFlagSet("sync trash restore")
+		fs := newFlagSet("cloud trash restore")
 		asJSON := fs.Bool("json", false, "JSON output")
 		if err := parseFlagSet(fs, args[1:]); err != nil {
 			fmt.Fprintln(e.err, err)
 			return ExitUsage
 		}
 		if fs.NArg() != 1 {
-			fmt.Fprintln(e.err, "usage: vivat sync trash restore <trashId> [--json]")
+			fmt.Fprintln(e.err, "usage: vivat cloud trash restore <trashId> [--json]")
 			return ExitUsage
 		}
 		_, client, code := syncSetup(e)
@@ -602,10 +602,10 @@ func syncTrash(e *env, args []string) int {
 			_ = writeJSON(e.out, "vivat.cli-sync-trash-restore@1", map[string]any{"ok": true, "trashId": id})
 			return ExitOK
 		}
-		fmt.Fprintf(e.out, "restored %s (run `vivat sync pull` on devices to fetch it again)\n", id)
+		fmt.Fprintf(e.out, "restored %s (run `vivat cloud pull` on devices to fetch it again)\n", id)
 		return ExitOK
 	case "purge":
-		fs := newFlagSet("sync trash purge")
+		fs := newFlagSet("cloud trash purge")
 		yes := fs.Bool("yes", false, "confirm permanent purge")
 		asJSON := fs.Bool("json", false, "JSON output")
 		if err := parseFlagSet(fs, args[1:]); err != nil {
@@ -613,7 +613,7 @@ func syncTrash(e *env, args []string) int {
 			return ExitUsage
 		}
 		if fs.NArg() != 1 {
-			fmt.Fprintln(e.err, "usage: vivat sync trash purge <trashId> --yes [--json]")
+			fmt.Fprintln(e.err, "usage: vivat cloud trash purge <trashId> --yes [--json]")
 			return ExitUsage
 		}
 		id := strings.TrimSpace(fs.Arg(0))

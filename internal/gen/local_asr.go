@@ -210,12 +210,13 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 		}
 	}
 
-	out := &Result{Status: protocol.StatusSucceeded, Assets: stored, Transcription: tr, Text: transcriptText}
+	out := &Result{Status: protocol.StatusSucceeded, Assets: stored, Transcription: tr, Text: transcriptText, Outputs: BuildOutputs(stored)}
 	if data, merr := json.Marshal(map[string]any{
 		"status":        out.Status,
 		"text":          out.Text,
 		"transcription": out.Transcription,
 		"usage":         map[string]any{},
+		"outputs":       out.Outputs,
 	}); merr == nil {
 		job.Result = data
 	}

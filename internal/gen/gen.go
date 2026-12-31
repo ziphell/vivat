@@ -1234,6 +1234,8 @@ func completeOutcome(ctx context.Context, h *host.Host, assetStore *assets.Store
 		"usage":         out.Usage,
 		"metadata":      out.Metadata,
 		"notes":         out.Notes,
+		"outputs":       out.Outputs,
+		"files":         out.Files,
 	}); merr == nil {
 		job.Result = data
 	}

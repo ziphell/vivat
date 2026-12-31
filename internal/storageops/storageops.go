@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/llmthread"
@@ -245,18 +246,24 @@ func GC(home string, now time.Time, dryRun bool, tmpMaxAge, exportJobsMaxAge tim
 		}
 	}
 
+	// Staging attachments (uploaded but never sent to a session) expire after
+	// DefaultStagingAttachmentTTL; session-bound attachments are never touched.
+	stagingDeleted, stagingFreed, _ := assets.NewStore(home).CleanupStagingAttachments(now, assets.DefaultStagingAttachmentTTL, dryRun)
+
 	return map[string]any{
-		"tmpDir":                  tmpRoot,
-		"tmpRemoved":              removedTmp,
-		"tmpSkipped":              skippedTmp,
-		"tmpFreedBytes":           freedTmp,
-		"exportJobsRemoved":       removedJobs,
-		"exportJobsSkipped":       skippedJobs,
-		"exportJobsFreed":         freedJobs,
-		"osTempExportsRemoved":    osExportRemoved,
-		"osTempExportsFreedBytes": osExportFreed,
-		"framePreviewsRemoved":    removedPreviews,
-		"framePreviewsSkipped":    previewSkipped,
-		"framePreviewsFreedBytes": previewFreed,
+		"stagingAttachmentsDeleted":    stagingDeleted,
+		"stagingAttachmentsFreedBytes": stagingFreed,
+		"tmpDir":                       tmpRoot,
+		"tmpRemoved":                   removedTmp,
+		"tmpSkipped":                   skippedTmp,
+		"tmpFreedBytes":                freedTmp,
+		"exportJobsRemoved":            removedJobs,
+		"exportJobsSkipped":            skippedJobs,
+		"exportJobsFreed":              freedJobs,
+		"osTempExportsRemoved":         osExportRemoved,
+		"osTempExportsFreedBytes":      osExportFreed,
+		"framePreviewsRemoved":         removedPreviews,
+		"framePreviewsSkipped":         previewSkipped,
+		"framePreviewsFreedBytes":      previewFreed,
 	}
 }

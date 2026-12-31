@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
@@ -40,11 +41,16 @@ func cmdAssetURL(e *env, args []string) int {
 	store := assets.NewStore(config.Home())
 	asset, err := store.Get(id)
 	if err != nil {
+		// Not an asset id: a local file path materializes directly to a
+		// fetchable URL without entering the library.
+		if info, serr := os.Stat(strings.TrimSpace(rest[0])); serr == nil && !info.IsDir() {
+			return cmdAssetURLPath(e, strings.TrimSpace(rest[0]), asJSON)
+		}
 		return fail(ExitError, err.Error())
 	}
-	up, uerr := materialize.New(cfg)
+	up, uerr := materialize.NewOSS(cfg)
 	if uerr != nil {
-		return fail(ExitCapability, uerr.Error())
+		return fail(ExitCapability, "asset url requires your own object storage (storage.oss); official temporary files only return vivat_file://<id> through the gateway: "+uerr.Error())
 	}
 	url, uploaded, err := up.PublicAssetURL(context.Background(), store, id)
 	if err != nil {
@@ -54,9 +60,11 @@ func cmdAssetURL(e *env, args []string) int {
 	ttlText := "never"
 	if ttl > 0 {
 		ttlText = ttl.String()
+	} else if up.Mode() == "vivat" {
+		ttlText = "server-managed"
 	}
 	if asJSON {
-		_ = writeJSON(e.out, "vivat.cli-asset-url@1", map[string]any{
+		payload := map[string]any{
 			"ok":         true,
 			"asset":      asset,
 			"url":        url,
@@ -65,9 +73,62 @@ func cmdAssetURL(e *env, args []string) int {
 			"provider":   up.Setting.Provider,
 			"bucket":     up.Setting.Bucket,
 			"pathPrefix": up.Setting.PathPrefix,
-		})
+		}
+		if up.Mode() == "vivat" {
+			payload["baseUrl"] = up.BackendURL()
+		}
+		_ = writeJSON(e.out, "vivat.cli-asset-url@1", payload)
 		return ExitOK
 	}
 	fmt.Fprintln(e.out, url)
+	return ExitOK
+}
+
+// cmdAssetURLPath materializes a local file to a fetchable URL without adding
+// it to the asset library (content-addressed upload to the configured storage
+// backend; dedupe/expiry managed by the materialize index).
+func cmdAssetURLPath(e *env, path string, asJSON bool) int {
+	cfg, err := config.Load()
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitError
+	}
+	up, uerr := materialize.NewOSS(cfg)
+	if uerr != nil {
+		msg := "asset url requires your own object storage (storage.oss); official temporary files only return vivat_file://<id> through the gateway: " + uerr.Error()
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-url@1", map[string]any{"ok": false, "path": path, "error": msg})
+			return ExitCapability
+		}
+		fmt.Fprintln(e.err, msg)
+		return ExitCapability
+	}
+	data, rerr := os.ReadFile(path)
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return ExitError
+	}
+	head := data
+	if len(head) > 512 {
+		head = head[:512]
+	}
+	mimeType := assets.GuessMime("", head, path)
+	fetchURL, uploaded, perr := up.PublicFetchURLFrom(context.Background(), data, mimeType, path)
+	if perr != nil {
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-asset-url@1", map[string]any{"ok": false, "path": path, "error": perr.Error()})
+			return ExitError
+		}
+		fmt.Fprintln(e.err, perr.Error())
+		return ExitError
+	}
+	if asJSON {
+		_ = writeJSON(e.out, "vivat.cli-asset-url@1", map[string]any{
+			"ok": true, "path": path, "url": fetchURL, "uploaded": uploaded, "mime": mimeType,
+			"provider": up.Setting.Provider,
+		})
+		return ExitOK
+	}
+	fmt.Fprintln(e.out, fetchURL)
 	return ExitOK
 }

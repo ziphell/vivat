@@ -335,7 +335,7 @@ and the per-kind «mediaTransports» defaults; «vivat gen … --dry-run» print
 this is how a third-party gateway that does not implement the upstream Files API is pinned to
 «url» (object storage) or «inline». Object storage config: «vivat config set storage.backend oss»,
 «storage.oss.provider/.bucket/.endpoint/.accessKeyId/.accessKeySecret» (optionally
-«.publicBaseUrl», «.pathPrefix», «.objectTtl» — default 7d, «0» = never). The local asset
+«.publicBaseUrl», «.pathPrefix», «.objectTtl» — default never expire («0»), set e.g. «7d» to opt into expiry). The local asset
 library is the authority; bucket objects are a disposable cache: an expired entry is
 re-uploaded on next use, and «vivat storage gc [--dry-run]» deletes expired objects (best
 effort — pair it with a bucket lifecycle rule on «<pathPrefix>/viv/»). «vivat storage status»

@@ -44,7 +44,7 @@ func TestRequiresPublicRefsNeedObjectStorage(t *testing.T) {
 	cfg := agnesVideoConfig()
 
 	_, err := Run(context.Background(), cfg, agnesVideoRequest(false))
-	if err == nil || !strings.Contains(err.Error(), "needs object storage") || !strings.Contains(err.Error(), "object storage is not configured") {
+	if err == nil || !strings.Contains(err.Error(), "needs your own object storage (storage.oss)") || !strings.Contains(err.Error(), "third-party providers require your own object storage") {
 		t.Fatalf("unconfigured run err = %v", err)
 	}
 
@@ -76,11 +76,16 @@ func TestMaterializeRefsUsesConfiguredStorage(t *testing.T) {
 	sum := sha256.Sum256(pngBytes)
 	sha := hex.EncodeToString(sum[:])
 	key := "vivat/viv/" + sha[:2] + "/" + sha + ".png"
+	probe, err := materialize.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := probe.Profile()
 	idxPath := filepath.Join(config.Home(), "storage", "materialized.json")
 	if err := os.MkdirAll(filepath.Dir(idxPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	index := `{"version":2,"entries":{"aliyun|b|` + endpoint + `|` + sha + `":{"key":"` + key + `","uploadedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}}}`
+	index := `{"version":2,"entries":{"` + profile + `|` + sha + `":{"key":"` + key + `","uploadedAt":"` + time.Now().UTC().Format(time.RFC3339) + `"}}}`
 	if err := os.WriteFile(idxPath, []byte(index), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +95,7 @@ func TestMaterializeRefsUsesConfiguredStorage(t *testing.T) {
 	}
 	req := agnesVideoRequest(false)
 	req.Images = append(req.Images, protocol.MediaReference{Kind: "image", URL: "https://example.com/already-public.png"})
-	if err := materializeRefs(context.Background(), up, &req); err != nil {
+	if err := materializeRefs(context.Background(), up, &req, false); err != nil {
 		t.Fatal(err)
 	}
 	first := req.Images[0]

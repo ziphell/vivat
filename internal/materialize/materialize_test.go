@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/storage"
@@ -23,6 +24,9 @@ type putCall struct {
 
 func stubPut(t *testing.T) (*[]putCall, *int) {
 	t.Helper()
+	oldVerify := verifyObject
+	verifyObject = func(context.Context, *Uploader, string) (bool, error) { return true, nil }
+	t.Cleanup(func() { verifyObject = oldVerify })
 	old := putObject
 	var calls []putCall
 	count := 0
@@ -104,6 +108,65 @@ func TestPublicURLUploadsOnceAndSigns(t *testing.T) {
 	}
 }
 
+func TestProfileFingerprintPreventsCrossConfigReuse(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	_, count := stubPut(t)
+	data := []byte("profile-fingerprint-bytes")
+	endpoint := "https://oss-cn-hangzhou.aliyuncs.com"
+
+	upA, err := New(aliyunConfig(endpoint))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, uploaded, err := upA.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded {
+		t.Fatalf("first upload: uploaded=%v err=%v", uploaded, err)
+	}
+	// Same config → cache reuse.
+	upSame, _ := New(aliyunConfig(endpoint))
+	if upSame.Profile() != upA.Profile() {
+		t.Fatalf("same config profile changed: %q vs %q", upSame.Profile(), upA.Profile())
+	}
+	if _, uploaded, err := upSame.PublicURL(context.Background(), data, "image/png"); err != nil || uploaded || *count != 1 {
+		t.Fatalf("same config should reuse cache: uploaded=%v count=%d err=%v", uploaded, *count, err)
+	}
+	// Different AccessKeyID → different profile → must upload again.
+	cfgKey := aliyunConfig(endpoint)
+	cfgKey.Storage.OSS.AccessKeyID = "ak-other-account"
+	upKey, _ := New(cfgKey)
+	if upKey.Profile() == upA.Profile() {
+		t.Fatalf("access key change must change profile: %q", upKey.Profile())
+	}
+	if _, uploaded, err := upKey.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded {
+		t.Fatalf("different access key must not reuse cache: uploaded=%v err=%v", uploaded, err)
+	}
+	// Different path prefix / public CDN base → different profile → upload again.
+	cfgPath := aliyunConfig(endpoint)
+	cfgPath.Storage.OSS.PathPrefix = "/media/vivat/"
+	upPath, _ := New(cfgPath)
+	if upPath.Profile() == upA.Profile() {
+		t.Fatalf("path prefix change must change profile: %q", upPath.Profile())
+	}
+	if _, uploaded, err := upPath.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded {
+		t.Fatalf("different path prefix must not reuse cache: uploaded=%v err=%v", uploaded, err)
+	}
+	cfgCDN := aliyunConfig(endpoint)
+	cfgCDN.Storage.OSS.PublicBaseURL = "https://cdn.example.com/"
+	upCDN, _ := New(cfgCDN)
+	if upCDN.Profile() == upA.Profile() {
+		t.Fatalf("public base URL change must change profile: %q", upCDN.Profile())
+	}
+	if _, uploaded, err := upCDN.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded {
+		t.Fatalf("different public base URL must not reuse cache: uploaded=%v err=%v", uploaded, err)
+	}
+	// Profile-scoped Where: upA sees only its own profile's copy.
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+	hits, werr := upA.Where(sha, time.Now())
+	if werr != nil || len(hits) != 1 || hits[0].Profile != upA.Profile() {
+		t.Fatalf("Where(profile-scoped) = %+v err=%v", hits, werr)
+	}
+}
+
 func TestPublicBaseURLIsUsed(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	_, count := stubPut(t)
@@ -175,5 +238,69 @@ func TestUploadErrorIsWrapped(t *testing.T) {
 	}
 	if _, uploaded, err := up.PublicURL(context.Background(), []byte("x"), "image/png"); err != nil || !uploaded {
 		t.Fatalf("retry: uploaded=%v err=%v", uploaded, err)
+	}
+}
+
+func TestReuseReuploadsWhenObjectMissing(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	_, count := stubPut(t)
+	missing := true
+	verifyObject = func(context.Context, *Uploader, string) (bool, error) { return !missing, nil }
+	up, err := New(aliyunConfig("https://oss-cn-hangzhou.aliyuncs.com"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := []byte("object-gone-from-bucket")
+	if _, uploaded, err := up.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded || *count != 1 {
+		t.Fatalf("first upload: uploaded=%v count=%d err=%v", uploaded, *count, err)
+	}
+	// Index entry is fresh, but the object is gone from the bucket: once the
+	// short verification cache lapses the reuse path detects it and re-uploads
+	// under the same key.
+	up.mu.Lock()
+	for k := range up.verified {
+		up.verified[k] = time.Now().Add(-2 * verifyCacheTTL)
+	}
+	up.mu.Unlock()
+	if _, uploaded, err := up.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded || *count != 2 {
+		t.Fatalf("missing object should re-upload: uploaded=%v count=%d err=%v", uploaded, *count, err)
+	}
+	// A successful re-upload is cached as verified: the next reuse skips the check.
+	if _, uploaded, err := up.PublicURL(context.Background(), data, "image/png"); err != nil || uploaded || *count != 2 {
+		t.Fatalf("verified reuse should not re-upload: uploaded=%v count=%d err=%v", uploaded, *count, err)
+	}
+}
+
+func TestNewForProviderRoutesByProvider(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	cfg := &config.Config{Storage: config.Storage{
+		Backend: "vivat",
+		Vivat:   &config.Vivat{BaseURL: "https://gw.example.com", APIKey: "sk-official"},
+		OSS:     &config.OSS{Provider: "aliyun", Bucket: "b", Endpoint: "https://oss.example.com", AccessKeyID: "ak", AccessKeySecret: "sk"},
+	}}
+
+	// Official vivat-api provider: always Files API uploader + gateway handles,
+	// even when storage.backend says oss.
+	up, through, err := NewForProvider(cfg, "vivat-api-minimax-video-v2", "https://gw.example.com", "sk-provider-key")
+	if err != nil || !through || up.Mode() != "vivat" {
+		t.Fatalf("official provider: mode=%v through=%v err=%v", up, through, err)
+	}
+	// Third-party provider: user's own OSS, never the official uploader, even
+	// when storage.backend=vivat.
+	up2, through2, err := NewForProvider(cfg, "agnes-video", "https://third.example.com", "sk-third")
+	if err != nil || through2 || up2.Mode() != "oss" {
+		t.Fatalf("third-party provider: mode=%v through=%v err=%v", up2, through2, err)
+	}
+	if up2.Setting.Bucket != "b" {
+		t.Fatalf("third-party provider should use user's OSS bucket, got %+v", up2.Setting)
+	}
+	// Third-party without storage.oss must error even if storage.vivat exists.
+	noOSS := &config.Config{Storage: config.Storage{Backend: "vivat", Vivat: cfg.Storage.Vivat}}
+	if _, _, err := NewForProvider(noOSS, "agnes-video", "https://third.example.com", "k"); err == nil || !strings.Contains(err.Error(), "third-party providers require your own object storage") {
+		t.Fatalf("third-party without OSS err = %v", err)
+	}
+	// Official provider ignores missing OSS (needs only the provider API key).
+	if _, through3, err := NewForProvider(noOSS, "vivat-api-minimax-video-v2", "https://gw.example.com", "sk-provider-key"); err != nil || !through3 {
+		t.Fatalf("official provider without OSS err = %v through=%v", err, through3)
 	}
 }

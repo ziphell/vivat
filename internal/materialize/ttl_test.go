@@ -162,8 +162,11 @@ func TestLegacyIndexEntriesCountAsExpired(t *testing.T) {
 	if len(entries) != 1 || entries[0].Key != key || !entries[0].UploadedAt.IsZero() {
 		t.Fatalf("legacy entries = %+v", entries)
 	}
-	if got := len(up2.Expired(time.Now())); got != 1 {
-		t.Fatalf("legacy entry should count as expired, got %d", got)
+	// With the default (never expire) TTL, Expired() stays empty, but a
+	// timeless legacy entry is still not "fresh" (unknown age): using it
+	// re-uploads and migrates the index to v2.
+	if got := len(up2.Expired(time.Now())); got != 0 {
+		t.Fatalf("default ttl should not report expired entries, got %d", got)
 	}
 	// using it re-uploads and migrates the index to v2
 	if _, uploaded, err := up2.PublicURL(context.Background(), data, "image/png"); err != nil || !uploaded || *count != 1 {

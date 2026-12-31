@@ -135,11 +135,11 @@ type ToolsConfig struct {
 // Provider is a configured provider instance: a user-chosen id
 // bound to a protocol manifest, credentials and an optional model allowlist.
 type Provider struct {
-	Protocol  string            `json:"protocol,omitempty"`
-	APIKey    string            `json:"apiKey,omitempty"`
-	SecretKey string            `json:"secretKey,omitempty"`
-	BaseURL   string            `json:"baseUrl,omitempty"`
-	Models    []string          `json:"models,omitempty"`
+	Protocol  string   `json:"protocol,omitempty"`
+	APIKey    string   `json:"apiKey,omitempty"`
+	SecretKey string   `json:"secretKey,omitempty"`
+	BaseURL   string   `json:"baseUrl,omitempty"`
+	Models    []string `json:"models,omitempty"`
 	// Disabled switches the whole provider off locally while keeping its
 	// credentials, base URL and model list intact.
 	Disabled bool `json:"disabled,omitempty"`
@@ -229,8 +229,20 @@ type ModelCapabilities struct {
 
 // Storage configures where assets live when not only local.
 type Storage struct {
-	Backend string `json:"backend,omitempty"` // local | oss
+	Backend string `json:"backend,omitempty"` // local | oss | vivat
 	OSS     *OSS   `json:"oss,omitempty"`
+	// Vivat uses the vivat-maas Files API as the outbound reference store:
+	// references upload on demand to the account's files (sha256-deduplicated,
+	// server-managed TTL) instead of a self-hosted OSS bucket. BaseURL/APIKey
+	// are optional when a vivat-api provider is configured (its credentials
+	// and base URL are reused).
+	Vivat *Vivat `json:"vivat,omitempty"`
+}
+
+// Vivat configures the vivat-maas Files API storage backend.
+type Vivat struct {
+	BaseURL string `json:"baseUrl,omitempty"`
+	APIKey  string `json:"apiKey,omitempty"`
 }
 
 // OSS is an object storage backend configuration.
@@ -243,10 +255,10 @@ type OSS struct {
 	AccessKeySecret string `json:"accessKeySecret,omitempty"`
 	PublicBaseURL   string `json:"publicBaseUrl,omitempty"`
 	PathPrefix      string `json:"pathPrefix,omitempty"`
-	// ObjectTTL is how long a materialized object stays valid in the bucket
-	// before it is re-uploaded on next use / removed by `vivat storage gc`
-	// ("24h", "7d", "0" = never expire; default 7d). Local assets are the
-	// authority; bucket objects are only a disposable cache.
+	// ObjectTTL optionally limits how long a materialized object stays valid
+	// in the bucket before it is re-uploaded on next use / removed by
+	// `vivat storage gc` ("24h", "7d"). Empty / "0" = never expire (default:
+	// deletion of materialized copies stays explicit — vivat storage rm).
 	ObjectTTL string `json:"objectTtl,omitempty"`
 }
 
@@ -338,6 +350,13 @@ func (c *Config) Redacted() *Config {
 	}
 	out.Models = c.Models
 	out.Storage = c.Storage
+	if out.Storage.Vivat != nil {
+		v := *out.Storage.Vivat
+		if v.APIKey != "" {
+			v.APIKey = "<redacted>"
+		}
+		out.Storage.Vivat = &v
+	}
 	out.Cutout = c.Cutout
 	out.Pricing = c.Pricing
 	if out.Storage.OSS != nil {

@@ -43,6 +43,11 @@ func (s *Server) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
 		"authHeader":       authHeader,
 		"passwordRequired": s.passwordHash != "",
 		"surface":          s.surface,
+		"assetDownload": map[string]any{
+			"urlTemplate": base + "/api/assets/{asset_id}/blob",
+			"auth":        "Authorization: Bearer <token>",
+			"note":        "GET an asset's bytes (HTTP Range supported) with the daemon token; tools that output scratch files need save=true to become assets",
+		},
 		"stdio": map[string]any{
 			"command":     exe,
 			"args":        stdioArgs,

@@ -1382,6 +1382,9 @@ function McpSection() {
     { label: t('MCP 端点（Streamable HTTP）'), text: url, copyLabel: t('MCP 端点') },
     ...(header ? [{ label: t('Authorization 请求头'), text: header, copyLabel: t('请求头') }] : []),
     ...(header ? [{ label: t('带 ?token= 的端点 URL（不支持自定义请求头的客户端）'), text: urlWithToken, copyLabel: t('端点 URL') }] : []),
+    ...(info.assetDownload?.urlTemplate
+      ? [{ label: t('产物下载 URL 模板（把 {asset_id} 换成 asset_… id，带 Authorization: Bearer）'), text: String(info.assetDownload.urlTemplate), copyLabel: t('下载 URL 模板') }]
+      : []),
   ];
   return (
     <div className="settings-section">
@@ -1416,6 +1419,9 @@ function McpSection() {
         <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(codexConfig, t('Codex 配置'))}>{t('复制')}</button></div>
         <p className="muted small" style={{ marginTop: 10 }}>
           {t('远程调用方传本地路径时工具会返回 upload_required（一次性上传 URL + curl 提示），上传后改用 asset:<id> 再调用。')}
+        </p>
+        <p className="muted small">
+          {t('工具产物默认写到服务器 scratch（save=false）；远程调用要传 save=true 落成 asset，再用上面的下载模板取字节。')}
         </p>
       </div>
       <div className="settings-block">

@@ -39,6 +39,10 @@ export function getLang(): Lang {
  */
 const en: Record<string, string> = {
   '生成': 'Generate',
+  '产物下载 URL 模板（把 {asset_id} 换成 asset_… id，带 Authorization: Bearer）': 'Asset download URL template (replace {asset_id} with the asset_… id; send Authorization: Bearer)',
+  '下载 URL 模板': 'download URL template',
+  '工具产物默认写到服务器 scratch（save=false）；远程调用要传 save=true 落成 asset，再用上面的下载模板取字节。': 'Tool outputs default to scratch files on the server (save=false); remote callers should pass save=true to store an asset, then fetch its bytes with the download template above.',
+
   'stdio（本机 agent 直连）': 'stdio (agent on this machine)',
   '仅用于运行 vivat 的这一台机器上的 agent：直接读写本地路径，不需要 token；可与上面的 HTTP 端点同时使用。': 'For agents on the machine running vivat only: reads and writes local paths directly, no token; works alongside the HTTP endpoint above.',
   'vivat serve 运行在容器里：下面的可执行文件路径是容器内的路径，宿主机上不可用。请在宿主机安装 vivat 用 stdio，或用上面的 HTTP 端点。': 'vivat serve is running in a container: the executable path below is inside the container and not usable on the host. Install vivat on the host for stdio, or use the HTTP endpoint above.',

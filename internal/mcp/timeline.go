@@ -282,11 +282,20 @@ func handleTimeline(ctx context.Context, args map[string]any) ([]map[string]any,
 		}
 		return timelineText(fields, !report.OK)
 	case "preview":
+		// Prefer a signed preview link on the running `vivat serve` daemon
+		// (auto-starting it when needed); fall back to an in-process loopback
+		// preview server when no daemon can be used.
+		if link, lerr := timeline.EnsureDaemonPreview(config.Home(), path, time.Hour); lerr == nil {
+			return timelineText(map[string]any{
+				"ok": true, "mode": "daemon", "source": link.Source, "dir": link.Dir,
+				"url": link.URL, "port": link.Port, "expiresAt": link.ExpiresAt,
+			}, false)
+		}
 		srv, perr := startMCPPreviewServer(path)
 		if perr != nil {
 			return timelineText(map[string]any{"ok": false, "error": perr.Error()}, true)
 		}
-		return timelineText(map[string]any{"ok": true, "source": srv.Source, "dir": srv.Dir, "url": srv.URL, "port": srv.Port}, false)
+		return timelineText(map[string]any{"ok": true, "mode": "ephemeral", "source": srv.Source, "dir": srv.Dir, "url": srv.URL, "port": srv.Port}, false)
 	case "srt_import", "srt_add":
 		return timelineSRTImportMCP(path, args)
 	case "srt_export":

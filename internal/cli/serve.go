@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/server"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // DefaultServeAddr is the local daemon listen address.
@@ -120,6 +121,20 @@ func serveCmd(e *env, args []string, open bool) int {
 		}
 		fmt.Fprintf(e.err, "listen %s: %v\n", listenAddr, err)
 		return ExitError
+	}
+	// Publish a discovery file so `vivat timeline preview` / MCP preview can
+	// build signed preview links on this same daemon port.
+	if host, portStr, sperr := net.SplitHostPort(ln.Addr().String()); sperr == nil {
+		if portNum, aerr := strconv.Atoi(portStr); aerr == nil && portNum > 0 {
+			info := timeline.ServeInfo{
+				Addr: ln.Addr().String(), Host: host, Port: portNum,
+				PID: os.Getpid(), StartedAt: time.Now().UTC().Format(time.RFC3339),
+			}
+			if werr := timeline.WriteServeInfo(config.Home(), info); werr == nil {
+				pid := os.Getpid()
+				defer timeline.RemoveServeInfo(config.Home(), pid)
+			}
+		}
 	}
 	baseURL := "http://" + ln.Addr().String()
 	bound := surface.Active()

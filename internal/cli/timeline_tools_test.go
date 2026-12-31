@@ -173,7 +173,7 @@ func TestTimelineToolsCLI(t *testing.T) {
 	t.Setenv("VIVAT_TEST_HELPER", "1")
 	out.Reset()
 	errb.Reset()
-	if code := run([]string{"timeline", "preview", dir, "--background", "--ttl", "1m", "--json"}, &out, &errb); code != ExitOK {
+	if code := run([]string{"timeline", "preview", dir, "--ephemeral", "--background", "--ttl", "1m", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("preview: %d %s", code, errb.String())
 	}
 	var prev struct {

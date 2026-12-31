@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // Options configures the local daemon. The zero value keeps the historical
@@ -57,6 +59,10 @@ const PasswordFileName = "serve-password"
 
 // SessionCookie is the WebUI login session cookie (password login mode).
 const SessionCookie = "vivat_session"
+
+// PreviewCookie carries a signed timeline preview token for the preview
+// bundle's subresource requests (scoped to the preview folder path).
+const PreviewCookie = "vivat_preview"
 
 // SessionTTL is how long a password login lasts.
 const SessionTTL = 30 * 24 * time.Hour
@@ -169,6 +175,26 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "host not allowed: "+r.Host+" (vivat serve only answers loopback hosts by default; allow it with --allow-hosts / VIVAT_SERVE_ALLOW_HOSTS)")
 			return
 		}
+		// Signed timeline preview tokens (from `vivat timeline preview` links)
+		// authorize read-only access to one bundle folder's preview routes and the
+		// media it references — without a session or bearer token.
+		if _, _, _, ok := s.previewAuthorized(r); ok {
+			w.Header().Set("Access-Control-Allow-Origin", "*")
+			switch r.Method {
+			case http.MethodOptions:
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Range")
+				w.Header().Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case http.MethodGet, http.MethodHead:
+				next.ServeHTTP(w, r)
+				return
+			default:
+				writeError(w, http.StatusMethodNotAllowed, "preview links are read-only")
+				return
+			}
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" {
 			// CSRF guard for state-changing requests: browsers always send
 			// Origin (and Sec-Fetch-Site) on cross-origin POSTs.
@@ -192,6 +218,56 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// previewSecret is the HMAC key for signed preview tokens (same token the
+// daemon hands to CLI/API clients; password hash as a fallback).
+func (s *Server) previewSecret() string {
+	if s.token != "" {
+		return s.token
+	}
+	return s.passwordHash
+}
+
+// previewAuthorized recognizes a signed preview token on the timeline preview
+// bundle routes (/api/timeline/preview/<folder>/...) and on /api/media requests
+// made by a preview page. The token comes from `?preview=` or the folder-scoped
+// preview cookie set when the preview document was opened from a signed link.
+func (s *Server) previewAuthorized(r *http.Request) (folder, token string, expires time.Time, ok bool) {
+	secret := s.previewSecret()
+	if secret == "" {
+		return "", "", time.Time{}, false
+	}
+	const prefix = "/api/timeline/preview/"
+	expected := ""
+	switch {
+	case strings.HasPrefix(r.URL.Path, prefix):
+		rest := strings.TrimPrefix(r.URL.Path, prefix)
+		seg, _, _ := strings.Cut(rest, "/")
+		if seg == "" {
+			return "", "", time.Time{}, false
+		}
+		expected = seg
+	case r.URL.Path == "/api/media":
+		// media requests from a preview page carry the token in the query
+		// (the runtime appends ?preview= to same-origin URLs)
+	default:
+		return "", "", time.Time{}, false
+	}
+	token = strings.TrimSpace(r.URL.Query().Get("preview"))
+	if token == "" {
+		if c, err := r.Cookie(PreviewCookie); err == nil {
+			token = c.Value
+		}
+	}
+	if token == "" {
+		return "", "", time.Time{}, false
+	}
+	f, exp, valid := timeline.VerifyPreviewToken(secret, token, expected, time.Now())
+	if !valid {
+		return "", "", time.Time{}, false
+	}
+	return f, token, exp, true
 }
 
 func isPublicAuthPath(path string) bool {

@@ -272,7 +272,7 @@ func timelineReferencedMedia(dir string, doc *timeline.Document) map[string]bool
 // It is an allowlist proxy for the browser player (hidden <video>/<img>
 // elements and preview resources) so timelines can reference files outside
 // their bundle directory without opening arbitrary file reads.
-func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		writeError(w, http.StatusMethodNotAllowed, "GET required")
 		return
@@ -280,6 +280,13 @@ func handleTimelineMedia(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	path := strings.TrimSpace(q.Get("path"))
 	timelineArg := strings.TrimSpace(q.Get("timeline"))
+	// A preview page (signed preview token) reads media with only `path`; the
+	// token's folder is the only timeline directory it may read from.
+	if folder, _, _, ok := s.previewAuthorized(r); ok {
+		if dir, derr := decodePreviewDir(folder); derr == nil {
+			timelineArg = dir
+		}
+	}
 	if path == "" || timelineArg == "" {
 		writeError(w, http.StatusBadRequest, "path and timeline query parameters are required")
 		return

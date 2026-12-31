@@ -34,12 +34,12 @@ func (s *Server) timelineRoutes() {
 	m.HandleFunc("/api/timeline/revision", handleTimelineRevision)
 	m.HandleFunc("/api/timeline/restore", handleTimelineRestore)
 	m.HandleFunc("/api/timeline/apply", handleTimelineApply)
-	m.HandleFunc("/api/media", handleTimelineMedia)
+	m.HandleFunc("/api/media", s.handleTimelineMedia)
 	m.HandleFunc("/api/timeline/snapshot", handleTimelineSnapshot)
 	m.HandleFunc("/api/timeline/storyboard", handleTimelineStoryboard)
 	m.HandleFunc("/api/timeline/export", handleTimelineExport)
 	m.HandleFunc("/api/timeline/preview", handleTimelinePreviewInfo)
-	m.HandleFunc("/api/timeline/preview/", handleTimelinePreviewFile)
+	m.HandleFunc("/api/timeline/preview/", s.handleTimelinePreviewFile)
 	m.HandleFunc("/api/timeline/check", handleTimelineCheck)
 	m.HandleFunc("/api/timeline/probe", handleTimelineProbeAPI)
 }
@@ -439,18 +439,10 @@ func handleTimelineExport(w http.ResponseWriter, r *http.Request) {
 
 var _ = errors.New
 
-// encodePreviewDir makes an opaque, URL-safe token for a timeline directory.
-func encodePreviewDir(dir string) string {
-	return base64.RawURLEncoding.EncodeToString([]byte(dir))
-}
+// encodePreviewDir makes an opaque, URL-safe folder segment for a timeline directory.
+func encodePreviewDir(dir string) string { return timeline.EncodePreviewFolder(dir) }
 
-func decodePreviewDir(token string) (string, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(token)
-	if err != nil {
-		return "", err
-	}
-	return string(raw), nil
-}
+func decodePreviewDir(token string) (string, error) { return timeline.DecodePreviewFolder(token) }
 
 // handleTimelinePreviewInfo answers GET /api/timeline/preview?path=<dir> with a
 // same-origin preview URL the WebUI can open in an iframe.
@@ -483,7 +475,7 @@ func handleTimelinePreviewInfo(w http.ResponseWriter, r *http.Request) {
 // The extra bundle/ segment keeps the runtime's ../fonts/ resolution inside the
 // token prefix. Resource serving/rendering is shared with the CLI/MCP preview
 // server (timeline.ServePreviewResource).
-func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimPrefix(r.URL.Path, "/api/timeline/preview/")
 	token, rel, ok := strings.Cut(rest, "/")
 	if !ok || token == "" || rel == "" {
@@ -494,6 +486,21 @@ func handleTimelinePreviewFile(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	// A signed preview link (`?preview=<token>`) sets a folder-scoped cookie so
+	// the page's own subresources (runtime script tag, fonts, media) authenticate
+	// too; the runtime also appends ?preview= to the URLs it builds.
+	if q := strings.TrimSpace(r.URL.Query().Get("preview")); q != "" {
+		if f, tok, exp, ok := s.previewAuthorized(r); ok && tok == q && f == token {
+			maxAge := int(time.Until(exp).Seconds())
+			if maxAge < 1 {
+				maxAge = 1
+			}
+			http.SetCookie(w, &http.Cookie{
+				Name: PreviewCookie, Value: q, Path: "/api/timeline/preview/" + token + "/",
+				HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: maxAge, Secure: isSecureRequest(r),
+			})
+		}
 	}
 	rel = strings.TrimPrefix(rel, "/")
 	switch {

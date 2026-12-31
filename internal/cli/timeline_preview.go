@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -32,9 +33,10 @@ type previewMeta struct {
 // detached helper and returns its URL immediately.
 func timelinePreview(e *env, args []string) int {
 	fs := newFlagSet("timeline preview")
-	port := fs.Int("port", 0, "loopback port to bind (0 = pick a free port; always 127.0.0.1)")
-	background := fs.Bool("background", false, "run the preview server as a detached helper and return its URL immediately")
-	ttl := fs.Duration("ttl", time.Hour, "for --background: stop the detached preview server after this long (0 = until killed)")
+	port := fs.Int("port", 0, "ephemeral mode: loopback port to bind (0 = pick a free port; always 127.0.0.1)")
+	background := fs.Bool("background", false, "ephemeral mode: run the preview server as a detached helper and return its URL immediately")
+	ttl := fs.Duration("ttl", time.Hour, "how long the preview link stays valid (daemon mode); or the helper lifetime in --ephemeral mode")
+	ephemeral := fs.Bool("ephemeral", false, "serve an ephemeral loopback preview server instead of using (or starting) the vivat serve daemon")
 	asJSON := fs.Bool("json", false, "JSON output")
 	helper := fs.Bool("serve-helper", false, "")
 	meta := fs.String("meta", "", "")
@@ -44,11 +46,48 @@ func timelinePreview(e *env, args []string) int {
 		return ExitUsage
 	}
 	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat timeline preview <dir|index.tlml.html> [--port N] [--background] [--ttl 1h] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat timeline preview <dir|index.tlml.html> [--ttl 1h] [--json] [--ephemeral [--port N] [--background]]")
 		return ExitUsage
 	}
 	if *helper {
 		return servePreviewHelper(e, rest[0], *port, *ttl, *meta)
+	}
+	if !*ephemeral {
+		// Prefer the running `vivat serve` daemon: the preview link shares its
+		// port, auth and (optional) LAN/tunnel reachability. Start the daemon
+		// when none is reachable; fall back to an ephemeral loopback server if
+		// that fails (e.g. port conflict, locked-down environment).
+		link, lerr := timeline.DaemonPreviewURL(config.Home(), rest[0], *ttl)
+		if errors.Is(lerr, timeline.ErrDaemonNotRunning) {
+			if serr := timeline.StartDaemon(config.Home()); serr == nil {
+				link, lerr = timeline.DaemonPreviewURL(config.Home(), rest[0], *ttl)
+			} else {
+				lerr = timeline.ErrDaemonNotRunning
+			}
+		}
+		if lerr == nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-timeline-preview@1", map[string]any{
+					"ok": true, "mode": "daemon", "url": link.URL, "source": link.Source, "dir": link.Dir,
+					"port": link.Port, "expiresAt": link.ExpiresAt,
+				})
+				return ExitOK
+			}
+			fmt.Fprintln(e.out, "Timeline preview link (served by vivat serve):")
+			fmt.Fprintf(e.out, "  %s\n", link.URL)
+			fmt.Fprintf(e.out, "  expires: %s (--ttl)\n", link.ExpiresAt)
+			fmt.Fprintln(e.out, "Add #t=12.5 to open at that second. The page compiles the source and plays it with timeline-runtime.js.")
+			return ExitOK
+		}
+		if !errors.Is(lerr, timeline.ErrDaemonNotRunning) {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-timeline-preview@1", map[string]any{"ok": false, "error": lerr.Error()})
+			} else {
+				fmt.Fprintln(e.err, lerr)
+			}
+			return ExitError
+		}
+		// daemon unavailable: fall through to the ephemeral loopback server
 	}
 	if *background {
 		return startBackgroundPreview(e, rest[0], *port, *ttl, *asJSON)

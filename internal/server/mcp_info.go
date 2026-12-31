@@ -1,0 +1,46 @@
+package server
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+)
+
+// handleMCPInfo answers GET /api/mcp/info with what a client needs to configure
+// the Streamable HTTP MCP endpoint: the URL reachable for this request, the
+// daemon bearer token (when token auth is on), a ready Authorization header
+// value and a URL carrying ?token= for clients that cannot set headers.
+//
+// The route is authenticated like every /api route; a password session sees the
+// same daemon token that a bearer-token caller would use (single-user daemon).
+func (s *Server) handleMCPInfo(w http.ResponseWriter, r *http.Request) {
+	base := mcpInfoBaseURL(r)
+	endpoint := base + "/mcp"
+	token := s.token
+	authHeader := ""
+	urlWithToken := endpoint
+	if token != "" {
+		authHeader = "Bearer " + token
+		urlWithToken = endpoint + "?token=" + url.QueryEscape(token)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":               true,
+		"url":              endpoint,
+		"urlWithToken":     urlWithToken,
+		"token":            token,
+		"tokenAuth":        token != "",
+		"authHeader":       authHeader,
+		"passwordRequired": s.passwordHash != "",
+		"surface":          s.surface,
+	})
+}
+
+// mcpInfoBaseURL is the externally reachable base URL of the daemon for this
+// request (honours a reverse proxy's X-Forwarded-Proto).
+func mcpInfoBaseURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		scheme = "https"
+	}
+	return scheme + "://" + r.Host
+}

@@ -39,6 +39,23 @@ export function getLang(): Lang {
  */
 const en: Record<string, string> = {
   '生成': 'Generate',
+  'MCP 端点（Streamable HTTP）': 'MCP endpoint (Streamable HTTP)',
+  'vivat serve 启动后在 /mcp 固定提供 MCP；鉴权与 API 相同。局域网客户端需在 serve 的 --allow-hosts 中放行对应主机。': 'vivat serve always exposes MCP at /mcp with the same auth as the API. LAN clients need the host allowed in serve --allow-hosts.',
+  'MCP 端点': 'MCP endpoint',
+  'Authorization 请求头': 'Authorization header',
+  '请求头': 'header',
+  '带 ?token= 的端点 URL（不支持自定义请求头的客户端）': 'Endpoint URL with ?token= (clients that cannot set headers)',
+  '端点 URL': 'endpoint URL',
+  '已启用 WebUI 密码登录；MCP 客户端仍用上面的 bearer token 鉴权。': 'WebUI password login is enabled; MCP clients still authenticate with the bearer token above.',
+  '客户端配置（可复制）': 'Client configuration (copyable)',
+  'Claude Code': 'Claude Code',
+  'Claude Code 配置': 'Claude Code config',
+  'Claude Code / Cursor .mcp.json': 'Claude Code / Cursor .mcp.json',
+  'JSON 配置': 'JSON config',
+  'Codex ~/.codex/config.toml': 'Codex ~/.codex/config.toml',
+  'Codex 配置': 'Codex config',
+  '远程调用方传本地路径时工具会返回 upload_required（一次性上传 URL + curl 提示），上传后改用 asset:<id> 再调用。': 'When a remote caller passes a local path, tools answer upload_required (one-time upload URL + curl hint); upload the file then call again with asset:<id>.',
+
   '请输入访问密码': 'Enter the access password',
   '密码': 'Password',
   '登录': 'Sign in',

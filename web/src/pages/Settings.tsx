@@ -7,7 +7,7 @@ import { errorText, useToast } from '../components/Toast';
 import { Icon } from '../ui/icons';
 import { useI18n } from '../ui/i18n';
 
-type Section = 'providers' | 'local' | 'tools' | 'prices' | 'plugins' | 'surfaces' | 'storage' | 'usage' | 'service' | 'config';
+type Section = 'providers' | 'local' | 'tools' | 'prices' | 'plugins' | 'surfaces' | 'storage' | 'usage' | 'service' | 'config' | 'mcp';
 
 const SECTIONS: { id: Section; label: string }[] = [
   { id: 'providers', label: '供应商' },
@@ -20,6 +20,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: 'usage', label: '用量' },
   { id: 'service', label: '服务' },
   { id: 'config', label: '配置' },
+  { id: 'mcp', label: 'MCP' },
 ];
 
 type Tr = (key: string, vars?: Record<string, string | number>) => string;
@@ -1323,6 +1324,96 @@ function LocalModelsSection() {
   );
 }
 
+/* ── MCP (Streamable HTTP endpoint + copyable client config) ─────────────── */
+
+function McpSection() {
+  const push = useToast();
+  const { t } = useI18n();
+  const [info, setInfo] = useState<any>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    get('/api/mcp/info')
+      .then(setInfo)
+      .catch((e) => setErr(errorText(e)));
+  }, []);
+
+  const copy = (text: string, label: string) => {
+    navigator.clipboard?.writeText(text).then(
+      () => push(t('已复制{label}', { label }), 'ok'),
+      () => push(t('复制失败'), 'err'),
+    );
+  };
+
+  if (err) {
+    return (
+      <div className="settings-section">
+        <div className="error">{err}</div>
+      </div>
+    );
+  }
+  if (!info) {
+    return (
+      <div className="settings-section">
+        <p className="muted">{t('加载中…')}</p>
+      </div>
+    );
+  }
+  const url: string = info.url || '';
+  const token: string = info.token || '';
+  const header: string = info.authHeader || '';
+  const urlWithToken: string = info.urlWithToken || url;
+  const jsonConfig = JSON.stringify(
+    { mcpServers: { vivat: { type: 'http', url, ...(header ? { headers: { Authorization: header } } : {}) } } },
+    null,
+    2,
+  );
+  const codexConfig = `[mcp_servers.vivat]\nurl = "${url}"\n` + (header ? `http_headers = { Authorization = "${header}" }\n` : '');
+  const claudeCmd = `claude mcp add --transport http vivat ${url}` + (header ? ` --header "Authorization: Bearer ${token}"` : '');
+  const rows: { label: string; text: string; copyLabel: string }[] = [
+    { label: t('MCP 端点（Streamable HTTP）'), text: url, copyLabel: t('MCP 端点') },
+    ...(header ? [{ label: t('Authorization 请求头'), text: header, copyLabel: t('请求头') }] : []),
+    ...(header ? [{ label: t('带 ?token= 的端点 URL（不支持自定义请求头的客户端）'), text: urlWithToken, copyLabel: t('端点 URL') }] : []),
+  ];
+  return (
+    <div className="settings-section">
+      <div className="settings-block">
+        <h3>{t('MCP 端点（Streamable HTTP）')}</h3>
+        <p className="muted small">
+          {t('vivat serve 启动后在 /mcp 固定提供 MCP；鉴权与 API 相同。局域网客户端需在 serve 的 --allow-hosts 中放行对应主机。')}
+        </p>
+        {rows.map((r) => (
+          <div key={r.label} style={{ marginBottom: 10 }}>
+            <div className="muted small" style={{ marginBottom: 4 }}>{r.label}</div>
+            <div className="row gap-sm" style={{ alignItems: 'center' }}>
+              <code style={{ flex: 1, wordBreak: 'break-all' }}>{r.text}</code>
+              <button type="button" className="sm" onClick={() => copy(r.text, r.copyLabel)}>{t('复制')}</button>
+            </div>
+          </div>
+        ))}
+        {info.passwordRequired && (
+          <p className="muted small">{t('已启用 WebUI 密码登录；MCP 客户端仍用上面的 bearer token 鉴权。')}</p>
+        )}
+      </div>
+      <div className="settings-block">
+        <h3>{t('客户端配置（可复制）')}</h3>
+        <div className="muted small" style={{ marginBottom: 4 }}>{t('Claude Code')}</div>
+        <pre className="text">{claudeCmd}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(claudeCmd, t('Claude Code 配置'))}>{t('复制')}</button></div>
+        <div className="muted small" style={{ marginTop: 10, marginBottom: 4 }}>{t('Claude Code / Cursor .mcp.json')}</div>
+        <pre className="text">{jsonConfig}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(jsonConfig, t('JSON 配置'))}>{t('复制')}</button></div>
+        <div className="muted small" style={{ marginTop: 10, marginBottom: 4 }}>{t('Codex ~/.codex/config.toml')}</div>
+        <pre className="text">{codexConfig}</pre>
+        <div className="row gap-sm"><button type="button" className="sm" onClick={() => copy(codexConfig, t('Codex 配置'))}>{t('复制')}</button></div>
+        <p className="muted small" style={{ marginTop: 10 }}>
+          {t('远程调用方传本地路径时工具会返回 upload_required（一次性上传 URL + curl 提示），上传后改用 asset:<id> 再调用。')}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPage({
   assets,
   refreshAssets,
@@ -1361,6 +1452,7 @@ export function SettingsPage({
       {active === 'usage' && <UsageSection />}
       {active === 'service' && <ServiceSection assets={assets} />}
       {active === 'config' && <ConfigSection />}
+      {active === 'mcp' && <McpSection />}
     </div>
   );
 }

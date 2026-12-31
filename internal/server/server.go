@@ -91,6 +91,7 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/auth/login", s.handleAuthLogin)
 	m.HandleFunc("/api/auth/logout", s.handleAuthLogout)
 	m.HandleFunc("/api/shutdown", s.handleShutdown)
+	m.HandleFunc("/api/mcp/info", s.handleMCPInfo)
 	m.HandleFunc("/api/status", s.handleStatus)
 	m.HandleFunc("/api/config", s.handleConfig)
 	m.HandleFunc("/api/providers", s.handleProviders)

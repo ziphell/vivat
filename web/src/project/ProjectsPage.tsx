@@ -3,9 +3,6 @@ import { get, post, type Asset } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { TimelineEditor, type TimelineEditorHandle } from '../nle/TimelineEditor.tsx';
-import { AgentSidebar } from '../nle/AgentSidebar';
-import { createPlayheadStore, type PlayheadStore } from '../nle/preview/playhead.tsx';
-import type { NleSelection } from '../nle/selection.ts';
 import { Icon } from '../ui/icons';
 import { useI18n } from '../ui/i18n';
 import { ProjectBin } from './ProjectBin.tsx';
@@ -66,13 +63,6 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   const [exportResults, setExportResults] = useState<ExportResultRow[]>([]);
   const editorRef = useRef<TimelineEditorHandle | null>(null);
   const autoOpenedRef = useRef(false);
-  const fallbackPlayhead = useMemo(() => createPlayheadStore(0), []);
-  const [editorContext, setEditorContext] = useState<{
-    timelinePath: string;
-    revision: number;
-    selection: NleSelection | null;
-    playheadStore: PlayheadStore;
-  } | null>(null);
 
   const rememberProject = (root: string, info: ProjectInfo, preferred?: string) => {
     let nextId = preferred || '';
@@ -412,18 +402,6 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
     push(t('导出完成：{ok}/{n} 条成功', { ok: okCount, n: selected.length }), okCount === selected.length ? 'ok' : 'err');
   };
 
-  const handleProjectRenamed = useCallback(() => {
-    void refreshProject();
-  }, [refreshProject]);
-
-  const handleAgentTimelineChanged = useCallback(() => {
-    editorRef.current?.refreshFromAgent();
-    void refreshProject();
-  }, [refreshProject]);
-
-  const contextForActive = editorContext && activeTimeline && editorContext.timelinePath === activeTimeline.path
-    ? editorContext
-    : null;
   const nleActive = Boolean(project && activeTimeline);
 
   useEffect(() => {
@@ -595,22 +573,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
             timelineId={activeTimeline!.id}
             timelineName={activeTimeline!.name}
             projectContext={projectContext}
-            onProjectChanged={handleProjectRenamed}
             onRevisionChange={(rev) => handleRevisionChange(activeTimeline!.id, rev)}
-            onContextChange={setEditorContext}
-            hideAgent
-          />
-        </div>
-        <div className="project-agent-col">
-          <AgentSidebar
-            timelinePath={activeTimeline!.path}
-            timelineId={activeTimeline!.id}
-            timelineName={activeTimeline!.name}
-            projectContext={projectContext}
-            revision={activeTimeline!.revision}
-            selection={contextForActive?.selection ?? null}
-            playheadStore={contextForActive?.playheadStore ?? fallbackPlayhead}
-            onTimelineChanged={handleAgentTimelineChanged}
           />
         </div>
       </div>

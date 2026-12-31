@@ -828,14 +828,13 @@ details.body { margin-top: 8px; }
 .menu hr { border: 0; border-top: 1px solid var(--line-soft); margin: 4px 0; }
 
 .project-workspace {
-  flex: 1; min-height: 0; display: grid; grid-template-columns: 218px minmax(0, 1fr) 338px; gap: 12px;
+  flex: 1; min-height: 0; display: grid; grid-template-columns: 218px minmax(0, 1fr); gap: 12px;
   padding: 12px 14px 14px; overflow: auto; align-items: start;
 }
-.project-bin-col, .project-agent-col { min-width: 0; position: sticky; top: 0; }
+.project-bin-col { min-width: 0; position: sticky; top: 0; }
 .project-editor-col { min-width: 0; }
 @media (max-width: 1280px) {
   .project-workspace { grid-template-columns: 206px minmax(0, 1fr); }
-  .project-agent-col { grid-column: 1 / -1; position: static; }
 }
 @media (max-width: 1120px) {
   .project-workspace { grid-template-columns: 1fr; }

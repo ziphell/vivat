@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -217,89 +216,5 @@ func TestTimelineMediaRangeTimestamp(t *testing.T) {
 	rec := doServerRequest(t, srv, http.MethodGet, "/api/media?"+q.Encode())
 	if rec.Code != http.StatusOK {
 		t.Fatalf("media = %d", rec.Code)
-	}
-}
-
-func TestFormatTimelineContext(t *testing.T) {
-	playhead := 12.5
-	got := formatTimelineContext(&agentTimelineContext{
-		Path: " C:/cuts/demo ", Revision: 7, Playhead: &playhead,
-		Selection: map[string]any{"type": "clip", "id": "clip-3", "trackId": "video-1"},
-	})
-	for _, want := range []string{
-		"[Timeline context]", "path: C:/cuts/demo", "revision: 7",
-		"selected: clip clip-3 on track video-1", "playhead: 12.50s",
-		"Use vivat_timeline with this path; pass expected_revision or re-read state on revision conflict.",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("context missing %q:\n%s", want, got)
-		}
-	}
-	if formatTimelineContext(nil) != "" || formatTimelineContext(&agentTimelineContext{Path: " "}) != "" {
-		t.Fatal("empty context should format to empty string")
-	}
-}
-
-func TestFormatTimelineContextProject(t *testing.T) {
-	playhead := 3.25
-	got := formatTimelineContext(&agentTimelineContext{
-		Path: "C:/series/ep01/index.tlml.html", Revision: 7, Playhead: &playhead,
-		Selection:     map[string]any{"type": "clip", "id": "c1", "trackId": "video-1"},
-		VivatProject:  &agentVivatProject{Root: "C:/series", Name: "我的短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
-		VivatTimeline: &agentVivatTimeline{ID: "ep01", Name: "第 1 集", Path: "C:/series/ep01/index.tlml.html", Revision: 7},
-		VivatTimelines: []agentVivatTimelineSummary{
-			{ID: "main", Name: "主版本", Revision: 5},
-			{ID: "ep01", Name: "第 1 集", Revision: 7},
-		},
-	})
-	for _, want := range []string{
-		"[Vivat project]", "root: C:/series", "manifest: vivat.project.json", "name: 我的短剧",
-		`active timeline: ep01 "第 1 集" (rev 7)`,
-		`timelines: main "主版本" (rev 5); ep01 "第 1 集" (rev 7)`,
-		"selected: clip c1 on track video-1", "playhead: 3.25s",
-		"Use vivat_project and vivat_timeline with project \"我的短剧\" and timeline ids",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("project context missing %q:\n%s", want, got)
-		}
-	}
-	for _, unwanted := range []string{"host", "NOT ", "workspace project"} {
-		if strings.Contains(got, unwanted) {
-			t.Fatalf("project context should stay positive, contains %q:\n%s", unwanted, got)
-		}
-	}
-}
-
-func TestFormatTimelineContextProjectNotes(t *testing.T) {
-	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "notes"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "notes", "MEMORY.md"), []byte("主角：小满\n风格：暖色胶片"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	got := formatTimelineContext(&agentTimelineContext{
-		Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1,
-		VivatProject:  &agentVivatProject{Root: root, Name: "短剧", Manifest: "vivat.project.json", DefaultTimeline: "main"},
-		VivatTimeline: &agentVivatTimeline{ID: "main", Name: "主版本", Path: filepath.Join(root, "main", "index.tlml.html"), Revision: 1},
-	})
-	for _, want := range []string{
-		"project notes: " + filepath.Join(root, "notes", "MEMORY.md"),
-		"主角：小满", "风格：暖色胶片",
-	} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("notes context missing %q:\n%s", want, got)
-		}
-	}
-	if strings.Contains(got, "truncated") {
-		t.Fatalf("short notes should not be truncated:\n%s", got)
-	}
-	long := strings.Repeat("长", 2000)
-	if err := os.WriteFile(filepath.Join(root, "notes", "MEMORY.md"), []byte(long), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	_, excerpt, truncated := projectNotesExcerpt(root)
-	if !truncated || len(excerpt) > maxProjectNotesBytes+len("…")*3 || !utf8.ValidString(excerpt) {
-		t.Fatalf("truncated excerpt invalid: len=%d valid=%v truncated=%v", len(excerpt), utf8.ValidString(excerpt), truncated)
 	}
 }

@@ -45,9 +45,6 @@ type Server struct {
 	loginMu    sync.Mutex
 	loginFails map[string]*loginThrottle
 
-	// In-memory registry of background agent runs (WebUI interactive runs).
-	agentMu   sync.Mutex
-	agentRuns map[string]*agentRun
 
 	// One-time upload tickets handed to remote MCP clients (upload_required
 	// hints). In-memory: a daemon restart invalidates outstanding hints.
@@ -129,12 +126,6 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/traces/", s.handleTracePath)
 	m.HandleFunc("/api/surfaces", s.handleSurfaces)
 	m.HandleFunc("/api/surfaces/", s.handleSurfacePath)
-	m.HandleFunc("/api/agent/sessions", s.handleAgentSessions)
-	m.HandleFunc("/api/agent/sessions/", s.handleAgentSessionPath)
-	m.HandleFunc("/api/agent/run", s.handleAgentRun)
-	m.HandleFunc("/api/agent/runs/", s.handleAgentRunPath)
-	m.HandleFunc("/api/agent/agents", s.handleAgentAgents)
-	m.HandleFunc("/api/agent/agents/", s.handleAgentAgentPath)
 	m.HandleFunc("/api/capabilities", s.handleCapabilities)
 	s.timelineRoutes()
 	s.projectRoutes()

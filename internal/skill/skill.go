@@ -472,38 +472,6 @@ the linked file — vivat never returns image or file bytes (no «image» blocks
 base64) over MCP. To look at a frame, open the linked path with your own image tool.
 Asset metadata/paths are available through «vivat_asset» (show now includes the local blob path; list / url); image transforms return info describing the new asset (source in source) and ask marks content-deduplicated results with reused/reusedAssets. CLI gen/understand/ask accept --quiet (answer text, or one asset id per line). MCP exposes tools only (no resources surface).
 
-## Built-in agent («vivat agent»)
-
-vivat has a built-in media agent (CLI + WebUI Agent tab). It uses only vivat's own tools (surface/pack
-filtered), asks for approval before paid/write calls, honours a step cap and a run budget, and keeps its
-state as plain files under «$VIVAT_HOME»: «sessions/*.jsonl», «MEMORY.md», «USER.md», «skills/<name>/SKILL.md».
-
-«««bash
-vivat agent "生成一张海边落日图并告诉我 asset id"            # one-shot (quote multi-word prompts)
-vivat agent "用 vivat_models 列出模型" --json --max-steps 3  # NDJSON events + vivat.cli-agent@1 envelope
-vivat agent --session sess-… "继续"                         # resume a session (--resume = latest)
-vivat agent --resume                                        # interactive REPL in a terminal (/help lists slash commands)
-vivat agent --yes "…" --max-cost 0.5                        # auto-approve; --max-cost is in the primary currency (default USD) and needs a matching price pack
-vivat agent --yes "…" --max-cost 5 --max-cost-currency CNY  # explicit budget currency for the run
-vivat session list | show <id> | tree <id> | fork <id> --entry <eid> | clone <id> | rm <id>
-vivat memory show | append "…" | edit --text "…" | clear [--user]
-vivat skill list | show <name> | new <name> [--description "…"]
-«««
-
-Notes: session entries record per-step token usage («vivat session show» prints tokens with
-«reported»/«estimated»); «vivat usage» sums job billing only (agent text steps are not included).
-Money: price packs keep their own currency; exchange rates are USD-anchored (1 USD = rates[X] X, built-in
-CNY = 7.2). «--max-cost»/«max_cost», the agent run budget and usage totals default to the primary currency
-(config pricing.currency, default USD; see «vivat price rates --json»), or an explicit currency via
-«--max-cost-currency» / MCP «max_cost_currency» (converted through USD). CLI JSON results (gen / task / usage /
-agent final event) carry «baseCurrency» (the primary currency); switch it once with «vivat price currency CNY»
-and it takes effect on the next call — no restart and no cached tool/schema change.
-Tool policy classes: read/local run automatically, write/spend require confirmation («--yes» in
-non-interactive runs; the WebUI pauses the run and shows an approve-once / always-for-this-run /
-reject card). No external MCP client or shell tool is available to the built-in agent.
-Debug upstream exchanges with «vivat gen ... --trace» or «VIVAT_TRACE=1»: each HTTP call is appended to «$VIVAT_HOME/traces/<job>.jsonl» as JSONL (Authorization/API-key headers and credential fields replaced; media data URLs/base64 kept verbatim so sent frames are inspectable; long non-media text truncated; non-JSON binary bodies summarized; status/duration/response summary kept); the gen result prints «trace: <path>» (JSON field «trace»). Traces therefore contain media content — treat them as private.
-«vivat agent --help» lists all flags (multi-line prompts: pipe on stdin or end a REPL line with «\»).
-
 ## Progressive disclosure
 
 - L0 (cheap): «vivat models list --json», «vivat tools ls --json».
@@ -555,7 +523,7 @@ func skillIndex(home string) string {
 	}
 	var b strings.Builder
 	b.WriteString("## Model & provider skills (auto index)\n\n")
-	b.WriteString("Load with `vivat skill show <name>` (built-in agent: the `skill` tool). Scoped skills apply to specific protocols/models or whole capabilities (e.g. `audio-prompt` for every capability=audio model).\n\n")
+	b.WriteString("Load with `vivat skill show <name>` (or the `skill` tool). Scoped skills apply to specific protocols/models or whole capabilities (e.g. `audio-prompt` for every capability=audio model).\n\n")
 	for _, sk := range list {
 		line := "- `" + sk.Name + "`"
 		if sk.AppliesTo.Scoped() {

@@ -5,13 +5,12 @@ import { JsonView } from '../components/JsonView';
 import { errorText, useToast } from '../components/Toast';
 import { useI18n } from '../ui/i18n';
 import { AdvancedTimelineTools } from './AdvancedTimelineTools';
-import { AgentSidebar } from './AgentSidebar';
 import { Inspector } from './Inspector';
 import { TimelineView } from './TimelineView';
 import { findSelected, sameSelection, type NleSelection } from './selection.ts';
 import { useTimelineDoc } from './useTimelineDoc.ts';
 import { usePreviewEngine } from './usePreviewEngine.ts';
-import { createPlayheadStore, PlayheadPreviewStage, PlayheadTimecode, type PlayheadStore } from './preview/playhead.tsx';
+import { createPlayheadStore, PlayheadPreviewStage, PlayheadTimecode } from './preview/playhead.tsx';
 import {
   duplicateClipOp,
   removeClipOp,
@@ -29,17 +28,13 @@ export interface TimelineEditorProps {
   timelineId?: string;
   timelineName?: string;
   projectContext?: ProjectContext | null;
-  onProjectChanged?: () => void;
   onRevisionChange?: (revision: number) => void;
-  hideAgent?: boolean;
-  onContextChange?: (context: { timelinePath: string; revision: number; selection: NleSelection | null; playheadStore: PlayheadStore }) => void;
 }
 
 export interface TimelineEditorHandle {
   applyOps: (ops: Op[], label?: string) => Promise<boolean>;
   getPlayhead: () => number;
   getDoc: () => GoDocument | null;
-  refreshFromAgent: () => void;
 }
 
 interface EditorSession {
@@ -57,10 +52,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
   timelineId,
   timelineName,
   projectContext,
-  onProjectChanged,
   onRevisionChange,
-  hideAgent,
-  onContextChange,
 }, ref) {
   const push = useToast();
   const { t } = useI18n();
@@ -110,7 +102,6 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     notice,
     canUndo,
     canRedo,
-    refresh,
     applyOps,
     undo,
     redo,
@@ -178,21 +169,11 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
     }
   }, [applyOps, push]);
 
-  const refreshFromAgent = useCallback(() => {
-    onProjectChanged?.();
-    void refresh({ external: true }).catch((e) => push(errorText(e), 'err'));
-  }, [refresh, push, onProjectChanged]);
-
-  useEffect(() => {
-    onContextChange?.({ timelinePath, revision, selection, playheadStore });
-  }, [onContextChange, timelinePath, revision, selection, playheadStore]);
-
   useImperativeHandle(ref, () => ({
     applyOps: (ops: Op[], label = 'edit') => apply(ops, label),
     getPlayhead: () => playheadStore.get(),
     getDoc: () => docRef.current,
-    refreshFromAgent,
-  }), [apply, playheadStore, refreshFromAgent]);
+  }), [apply, playheadStore]);
 
   const doUndo = useCallback(async () => {
     try {
@@ -447,7 +428,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
         </div>
       )}
 
-          <div className={`nle-workspace${hideAgent ? ' no-side' : ''}`}>
+          <div className="nle-workspace">
             <div className="nle-main-col">
               <div className="nle-top-row">
                 <div className="nle-preview-pane card">
@@ -539,20 +520,6 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
               )}
             </div>
 
-            {!hideAgent && (
-              <div className="nle-side-col">
-                <AgentSidebar
-                  timelinePath={timelinePath}
-                  timelineId={timelineId}
-                  timelineName={timelineName}
-                  projectContext={projectContext}
-                  revision={revision}
-                  selection={selection}
-                  playheadStore={playheadStore}
-                  onTimelineChanged={refreshFromAgent}
-                />
-              </div>
-            )}
           </div>
 
           <details

@@ -181,16 +181,8 @@ func run(args []string, stdout, stderr io.Writer) (code int) {
 		return cmdUsage(e, args[1:])
 	case "asset":
 		return cmdAsset(e, args[1:])
-	case "agent":
-		return cmdAgent(e, args[1:])
-	case "agents":
-		return cmdAgents(e, args[1:])
 	case "capabilities", "capability":
 		return cmdCapabilities(e, args[1:])
-	case "session":
-		return cmdSession(e, args[1:])
-	case "memory":
-		return cmdMemory(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "vivat: unknown command %q\n\n", args[0])
 		printHelp(e.err)
@@ -220,11 +212,7 @@ Core commands:
   connect [vivat-api]      Connect a catalog provider: browser approval (or --key), verify key, import models + defaults
   config show|get|set|path  Inspect or edit the redacted local config
   skill print|install|list|show [name]|new <name>   Print/install the vivat SKILL.md for coding agents; list/show/new manage catalog skills ($VIVAT_HOME/skills + bundled)
-  agent [prompt...] [--agent <id|file.json>] [--session id|--resume|--new] [--provider p --model m] [--max-steps N] [--max-cost x] [--max-cost-currency CODE] [--yes] [--json]   Built-in media agent (one-shot, or interactive REPL when no prompt)
-  agents ls|show <id>|new <id> [--from id]|explain [<id|file>]|rm <id>   Agent definitions ($VIVAT_HOME/agents/*.json: tools/skills/instructions/limits/policy; built-in default, editor, analyst)
   capabilities ls|show <name> [--kind tool|skill|model] [--available] [--for <provider>://<model>] [--json]   Discover tools, skills and configured models with source, policy, availability and reasons
-  session list|show|tree|resume|fork|clone|rm   Inspect and branch local agent sessions ($VIVAT_HOME/sessions)
-  memory show|edit|append|clear [--user]   Inspect or edit agent memory files (MEMORY.md / USER.md)
   protocol list|show <id>   Inspect generation protocols (bundled + $VIVAT_HOME/plugins); list filters: --capability --kind --provider --vendor --search --requires-public-url --by-provider
   plugin list|add|remove    Manage runtime protocol plugins (add a .yingce-plugin or manifest.json; auto-loaded from $VIVAT_HOME/plugins)
   provider add|list|show|enable|disable|test|remove   Configure BYOK providers ("channels"); enable/disable switches a provider off locally without deleting it

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { get, type Asset } from './api';
 import { ToastProvider } from './components/Toast';
-import { AgentPage } from './pages/Agent';
 import { CreatePage, type PendingRef } from './pages/Create';
 import { LibraryPage } from './pages/Library';
 import { SettingsPage } from './pages/Settings';
@@ -10,11 +9,10 @@ import ProjectsPage from './project/ProjectsPage';
 import { Icon } from './ui/icons';
 import { useI18n } from './ui/i18n';
 
-type Tab = 'create' | 'agent' | 'story' | 'library' | 'tasks' | 'projects' | 'settings';
+type Tab = 'create' | 'story' | 'library' | 'tasks' | 'projects' | 'settings';
 
 const NAV: { id: Tab; label: string; icon: string; hint: string }[] = [
   { id: 'create', label: '生成', icon: 'spark', hint: '生成图像、视频、音频与文本' },
-  { id: 'agent', label: '对话', icon: 'chat', hint: '和媒体 Agent 一起工作' },
   { id: 'story', label: '故事', icon: 'edit', hint: '故事/剧本：场景、节拍、POV 过滤、检查与投影' },
   { id: 'library', label: '资产', icon: 'grid', hint: '资产库：明确保留的作品与素材' },
   { id: 'tasks', label: '任务', icon: 'list', hint: '任务记录：执行状态、进度与费用' },
@@ -26,7 +24,6 @@ const ALIAS: Record<string, [Tab, string | undefined]> = {
   create: ['create', undefined],
   playground: ['create', undefined],
   overview: ['create', undefined],
-  agent: ['agent', undefined],
   story: ['story', undefined],
   stories: ['story', undefined],
   script: ['story', undefined],
@@ -228,7 +225,7 @@ function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLo
 
   const consumePendingRefs = useCallback(() => setPendingRefs([]), []);
   const full = tab === 'projects' && nleFullscreen;
-  const flush = tab === 'agent' || full;
+  const flush = full;
 
   return (
     <ToastProvider>
@@ -296,7 +293,6 @@ function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLo
                 onGotoSettings={() => go('settings')}
               />
             )}
-            {tab === 'agent' && <AgentPage />}
             {tab === 'story' && <StoryPage />}
             {(tab === 'library' || tab === 'tasks') && (
               <LibraryPage

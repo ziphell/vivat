@@ -310,7 +310,7 @@ func scan(home string) map[string]Skill {
 	return byName
 }
 
-// List returns every skill available to the built-in agent: bundled skills
+// List returns every skill available to callers: bundled skills
 // (with model/provider-scoped metadata), installed plugin-contributed skills,
 // and $VIVAT_HOME/skills/<name>/SKILL.md (user skills override).
 func List(home string) []Summary {

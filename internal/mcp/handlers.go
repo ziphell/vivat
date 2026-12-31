@@ -264,6 +264,10 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 	if maxCostCurrency != "" && !pricing.ValidCurrencyCode(maxCostCurrency) {
 		return jsonPayload("vivat.mcp-generate@1", map[string]any{"error": "max_cost_currency must be an ISO-style currency code like USD or CNY"}), true
 	}
+	imageParameters := argObject(args, "image_parameters")
+	if imageParameters == nil {
+		imageParameters = argObject(args, "imageParameters")
+	}
 	req := gen.Request{
 		Capability:       capability,
 		ProviderID:       providerID,
@@ -284,6 +288,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		Mode:             argString(args, "mode"),
 		Trace:            argBool(args, "trace"),
 		ProviderOptions:  argProviderOptions(args),
+		ImageParameters:  imageParameters,
 		Extra:            argObject(args, "extra"),
 		Meta:             argStringMap(args, "meta"),
 		IdempotencyKey:   idempotencyKey,
@@ -337,7 +342,7 @@ func handleGenerate(ctx context.Context, args map[string]any) (string, bool) {
 		AspectRatio: req.AspectRatio, Resolution: req.Resolution, Quality: req.Quality,
 		Duration: req.Duration, Count: req.ImageCount,
 		GenerateAudio: req.GenerateAudio, Watermark: req.Watermark, Mode: req.Mode, Trace: req.Trace,
-		ProviderOptions: req.ProviderOptions, Extra: req.Extra,
+		ProviderOptions: req.ProviderOptions, ImageParameters: req.ImageParameters, Extra: req.Extra,
 		Meta:             req.Meta,
 		IdempotencyKey:   req.IdempotencyKey,
 		TranscriptFormat: req.TranscriptFormat,

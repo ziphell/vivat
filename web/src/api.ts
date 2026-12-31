@@ -68,6 +68,47 @@ export interface ParamDef {
   description?: string;
   values?: string[];
   mapping?: string;
+  arg?: string;
+}
+
+export interface ImageParamDef {
+  name: string;
+  label: string;
+  type: string;
+  description?: string;
+  values?: any[];
+  min?: number;
+  max?: number;
+  step?: number;
+  maxLength?: number;
+  default?: any;
+  required?: boolean;
+  pricing?: boolean;
+  binding?: string;
+  encoding?: string;
+  models?: string[];
+  enabled?: boolean;
+}
+
+export interface ModeDef {
+  id: string;
+  label?: string;
+  description?: string;
+  when?: any;
+  estimate?: Record<string, string>;
+  selectable?: boolean;
+  preset?: any;
+  constraints?: string[];
+}
+
+export interface ReferenceLimits {
+  promptMaxChars?: number;
+  maxImages?: number;
+  maxImageBytes?: number;
+  maxVideos?: number;
+  maxVideoBytes?: number;
+  maxAudios?: number;
+  maxAudioBytes?: number;
 }
 
 export interface ModelEntry {
@@ -76,14 +117,20 @@ export interface ModelEntry {
   model: string;
   protocol: string;
   protocolName?: string;
+  kind?: string;
   capabilities?: string[];
   requiresPublicUrl?: boolean;
   protocolParams?: ParamDef[];
-  imageParameters?: any[];
-  modes?: { id: string; when?: any; estimate?: Record<string, string> }[];
+  imageParameters?: ImageParamDef[];
+  modes?: ModeDef[];
+  defaultMode?: string;
   referenceInputs?: string[];
+  referenceLimits?: ReferenceLimits;
+  referenceRoles?: string[];
   audioOperations?: string[];
   inputCaps?: { inputs?: string[]; maxImages?: number };
+  limitations?: string[];
+  usageSkills?: string[];
 }
 
 export interface ToolRow {
@@ -138,6 +185,7 @@ export interface Job {
   provider?: string;
   protocol?: string;
   model?: string;
+  prompt?: string;
   createdAt: string;
   updatedAt?: string;
   finishedAt?: string;

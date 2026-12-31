@@ -4,10 +4,13 @@ import {
   assetRef,
   assetURL,
   get,
+  post,
   toolCall,
   type Asset,
+  type ImageParamDef,
   type Job,
   type ModelEntry,
+  type ParamDef,
   type ToolResult,
 } from '../api';
 import { RefList } from '../components/RefList';
@@ -220,6 +223,59 @@ function StageAsset({ item }: { item: ResultAsset }) {
   }
 }
 
+function snakeCase(name: string): string {
+  return name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase();
+}
+
+function imageParamApplies(p: ImageParamDef, model: string): boolean {
+  if (p.enabled === false) return false;
+  if (!p.models || p.models.length === 0) return true;
+  const bare = model.replace(/^models\//, '');
+  return p.models.includes(model) || p.models.includes(bare);
+}
+
+const HANDLED_PROTOCOL_PARAMS = new Set([
+  'model', 'prompt', 'instructions', 'messages', 'images', 'videos', 'audios', 'subtitles',
+  'image_refs', 'video_refs', 'audio_refs', 'srt_refs', 'first_frame_ref', 'last_frame_ref',
+  'provideroptions', 'provider_options', 'aspectratio', 'aspect_ratio', 'resolution', 'quality',
+  'duration', 'imagecount', 'count', 'generateaudio', 'generate_audio', 'watermark',
+  'transcriptformat', 'transcript_format', 'stream', 'tools', 'tool_choice', 'response_format',
+]);
+
+function isDynamicProtocolParam(p: ParamDef): boolean {
+  if (HANDLED_PROTOCOL_PARAMS.has(p.name.toLowerCase())) return false;
+  const arg = (p.arg || '').toLowerCase();
+  if (['model', 'prompt', 'image_refs', 'video_refs', 'audio_refs', 'srt_refs', 'provider_options'].includes(arg)) return false;
+  const t = (p.type || '').toLowerCase();
+  if (p.values && p.values.length > 0) return true;
+  return t === 'string' || t === 'number' || t === 'integer' || t === 'boolean';
+}
+
+function protoParamTarget(p: ParamDef, protocol: string): { kind: 'extra' | 'provider_options'; ns?: string; key: string } {
+  const arg = (p.arg || '').trim();
+  if (arg.startsWith('extra.')) return { kind: 'extra', key: arg.slice('extra.'.length) };
+  if (arg.startsWith('provider_options.')) {
+    const parts = arg.split('.');
+    if (parts.length >= 3) return { kind: 'provider_options', ns: parts[1], key: parts.slice(2).join('.') };
+  }
+  if (arg.startsWith('providerOptions.')) {
+    const parts = arg.split('.');
+    if (parts.length >= 3) return { kind: 'provider_options', ns: parts[1], key: parts.slice(2).join('.') };
+  }
+  return { kind: 'provider_options', ns: protocol, key: snakeCase(p.name) };
+}
+
+function modelJobStatus(job: Job): ResultItem['status'] {
+  const s = (job.status || '').toLowerCase();
+  if (s === 'succeeded') return 'succeeded';
+  if (s === 'failed' || s === 'interrupted') return 'failed';
+  if (s === 'canceled' || s === 'cancelled') return 'canceled';
+  return 'running';
+}
+
 function refLabel(ref: string): string {
   if (ref.startsWith('asset:')) {
     const id = ref.slice(6);
@@ -234,6 +290,111 @@ function refLabel(ref: string): string {
   }
   const parts = ref.split(/[\\/]/);
   return parts[parts.length - 1] || ref;
+}
+
+function DynamicField({
+  label,
+  description,
+  type,
+  values,
+  min,
+  max,
+  step,
+  defaultValue,
+  required,
+  value,
+  onChange,
+}: {
+  label: string;
+  description?: string;
+  type?: string;
+  values?: any[];
+  min?: number;
+  max?: number;
+  step?: number;
+  defaultValue?: any;
+  required?: boolean;
+  value: any;
+  onChange: (v: any) => void;
+}) {
+  const { t } = useI18n();
+  const t2 = (type || '').toLowerCase();
+  const defLabel = defaultValue !== undefined && defaultValue !== null ? `${t('默认')} (${String(defaultValue)})` : t('默认');
+  if (values && values.length > 0) {
+    return (
+      <label className="mini-field" title={description || label}>
+        <span>
+          {t(label)}
+          {required ? ' *' : ''}
+        </span>
+        <select
+          value={value === undefined || value === null ? '' : String(value)}
+          onChange={(e) => {
+            const raw = e.target.value;
+            if (raw === '') return onChange(undefined);
+            onChange(t2 === 'number' || t2 === 'integer' ? Number(raw) : raw);
+          }}
+        >
+          <option value="">{defLabel}</option>
+          {values.map((v) => (
+            <option key={String(v)} value={String(v)}>
+              {String(v)}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (t2 === 'boolean') {
+    return (
+      <label className="mini-field" title={description || label}>
+        <span>
+          {t(label)}
+          {required ? ' *' : ''}
+        </span>
+        <select
+          value={value === undefined ? '' : String(value)}
+          onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value === 'true')}
+        >
+          <option value="">{defLabel}</option>
+          <option value="true">{t('是')}</option>
+          <option value="false">{t('否')}</option>
+        </select>
+      </label>
+    );
+  }
+  if (t2 === 'number' || t2 === 'integer') {
+    return (
+      <label className="mini-field" title={description || label}>
+        <span>
+          {t(label)}
+          {required ? ' *' : ''}
+        </span>
+        <input
+          type="number"
+          value={value === undefined || value === null ? '' : value}
+          min={min}
+          max={max}
+          step={step ?? (t2 === 'integer' ? 1 : 'any')}
+          placeholder={defaultValue !== undefined && defaultValue !== null ? String(defaultValue) : ''}
+          onChange={(e) => onChange(e.target.value === '' ? undefined : Number(e.target.value))}
+        />
+      </label>
+    );
+  }
+  return (
+    <label className="mini-field" title={description || label}>
+      <span>
+        {t(label)}
+        {required ? ' *' : ''}
+      </span>
+      <input
+        value={value === undefined || value === null ? '' : String(value)}
+        placeholder={defaultValue !== undefined && defaultValue !== null ? String(defaultValue) : (description || '').slice(0, 80)}
+        onChange={(e) => onChange(e.target.value === '' ? undefined : e.target.value)}
+      />
+    </label>
+  );
 }
 
 export function CreatePage({
@@ -275,6 +436,9 @@ export function CreatePage({
   const [providerOptions, setProviderOptions] = useState<Record<string, any> | undefined>(undefined);
   const [extra, setExtra] = useState<Record<string, any> | undefined>(undefined);
   const [background, setBackground] = useState(true);
+  const [mode, setMode] = useState('');
+  const [protoValues, setProtoValues] = useState<Record<string, any>>({});
+  const [imageValues, setImageValues] = useState<Record<string, any>>({});
 
   const [busy, setBusy] = useState(false);
   const [quote, setQuote] = useState('');
@@ -316,6 +480,94 @@ export function CreatePage({
 
   const model = useMemo(() => models.find((m) => m.id === modelId), [models, modelId]);
   const assetById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
+  const selectableModes = useMemo(
+    () => (model?.modes || []).filter((m) => m.selectable === true || (m.selectable === undefined && !!m.preset)),
+    [model],
+  );
+  const imageParams = useMemo(
+    () => (model?.imageParameters || []).filter((p) => imageParamApplies(p, model?.model || '')),
+    [model],
+  );
+  const dynamicParams = useMemo(
+    () => (model?.protocolParams || []).filter(isDynamicProtocolParam),
+    [model],
+  );
+  const useDynamicImageParams = cap === 'image' && imageParams.length > 0;
+  const refHint = useMemo(() => {
+    if (!model) return '';
+    const bits: string[] = [];
+    if (model.referenceInputs?.length) bits.push(t('参考支持') + ': ' + model.referenceInputs.join(' / '));
+    const limits = model.referenceLimits;
+    if (limits?.maxImages) bits.push(t('图片') + ` ≤ ${limits.maxImages}`);
+    else if (model.inputCaps?.maxImages) bits.push(t('图片') + ` ≤ ${model.inputCaps.maxImages}`);
+    if (limits?.maxVideos) bits.push(t('视频') + ` ≤ ${limits.maxVideos}`);
+    if (limits?.maxAudios) bits.push(t('音频') + ` ≤ ${limits.maxAudios}`);
+    if (limits?.promptMaxChars) bits.push(t('提示词') + ` ≤ ${limits.promptMaxChars}`);
+    if (model.limitations?.length) bits.push(...model.limitations);
+    return bits.join(' · ');
+  }, [model, t]);
+
+  useEffect(() => {
+    setMode('');
+    setProtoValues({});
+    setImageValues({});
+  }, [modelId]);
+
+  // Restore recent generation tasks so refreshing or returning to the page
+  // does not lose the result list and background jobs keep being tracked.
+  useEffect(() => {
+    let cancelled = false;
+    get('/api/tasks?kind=generate&limit=12')
+      .then((r) => {
+        if (cancelled) return;
+        const allowed = new Set(['image', 'video', 'audio', 'transcription', 'text']);
+        const list: ResultItem[] = ((r.tasks || []) as Job[])
+          .filter((j) => j.kind === 'generate' && allowed.has((j.capability || '').toLowerCase()))
+          .slice(0, 12)
+          .map((j) => {
+            const status = modelJobStatus(j);
+            const result = j.result as any;
+            return {
+              id: j.id,
+              prompt: j.prompt || '',
+              model: j.model ? `${j.provider ? j.provider + '://' : ''}${j.model}` : undefined,
+              cap: (j.capability || 'image') as Cap,
+              status,
+              assets: (j.assets || []).map((id) => ({ id })),
+              text: result?.text || '',
+              error: status === 'succeeded' ? '' : j.error || (status === 'canceled' ? t('已取消') : status === 'failed' ? t('生成失败') : ''),
+              createdAt: j.createdAt ? new Date(j.createdAt).getTime() : Date.now(),
+              finishedAt: j.finishedAt ? new Date(j.finishedAt).getTime() : undefined,
+            };
+          });
+        if (!list.length) return;
+        setResults((prev) => (prev.length ? prev : list));
+        setActiveId((cur) => cur || list[0].id);
+        for (const item of list) {
+          for (const ra of item.assets || []) {
+            get('/api/assets/' + encodeURIComponent(ra.id))
+              .then((res) => {
+                if (cancelled) return;
+                setResults((prev) =>
+                  prev.map((it) =>
+                    it.id !== item.id
+                      ? it
+                      : {
+                          ...it,
+                          assets: (it.assets || []).map((a) => (a.id === ra.id ? { ...a, asset: res.asset as Asset } : a)),
+                        },
+                  ),
+                );
+              })
+              .catch(() => {});
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
 
   // Poll running background jobs.
   const runningKey = results
@@ -326,13 +578,14 @@ export function CreatePage({
     if (!runningKey) return;
     const ids = runningKey.split(',');
     let stopped = false;
-    const timer = window.setInterval(async () => {
+    let timer = 0;
+    const tick = async () => {
       for (const id of ids) {
+        if (stopped) return;
         try {
           const r = await get('/api/tasks/' + encodeURIComponent(id));
           const job = r.task as Job;
           if (!job || !TERMINAL.has(job.status)) continue;
-          if (stopped) return;
           const idsOut = job.assets || [];
           const metas = await Promise.all(
             idsOut.map((aid) =>
@@ -341,6 +594,7 @@ export function CreatePage({
                 .catch(() => ({ id: aid })),
             ),
           );
+          if (stopped) return;
           setResults((prev) =>
             prev.map((it) =>
               it.id !== id
@@ -365,10 +619,12 @@ export function CreatePage({
           /* keep polling; the next tick retries */
         }
       }
-    }, 1200);
+      if (!stopped) timer = window.setTimeout(() => void tick(), 1500);
+    };
+    timer = window.setTimeout(() => void tick(), 1000);
     return () => {
       stopped = true;
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
     };
   }, [runningKey, refreshAssets, push, t]);
 
@@ -380,20 +636,48 @@ export function CreatePage({
     for (const key of Object.keys(refs) as (keyof RefState)[]) {
       if (refs[key].length) args[key] = refs[key];
     }
-    if (aspect.trim()) args.aspect_ratio = aspect.trim();
-    if (resolution.trim()) args.resolution = resolution.trim();
-    if (quality.trim()) args.quality = quality.trim();
-    if (duration.trim()) args.duration = Number(duration);
-    if (count.trim()) args.count = Number(count);
+    if (!useDynamicImageParams) {
+      if (aspect.trim()) args.aspect_ratio = aspect.trim();
+      if (resolution.trim()) args.resolution = resolution.trim();
+      if (quality.trim()) args.quality = quality.trim();
+      if (duration.trim()) args.duration = Number(duration);
+      if (count.trim()) args.count = Number(count);
+    }
+    if (useDynamicImageParams) {
+      const imageParameters: Record<string, any> = {};
+      for (const p of imageParams) {
+        if (!Object.prototype.hasOwnProperty.call(imageValues, p.name)) continue;
+        const v = imageValues[p.name];
+        if (v === undefined || v === '') continue;
+        imageParameters[p.name] = v;
+      }
+      if (Object.keys(imageParameters).length) args.image_parameters = imageParameters;
+    }
     if (genAudio) args.generate_audio = true;
     if (watermark) args.watermark = true;
     if (transcriptFormat) args.transcript_format = transcriptFormat;
+    if (mode.trim()) args.mode = mode.trim();
     if (maxCost.trim()) args.max_cost = Number(maxCost);
     if (idempotency.trim()) args.idempotency_key = idempotency.trim();
     if (timeoutSec.trim()) args.timeout_seconds = Number(timeoutSec);
     if (trace) args.trace = true;
-    if (providerOptions && Object.keys(providerOptions).length) args.provider_options = providerOptions;
-    if (extra && Object.keys(extra).length) args.extra = extra;
+    const mergedOptions: Record<string, any> = providerOptions ? JSON.parse(JSON.stringify(providerOptions)) : {};
+    const mergedExtra: Record<string, any> = extra ? JSON.parse(JSON.stringify(extra)) : {};
+    for (const p of dynamicParams) {
+      if (!Object.prototype.hasOwnProperty.call(protoValues, p.name)) continue;
+      const raw = protoValues[p.name];
+      if (raw === undefined || raw === '') continue;
+      const target = protoParamTarget(p, model.protocol || model.provider);
+      if (target.kind === 'extra') {
+        mergedExtra[target.key] = raw;
+      } else {
+        const ns = target.ns || model.protocol || model.provider;
+        if (!mergedOptions[ns] || typeof mergedOptions[ns] !== 'object' || Array.isArray(mergedOptions[ns])) mergedOptions[ns] = {};
+        mergedOptions[ns][target.key] = raw;
+      }
+    }
+    if (Object.keys(mergedOptions).length) args.provider_options = mergedOptions;
+    if (Object.keys(mergedExtra).length) args.extra = mergedExtra;
     if (dryRun) args.dry_run = true;
     else if (background) args.background = true;
     return args;
@@ -427,6 +711,24 @@ export function CreatePage({
 
   const patchResult = (id: string, patch: Partial<ResultItem>) => {
     setResults((prev) => prev.map((it) => (it.id === id ? { ...it, ...patch } : it)));
+  };
+
+  const cancelTask = async (id: string) => {
+    try {
+      await post('/api/tasks/' + encodeURIComponent(id), { action: 'cancel' });
+      const r = await get('/api/tasks/' + encodeURIComponent(id));
+      const job = r.task as Job | undefined;
+      if (job) {
+        const status = modelJobStatus(job);
+        patchResult(id, {
+          status,
+          error: status === 'succeeded' ? '' : job.error || (status === 'canceled' ? t('已取消') : status === 'failed' ? t('生成失败') : ''),
+          finishedAt: TERMINAL.has(job.status) ? Date.now() : undefined,
+        });
+      }
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
   };
 
   const run = async () => {
@@ -604,6 +906,27 @@ export function CreatePage({
                     ))}
                   </select>
                 </div>
+                {selectableModes.length > 0 && (
+                  <div>
+                    <select
+                      aria-label={t('模式')}
+                      value={mode}
+                      onChange={(e) => {
+                        setMode(e.target.value);
+                        setQuote('');
+                      }}
+                      title={selectableModes.find((m) => m.id === mode)?.description || t('任务模式')}
+                      style={{ height: 28, fontSize: 12, background: 'var(--sunken)', borderColor: 'transparent', borderRadius: 8, color: 'var(--ink-2)' }}
+                    >
+                      <option value="">{t('模式')}{model?.defaultMode ? `（${t('默认')}: ${model.defaultMode}）` : `（${t('默认')}）`}</option>
+                      {selectableModes.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label ? `${m.label} (${m.id})` : m.id}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
 
                 <textarea
                   className="prompt-area"
@@ -660,10 +983,38 @@ export function CreatePage({
                       <span className="ref-block-title">{t('字幕 / 文本参考')}</span>
                       <RefList values={refs.srt_refs} onChange={(v) => setRefs({ ...refs, srt_refs: v })} assets={assets} accept="srt" uploadScope="attachment" />
                     </div>
+                    {refHint && <div className="muted small" style={{ marginTop: 6 }}>{refHint}</div>}
                   </div>
                 )}
 
-                {(cap === 'image' || cap === 'video') && (
+                {useDynamicImageParams && (
+                  <div className="composer-params">
+                    {imageParams.map((p) => (
+                      <DynamicField
+                        key={p.name}
+                        label={p.label || p.name}
+                        description={p.description}
+                        type={p.type}
+                        values={p.values}
+                        min={p.min}
+                        max={p.max}
+                        step={p.step}
+                        defaultValue={p.default}
+                        required={p.required}
+                        value={imageValues[p.name]}
+                        onChange={(v) =>
+                          setImageValues((cur) => {
+                            const next = { ...cur };
+                            if (v === undefined) delete next[p.name];
+                            else next[p.name] = v;
+                            return next;
+                          })
+                        }
+                      />
+                    ))}
+                  </div>
+                )}
+                {(cap === 'video' || (cap === 'image' && !useDynamicImageParams)) && (
                   <div className="composer-params">
                     <AspectPicker value={aspect} onChange={setAspect} />
                     <label className="mini-field">
@@ -681,6 +1032,29 @@ export function CreatePage({
                         <input className="w-num" type="number" min={0} value={duration} onChange={(e) => setDuration(e.target.value)} placeholder="5" />
                       </label>
                     )}
+                  </div>
+                )}
+                {dynamicParams.length > 0 && (
+                  <div className="composer-params">
+                    {dynamicParams.map((p) => (
+                      <DynamicField
+                        key={p.name}
+                        label={p.name}
+                        description={p.description}
+                        type={p.type}
+                        values={p.values}
+                        required={p.required}
+                        value={protoValues[p.name]}
+                        onChange={(v) =>
+                          setProtoValues((cur) => {
+                            const next = { ...cur };
+                            if (v === undefined) delete next[p.name];
+                            else next[p.name] = v;
+                            return next;
+                          })
+                        }
+                      />
+                    ))}
                   </div>
                 )}
                 {cap === 'transcription' && (
@@ -727,8 +1101,8 @@ export function CreatePage({
                       </label>
                     )}
                     <label className="mini-field">
-                      <span>{t('预算上限（元）')}</span>
-                      <input value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder={t('不限')} />
+                      <span>{t('预算上限')}</span>
+                      <input value={maxCost} onChange={(e) => setMaxCost(e.target.value)} placeholder={t('不限（默认币种）')} />
                     </label>
                     <label className="mini-field">
                       <span>{t('超时（秒）')}</span>
@@ -753,8 +1127,13 @@ export function CreatePage({
                       </label>
                     )}
                   </div>
-                  <JsonObjectArea label="provider_options" value={providerOptions} onChange={setProviderOptions} />
-                  <JsonObjectArea label="extra" value={extra} onChange={setExtra} />
+                  <JsonObjectArea
+                    label={t('provider_options（高级）')}
+                    value={providerOptions}
+                    onChange={setProviderOptions}
+                    placeholder={'{"<protocol-id>": {"<key>": "value"}}'}
+                  />
+                  <JsonObjectArea label={t('extra（高级）')} value={extra} onChange={setExtra} />
                   <label className="mini-field">
                     <span>{t('幂等键')}</span>
                     <input value={idempotency} onChange={(e) => setIdempotency(e.target.value)} placeholder={t('相同键 + 相同请求会复用已有任务')} />
@@ -819,6 +1198,13 @@ export function CreatePage({
                     </div>
                   )}
                 </div>
+                {active.status === 'running' && active.id.startsWith('job_') && (
+                  <div className="stage-actions">
+                    <button type="button" className="sm ghost" onClick={() => void cancelTask(active.id)}>
+                      {t('取消')}
+                    </button>
+                  </div>
+                )}
                 {active.status === 'succeeded' && (
                   <div className="stage-actions">
                     {activeAsset && (

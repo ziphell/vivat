@@ -231,6 +231,34 @@ func TestGenerateToolEndToEnd(t *testing.T) {
 	}
 }
 
+func TestGenerateToolImageParameters(t *testing.T) {
+	t.Setenv("VIVAT_HOME", t.TempDir())
+	cfg := &config.Config{Providers: map[string]config.Provider{
+		"vapi-ark-image": {Protocol: "vivat-api-ark-image", APIKey: "k", BaseURL: "https://api.vivat-ai.com", Models: []string{"volcengine/doubao-seedream-5-5-261028"}},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	text, isErr := callTool(t, []string{"core"}, "vivat_generate", map[string]any{
+		"capability": "image", "provider": "vapi-ark-image", "model": "volcengine/doubao-seedream-5-5-261028", "prompt": "poster",
+		"dry_run": true,
+		"image_parameters": map[string]any{
+			"layerDecomposition": true,
+			"maxImages":          3,
+			"layerSize":          "2K",
+			"background":         "transparent",
+		},
+	})
+	if isErr {
+		t.Fatalf("dry-run image_parameters failed: %s", text)
+	}
+	for _, want := range []string{`"layer_decomposition":true`, `"max_images":3`, `"size":"2K"`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("dry-run missing %s: %s", want, text)
+		}
+	}
+}
+
 func TestDoctorTool(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	text, isErr := callTool(t, []string{"all"}, "vivat_doctor", map[string]any{})

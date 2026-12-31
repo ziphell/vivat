@@ -22,10 +22,8 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/doctor"
 	"github.com/vivat-ai/vivat/internal/exportjob"
-	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/modelview"
-	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/toolbox"
 	"github.com/vivat-ai/vivat/internal/version"
@@ -784,136 +782,15 @@ func (s *Server) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
-	capStr := strings.ToLower(argString(args, "capability"))
-	var capability protocol.Capability
-	switch capStr {
-	case "image":
-		capability = protocol.CapabilityImage
-	case "video":
-		capability = protocol.CapabilityVideo
-	case "audio", "tts":
-		capability = protocol.CapabilityAudio
-	case "transcription", "asr":
-		capability = protocol.CapabilityTranscription
-	case "text", "chat", "llm":
-		capability = protocol.CapabilityText
-	default:
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown capability %q", capStr))
+	// Thin compatibility wrapper over the same vivat_generate tool handler the
+	// WebUI (/api/tool/vivat_generate), MCP and CLI use.
+	payload := s.callTool(r.Context(), "vivat_generate", args)
+	if isErr, _ := payload["isError"].(bool); isErr {
+		writeError(w, http.StatusBadRequest, toolError(payload))
 		return
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var frameRefs []string
-	if v := strings.TrimSpace(argString(args, "first_frame_ref")); v != "" {
-		frameRefs = append(frameRefs, gen.MediaRoleFirstFrame+"="+v)
-	}
-	if v := strings.TrimSpace(argString(args, "last_frame_ref")); v != "" {
-		frameRefs = append(frameRefs, gen.MediaRoleLastFrame+"="+v)
-	}
-	imageRefs, err := gen.ResolveMediaRefs(append(frameRefs, argStringSlice(args, "image_refs")...), "image")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	videoRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "video_refs"), "video")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	audioRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "audio_refs"), "audio")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	subtitleRefs, err := gen.ResolveMediaRefs(argStringSlice(args, "srt_refs"), "subtitle")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	providerID, modelID, err := surface.ResolveTargetFor(cfg, s.surface, capability, argString(args, "provider"), argString(args, "model"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	providerOptions := map[string]map[string]any{}
-	if raw, ok := args["provider_options"].(map[string]any); ok {
-		for ns, val := range raw {
-			if inner, ok := val.(map[string]any); ok {
-				providerOptions[ns] = inner
-			}
-		}
-	}
-	extra, _ := args["extra"].(map[string]any)
-	if argBool(args, "mute_video_refs") || argBool(args, "mute_video_ref") {
-		if extra == nil {
-			extra = map[string]any{}
-		}
-		extra["muteVideoRefs"] = true
-	}
-	var jobMeta map[string]string
-	if raw, ok := args["meta"].(map[string]any); ok {
-		jobMeta = make(map[string]string, len(raw))
-		for k, v := range raw {
-			if sv, ok := v.(string); ok {
-				jobMeta[k] = sv
-			}
-		}
-	}
-	result, err := gen.Run(r.Context(), cfg, gen.Request{
-		Capability:       capability,
-		ProviderID:       providerID,
-		Model:            modelID,
-		Prompt:           argString(args, "prompt"),
-		Instructions:     argString(args, "instructions"),
-		Images:           imageRefs,
-		Videos:           videoRefs,
-		Audios:           audioRefs,
-		Subtitles:        subtitleRefs,
-		AspectRatio:      argString(args, "aspect_ratio"),
-		Resolution:       argString(args, "resolution"),
-		Quality:          argString(args, "quality"),
-		Duration:         argNum(args, "duration"),
-		ImageCount:       argNum(args, "count"),
-		GenerateAudio:    argOptionalBool(args, "generate_audio"),
-		Watermark:        argBool(args, "watermark"),
-		Trace:            argBool(args, "trace"),
-		ProviderOptions:  providerOptions,
-		Extra:            extra,
-		Meta:             jobMeta,
-		DryRun:           argBool(args, "dry_run"),
-		TranscriptFormat: argString(args, "transcript_format"),
-	})
-	payload := map[string]any{}
-	if result != nil {
-		if result.DryRun && result.Plan != nil {
-			payload["dryRun"] = true
-			payload["plan"] = result.Plan
-		}
-		if result.Job != nil {
-			payload["job"] = result.Job
-		}
-		if len(result.Assets) > 0 {
-			payload["assets"] = result.Assets
-		}
-		if result.Status != "" {
-			payload["status"] = string(result.Status)
-		}
-		if len(result.Usage) > 0 {
-			payload["usage"] = result.Usage
-		}
-		if result.Text != "" {
-			payload["text"] = result.Text
-		}
-		if result.Reasoning != "" {
-			payload["reasoning"] = result.Reasoning
-		}
-	}
-	if err != nil {
-		payload["error"] = err.Error()
-		writeJSON(w, http.StatusBadGateway, payload)
+	if data, ok := payload["data"].(map[string]any); ok {
+		writeJSON(w, http.StatusOK, data)
 		return
 	}
 	writeJSON(w, http.StatusOK, payload)

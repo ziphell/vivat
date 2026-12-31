@@ -61,6 +61,7 @@ func TestHealthStatusAndUI(t *testing.T) {
 
 func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
+	t.Setenv("VIVAT_GEN_INLINE", "1")
 	upstream, png := newImageServer(t)
 	defer upstream.Close()
 	cfg := &config.Config{Providers: map[string]config.Provider{

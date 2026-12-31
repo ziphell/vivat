@@ -74,6 +74,20 @@ func CheckFile(arg string) *CheckReport {
 	report.Tracks = len(doc.Tracks)
 	report.Markers = len(doc.Markers)
 	report.Masks = len(doc.Masks)
+	// Network URLs are not valid timeline sources (rendering/probing read
+	// local files): report them as errors instead of a confusing missing file.
+	for _, track := range doc.Tracks {
+		for _, c := range track.Clips {
+			if IsNetworkSrc(c.Src) {
+				addIssue("error", "network-src", fmt.Sprintf("clip %s: %s", c.ID, NetworkSrcError(c.Src).Error()))
+			}
+		}
+		for _, ov := range track.Overlays {
+			if IsNetworkSrc(ov.Src) {
+				addIssue("error", "network-src", fmt.Sprintf("overlay %s: %s", ov.ID, NetworkSrcError(ov.Src).Error()))
+			}
+		}
+	}
 	clipIDs := map[string]bool{}
 	for ti, track := range doc.Tracks {
 		report.Clips += len(track.Clips)

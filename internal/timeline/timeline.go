@@ -430,6 +430,21 @@ func IsStill(src string) bool { return stillPattern.MatchString(src) }
 
 // ResolveSrc turns a clip source (relative path, absolute path, or asset:<id>)
 // into an absolute file path.
+// IsNetworkSrc reports whether src is an http(s) URL. Timeline sources must be
+// local files or asset:<id> handles: rendering, probing and export all read
+// local files, so a network URL would silently fail. Import/download remote
+// media into the project first (vivat project media add).
+func IsNetworkSrc(src string) bool {
+	l := strings.ToLower(strings.TrimSpace(src))
+	return strings.HasPrefix(l, "http://") || strings.HasPrefix(l, "https://")
+}
+
+// NetworkSrcError is the error returned when a network URL is used as a
+// timeline source.
+func NetworkSrcError(src string) error {
+	return fmt.Errorf("timeline sources must be local files or asset:<id>, not a network URL (%s); import the media into the project first (vivat project media add <project> <path>)", src)
+}
+
 func ResolveSrc(baseDir, src string) string {
 	src = strings.TrimSpace(src)
 	if strings.HasPrefix(src, "asset:") {

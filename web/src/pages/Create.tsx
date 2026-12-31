@@ -646,19 +646,19 @@ export function CreatePage({
                   <div className="refs-panel">
                     <div className="ref-block">
                       <span className="ref-block-title">{t('图像参考')}</span>
-                      <RefList values={refs.image_refs} onChange={(v) => setRefs({ ...refs, image_refs: v })} assets={assets} accept="image" />
+                      <RefList values={refs.image_refs} onChange={(v) => setRefs({ ...refs, image_refs: v })} assets={assets} accept="image" uploadScope="attachment" />
                     </div>
                     <div className="ref-block">
                       <span className="ref-block-title">{t('视频参考')}</span>
-                      <RefList values={refs.video_refs} onChange={(v) => setRefs({ ...refs, video_refs: v })} assets={assets} accept="video" />
+                      <RefList values={refs.video_refs} onChange={(v) => setRefs({ ...refs, video_refs: v })} assets={assets} accept="video" uploadScope="attachment" />
                     </div>
                     <div className="ref-block">
                       <span className="ref-block-title">{t('音频参考')}</span>
-                      <RefList values={refs.audio_refs} onChange={(v) => setRefs({ ...refs, audio_refs: v })} assets={assets} accept="audio" />
+                      <RefList values={refs.audio_refs} onChange={(v) => setRefs({ ...refs, audio_refs: v })} assets={assets} accept="audio" uploadScope="attachment" />
                     </div>
                     <div className="ref-block">
                       <span className="ref-block-title">{t('字幕 / 文本参考')}</span>
-                      <RefList values={refs.srt_refs} onChange={(v) => setRefs({ ...refs, srt_refs: v })} assets={assets} accept="srt" />
+                      <RefList values={refs.srt_refs} onChange={(v) => setRefs({ ...refs, srt_refs: v })} assets={assets} accept="srt" uploadScope="attachment" />
                     </div>
                   </div>
                 )}

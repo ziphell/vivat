@@ -6,12 +6,54 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/llmthread"
 )
+
+// sessionAssetRefRe matches content-addressed asset ids referenced from
+// session entries (asset_ + 16 hex digits, optionally prefixed by asset:).
+var sessionAssetRefRe = regexp.MustCompile(`asset_[0-9a-f]{16}`)
+
+// attachSessionEntryAssets binds every asset referenced by the given entries
+// to the session: once a message/tool call using an attachment is recorded,
+// the attachment becomes session-owned (no longer staging / TTL-expiring).
+func attachSessionEntryAssets(home, sessionID string, entries ...Entry) {
+	if strings.TrimSpace(home) == "" || strings.TrimSpace(sessionID) == "" || len(entries) == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	ids := make([]string, 0)
+	add := func(text string) {
+		for _, id := range sessionAssetRefRe.FindAllString(text, -1) {
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	for _, e := range entries {
+		add(e.Content)
+		for _, tc := range e.ToolCalls {
+			if b, err := json.Marshal(tc.Arguments); err == nil {
+				add(string(b))
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	_, _ = assets.NewStore(home).AttachToSession(ids, sessionID)
+}
+
+func sessionHomeFromPath(path string) string {
+	// <home>/sessions/<id>.jsonl → <home>
+	return filepath.Dir(filepath.Dir(path))
+}
 
 // Session entry types.
 const (
@@ -167,6 +209,9 @@ func (s *Session) Append(e Entry) (Entry, error) {
 		return Entry{}, err
 	}
 	s.Entries = append(s.Entries, e)
+	// Promote referenced attachments to session ownership: an attachment used
+	// in a sent message/tool call follows the session instead of staging TTL.
+	attachSessionEntryAssets(sessionHomeFromPath(s.Path), s.ID, e)
 	return e, nil
 }
 
@@ -261,6 +306,8 @@ func writeSessionFrom(home string, entries []Entry) (*Session, error) {
 	if err := f.Close(); err != nil {
 		return nil, err
 	}
+	// A forked/cloned session owns the assets its copied entries reference.
+	attachSessionEntryAssets(home, id, entries...)
 	return &Session{ID: id, Path: path, Entries: append([]Entry(nil), entries...)}, nil
 }
 
@@ -374,6 +421,10 @@ func RemoveSession(home, id string) error {
 		return err
 	}
 	_ = os.Remove(filepath.Join(SessionsDir(home), id+".notes.md"))
+	// Session-owned attachments follow the session: drop this owner; records
+	// with no owner left (attachment-only, no project, not library) are deleted
+	// together with their blob.
+	_, _, _ = assets.NewStore(home).DetachFromSession(id)
 	return nil
 }
 

@@ -263,6 +263,8 @@ func applyOne(doc *Document, name string, op Op, notes *[]string, opts ApplyOpti
 		return opSetOverlayAnimation(doc, op)
 	case "set_overlay_keyframes":
 		return opSetOverlayKeyframes(doc, op)
+	case "replace_src":
+		return opReplaceSrc(doc, op)
 	default:
 		return fmt.Errorf("unknown op %q", name)
 	}
@@ -548,6 +550,9 @@ func opAddClipWithOptions(doc *Document, op Op, notes *[]string, opts ApplyOptio
 		return errors.New("src is required")
 	}
 	src = pathx.Normalize(src)
+	if IsNetworkSrc(src) {
+		return NetworkSrcError(src)
+	}
 	dur, ok := opFloatAlias(op, "for", "duration")
 	inProbe, hasIn := opFloat(op, "in")
 	if (!ok || dur <= 0) && opts.Probe != nil {
@@ -1325,6 +1330,9 @@ func opAddOverlayIndexed(doc *Document, op Op, notes *[]string, idx *buildIndex)
 	ov := Overlay{Kind: kind, Text: text, At: at, For: dur}
 	if src, ok := opString(op, "src"); ok {
 		ov.Src = pathx.Normalize(src)
+		if IsNetworkSrc(ov.Src) {
+			return NetworkSrcError(ov.Src)
+		}
 	}
 	if kind == "motion" {
 		if err := applyMotionFields(&ov, op, true); err != nil {
@@ -1508,6 +1516,9 @@ func opUpdateOverlay(doc *Document, op Op) error {
 		return errors.New("for must be a number of seconds > 0")
 	}
 	if src, ok := opString(patch, "src"); ok {
+		if IsNetworkSrc(src) {
+			return NetworkSrcError(src)
+		}
 		ov.Src = pathx.Normalize(src)
 	}
 	if preset, ok := opString(patch, "preset"); ok {
@@ -1869,6 +1880,57 @@ func applyShapeFields(ov *Overlay, op Op) error {
 	}
 	if ov.Box == nil {
 		ov.Box = &Box{X: 0.1, Y: 0.3, W: 0.8, H: 0.4}
+	}
+	return nil
+}
+
+// opReplaceSrc rewrites every clip / take / overlay source equal to "from"
+// (aliases "old") to "to" (alias "new"). Used by project-level media
+// replacement so all clips referencing a replaced source follow along in one
+// revision.
+func opReplaceSrc(doc *Document, op Op) error {
+	from, _ := opString(op, "from")
+	if strings.TrimSpace(from) == "" {
+		from, _ = opString(op, "old")
+	}
+	to, _ := opString(op, "to")
+	if strings.TrimSpace(to) == "" {
+		to, _ = opString(op, "new")
+	}
+	from = strings.TrimSpace(from)
+	to = strings.TrimSpace(to)
+	if from == "" || to == "" {
+		return errors.New("replace_src needs from and to")
+	}
+	if IsNetworkSrc(to) {
+		return NetworkSrcError(to)
+	}
+	replaced := 0
+	for ti := range doc.Tracks {
+		tr := &doc.Tracks[ti]
+		for ci := range tr.Clips {
+			c := &tr.Clips[ci]
+			if c.Src == from {
+				c.Src = to
+				replaced++
+			}
+			for i, t := range c.Takes {
+				if t == from {
+					c.Takes[i] = to
+					replaced++
+				}
+			}
+		}
+		for oi := range tr.Overlays {
+			o := &tr.Overlays[oi]
+			if o.Src == from {
+				o.Src = to
+				replaced++
+			}
+		}
+	}
+	if replaced == 0 {
+		return fmt.Errorf("replace_src: no clip or overlay references %q", from)
 	}
 	return nil
 }

@@ -19,6 +19,10 @@ const projectUsage = `usage: vivat project create <name> [--width 1920 --height 
        vivat project timeline rename <name> <id|name> --name N [--json]
        vivat project timeline remove <name> <id|name> [--json]
        vivat project timeline move <name> <id|name> --to <index> [--json]
+       vivat project media list <name> [--json]
+       vivat project media add <name> <file...> [--json]
+       vivat project media rm <name> <asset:<id>|id> [--json]
+       vivat project media replace <name> <from> <to> [--json]
        vivat project export <name> <timeline...> [--all] [--container mp4|webm|mp3|gif|webp] [--preset project|vertical|vertical-lite|square|landscape|sticker|sticker-small] [--loudness LUFS] [--transparent] [--out PATH] [--background] [--json]
 
 Projects live in $VIVAT_HOME/projects and are addressed only by their name or id:
@@ -159,6 +163,8 @@ func cmdProject(e *env, args []string) int {
 		return projectRename(e, args[1:])
 	case "timeline":
 		return projectTimeline(e, args[1:])
+	case "media":
+		return projectMedia(e, args[1:])
 	case "export":
 		return projectExport(e, args[1:])
 	default:
@@ -682,5 +688,109 @@ func injectTimelinePath(cmd string, args []string, path string) []string {
 		out = append(out, path)
 		out = append(out, args...)
 		return out
+	}
+}
+
+func projectMedia(e *env, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(e.err, "usage: vivat project media list|add|rm|replace <name> ... [--json]")
+		return ExitUsage
+	}
+	sub := args[0]
+	rest := args[1:]
+	asJSON := false
+	filtered := rest[:0]
+	for _, a := range rest {
+		if a == "--json" {
+			asJSON = true
+			continue
+		}
+		filtered = append(filtered, a)
+	}
+	rest = filtered
+	fail := func(code int, err error) int {
+		fmt.Fprintln(e.err, err)
+		return code
+	}
+	if len(rest) == 0 {
+		fmt.Fprintln(e.err, "project name is required")
+		return ExitUsage
+	}
+	p, err := project.ResolveStoredProject(rest[0])
+	if err != nil {
+		return fail(projectExitFor(err), err)
+	}
+	switch sub {
+	case "list", "ls":
+		items, lerr := p.ListMedia()
+		if lerr != nil {
+			return fail(ExitError, lerr)
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-project-media@1", map[string]any{"ok": true, "project": p.ID(), "count": len(items), "media": items})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "project %s: %d media item(s)\n", p.ID(), len(items))
+		for _, a := range items {
+			fmt.Fprintf(e.out, "  asset:%s  %-8s %-10s %8d  %s\n", a.ID, a.MediaType, a.Mime, a.Size, a.Source.Name)
+		}
+		return ExitOK
+	case "add", "import":
+		if len(rest) < 2 {
+			fmt.Fprintln(e.err, "usage: vivat project media add <name> <file...> [--json]")
+			return ExitUsage
+		}
+		imported := make([]map[string]any, 0, len(rest)-1)
+		for _, path := range rest[1:] {
+			asset, ierr := p.ImportMediaPath(path, "")
+			if ierr != nil {
+				return fail(projectExitFor(ierr), ierr)
+			}
+			imported = append(imported, map[string]any{"ref": "asset:" + asset.ID, "id": asset.ID, "name": asset.Source.Name, "mime": asset.Mime, "size": asset.Size, "mediaType": asset.MediaType})
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-project-media@1", map[string]any{"ok": true, "project": p.ID(), "count": len(imported), "imported": imported})
+			return ExitOK
+		}
+		for _, it := range imported {
+			fmt.Fprintf(e.out, "asset:%s  %s\n", it["id"], it["name"])
+		}
+		return ExitOK
+	case "rm", "remove", "delete":
+		if len(rest) < 2 {
+			fmt.Fprintln(e.err, "usage: vivat project media rm <name> <asset:<id>|id> [--json]")
+			return ExitUsage
+		}
+		deleted, derr := p.RemoveMedia(rest[1])
+		if derr != nil {
+			return fail(projectExitFor(derr), derr)
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-project-media@1", map[string]any{"ok": true, "project": p.ID(), "id": rest[1], "deleted": deleted})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "removed %s (blob deleted: %v)\n", rest[1], deleted)
+		return ExitOK
+	case "replace":
+		if len(rest) < 3 {
+			fmt.Fprintln(e.err, "usage: vivat project media replace <name> <from> <to> [--json]")
+			return ExitUsage
+		}
+		res, rerr := p.ReplaceMedia(rest[1], rest[2])
+		if rerr != nil {
+			return fail(projectExitFor(rerr), rerr)
+		}
+		if asJSON {
+			_ = writeJSON(e.out, "vivat.cli-project-media@1", map[string]any{"ok": true, "project": p.ID(), "from": res.From, "to": res.To, "replaced": res.Replaced, "timelines": res.Timelines})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "replaced %d reference(s) in %d timeline(s)\n", res.Replaced, len(res.Timelines))
+		for _, tl := range res.Timelines {
+			fmt.Fprintf(e.out, "  %s %s: %d (rev %d)\n", tl.ID, tl.Name, tl.Replaced, tl.Revision)
+		}
+		return ExitOK
+	default:
+		fmt.Fprintf(e.err, "unknown project media subcommand %q (list|add|rm|replace)\n", sub)
+		return ExitUsage
 	}
 }

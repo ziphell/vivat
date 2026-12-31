@@ -229,6 +229,10 @@ func resolveAssetRef(id, kind string) (protocol.MediaReference, error) {
 	if err != nil {
 		return protocol.MediaReference{}, err
 	}
+	// Consuming an attachment as a generation input marks it used: it becomes
+	// the basis of an output and is no longer staging garbage (explicit delete
+	// or promote only).
+	store.MarkUsed(id)
 	data, err := store.Read(id)
 	if err != nil {
 		return protocol.MediaReference{}, err

@@ -1993,6 +1993,9 @@ func opAddClipTake(doc *Document, op Op) error {
 		return errors.New("add_clip_take needs src")
 	}
 	src = pathx.Normalize(src)
+	if IsNetworkSrc(src) {
+		return NetworkSrcError(src)
+	}
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil
@@ -2017,6 +2020,9 @@ func opSetClipTake(doc *Document, op Op) error {
 		return errors.New("set_clip_take needs src")
 	}
 	src = pathx.Normalize(src)
+	if IsNetworkSrc(src) {
+		return NetworkSrcError(src)
+	}
 	clip := &doc.Tracks[ti].Clips[ci]
 	if src == clip.Src {
 		return nil

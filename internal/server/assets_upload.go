@@ -14,7 +14,32 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/project"
 )
+
+// uploadScopeFrom resolves the ?scope= query / JSON scope field for an asset
+// upload: "" / asset → library; attachment → session attachment (staging until
+// a session references it); project (+ project=name|id) → project media.
+func uploadScopeFrom(scope, projectRef string) (assets.Scope, bool, error) {
+	scope = strings.ToLower(strings.TrimSpace(scope))
+	switch scope {
+	case "", "asset", "library":
+		return assets.Scope{}, true, nil
+	case "attachment":
+		return assets.Scope{Kind: assets.KindAttachment}, false, nil
+	case "project":
+		ref := strings.TrimSpace(projectRef)
+		if ref == "" {
+			return assets.Scope{}, false, fmt.Errorf("project is required for scope=project")
+		}
+		p, err := project.ResolveStoredProject(ref)
+		if err != nil {
+			return assets.Scope{}, false, err
+		}
+		return assets.Scope{Kind: assets.KindProject, ProjectID: p.ID()}, false, nil
+	}
+	return assets.Scope{}, false, fmt.Errorf("unknown scope %q (asset|attachment|project)", scope)
+}
 
 // MaxUploadBytes bounds one imported asset (multipart upload or local path).
 const MaxUploadBytes int64 = 1 << 30
@@ -52,6 +77,12 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 	store := assets.NewStore(config.Home())
 	r.Body = http.MaxBytesReader(w, r.Body, MaxUploadBytes)
 	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	q := r.URL.Query()
+	scope, libraryScope, scopeErr := uploadScopeFrom(q.Get("scope"), q.Get("project"))
+	if scopeErr != nil {
+		writeError(w, http.StatusBadRequest, scopeErr.Error())
+		return
+	}
 
 	switch mediaType {
 	case "multipart/form-data":
@@ -82,7 +113,7 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			n, _ := io.ReadFull(part, head)
 			head = head[:n]
 			mimeType := assets.GuessMime(part.Header.Get("Content-Type"), head, name)
-			asset, aerr := store.PutReader(io.MultiReader(bytes.NewReader(head), part), mimeType, assets.Source{Kind: "upload", Name: filepath.Base(name)})
+			asset, aerr := store.PutReaderScoped(io.MultiReader(bytes.NewReader(head), part), mimeType, assets.Source{Kind: "upload", Name: filepath.Base(name)}, scope)
 			_ = part.Close()
 			if aerr != nil {
 				if tooLargeErr(w, aerr) {
@@ -97,7 +128,9 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "no file part: send one or more files (multipart file field)")
 			return
 		}
-		maybeAutoIndexOnUpload()
+		if libraryScope {
+			maybeAutoIndexOnUpload()
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": len(stored), "asset": stored[0], "assets": stored,
 		})
@@ -105,14 +138,24 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 
 	case "application/json":
 		var body struct {
-			Path string `json:"path"`
-			Mime string `json:"mime"`
+			Path    string `json:"path"`
+			Mime    string `json:"mime"`
+			Scope   string `json:"scope"`
+			Project string `json:"project"`
 		}
 		dec := json.NewDecoder(r.Body)
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&body); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 			return
+		}
+		if strings.TrimSpace(body.Scope) != "" {
+			sc, lib, serr := uploadScopeFrom(body.Scope, body.Project)
+			if serr != nil {
+				writeError(w, http.StatusBadRequest, serr.Error())
+				return
+			}
+			scope, libraryScope = sc, lib
 		}
 		path := strings.TrimSpace(body.Path)
 		if path == "" {
@@ -142,12 +185,14 @@ func handleAssetUpload(w http.ResponseWriter, r *http.Request) {
 		n, _ := io.ReadFull(f, head)
 		head = head[:n]
 		mimeType := assets.GuessMime(body.Mime, head, path)
-		asset, aerr := store.PutReader(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(path)})
+		asset, aerr := store.PutReaderScoped(io.MultiReader(bytes.NewReader(head), f), mimeType, assets.Source{Kind: "file", Name: filepath.Base(path)}, scope)
 		if aerr != nil {
 			writeError(w, http.StatusInternalServerError, aerr.Error())
 			return
 		}
-		maybeAutoIndexOnUpload()
+		if libraryScope {
+			maybeAutoIndexOnUpload()
+		}
 		writeJSON(w, http.StatusCreated, map[string]any{
 			"ok": true, "count": 1, "asset": asset, "assets": []assets.Asset{asset},
 		})

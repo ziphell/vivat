@@ -480,6 +480,21 @@ func (s *Server) handleAssetPath(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, id, info.ModTime(), f)
 		return
 	}
+	if strings.HasSuffix(rest, "/promote") {
+		id := strings.TrimSuffix(rest, "/promote")
+		if r.Method != http.MethodPost {
+			writeError(w, http.StatusMethodNotAllowed, "POST required")
+			return
+		}
+		store := assets.NewStore(config.Home())
+		asset, perr := store.PromoteToLibrary(id)
+		if perr != nil {
+			writeError(w, http.StatusBadRequest, perr.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "asset": asset})
+		return
+	}
 	if strings.HasSuffix(rest, "/url") {
 		id := strings.TrimSuffix(rest, "/url")
 		if r.Method != http.MethodPost && r.Method != http.MethodGet {

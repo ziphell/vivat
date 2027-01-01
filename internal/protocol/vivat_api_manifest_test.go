@@ -158,8 +158,9 @@ func TestVivatAPIMinimaxVideoV2CreateOptionsAndLimits(t *testing.T) {
 		t.Fatalf("v2 2K duration 16 should be rejected, got %v", err)
 	}
 
-	// v2 optional flags map to top-level body fields; fast_mode/generate_tail_frame are omitted when unset,
-	// context_ir_enabled defaults to false (overrides upstream/console default).
+	// v2 optional flags map to top-level body fields; generate_tail_frame is omitted when unset,
+	// context_ir_enabled defaults to false (overrides upstream/console default). fast_mode (priority
+	// channel) is not offered by vivat-api H3 v2 and is silently ignored.
 	spec, err := v2.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "minimax/MiniMax-H3", Prompt: "a cat", Duration: 5, Resolution: "480P", AspectRatio: "16:9",
 		ProviderOptions: map[string]map[string]any{"vivat-api-minimax-video-v2": {
@@ -172,8 +173,11 @@ func TestVivatAPIMinimaxVideoV2CreateOptionsAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := manifestTestBody(t, spec)
-	if body["fast_mode"] != true || body["generate_tail_frame"] != true || body["context_ir_enabled"] != false {
+	if body["generate_tail_frame"] != true || body["context_ir_enabled"] != false {
 		t.Fatalf("v2 option fields missing in body: %#v", body)
+	}
+	if v, ok := body["fast_mode"]; ok && v != nil {
+		t.Fatalf("vivat-api h3-v2 must silently ignore fast_mode: %#v", body["fast_mode"])
 	}
 	plain, err := v2.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "minimax/MiniMax-H3", Prompt: "a cat", Duration: 5, Resolution: "768P", AspectRatio: "16:9",

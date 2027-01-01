@@ -5,7 +5,7 @@
   "version": "3.0.0",
   "author": "Kuaishou / 影策",
   "description": "Kling 3.0 v3 / o3 官方协议插件（文生/图生/Omni）。",
-  "documentation": "# Kling Video\n\nKling 3.0 v3/o3 官方协议插件（文生/图生/Omni，无主体库）。\n\n- 插件 ID：`kling-video`\n- Provider ID：`kling-video`\n- 能力：`video`\n- 默认 Base URL：`https://api-beijing.klingai.com`\n\n---\n\n# Kling Video 接口字段\n\n- 插件 ID：`kling-video`\n- Provider ID：`kling-video`\n- 能力：`video`\n- 默认 Base URL：`https://api-beijing.klingai.com`\n- 鉴权：`Bearer <API_KEY>`\n- 创建路径（按模型/输入自动选择）：\n  - `kling-3.0`（无图）→ `POST /text-to-video/kling-3.0`\n  - `kling-3.0`（带首/尾帧）→ `POST /image-to-video/kling-3.0`\n  - `kling-3.0-omni` / `kling-o3` → `POST /omni-video/kling-3.0-omni`\n- 查询：`GET /tasks?task_ids={{taskId}}`\n\n## 字段映射\n\n| 统一字段 | 说明 |\n| --- | --- |\n| `model` | `kling-3.0`（v3 文生/图生，按是否带图选择路径）或 `kling-3.0-omni`（o3 Omni） |\n| `prompt` | 提示词；v3 文生走顶层 `prompt`，图生/Omni 放入 `contents[type=prompt].text` |\n| `images` | role `first_frame` / `last_frame` / `refer_image`（默认按首帧，Omni 默认参考图） |\n| `videos` | role `feature_video` / `base_video`（`edit_video` 映射 `base_video`，默认 `feature_video`），仅 Omni |\n| `resolution` | `settings.resolution`：720p / 1080p / 4k（默认 720p） |\n| `aspectRatio` | `settings.aspect_ratio`：16:9 / 9:16 / 1:1（图生视频不发送） |\n| `duration` | `settings.duration`：3–15 秒（默认 5） |\n| `generateAudio` | `settings.audio`：`--generate-audio` → `native`，否则 `off`；可用 `--opt kling-video.audio=original`（仅 Omni） |\n| `watermark` | `options.watermark_info.enabled` |\n| `providerOptions.kling-video.multi_shot` / `multiShot` | 是否多镜头（默认 true） |\n| `providerOptions.kling-video.enhance_prompt` / `enhancePrompt` | 是否启用提示词增强（协议层默认 false，传 true 开启） |\n\n## 约束\n\n- 参考视频仅支持 Omni 模型；`feature_video` 时官方要求 `audio=off`，`base_video` 时不能 `audio=native`。\n- 不提供主体库（element）与音色管理；参考图/视频不传 `id` 索引。\n- 图片支持 URL 或 base64；视频官方要求 URL。\n- 默认 `settings.enhance_prompt=false`（关闭提示词增强）；`options.watermark_info.enabled` 跟随 `--watermark`（默认 false，即默认去水印）。\n- 响应映射 `data.id` / `data[].id` 为任务 ID，轮询 `data[].outputs[]` 中 `type=video` 的 `url` 为结果。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"kling-video\",\n  \"name\": \"Kling Video\",\n  \"version\": \"3.0.0\",\n  \"author\": \"Kuaishou / 影策\",\n  \"description\": \"Kling 3.0 v3 / o3 官方协议插件（文生/图生/Omni）。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"kling-video\",\n        \"label\": \"Kling Video 3.0\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://api-beijing.klingai.com\",\n        \"requiresPublicMediaUrls\": false,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"create path (/text-to-video/kling-3.0, /image-to-video/kling-3.0, /omni-video/kling-3.0-omni)\",\n            \"description\": \"Kling 模型：kling-3.0（v3 文生/图生按是否带图选择路径）或 kling-3.0-omni（o3）。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt / contents[type=prompt].text\",\n            \"description\": \"视频提示词。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"contents[first_frame|last_frame|refer_image]\",\n            \"description\": \"首帧/尾帧/参考图。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"contents[feature_video|base_video]\",\n            \"description\": \"特征参考视频/待编辑视频（仅 Omni）。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"unsupported\",\n            \"description\": \"Kling 3.0 不接收音频参考文件；声音由 settings.audio 控制。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"settings.duration\",\n            \"description\": \"时长 3–15 秒。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"settings.aspect_ratio\",\n            \"description\": \"画幅 16:9 / 9:16 / 1:1。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"settings.resolution\",\n            \"description\": \"分辨率 720p / 1080p / 4k。\"\n          },\n          {\n            \"name\": \"generateAudio\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"settings.audio\",\n            \"description\": \"是否生成音频（native/off）。\"\n          },\n          {\n            \"name\": \"multiShot\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"settings.multi_shot\",\n            \"description\": \"是否生成多镜头（默认 true）。\"\n          },\n          {\n            \"name\": \"enhancePrompt\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"settings.enhance_prompt\",\n            \"description\": \"是否启用提示词增强（协议层默认 false，传 true 开启）。\"\n          },\n          {\n            \"name\": \"watermark\",\n            \"type\": \"boolean\",\n            \"required\": false,\n            \"mapping\": \"options.watermark_info.enabled\",\n            \"description\": \"是否输出含水印结果。\"\n          },\n          {\n            \"name\": \"providerOptions\",\n            \"type\": \"object\",\n            \"required\": false,\n            \"mapping\": \"provider-specific fields\",\n            \"description\": \"audio/multi_shot 等扩展。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$not\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"request.videos\"\n                        }\n                      },\n                      0\n                    ]\n                  }\n                },\n                {\n                  \"$in\": [\n                    {\n                      \"$last\": {\n                        \"$split\": [\n                          {\n                            \"$lower\": {\n                              \"$trim\": {\n                                \"$ref\": \"request.model\"\n                              }\n                            }\n                          },\n                          \"/\"\n                        ]\n                      }\n                    },\n                    [\n                      \"kling-3.0-omni\",\n                      \"kling-v3-omni\",\n                      \"kling-o3\",\n                      \"o3\"\n                    ]\n                  ]\n                }\n              ]\n            },\n            \"message\": \"Kling 3.0 参考视频仅支持 kling-3.0-omni（o3）模型\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/text-to-video/kling-3.0\",\n          \"pathTemplate\": {\n            \"$switch\": {\n              \"cases\": [\n                {\n                  \"when\": {\n                    \"$in\": [\n                      {\n                        \"$last\": {\n                          \"$split\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$ref\": \"request.model\"\n                                }\n                              }\n                            },\n                            \"/\"\n                          ]\n                        }\n                      },\n                      [\n                        \"kling-3.0-omni\",\n                        \"kling-v3-omni\",\n                        \"kling-o3\",\n                        \"o3\"\n                      ]\n                    ]\n                  },\n                  \"then\": \"/omni-video/kling-3.0-omni\"\n                },\n                {\n                  \"when\": {\n                    \"$or\": [\n                      {\n                        \"$in\": [\n                          {\n                            \"$last\": {\n                              \"$split\": [\n                                {\n                                  \"$lower\": {\n                                    \"$trim\": {\n                                      \"$ref\": \"request.model\"\n                                    }\n                                  }\n                                },\n                                \"/\"\n                              ]\n                            }\n                          },\n                          [\n                            \"kling-3.0-i2v\",\n                            \"kling-v3-i2v\"\n                          ]\n                        ]\n                      },\n                      {\n                        \"$gt\": [\n                          {\n                            \"$len\": {\n                              \"$ref\": \"request.images\"\n                            }\n                          },\n                          0\n                        ]\n                      }\n                    ]\n                  },\n                  \"then\": \"/image-to-video/kling-3.0\"\n                }\n              ],\n              \"default\": \"/text-to-video/kling-3.0\"\n            }\n          },\n          \"contentType\": \"application/json\",\n          \"body\": {\n            \"$if\": {\n              \"condition\": {\n                \"$or\": [\n                  {\n                    \"$in\": [\n                      {\n                        \"$last\": {\n                          \"$split\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$ref\": \"request.model\"\n                                }\n                              }\n                            },\n                            \"/\"\n                          ]\n                        }\n                      },\n                      [\n                        \"kling-3.0-omni\",\n                        \"kling-v3-omni\",\n                        \"kling-o3\",\n                        \"o3\"\n                      ]\n                    ]\n                  },\n                  {\n                    \"$in\": [\n                      {\n                        \"$last\": {\n                          \"$split\": [\n                            {\n                              \"$lower\": {\n                                \"$trim\": {\n                                  \"$ref\": \"request.model\"\n                                }\n                              }\n                            },\n                            \"/\"\n                          ]\n                        }\n                      },\n                      [\n                        \"kling-3.0-i2v\",\n                        \"kling-v3-i2v\"\n                      ]\n                    ]\n                  },\n                  {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"request.images\"\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"request.videos\"\n                        }\n                      },\n                      0\n                    ]\n                  }\n                ]\n              },\n              \"then\": {\n                \"contents\": {\n                  \"$concatArrays\": [\n                    [\n                      {\n                        \"type\": \"prompt\",\n                        \"text\": {\n                          \"$ref\": \"request.prompt\"\n                        }\n                      }\n                    ],\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.images\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"type\": {\n                            \"$if\": {\n                              \"condition\": {\n                                \"$eq\": [\n                                  {\n                                    \"$ref\": \"media.role\"\n                                  },\n                                  \"last_frame\"\n                                ]\n                              },\n                              \"then\": \"last_frame\",\n                              \"else\": {\n                                \"$if\": {\n                                  \"condition\": {\n                                    \"$eq\": [\n                                      {\n                                        \"$ref\": \"media.role\"\n                                      },\n                                      \"first_frame\"\n                                    ]\n                                  },\n                                  \"then\": \"first_frame\",\n                                  \"else\": {\n                                    \"$if\": {\n                                      \"condition\": {\n                                        \"$in\": [\n                                          {\n                                            \"$last\": {\n                                              \"$split\": [\n                                                {\n                                                  \"$lower\": {\n                                                    \"$trim\": {\n                                                      \"$ref\": \"request.model\"\n                                                    }\n                                                  }\n                                                },\n                                                \"/\"\n                                              ]\n                                            }\n                                          },\n                                          [\n                                            \"kling-3.0-omni\",\n                                            \"kling-v3-omni\",\n                                            \"kling-o3\",\n                                            \"o3\"\n                                          ]\n                                        ]\n                                      },\n                                      \"then\": \"refer_image\",\n                                      \"else\": \"first_frame\"\n                                    }\n                                  }\n                                }\n                              }\n                            }\n                          },\n                          \"url\": {\n                            \"$ref\": \"media.value\"\n                          }\n                        }\n                      }\n                    },\n                    {\n                      \"$map\": {\n                        \"from\": {\n                          \"$sortByOrder\": {\n                            \"$ref\": \"request.videos\"\n                          }\n                        },\n                        \"as\": \"media\",\n                        \"in\": {\n                          \"type\": {\n                            \"$if\": {\n                              \"condition\": {\n                                \"$in\": [\n                                  {\n                                    \"$ref\": \"media.role\"\n                                  },\n                                  [\n                                    \"base_video\",\n                                    \"edit_video\",\n                                    \"base_video_edit\"\n                                  ]\n                                ]\n                              },\n                              \"then\": \"base_video\",\n                              \"else\": \"feature_video\"\n                            }\n                          },\n                          \"url\": {\n                            \"$ref\": \"media.value\"\n                          }\n                        }\n                      }\n                    }\n                  ]\n                },\n                \"settings\": {\n                  \"resolution\": {\n                    \"$coalesce\": [\n                      {\n                        \"$lower\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.resolution\"\n                          }\n                        }\n                      },\n                      \"720p\"\n                    ]\n                  },\n                  \"duration\": {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$ref\": \"request.duration\"\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$ref\": \"request.duration\"\n                      },\n                      \"else\": 5\n                    }\n                  },\n                  \"aspect_ratio\": {\n                    \"$omitEmpty\": {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$or\": [\n                            {\n                              \"$in\": [\n                                {\n                                  \"$last\": {\n                                    \"$split\": [\n                                      {\n                                        \"$lower\": {\n                                          \"$trim\": {\n                                            \"$ref\": \"request.model\"\n                                          }\n                                        }\n                                      },\n                                      \"/\"\n                                    ]\n                                  }\n                                },\n                                [\n                                  \"kling-3.0-omni\",\n                                  \"kling-v3-omni\",\n                                  \"kling-o3\",\n                                  \"o3\"\n                                ]\n                              ]\n                            },\n                            {\n                              \"$eq\": [\n                                {\n                                  \"$len\": {\n                                    \"$ref\": \"request.images\"\n                                  }\n                                },\n                                0\n                              ]\n                            }\n                          ]\n                        },\n                        \"then\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.aspectRatio\"\n                            },\n                            \"16:9\"\n                          ]\n                        },\n                        \"else\": null\n                      }\n                    }\n                  },\n                  \"audio\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.audio\"\n                      },\n                      {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$ref\": \"request.generateAudio\"\n                          },\n                          \"then\": \"native\",\n                          \"else\": \"off\"\n                        }\n                      }\n                    ]\n                  },\n                  \"multi_shot\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.multi_shot\"\n                      },\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.multiShot\"\n                      },\n                      true\n                    ]\n                  },\n                  \"enhance_prompt\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.enhance_prompt\"\n                      },\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.enhancePrompt\"\n                      },\n                      false\n                    ]\n                  }\n                },\n                \"options\": {\n                  \"watermark_info\": {\n                    \"enabled\": {\n                      \"$ref\": \"request.watermark\"\n                    }\n                  }\n                }\n              },\n              \"else\": {\n                \"prompt\": {\n                  \"$ref\": \"request.prompt\"\n                },\n                \"settings\": {\n                  \"resolution\": {\n                    \"$coalesce\": [\n                      {\n                        \"$lower\": {\n                          \"$trim\": {\n                            \"$ref\": \"request.resolution\"\n                          }\n                        }\n                      },\n                      \"720p\"\n                    ]\n                  },\n                  \"duration\": {\n                    \"$if\": {\n                      \"condition\": {\n                        \"$gt\": [\n                          {\n                            \"$ref\": \"request.duration\"\n                          },\n                          0\n                        ]\n                      },\n                      \"then\": {\n                        \"$ref\": \"request.duration\"\n                      },\n                      \"else\": 5\n                    }\n                  },\n                  \"aspect_ratio\": {\n                    \"$omitEmpty\": {\n                      \"$if\": {\n                        \"condition\": {\n                          \"$or\": [\n                            {\n                              \"$in\": [\n                                {\n                                  \"$last\": {\n                                    \"$split\": [\n                                      {\n                                        \"$lower\": {\n                                          \"$trim\": {\n                                            \"$ref\": \"request.model\"\n                                          }\n                                        }\n                                      },\n                                      \"/\"\n                                    ]\n                                  }\n                                },\n                                [\n                                  \"kling-3.0-omni\",\n                                  \"kling-v3-omni\",\n                                  \"kling-o3\",\n                                  \"o3\"\n                                ]\n                              ]\n                            },\n                            {\n                              \"$eq\": [\n                                {\n                                  \"$len\": {\n                                    \"$ref\": \"request.images\"\n                                  }\n                                },\n                                0\n                              ]\n                            }\n                          ]\n                        },\n                        \"then\": {\n                          \"$coalesce\": [\n                            {\n                              \"$ref\": \"request.aspectRatio\"\n                            },\n                            \"16:9\"\n                          ]\n                        },\n                        \"else\": null\n                      }\n                    }\n                  },\n                  \"audio\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.audio\"\n                      },\n                      {\n                        \"$if\": {\n                          \"condition\": {\n                            \"$ref\": \"request.generateAudio\"\n                          },\n                          \"then\": \"native\",\n                          \"else\": \"off\"\n                        }\n                      }\n                    ]\n                  },\n                  \"multi_shot\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.multi_shot\"\n                      },\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.multiShot\"\n                      },\n                      true\n                    ]\n                  },\n                  \"enhance_prompt\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.enhance_prompt\"\n                      },\n                      {\n                        \"$ref\": \"request.providerOptions.kling-video.enhancePrompt\"\n                      },\n                      false\n                    ]\n                  }\n                },\n                \"options\": {\n                  \"watermark_info\": {\n                    \"enabled\": {\n                      \"$ref\": \"request.watermark\"\n                    }\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/tasks\",\n          \"query\": {\n            \"task_ids\": {\n              \"$ref\": \"taskId\"\n            }\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.data.id\"\n              },\n              {\n                \"$ref\": \"response.data.0.id\"\n              },\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"taskId\"\n              }\n            ]\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.data.status\"\n              },\n              {\n                \"$ref\": \"response.data.0.status\"\n              },\n              {\n                \"$ref\": \"response.status\"\n              },\n              {\n                \"$if\": {\n                  \"condition\": {\n                    \"$gt\": [\n                      {\n                        \"$len\": {\n                          \"$ref\": \"response.data\"\n                        }\n                      },\n                      0\n                    ]\n                  },\n                  \"then\": \"processing\",\n                  \"else\": \"pending\"\n                }\n              }\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.data.0.message\"\n              },\n              {\n                \"$ref\": \"response.data.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$map\": {\n              \"from\": {\n                \"$filter\": {\n                  \"from\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"response.data.0.outputs\"\n                      },\n                      {\n                        \"$ref\": \"response.data.outputs\"\n                      },\n                      {\n                        \"$ref\": \"response.outputs\"\n                      },\n                      []\n                    ]\n                  },\n                  \"as\": \"out\",\n                  \"where\": {\n                    \"$eq\": [\n                      {\n                        \"$ref\": \"out.type\"\n                      },\n                      \"video\"\n                    ]\n                  }\n                }\n              },\n              \"as\": \"out\",\n              \"in\": {\n                \"url\": {\n                  \"$ref\": \"out.url\"\n                }\n              }\n            }\n          },\n          \"errorPaths\": [\n            \"code\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->",
+  "documentation": "# Kling Video\n\nKling 3.0 v3/o3 官方协议插件（文生/图生/Omni，无主体库）。\n\n- 插件 ID：`kling-video`\n- Provider ID：`kling-video`\n- 能力：`video`\n- 默认 Base URL：`https://api-beijing.klingai.com`\n\n---\n\n# Kling Video 接口字段\n\n- 插件 ID：`kling-video`\n- Provider ID：`kling-video`\n- 能力：`video`\n- 默认 Base URL：`https://api-beijing.klingai.com`\n- 鉴权：`Bearer <API_KEY>`\n- 创建路径（按模型/输入自动选择）：\n  - `kling-3.0`（无图）→ `POST /text-to-video/kling-3.0`\n  - `kling-3.0`（带首/尾帧）→ `POST /image-to-video/kling-3.0`\n  - `kling-3.0-turbo`（无图）→ `POST /text-to-video/kling-3.0-turbo`\n  - `kling-3.0-turbo`（带首帧）→ `POST /image-to-video/kling-3.0-turbo`\n  - `kling-3.0-omni` / `kling-o3` → `POST /omni-video/kling-3.0-omni`\n- 查询：`GET /tasks?task_ids={{taskId}}`\n\n## 字段映射\n\n| 统一字段 | 说明 |\n| --- | --- |\n| `model` | `kling-3.0`（v3 文生/图生，按是否带图选择路径）、`kling-3.0-turbo`（Turbo 文生/图生）或 `kling-3.0-omni`（o3 Omni） |\n| `prompt` | 提示词；v3 文生走顶层 `prompt`，图生/Omni 放入 `contents[type=prompt].text` |\n| `images` | role `first_frame` / `last_frame` / `refer_image`（默认按首帧，Omni 默认参考图） |\n| `videos` | role `feature_video` / `base_video`（`edit_video` 映射 `base_video`，默认 `feature_video`），仅 Omni |\n| `resolution` | `settings.resolution`：720p / 1080p / 4k（默认 720p） |\n| `aspectRatio` | `settings.aspect_ratio`：16:9 / 9:16 / 1:1（图生视频不发送） |\n| `duration` | `settings.duration`：3–15 秒（默认 5） |\n| `generateAudio` | `settings.audio`：`--generate-audio` → `native`，否则 `off`；可用 `--opt kling-video.audio=original`（仅 Omni） |\n| `watermark` | `options.watermark_info.enabled` |\n| `providerOptions.kling-video.multi_shot` / `multiShot` | 是否多镜头（默认 true） |\n| `providerOptions.kling-video.enhance_prompt` / `enhancePrompt` | 是否启用提示词增强（协议层默认 false，传 true 开启） |\n\n## 约束\n\n- 参考视频仅支持 Omni 模型；`feature_video` 时官方要求 `audio=off`，`base_video` 时不能 `audio=native`。\n- Kling 3.0 Turbo：仅支持文生/图生（图生仅单张 `first_frame`，不支持尾帧/参考图/参考视频）；分辨率仅 720p / 1080p；官方接口不支持 `settings.audio`、`multi_shot`、`enhance_prompt`，设备端会省略这些字段并拒绝 `generateAudio=true` / 4k。\n- 不提供主体库（element）与音色管理；参考图/视频不传 `id` 索引。\n- 图片支持 URL 或 base64；视频官方要求 URL。\n- 默认 `settings.enhance_prompt=false`（关闭提示词增强）；`options.watermark_info.enabled` 跟随 `--watermark`（默认 false，即默认去水印）。\n- 响应映射 `data.id` / `data[].id` 为任务 ID，轮询 `data[].outputs[]` 中 `type=video` 的 `url` 为结果。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\"apiVersion\":\"yingce.plugin/v2\",\"id\":\"kling-video\",\"name\":\"Kling Video\",\"version\":\"3.0.0\",\"author\":\"Kuaishou / 影策\",\"description\":\"Kling 3.0 v3 / o3 官方协议插件（文生/图生/Omni）。\",\"documentation\":\"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\"permissions\":[\"generation.run\",\"media.read\"],\"configuration\":{\"fields\":[{\"name\":\"apiKey\",\"type\":\"secret\",\"label\":\"API Key\",\"required\":true}]},\"contributes\":{\"providers\":[{\"id\":\"kling-video\",\"label\":\"Kling Video 3.0\",\"capabilities\":[\"video\"],\"scopes\":[\"admin.system-channel\",\"user.custom-channel\",\"canvas\",\"creation\",\"agent\"],\"baseUrl\":\"https://api-beijing.klingai.com\",\"requiresPublicMediaUrls\":false,\"auth\":{\"type\":\"bearer\",\"field\":\"apiKey\"},\"parameters\":[{\"name\":\"model\",\"type\":\"string\",\"required\":true,\"mapping\":\"create path (/text-to-video/kling-3.0, /image-to-video/kling-3.0, /omni-video/kling-3.0-omni)\",\"description\":\"Kling 模型：kling-3.0（v3 文生/图生按是否带图选择路径）、kling-3.0-turbo（Turbo 文生/图生）或 kling-3.0-omni（o3）。\"},{\"name\":\"prompt\",\"type\":\"string\",\"required\":true,\"mapping\":\"prompt / contents[type=prompt].text\",\"description\":\"视频提示词。\"},{\"name\":\"images\",\"type\":\"media[]\",\"required\":false,\"mapping\":\"contents[first_frame|last_frame|refer_image]\",\"description\":\"首帧/尾帧/参考图（Turbo 仅单张首帧）。\"},{\"name\":\"videos\",\"type\":\"media[]\",\"required\":false,\"mapping\":\"contents[feature_video|base_video]\",\"description\":\"特征参考视频/待编辑视频（仅 Omni）。\"},{\"name\":\"audios\",\"type\":\"media[]\",\"required\":false,\"mapping\":\"unsupported\",\"description\":\"Kling 3.0 不接收音频参考文件；声音由 settings.audio 控制。\"},{\"name\":\"duration\",\"type\":\"integer\",\"required\":false,\"mapping\":\"settings.duration\",\"description\":\"时长 3–15 秒。\"},{\"name\":\"aspectRatio\",\"type\":\"string\",\"required\":false,\"mapping\":\"settings.aspect_ratio\",\"description\":\"画幅 16:9 / 9:16 / 1:1。\"},{\"name\":\"resolution\",\"type\":\"string\",\"required\":false,\"mapping\":\"settings.resolution\",\"description\":\"分辨率 720p / 1080p / 4k（Turbo 仅 720p / 1080p）。\"},{\"name\":\"generateAudio\",\"type\":\"boolean\",\"required\":false,\"mapping\":\"settings.audio\",\"description\":\"是否生成音频（native/off；Turbo 不支持）。\"},{\"name\":\"multiShot\",\"type\":\"boolean\",\"required\":false,\"mapping\":\"settings.multi_shot\",\"description\":\"是否生成多镜头（默认 true；Turbo 不支持该字段，由提示词分镜控制）。\"},{\"name\":\"enhancePrompt\",\"type\":\"boolean\",\"required\":false,\"mapping\":\"settings.enhance_prompt\",\"description\":\"是否启用提示词增强（协议层默认 false，传 true 开启；Turbo 不支持）。\"},{\"name\":\"watermark\",\"type\":\"boolean\",\"required\":false,\"mapping\":\"options.watermark_info.enabled\",\"description\":\"是否输出含水印结果。\"},{\"name\":\"providerOptions\",\"type\":\"object\",\"required\":false,\"mapping\":\"provider-specific fields\",\"description\":\"audio/multi_shot 等扩展。\"}],\"validations\":[{\"assert\":{\"$or\":[{\"$not\":{\"$gt\":[{\"$len\":{\"$ref\":\"request.videos\"}},0]}},{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]}]},\"message\":\"Kling 3.0 参考视频仅支持 kling-3.0-omni（o3）模型\"},{\"assert\":{\"$or\":[{\"$not\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]}},{\"$lte\":[{\"$len\":{\"$ref\":\"request.images\"}},1]}]},\"message\":\"Kling 3.0 Turbo 图生视频仅支持单张首帧图\"},{\"assert\":{\"$or\":[{\"$not\":{\"$and\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]}},{\"$not\":{\"$in\":[{\"$ref\":\"request.images.0.role\"},[\"last_frame\",\"refer_image\",\"middle_frame\",\"second_frame\"]]}}]},\"message\":\"Kling 3.0 Turbo 图生视频仅支持首帧图（first_frame）\"},{\"assert\":{\"$or\":[{\"$not\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]}},{\"$not\":{\"$ref\":\"request.generateAudio\"}}]},\"message\":\"Kling 3.0 Turbo 不支持生成音频（请使用 kling-3.0 或 kling-3.0-omni）\"},{\"assert\":{\"$or\":[{\"$not\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]}},{\"$ne\":[{\"$coalesce\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.resolution\"}}},\"720p\"]},\"4k\"]}]},\"message\":\"Kling 3.0 Turbo 仅支持 720p / 1080p 分辨率\"}],\"create\":{\"method\":\"POST\",\"path\":\"/text-to-video/kling-3.0\",\"pathTemplate\":{\"$switch\":{\"cases\":[{\"when\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]},\"then\":\"/omni-video/kling-3.0-omni\"},{\"when\":{\"$and\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]}]},\"then\":\"/image-to-video/kling-3.0-turbo\"},{\"when\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},\"then\":\"/text-to-video/kling-3.0-turbo\"},{\"when\":{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-i2v\",\"kling-v3-i2v\"]]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]},\"then\":\"/image-to-video/kling-3.0\"}],\"default\":\"/text-to-video/kling-3.0\"}},\"contentType\":\"application/json\",\"body\":{\"$if\":{\"condition\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo\",\"kling-v3-turbo\",\"kling-turbo\",\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},\"then\":{\"$if\":{\"condition\":{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-turbo-i2v\",\"kling-v3-turbo-i2v\"]]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]},\"then\":{\"contents\":{\"$concatArrays\":[[{\"type\":\"prompt\",\"text\":{\"$ref\":\"request.prompt\"}}],{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.images\"}},\"as\":\"media\",\"in\":{\"type\":\"first_frame\",\"url\":{\"$ref\":\"media.value\"}}}}]},\"settings\":{\"resolution\":{\"$coalesce\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.resolution\"}}},\"720p\"]},\"duration\":{\"$if\":{\"condition\":{\"$gt\":[{\"$ref\":\"request.duration\"},0]},\"then\":{\"$ref\":\"request.duration\"},\"else\":5}}},\"options\":{\"watermark_info\":{\"enabled\":{\"$ref\":\"request.watermark\"}}}},\"else\":{\"prompt\":{\"$ref\":\"request.prompt\"},\"settings\":{\"resolution\":{\"$coalesce\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.resolution\"}}},\"720p\"]},\"duration\":{\"$if\":{\"condition\":{\"$gt\":[{\"$ref\":\"request.duration\"},0]},\"then\":{\"$ref\":\"request.duration\"},\"else\":5}},\"aspect_ratio\":{\"$coalesce\":[{\"$ref\":\"request.aspectRatio\"},\"16:9\"]}},\"options\":{\"watermark_info\":{\"enabled\":{\"$ref\":\"request.watermark\"}}}}}},\"else\":{\"$if\":{\"condition\":{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]},{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-i2v\",\"kling-v3-i2v\"]]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.images\"}},0]},{\"$gt\":[{\"$len\":{\"$ref\":\"request.videos\"}},0]}]},\"then\":{\"contents\":{\"$concatArrays\":[[{\"type\":\"prompt\",\"text\":{\"$ref\":\"request.prompt\"}}],{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.images\"}},\"as\":\"media\",\"in\":{\"type\":{\"$if\":{\"condition\":{\"$eq\":[{\"$ref\":\"media.role\"},\"last_frame\"]},\"then\":\"last_frame\",\"else\":{\"$if\":{\"condition\":{\"$eq\":[{\"$ref\":\"media.role\"},\"first_frame\"]},\"then\":\"first_frame\",\"else\":{\"$if\":{\"condition\":{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]},\"then\":\"refer_image\",\"else\":\"first_frame\"}}}}}},\"url\":{\"$ref\":\"media.value\"}}}},{\"$map\":{\"from\":{\"$sortByOrder\":{\"$ref\":\"request.videos\"}},\"as\":\"media\",\"in\":{\"type\":{\"$if\":{\"condition\":{\"$in\":[{\"$ref\":\"media.role\"},[\"base_video\",\"edit_video\",\"base_video_edit\"]]},\"then\":\"base_video\",\"else\":\"feature_video\"}},\"url\":{\"$ref\":\"media.value\"}}}}]},\"settings\":{\"resolution\":{\"$coalesce\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.resolution\"}}},\"720p\"]},\"duration\":{\"$if\":{\"condition\":{\"$gt\":[{\"$ref\":\"request.duration\"},0]},\"then\":{\"$ref\":\"request.duration\"},\"else\":5}},\"aspect_ratio\":{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]},{\"$eq\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]},\"then\":{\"$coalesce\":[{\"$ref\":\"request.aspectRatio\"},\"16:9\"]},\"else\":null}}},\"audio\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.audio\"},{\"$if\":{\"condition\":{\"$ref\":\"request.generateAudio\"},\"then\":\"native\",\"else\":\"off\"}}]},\"multi_shot\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.multi_shot\"},{\"$ref\":\"request.providerOptions.kling-video.multiShot\"},true]},\"enhance_prompt\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.enhance_prompt\"},{\"$ref\":\"request.providerOptions.kling-video.enhancePrompt\"},false]}},\"options\":{\"watermark_info\":{\"enabled\":{\"$ref\":\"request.watermark\"}}}},\"else\":{\"prompt\":{\"$ref\":\"request.prompt\"},\"settings\":{\"resolution\":{\"$coalesce\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.resolution\"}}},\"720p\"]},\"duration\":{\"$if\":{\"condition\":{\"$gt\":[{\"$ref\":\"request.duration\"},0]},\"then\":{\"$ref\":\"request.duration\"},\"else\":5}},\"aspect_ratio\":{\"$omitEmpty\":{\"$if\":{\"condition\":{\"$or\":[{\"$in\":[{\"$last\":{\"$split\":[{\"$lower\":{\"$trim\":{\"$ref\":\"request.model\"}}},\"/\"]}},[\"kling-3.0-omni\",\"kling-v3-omni\",\"kling-o3\",\"o3\"]]},{\"$eq\":[{\"$len\":{\"$ref\":\"request.images\"}},0]}]},\"then\":{\"$coalesce\":[{\"$ref\":\"request.aspectRatio\"},\"16:9\"]},\"else\":null}}},\"audio\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.audio\"},{\"$if\":{\"condition\":{\"$ref\":\"request.generateAudio\"},\"then\":\"native\",\"else\":\"off\"}}]},\"multi_shot\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.multi_shot\"},{\"$ref\":\"request.providerOptions.kling-video.multiShot\"},true]},\"enhance_prompt\":{\"$coalesce\":[{\"$ref\":\"request.providerOptions.kling-video.enhance_prompt\"},{\"$ref\":\"request.providerOptions.kling-video.enhancePrompt\"},false]}},\"options\":{\"watermark_info\":{\"enabled\":{\"$ref\":\"request.watermark\"}}}}}}}}},\"poll\":{\"method\":\"GET\",\"path\":\"/tasks\",\"query\":{\"task_ids\":{\"$ref\":\"taskId\"}}},\"response\":{\"taskId\":{\"$coalesce\":[{\"$ref\":\"response.data.id\"},{\"$ref\":\"response.data.0.id\"},{\"$ref\":\"response.id\"},{\"$ref\":\"taskId\"}]},\"status\":{\"$coalesce\":[{\"$ref\":\"response.data.status\"},{\"$ref\":\"response.data.0.status\"},{\"$ref\":\"response.status\"},{\"$if\":{\"condition\":{\"$gt\":[{\"$len\":{\"$ref\":\"response.data\"}},0]},\"then\":\"processing\",\"else\":\"pending\"}}]},\"message\":{\"$coalesce\":[{\"$ref\":\"response.data.0.message\"},{\"$ref\":\"response.data.message\"},{\"$ref\":\"response.message\"}]},\"videos\":{\"$map\":{\"from\":{\"$filter\":{\"from\":{\"$coalesce\":[{\"$ref\":\"response.data.0.outputs\"},{\"$ref\":\"response.data.outputs\"},{\"$ref\":\"response.outputs\"},[]]},\"as\":\"out\",\"where\":{\"$eq\":[{\"$ref\":\"out.type\"},\"video\"]}}},\"as\":\"out\",\"in\":{\"url\":{\"$ref\":\"out.url\"}}}},\"errorPaths\":[\"code\"],\"resultEphemeral\":true}}]}}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->",
   "permissions": [
     "generation.run",
     "media.read"
@@ -47,7 +47,7 @@
             "type": "string",
             "required": true,
             "mapping": "create path (/text-to-video/kling-3.0, /image-to-video/kling-3.0, /omni-video/kling-3.0-omni)",
-            "description": "Kling 模型：kling-3.0（v3 文生/图生按是否带图选择路径）或 kling-3.0-omni（o3）。"
+            "description": "Kling 模型：kling-3.0（v3 文生/图生按是否带图选择路径）、kling-3.0-turbo（Turbo 文生/图生）或 kling-3.0-omni（o3）。"
           },
           {
             "name": "prompt",
@@ -61,7 +61,7 @@
             "type": "media[]",
             "required": false,
             "mapping": "contents[first_frame|last_frame|refer_image]",
-            "description": "首帧/尾帧/参考图。"
+            "description": "首帧/尾帧/参考图（Turbo 仅单张首帧）。"
           },
           {
             "name": "videos",
@@ -96,28 +96,28 @@
             "type": "string",
             "required": false,
             "mapping": "settings.resolution",
-            "description": "分辨率 720p / 1080p / 4k。"
+            "description": "分辨率 720p / 1080p / 4k（Turbo 仅 720p / 1080p）。"
           },
           {
             "name": "generateAudio",
             "type": "boolean",
             "required": false,
             "mapping": "settings.audio",
-            "description": "是否生成音频（native/off）。"
+            "description": "是否生成音频（native/off；Turbo 不支持）。"
           },
           {
             "name": "multiShot",
             "type": "boolean",
             "required": false,
             "mapping": "settings.multi_shot",
-            "description": "是否生成多镜头（默认 true）。"
+            "description": "是否生成多镜头（默认 true；Turbo 不支持该字段，由提示词分镜控制）。"
           },
           {
             "name": "enhancePrompt",
             "type": "boolean",
             "required": false,
             "mapping": "settings.enhance_prompt",
-            "description": "是否启用提示词增强（协议层默认 false，传 true 开启）。"
+            "description": "是否启用提示词增强（协议层默认 false，传 true 开启；Turbo 不支持）。"
           },
           {
             "name": "watermark",
@@ -177,6 +177,203 @@
               ]
             },
             "message": "Kling 3.0 参考视频仅支持 kling-3.0-omni（o3）模型"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$last": {
+                          "$split": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$ref": "request.model"
+                                }
+                              }
+                            },
+                            "/"
+                          ]
+                        }
+                      },
+                      [
+                        "kling-3.0-turbo",
+                        "kling-v3-turbo",
+                        "kling-turbo",
+                        "kling-3.0-turbo-i2v",
+                        "kling-v3-turbo-i2v"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.images"
+                      }
+                    },
+                    1
+                  ]
+                }
+              ]
+            },
+            "message": "Kling 3.0 Turbo 图生视频仅支持单张首帧图"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$and": [
+                      {
+                        "$in": [
+                          {
+                            "$last": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.model"
+                                    }
+                                  }
+                                },
+                                "/"
+                              ]
+                            }
+                          },
+                          [
+                            "kling-3.0-turbo",
+                            "kling-v3-turbo",
+                            "kling-turbo",
+                            "kling-3.0-turbo-i2v",
+                            "kling-v3-turbo-i2v"
+                          ]
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$ref": "request.images.0.role"
+                      },
+                      [
+                        "last_frame",
+                        "refer_image",
+                        "middle_frame",
+                        "second_frame"
+                      ]
+                    ]
+                  }
+                }
+              ]
+            },
+            "message": "Kling 3.0 Turbo 图生视频仅支持首帧图（first_frame）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$last": {
+                          "$split": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$ref": "request.model"
+                                }
+                              }
+                            },
+                            "/"
+                          ]
+                        }
+                      },
+                      [
+                        "kling-3.0-turbo",
+                        "kling-v3-turbo",
+                        "kling-turbo",
+                        "kling-3.0-turbo-i2v",
+                        "kling-v3-turbo-i2v"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$not": {
+                    "$ref": "request.generateAudio"
+                  }
+                }
+              ]
+            },
+            "message": "Kling 3.0 Turbo 不支持生成音频（请使用 kling-3.0 或 kling-3.0-omni）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$in": [
+                      {
+                        "$last": {
+                          "$split": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$ref": "request.model"
+                                }
+                              }
+                            },
+                            "/"
+                          ]
+                        }
+                      },
+                      [
+                        "kling-3.0-turbo",
+                        "kling-v3-turbo",
+                        "kling-turbo",
+                        "kling-3.0-turbo-i2v",
+                        "kling-v3-turbo-i2v"
+                      ]
+                    ]
+                  }
+                },
+                {
+                  "$ne": [
+                    {
+                      "$coalesce": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$ref": "request.resolution"
+                            }
+                          }
+                        },
+                        "720p"
+                      ]
+                    },
+                    "4k"
+                  ]
+                }
+              ]
+            },
+            "message": "Kling 3.0 Turbo 仅支持 720p / 1080p 分辨率"
           }
         ],
         "create": {
@@ -211,6 +408,102 @@
                     ]
                   },
                   "then": "/omni-video/kling-3.0-omni"
+                },
+                {
+                  "when": {
+                    "$and": [
+                      {
+                        "$in": [
+                          {
+                            "$last": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.model"
+                                    }
+                                  }
+                                },
+                                "/"
+                              ]
+                            }
+                          },
+                          [
+                            "kling-3.0-turbo",
+                            "kling-v3-turbo",
+                            "kling-turbo",
+                            "kling-3.0-turbo-i2v",
+                            "kling-v3-turbo-i2v"
+                          ]
+                        ]
+                      },
+                      {
+                        "$or": [
+                          {
+                            "$in": [
+                              {
+                                "$last": {
+                                  "$split": [
+                                    {
+                                      "$lower": {
+                                        "$trim": {
+                                          "$ref": "request.model"
+                                        }
+                                      }
+                                    },
+                                    "/"
+                                  ]
+                                }
+                              },
+                              [
+                                "kling-3.0-turbo-i2v",
+                                "kling-v3-turbo-i2v"
+                              ]
+                            ]
+                          },
+                          {
+                            "$gt": [
+                              {
+                                "$len": {
+                                  "$ref": "request.images"
+                                }
+                              },
+                              0
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "then": "/image-to-video/kling-3.0-turbo"
+                },
+                {
+                  "when": {
+                    "$in": [
+                      {
+                        "$last": {
+                          "$split": [
+                            {
+                              "$lower": {
+                                "$trim": {
+                                  "$ref": "request.model"
+                                }
+                              }
+                            },
+                            "/"
+                          ]
+                        }
+                      },
+                      [
+                        "kling-3.0-turbo",
+                        "kling-v3-turbo",
+                        "kling-turbo",
+                        "kling-3.0-turbo-i2v",
+                        "kling-v3-turbo-i2v"
+                      ]
+                    ]
+                  },
+                  "then": "/text-to-video/kling-3.0-turbo"
                 },
                 {
                   "when": {
@@ -259,450 +552,636 @@
           "body": {
             "$if": {
               "condition": {
-                "$or": [
+                "$in": [
                   {
-                    "$in": [
-                      {
-                        "$last": {
-                          "$split": [
-                            {
-                              "$lower": {
-                                "$trim": {
-                                  "$ref": "request.model"
-                                }
-                              }
-                            },
-                            "/"
-                          ]
-                        }
-                      },
-                      [
-                        "kling-3.0-omni",
-                        "kling-v3-omni",
-                        "kling-o3",
-                        "o3"
+                    "$last": {
+                      "$split": [
+                        {
+                          "$lower": {
+                            "$trim": {
+                              "$ref": "request.model"
+                            }
+                          }
+                        },
+                        "/"
                       ]
-                    ]
+                    }
                   },
-                  {
-                    "$in": [
-                      {
-                        "$last": {
-                          "$split": [
-                            {
-                              "$lower": {
-                                "$trim": {
-                                  "$ref": "request.model"
-                                }
-                              }
-                            },
-                            "/"
-                          ]
-                        }
-                      },
-                      [
-                        "kling-3.0-i2v",
-                        "kling-v3-i2v"
-                      ]
-                    ]
-                  },
-                  {
-                    "$gt": [
-                      {
-                        "$len": {
-                          "$ref": "request.images"
-                        }
-                      },
-                      0
-                    ]
-                  },
-                  {
-                    "$gt": [
-                      {
-                        "$len": {
-                          "$ref": "request.videos"
-                        }
-                      },
-                      0
-                    ]
-                  }
+                  [
+                    "kling-3.0-turbo",
+                    "kling-v3-turbo",
+                    "kling-turbo",
+                    "kling-3.0-turbo-i2v",
+                    "kling-v3-turbo-i2v"
+                  ]
                 ]
               },
               "then": {
-                "contents": {
-                  "$concatArrays": [
-                    [
+                "$if": {
+                  "condition": {
+                    "$or": [
                       {
-                        "type": "prompt",
-                        "text": {
-                          "$ref": "request.prompt"
+                        "$in": [
+                          {
+                            "$last": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.model"
+                                    }
+                                  }
+                                },
+                                "/"
+                              ]
+                            }
+                          },
+                          [
+                            "kling-3.0-turbo-i2v",
+                            "kling-v3-turbo-i2v"
+                          ]
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  "then": {
+                    "contents": {
+                      "$concatArrays": [
+                        [
+                          {
+                            "type": "prompt",
+                            "text": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        ],
+                        {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$ref": "request.images"
+                              }
+                            },
+                            "as": "media",
+                            "in": {
+                              "type": "first_frame",
+                              "url": {
+                                "$ref": "media.value"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "settings": {
+                      "resolution": {
+                        "$coalesce": [
+                          {
+                            "$lower": {
+                              "$trim": {
+                                "$ref": "request.resolution"
+                              }
+                            }
+                          },
+                          "720p"
+                        ]
+                      },
+                      "duration": {
+                        "$if": {
+                          "condition": {
+                            "$gt": [
+                              {
+                                "$ref": "request.duration"
+                              },
+                              0
+                            ]
+                          },
+                          "then": {
+                            "$ref": "request.duration"
+                          },
+                          "else": 5
                         }
                       }
-                    ],
-                    {
-                      "$map": {
-                        "from": {
-                          "$sortByOrder": {
-                            "$ref": "request.images"
-                          }
-                        },
-                        "as": "media",
-                        "in": {
-                          "type": {
-                            "$if": {
-                              "condition": {
-                                "$eq": [
-                                  {
-                                    "$ref": "media.role"
-                                  },
-                                  "last_frame"
-                                ]
+                    },
+                    "options": {
+                      "watermark_info": {
+                        "enabled": {
+                          "$ref": "request.watermark"
+                        }
+                      }
+                    }
+                  },
+                  "else": {
+                    "prompt": {
+                      "$ref": "request.prompt"
+                    },
+                    "settings": {
+                      "resolution": {
+                        "$coalesce": [
+                          {
+                            "$lower": {
+                              "$trim": {
+                                "$ref": "request.resolution"
+                              }
+                            }
+                          },
+                          "720p"
+                        ]
+                      },
+                      "duration": {
+                        "$if": {
+                          "condition": {
+                            "$gt": [
+                              {
+                                "$ref": "request.duration"
                               },
-                              "then": "last_frame",
-                              "else": {
+                              0
+                            ]
+                          },
+                          "then": {
+                            "$ref": "request.duration"
+                          },
+                          "else": 5
+                        }
+                      },
+                      "aspect_ratio": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.aspectRatio"
+                          },
+                          "16:9"
+                        ]
+                      }
+                    },
+                    "options": {
+                      "watermark_info": {
+                        "enabled": {
+                          "$ref": "request.watermark"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "else": {
+                "$if": {
+                  "condition": {
+                    "$or": [
+                      {
+                        "$in": [
+                          {
+                            "$last": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.model"
+                                    }
+                                  }
+                                },
+                                "/"
+                              ]
+                            }
+                          },
+                          [
+                            "kling-3.0-omni",
+                            "kling-v3-omni",
+                            "kling-o3",
+                            "o3"
+                          ]
+                        ]
+                      },
+                      {
+                        "$in": [
+                          {
+                            "$last": {
+                              "$split": [
+                                {
+                                  "$lower": {
+                                    "$trim": {
+                                      "$ref": "request.model"
+                                    }
+                                  }
+                                },
+                                "/"
+                              ]
+                            }
+                          },
+                          [
+                            "kling-3.0-i2v",
+                            "kling-v3-i2v"
+                          ]
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$ref": "request.images"
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$ref": "request.videos"
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  "then": {
+                    "contents": {
+                      "$concatArrays": [
+                        [
+                          {
+                            "type": "prompt",
+                            "text": {
+                              "$ref": "request.prompt"
+                            }
+                          }
+                        ],
+                        {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$ref": "request.images"
+                              }
+                            },
+                            "as": "media",
+                            "in": {
+                              "type": {
                                 "$if": {
                                   "condition": {
                                     "$eq": [
                                       {
                                         "$ref": "media.role"
                                       },
-                                      "first_frame"
+                                      "last_frame"
                                     ]
                                   },
-                                  "then": "first_frame",
+                                  "then": "last_frame",
                                   "else": {
                                     "$if": {
                                       "condition": {
-                                        "$in": [
+                                        "$eq": [
                                           {
-                                            "$last": {
-                                              "$split": [
-                                                {
-                                                  "$lower": {
-                                                    "$trim": {
-                                                      "$ref": "request.model"
-                                                    }
-                                                  }
-                                                },
-                                                "/"
-                                              ]
-                                            }
+                                            "$ref": "media.role"
                                           },
-                                          [
-                                            "kling-3.0-omni",
-                                            "kling-v3-omni",
-                                            "kling-o3",
-                                            "o3"
-                                          ]
+                                          "first_frame"
                                         ]
                                       },
-                                      "then": "refer_image",
-                                      "else": "first_frame"
+                                      "then": "first_frame",
+                                      "else": {
+                                        "$if": {
+                                          "condition": {
+                                            "$in": [
+                                              {
+                                                "$last": {
+                                                  "$split": [
+                                                    {
+                                                      "$lower": {
+                                                        "$trim": {
+                                                          "$ref": "request.model"
+                                                        }
+                                                      }
+                                                    },
+                                                    "/"
+                                                  ]
+                                                }
+                                              },
+                                              [
+                                                "kling-3.0-omni",
+                                                "kling-v3-omni",
+                                                "kling-o3",
+                                                "o3"
+                                              ]
+                                            ]
+                                          },
+                                          "then": "refer_image",
+                                          "else": "first_frame"
+                                        }
+                                      }
                                     }
                                   }
                                 }
+                              },
+                              "url": {
+                                "$ref": "media.value"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "$map": {
+                            "from": {
+                              "$sortByOrder": {
+                                "$ref": "request.videos"
+                              }
+                            },
+                            "as": "media",
+                            "in": {
+                              "type": {
+                                "$if": {
+                                  "condition": {
+                                    "$in": [
+                                      {
+                                        "$ref": "media.role"
+                                      },
+                                      [
+                                        "base_video",
+                                        "edit_video",
+                                        "base_video_edit"
+                                      ]
+                                    ]
+                                  },
+                                  "then": "base_video",
+                                  "else": "feature_video"
+                                }
+                              },
+                              "url": {
+                                "$ref": "media.value"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    "settings": {
+                      "resolution": {
+                        "$coalesce": [
+                          {
+                            "$lower": {
+                              "$trim": {
+                                "$ref": "request.resolution"
                               }
                             }
                           },
-                          "url": {
-                            "$ref": "media.value"
+                          "720p"
+                        ]
+                      },
+                      "duration": {
+                        "$if": {
+                          "condition": {
+                            "$gt": [
+                              {
+                                "$ref": "request.duration"
+                              },
+                              0
+                            ]
+                          },
+                          "then": {
+                            "$ref": "request.duration"
+                          },
+                          "else": 5
+                        }
+                      },
+                      "aspect_ratio": {
+                        "$omitEmpty": {
+                          "$if": {
+                            "condition": {
+                              "$or": [
+                                {
+                                  "$in": [
+                                    {
+                                      "$last": {
+                                        "$split": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.model"
+                                              }
+                                            }
+                                          },
+                                          "/"
+                                        ]
+                                      }
+                                    },
+                                    [
+                                      "kling-3.0-omni",
+                                      "kling-v3-omni",
+                                      "kling-o3",
+                                      "o3"
+                                    ]
+                                  ]
+                                },
+                                {
+                                  "$eq": [
+                                    {
+                                      "$len": {
+                                        "$ref": "request.images"
+                                      }
+                                    },
+                                    0
+                                  ]
+                                }
+                              ]
+                            },
+                            "then": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.aspectRatio"
+                                },
+                                "16:9"
+                              ]
+                            },
+                            "else": null
                           }
                         }
-                      }
-                    },
-                    {
-                      "$map": {
-                        "from": {
-                          "$sortByOrder": {
-                            "$ref": "request.videos"
-                          }
-                        },
-                        "as": "media",
-                        "in": {
-                          "type": {
+                      },
+                      "audio": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.kling-video.audio"
+                          },
+                          {
                             "$if": {
                               "condition": {
-                                "$in": [
-                                  {
-                                    "$ref": "media.role"
-                                  },
-                                  [
-                                    "base_video",
-                                    "edit_video",
-                                    "base_video_edit"
-                                  ]
-                                ]
+                                "$ref": "request.generateAudio"
                               },
-                              "then": "base_video",
-                              "else": "feature_video"
+                              "then": "native",
+                              "else": "off"
                             }
-                          },
-                          "url": {
-                            "$ref": "media.value"
                           }
-                        }
-                      }
-                    }
-                  ]
-                },
-                "settings": {
-                  "resolution": {
-                    "$coalesce": [
-                      {
-                        "$lower": {
-                          "$trim": {
-                            "$ref": "request.resolution"
-                          }
-                        }
-                      },
-                      "720p"
-                    ]
-                  },
-                  "duration": {
-                    "$if": {
-                      "condition": {
-                        "$gt": [
-                          {
-                            "$ref": "request.duration"
-                          },
-                          0
                         ]
                       },
-                      "then": {
-                        "$ref": "request.duration"
-                      },
-                      "else": 5
-                    }
-                  },
-                  "aspect_ratio": {
-                    "$omitEmpty": {
-                      "$if": {
-                        "condition": {
-                          "$or": [
-                            {
-                              "$in": [
-                                {
-                                  "$last": {
-                                    "$split": [
-                                      {
-                                        "$lower": {
-                                          "$trim": {
-                                            "$ref": "request.model"
-                                          }
-                                        }
-                                      },
-                                      "/"
-                                    ]
-                                  }
-                                },
-                                [
-                                  "kling-3.0-omni",
-                                  "kling-v3-omni",
-                                  "kling-o3",
-                                  "o3"
-                                ]
-                              ]
-                            },
-                            {
-                              "$eq": [
-                                {
-                                  "$len": {
-                                    "$ref": "request.images"
-                                  }
-                                },
-                                0
-                              ]
-                            }
-                          ]
-                        },
-                        "then": {
-                          "$coalesce": [
-                            {
-                              "$ref": "request.aspectRatio"
-                            },
-                            "16:9"
-                          ]
-                        },
-                        "else": null
-                      }
-                    }
-                  },
-                  "audio": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.audio"
-                      },
-                      {
-                        "$if": {
-                          "condition": {
-                            "$ref": "request.generateAudio"
+                      "multi_shot": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.kling-video.multi_shot"
                           },
-                          "then": "native",
-                          "else": "off"
+                          {
+                            "$ref": "request.providerOptions.kling-video.multiShot"
+                          },
+                          true
+                        ]
+                      },
+                      "enhance_prompt": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.kling-video.enhance_prompt"
+                          },
+                          {
+                            "$ref": "request.providerOptions.kling-video.enhancePrompt"
+                          },
+                          false
+                        ]
+                      }
+                    },
+                    "options": {
+                      "watermark_info": {
+                        "enabled": {
+                          "$ref": "request.watermark"
                         }
                       }
-                    ]
-                  },
-                  "multi_shot": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.multi_shot"
-                      },
-                      {
-                        "$ref": "request.providerOptions.kling-video.multiShot"
-                      },
-                      true
-                    ]
-                  },
-                  "enhance_prompt": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.enhance_prompt"
-                      },
-                      {
-                        "$ref": "request.providerOptions.kling-video.enhancePrompt"
-                      },
-                      false
-                    ]
-                  }
-                },
-                "options": {
-                  "watermark_info": {
-                    "enabled": {
-                      "$ref": "request.watermark"
                     }
-                  }
-                }
-              },
-              "else": {
-                "prompt": {
-                  "$ref": "request.prompt"
-                },
-                "settings": {
-                  "resolution": {
-                    "$coalesce": [
-                      {
-                        "$lower": {
-                          "$trim": {
-                            "$ref": "request.resolution"
+                  },
+                  "else": {
+                    "prompt": {
+                      "$ref": "request.prompt"
+                    },
+                    "settings": {
+                      "resolution": {
+                        "$coalesce": [
+                          {
+                            "$lower": {
+                              "$trim": {
+                                "$ref": "request.resolution"
+                              }
+                            }
+                          },
+                          "720p"
+                        ]
+                      },
+                      "duration": {
+                        "$if": {
+                          "condition": {
+                            "$gt": [
+                              {
+                                "$ref": "request.duration"
+                              },
+                              0
+                            ]
+                          },
+                          "then": {
+                            "$ref": "request.duration"
+                          },
+                          "else": 5
+                        }
+                      },
+                      "aspect_ratio": {
+                        "$omitEmpty": {
+                          "$if": {
+                            "condition": {
+                              "$or": [
+                                {
+                                  "$in": [
+                                    {
+                                      "$last": {
+                                        "$split": [
+                                          {
+                                            "$lower": {
+                                              "$trim": {
+                                                "$ref": "request.model"
+                                              }
+                                            }
+                                          },
+                                          "/"
+                                        ]
+                                      }
+                                    },
+                                    [
+                                      "kling-3.0-omni",
+                                      "kling-v3-omni",
+                                      "kling-o3",
+                                      "o3"
+                                    ]
+                                  ]
+                                },
+                                {
+                                  "$eq": [
+                                    {
+                                      "$len": {
+                                        "$ref": "request.images"
+                                      }
+                                    },
+                                    0
+                                  ]
+                                }
+                              ]
+                            },
+                            "then": {
+                              "$coalesce": [
+                                {
+                                  "$ref": "request.aspectRatio"
+                                },
+                                "16:9"
+                              ]
+                            },
+                            "else": null
                           }
                         }
                       },
-                      "720p"
-                    ]
-                  },
-                  "duration": {
-                    "$if": {
-                      "condition": {
-                        "$gt": [
+                      "audio": {
+                        "$coalesce": [
                           {
-                            "$ref": "request.duration"
+                            "$ref": "request.providerOptions.kling-video.audio"
                           },
-                          0
+                          {
+                            "$if": {
+                              "condition": {
+                                "$ref": "request.generateAudio"
+                              },
+                              "then": "native",
+                              "else": "off"
+                            }
+                          }
                         ]
                       },
-                      "then": {
-                        "$ref": "request.duration"
-                      },
-                      "else": 5
-                    }
-                  },
-                  "aspect_ratio": {
-                    "$omitEmpty": {
-                      "$if": {
-                        "condition": {
-                          "$or": [
-                            {
-                              "$in": [
-                                {
-                                  "$last": {
-                                    "$split": [
-                                      {
-                                        "$lower": {
-                                          "$trim": {
-                                            "$ref": "request.model"
-                                          }
-                                        }
-                                      },
-                                      "/"
-                                    ]
-                                  }
-                                },
-                                [
-                                  "kling-3.0-omni",
-                                  "kling-v3-omni",
-                                  "kling-o3",
-                                  "o3"
-                                ]
-                              ]
-                            },
-                            {
-                              "$eq": [
-                                {
-                                  "$len": {
-                                    "$ref": "request.images"
-                                  }
-                                },
-                                0
-                              ]
-                            }
-                          ]
-                        },
-                        "then": {
-                          "$coalesce": [
-                            {
-                              "$ref": "request.aspectRatio"
-                            },
-                            "16:9"
-                          ]
-                        },
-                        "else": null
-                      }
-                    }
-                  },
-                  "audio": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.audio"
-                      },
-                      {
-                        "$if": {
-                          "condition": {
-                            "$ref": "request.generateAudio"
+                      "multi_shot": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.kling-video.multi_shot"
                           },
-                          "then": "native",
-                          "else": "off"
+                          {
+                            "$ref": "request.providerOptions.kling-video.multiShot"
+                          },
+                          true
+                        ]
+                      },
+                      "enhance_prompt": {
+                        "$coalesce": [
+                          {
+                            "$ref": "request.providerOptions.kling-video.enhance_prompt"
+                          },
+                          {
+                            "$ref": "request.providerOptions.kling-video.enhancePrompt"
+                          },
+                          false
+                        ]
+                      }
+                    },
+                    "options": {
+                      "watermark_info": {
+                        "enabled": {
+                          "$ref": "request.watermark"
                         }
                       }
-                    ]
-                  },
-                  "multi_shot": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.multi_shot"
-                      },
-                      {
-                        "$ref": "request.providerOptions.kling-video.multiShot"
-                      },
-                      true
-                    ]
-                  },
-                  "enhance_prompt": {
-                    "$coalesce": [
-                      {
-                        "$ref": "request.providerOptions.kling-video.enhance_prompt"
-                      },
-                      {
-                        "$ref": "request.providerOptions.kling-video.enhancePrompt"
-                      },
-                      false
-                    ]
-                  }
-                },
-                "options": {
-                  "watermark_info": {
-                    "enabled": {
-                      "$ref": "request.watermark"
                     }
                   }
                 }

@@ -225,3 +225,98 @@ func TestVivatAPIKlingProviders(t *testing.T) {
 		t.Fatalf("omni default settings = %#v", settings)
 	}
 }
+
+func TestKlingOfficialPluginTurbo(t *testing.T) {
+	adapter := officialPackageAdapter(t, "kling-video.yingce-plugin", "kling-video")
+
+	// Turbo text-to-video.
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "turbo city", Resolution: "1080P", AspectRatio: "9:16", Duration: 6, Watermark: true,
+	}})
+	if err != nil {
+		t.Fatalf("turbo t2v build: %v", err)
+	}
+	if spec.Path != "/text-to-video/kling-3.0-turbo" {
+		t.Fatalf("turbo t2v path = %q", spec.Path)
+	}
+	body := manifestTestBody(t, spec)
+	if body["prompt"] != "turbo city" {
+		t.Fatalf("turbo t2v body = %#v", body)
+	}
+	settings, _ := body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "9:16" || settings["duration"] != float64(6) {
+		t.Fatalf("turbo t2v settings = %#v", settings)
+	}
+	if _, hasAudio := settings["audio"]; hasAudio {
+		t.Fatalf("turbo must omit audio: %#v", settings)
+	}
+	if _, hasMulti := settings["multi_shot"]; hasMulti {
+		t.Fatalf("turbo must omit multi_shot: %#v", settings)
+	}
+	if _, hasEnhance := settings["enhance_prompt"]; hasEnhance {
+		t.Fatalf("turbo must omit enhance_prompt: %#v", settings)
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("turbo watermark = %#v", body["options"])
+	}
+
+	// Turbo image-to-video: single first frame only, no aspect_ratio/audio.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "turbo move", Resolution: "720p", Duration: 5,
+		Images: []MediaReference{{Kind: "image", URL: "https://example.test/first.png"}},
+	}})
+	if err != nil {
+		t.Fatalf("turbo i2v build: %v", err)
+	}
+	if spec.Path != "/image-to-video/kling-3.0-turbo" {
+		t.Fatalf("turbo i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ := body["contents"].([]any)
+	if len(contents) != 2 {
+		t.Fatalf("turbo i2v contents = %#v", contents)
+	}
+	if c, _ := contents[1].(map[string]any); c["type"] != "first_frame" || c["url"] != "https://example.test/first.png" {
+		t.Fatalf("turbo i2v frame = %#v", contents[1])
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "720p" || settings["duration"] != float64(5) {
+		t.Fatalf("turbo i2v settings = %#v", settings)
+	}
+	if _, hasAspect := settings["aspect_ratio"]; hasAspect {
+		t.Fatalf("turbo i2v must omit aspect_ratio: %#v", settings)
+	}
+	if _, hasAudio := settings["audio"]; hasAudio {
+		t.Fatalf("turbo i2v must omit audio: %#v", settings)
+	}
+
+	// Turbo constraints.
+	yes := true
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "bad", GenerateAudio: &yes,
+	}}); err == nil || !strings.Contains(err.Error(), "不支持生成音频") {
+		t.Fatalf("turbo audio error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "bad", Resolution: "4k",
+	}}); err == nil || !strings.Contains(err.Error(), "720p / 1080p") {
+		t.Fatalf("turbo 4k error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "bad", Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/a.png"},
+			{Kind: "image", Role: "last_frame", URL: "https://example.test/b.png"},
+		},
+	}}); err == nil {
+		t.Fatalf("turbo should reject multiple frames")
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-turbo", Prompt: "bad", Images: []MediaReference{
+			{Kind: "image", Role: "last_frame", URL: "https://example.test/b.png"},
+		},
+	}}); err == nil {
+		t.Fatalf("turbo should reject last_frame")
+	}
+}

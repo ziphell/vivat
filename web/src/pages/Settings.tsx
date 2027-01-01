@@ -298,7 +298,7 @@ function ProvidersSection() {
             </label>
             <label className="field">
               <span className="lab">{t('协议')}</span>
-              <input list="protocolList" value={form.protocol} onChange={(e) => set({ protocol: e.target.value })} placeholder={t('例如 tokendance-ark-image')} />
+              <input list="protocolList" value={form.protocol} onChange={(e) => set({ protocol: e.target.value })} placeholder={t('例如 volcengine-ark-image')} />
               <datalist id="protocolList">
                 {protocols.map((p) => (
                   <option key={p.id} value={p.id}>

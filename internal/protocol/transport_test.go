@@ -104,8 +104,6 @@ func TestResolveMediaTransport(t *testing.T) {
 func TestSeedAudioVideoRequiresPublicURL(t *testing.T) {
 	for _, id := range []string{
 		"maas-seed-audio-1-5",
-		"tokendance-seed-audio-1-5",
-		"tokendance-video-dubbing",
 		"volcengine-ark-video-dubbing",
 		"volcengine-ark-audio",
 	} {

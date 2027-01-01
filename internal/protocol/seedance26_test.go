@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 )
@@ -126,73 +125,5 @@ func TestSeedance26OfficialPlugin(t *testing.T) {
 	parsed, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "t-1"}, []byte(`{"id":"t-1","status":"succeeded","content":{"video_url":"https://cdn.example/v.mp4","last_frame_url":"https://cdn.example/f.png"},"usage":{"completion_tokens":10}}`))
 	if err != nil || parsed.Status != StatusSucceeded || parsed.Result == nil || len(parsed.Result.Videos) != 1 || len(parsed.Result.Images) != 1 || parsed.Result.Videos[0].URL != "https://cdn.example/v.mp4" {
 		t.Fatalf("v26 poll parse = %+v err=%v", parsed, err)
-	}
-}
-
-func TestTokendanceSeedance26Provider(t *testing.T) {
-	data, err := os.ReadFile("../../plugin-packages/tokendance/manifest.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adapters, err := LoadInstalledProviders(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	byID := map[string]Adapter{}
-	for _, a := range adapters {
-		byID[a.Metadata().ID] = a
-	}
-	td := byID["tokendance-seedance-26"]
-	if td == nil {
-		t.Fatal("missing tokendance-seedance-26")
-	}
-	yes := true
-	spec, err := td.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "seedance-2.6", Prompt: "td seedance 2.6", Resolution: "1080P", AspectRatio: "16:9", Duration: 8, GenerateAudio: &yes, Watermark: false,
-		Images: []MediaReference{{Kind: "image", Role: "reference_image", URL: "https://example.test/i.png"}},
-		ProviderOptions: map[string]map[string]any{"tokendance-seedance-26": {
-			"output_format":            "mp4",
-			"return_last_frame":        true,
-			"omni_reference_task_type": "reference",
-		}},
-	}})
-	if err != nil {
-		t.Fatalf("td v26 build: %v", err)
-	}
-	if spec.Path != "/v3/generations/tasks" {
-		t.Fatalf("td v26 path = %q", spec.Path)
-	}
-	body := manifestTestBody(t, spec)
-	if body["model"] != "seedance-2.6" || body["resolution"] != "1080p" || body["ratio"] != "16:9" || body["duration"] != float64(8) || body["generate_audio"] != true || body["watermark"] != false {
-		t.Fatalf("td v26 body = %#v", body)
-	}
-	if body["output_format"] != "mp4" || body["return_last_frame"] != true || body["omni_reference_task_type"] != "reference" {
-		t.Fatalf("td v26 options = %#v", body)
-	}
-	contents, _ := body["content"].([]any)
-	if len(contents) != 2 {
-		t.Fatalf("td v26 content = %#v", contents)
-	}
-	if _, hasDraft := body["draft"]; hasDraft {
-		t.Fatalf("td v26 must not send draft: %#v", body)
-	}
-	pollSpec, err := td.BuildPoll(context.Background(), PollContext{TaskID: "t-9"})
-	if err != nil || pollSpec.Path != "/v3/generations/tasks/t-9" {
-		t.Fatalf("td v26 poll = %+v err=%v", pollSpec, err)
-	}
-	cancelSpec, err := td.BuildCancel(context.Background(), PollContext{TaskID: "t-9"})
-	if err != nil || cancelSpec.Method != "DELETE" || cancelSpec.Path != "/v3/generations/tasks/t-9" {
-		t.Fatalf("td v26 cancel = %+v err=%v", cancelSpec, err)
-	}
-	if _, err := td.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "seedance-2.6-flash", Prompt: "bad", Resolution: "4k",
-	}}); err == nil || !strings.Contains(err.Error(), "TokenDance Seedance 2.6") {
-		t.Fatalf("td v26 flash 4k error = %v", err)
-	}
-	if _, err := td.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "seedance-2.6", Prompt: "bad",
-		ProviderOptions: map[string]map[string]any{"tokendance-seedance-26": {"draft": true}},
-	}}); err == nil || !strings.Contains(err.Error(), "不支持样片模式") {
-		t.Fatalf("td v26 draft error = %v", err)
 	}
 }

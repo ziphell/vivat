@@ -36,7 +36,7 @@ func TestAPIURLJoining(t *testing.T) {
 		{"base custom prefix + v4 path", "https://open.bigmodel.cn/api/paas", "/v4/videos/generations", "https://open.bigmodel.cn/api/paas/v4/videos/generations"},
 		{"base custom prefix + version suffix", "https://open.bigmodel.cn/api/paas/v4", "/v4/async-result/t1", "https://open.bigmodel.cn/api/paas/v4/async-result/t1"},
 		{"base custom prefix + switch version", "https://open.bigmodel.cn/api/paas/v4", "/v1/chat/completions", "https://open.bigmodel.cn/api/paas/v1/chat/completions"},
-		{"base gateway + unversioned openai path", "https://tokendance.space/gateway", "/chat/completions", "https://tokendance.space/gateway/v1/chat/completions"},
+		{"base gateway + unversioned openai path", "https://gateway.example.test", "/chat/completions", "https://gateway.example.test/v1/chat/completions"},
 		{"base api prefix + v1 path", "https://ark.cn-beijing.volces.com/api", "/v1/chat/completions", "https://ark.cn-beijing.volces.com/api/v1/chat/completions"},
 		{"trailing slash base", "https://api.vivat-ai.com/", "/v1/videos", "https://api.vivat-ai.com/v1/videos"},
 		{"absolute path returned", "https://api.vivat-ai.com", "https://cdn.example/x.mp4", "https://cdn.example/x.mp4"},

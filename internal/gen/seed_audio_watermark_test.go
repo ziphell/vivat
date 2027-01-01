@@ -64,10 +64,6 @@ func TestSeedAudioWatermarkOptIn(t *testing.T) {
 		"snd": {Protocol: "volcengine-ark-audio", APIKey: "ark-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
 		"sep": {Protocol: "volcengine-ark-audio-separate", APIKey: "ark-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
 		"dub": {Protocol: "volcengine-ark-video-dubbing", APIKey: "ark-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
-		// TokenDance gateway Seed Audio providers (same request.watermark mapping).
-		"td-snd": {Protocol: "tokendance-seed-audio-1-5", APIKey: "td-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
-		"td-sep": {Protocol: "tokendance-seed-audio-separate", APIKey: "td-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
-		"td-dub": {Protocol: "tokendance-video-dubbing", APIKey: "td-key", BaseURL: srv.URL, Models: []string{"doubao-seed-audio-1-5-261128"}},
 	}}
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
@@ -91,22 +87,6 @@ func TestSeedAudioWatermarkOptIn(t *testing.T) {
 			Videos: []protocol.MediaReference{{Kind: "video", URL: "https://cdn.example.test/clip.mp4"}},
 			ProviderOptions: map[string]map[string]any{
 				"volcengine-ark-video-dubbing": {"target_language": "en"},
-			},
-			Timeout: 20 * time.Second,
-		}},
-		{"td-generate", Request{
-			Capability: protocol.CapabilityAudio, ProviderID: "td-snd", Model: "doubao-seed-audio-1-5-261128",
-			Prompt: "旁白（年轻女声）说道：“你好。”", Timeout: 20 * time.Second,
-		}},
-		{"td-separate", Request{
-			Capability: protocol.CapabilityAudio, ProviderID: "td-sep", Model: "doubao-seed-audio-1-5-261128",
-			Prompt: "分出人声一轨", Audios: []protocol.MediaReference{audioRef}, Timeout: 20 * time.Second,
-		}},
-		{"td-dubbing", Request{
-			Capability: protocol.CapabilityVideo, ProviderID: "td-dub", Model: "doubao-seed-audio-1-5-261128",
-			Videos: []protocol.MediaReference{{Kind: "video", URL: "https://cdn.example.test/clip.mp4"}},
-			ProviderOptions: map[string]map[string]any{
-				"tokendance-video-dubbing": {"target_language": "en"},
 			},
 			Timeout: 20 * time.Second,
 		}},

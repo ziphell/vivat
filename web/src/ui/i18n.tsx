@@ -382,7 +382,7 @@ const en: Record<string, string> = {
   '名称': 'Name',
   '例如 ark-main': 'e.g. ark-main',
   '协议': 'Protocol',
-  '例如 tokendance-ark-image': 'e.g. tokendance-ark-image',
+  '例如 volcengine-ark-image': 'e.g. volcengine-ark-image',
   'API 地址（Base URL）': 'API base URL',
   'https://…（留空使用协议默认地址）': 'https://… (blank uses the protocol default)',
   'API Key': 'API key',

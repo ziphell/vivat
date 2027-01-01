@@ -53,8 +53,6 @@ func TestWatermarkDefaultsExplicitFalse(t *testing.T) {
 			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
 		{"qianwenai-maas-image", officialPackageAdapter(t, "qianwenai-maas-image.yingce-plugin", "qianwenai-maas-image"),
 			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
-		{"tokendance-qwen-image", officialPackageAdapter(t, "tokendance.yingce-plugin", "tokendance-qwen-image"),
-			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
 		{"vivat-api-qwen-image", vivat["vivat-api-qwen-image"],
 			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
 		{"dashscope-happywan-video", officialPackageAdapter(t, "dashscope-happywan-video.yingce-plugin", "dashscope-happywan-video"),

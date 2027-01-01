@@ -14,8 +14,8 @@
 
 - **工具协议统一入口（不兼容旧路径）**：`vivat-api` 的 ASR 与 MediaKit 图像工具协议改为 `POST /v1/tools/invoke`（body `{model, input}`，`input` 透传协议字段）；ASR 查询改为 `GET /v1/tools/tasks/{{taskId}}`。旧的 `/api/tools/...` 按工具区分路径已全部移除；`/api/catalog` 中 MediaKit 工具条目 endpoint 同步为 `/v1/tools/invoke`、ASR model endpoint 为 `/v1/tools/invoke` + `GET /v1/tools/tasks/{taskId}`。manifest 文档仅描述 API 行为；CLI 内置 ASR 仍为本地 SenseVoice。
 - **协议层默认值统一（提示词增强默认关、水印显式默认 false）**：
-  - **提示词增强**：`minimax-image` / `vivat-api-minimax-image` 的 `disable_prompt_enhanced` 协议层默认 `true`（默认关增强，`--opt <id>.disable_prompt_enhanced=false` 开启；`minimax-image` 系关闭增强时必须给「宽x高」像素尺寸或具体 `X:Y` 比例，校验提示已同步）；`vivat-api-minimax-image-v2` / `metaso-h3-image` 的 `enhance_prompt` 协议层默认 `false`（传 `true` 开启）；`vivat-api-minimax-video-v2` / `metaso-h3` 的 `context_ir_enabled` 协议层默认 `false`（显式覆盖 metaso 控制台全局开关，传 `true` 开启；该字段为 metaso H3 扩展，非 MiniMax 官方视频接口字段）；`dashscope-qwen-image` / `qianwenai-maas-image` / `tokendance-qwen-image` / `vivat-api-qwen-image` 的 `parameters.prompt_extend` 由写死 `true` 改为可覆盖（默认仍 `true`，`--opt <id>.prompt_extend=false` 开启关闭）。
-  - **水印**：原先未显式下发或跟随上游默认的 `dashscope-happywan-video`、`vivat-api-dashscope-happywan-video`、`dashscope-qwen-image`、`qianwenai-maas-image`、`tokendance-qwen-image`、`vivat-api-qwen-image`、`minimax-image`、`vivat-api-minimax-image`、`metaso-h3` / `metaso-h3-regeneration`、`vivat-api-minimax-regeneration-v2` 统一改为协议层显式 `false`；`dashscope-happyshrimp-music` 的 `enable_aigc_watermark` 默认由 `true` 改为 `false`（要带水印传 `--opt dashscope-happyshrimp-music.enable_aigc_watermark=true`）；其余支持水印的协议维持默认 `false`（`--watermark` 开启）。
+  - **提示词增强**：`minimax-image` / `vivat-api-minimax-image` 的 `disable_prompt_enhanced` 协议层默认 `true`（默认关增强，`--opt <id>.disable_prompt_enhanced=false` 开启；`minimax-image` 系关闭增强时必须给「宽x高」像素尺寸或具体 `X:Y` 比例，校验提示已同步）；`vivat-api-minimax-image-v2` / `metaso-h3-image` 的 `enhance_prompt` 协议层默认 `false`（传 `true` 开启）；`vivat-api-minimax-video-v2` / `metaso-h3` 的 `context_ir_enabled` 协议层默认 `false`（显式覆盖 metaso 控制台全局开关，传 `true` 开启；该字段为 metaso H3 扩展，非 MiniMax 官方视频接口字段）；`dashscope-qwen-image` / `qianwenai-maas-image` / `vivat-api-qwen-image` 的 `parameters.prompt_extend` 由写死 `true` 改为可覆盖（默认仍 `true`，`--opt <id>.prompt_extend=false` 开启关闭）。
+  - **水印**：原先未显式下发或跟随上游默认的 `dashscope-happywan-video`、`vivat-api-dashscope-happywan-video`、`dashscope-qwen-image`、`qianwenai-maas-image`、`vivat-api-qwen-image`、`minimax-image`、`vivat-api-minimax-image`、`metaso-h3` / `metaso-h3-regeneration`、`vivat-api-minimax-regeneration-v2` 统一改为协议层显式 `false`；`dashscope-happyshrimp-music` 的 `enable_aigc_watermark` 默认由 `true` 改为 `false`（要带水印传 `--opt dashscope-happyshrimp-music.enable_aigc_watermark=true`）；其余支持水印的协议维持默认 `false`（`--watermark` 开启）。
   - 说明：`agnes-video`、`baidu-video`、`fal-queue-video`、`google-gemini-veo` / `vertex-veo`、`kling-video`、`luma-dream-machine`、`newapi-video-generations-v1`、`novita-video`、`openai-videos`、`pika-via-fal`、`pixverse-video`、`replicate-prediction-video`、`rolldek-wan-video`、`runninghub-workflow`、`runway-video`、`seedance-videos-compatible`、`tencent-hunyuan-video`、`vidu-video`、`volcengine-jimeng-video`、`xai-video`、`zhipu-cogvideox` 等 23 个协议参数表声明了 `watermark`，但请求体未映射该字段（`--watermark` 不生效，不发送水印字段），参数元数据与文档已标注 `unsupported`；需要时可通过自定义插件覆盖请求体或后续按上游文档逐个补齐。
 
 - **CLI 不再内嵌 provider catalog.json 模型快照**：删除 `internal/providercatalog` 包、`scripts/provider-catalog/catalog.json` 与 `//go:embed catalog.json`；CLI 只保留一份代码定义的 `vivat-api` 服务商元数据模板（baseUrl / portalUrl / keyGuide），模型列表、协议标记、价格始终从网关 `/api/catalog` 在线获取（`vivat connect` / `vivat price refresh` / `GET /api/provider-catalog`）。同步移除 `vivat price` 的内置 catalog 价格 fallback（价格包来自 connect 快照、`price refresh` 或用户安装）；`vivat doctor` 的 catalog 检查改为报告内置 provider 模板状态。
@@ -389,7 +389,7 @@
 - **本地抠图新增描边与裁剪透明边（对齐 MediaKit 同款能力）**：`matting.Options` 新增 `Contour`/`ContourColor`/`ContourSize`/`CropBackground`；本地引擎 Go 后处理（`internal/matting/effects.go`）：按 alpha 轮廓做距离场描边（默认 `#FFFFFF`、10px，范围 1–100px）、`CropBackground` 按 alpha 包围盒紧裁；CLI `vivat image cutout --contour [--contour-color #FFFFFF] [--contour-size 10] --crop-background`，MCP `vivat_image action=cutout` 增加 `contour`/`contour_color`/`contour_size`/`crop_background`，renderhost `cutout_local` 请求透传；在线引擎不支持描边/裁剪时返回明确错误；`vivat skill`/toolbox 描述同步。测试：`effects_test.go`（默认值/颜色校验/描边/裁剪/组合/在线拒绝）+ renderhost 请求字段断言；实测对 product 抠图加描边+裁剪输出 625×634、白色描边干净。
 - **恢复 AI MediaKit 图像抠图插件为可选项**：把 `volcengine-mediakit-image` 加回，但只保留抠图 provider `volcengine-mediakit-remove-image-background`（不恢复 erase/smart-crop/expand 三个重复图像工具），manifest 标记 `enabled: false` 并声明 `actions: ["cutout"]`，保留 `mediakit-upload` 本地两步上传、`scene`/`output_format`/`need_contour`/`need_crop_background` 等选项；重新生成 `plugin-packages/volcengine-mediakit-image.yingce-plugin`（含 README/docs/interface contract）。用户可按需切换：`vivat provider add mk-cutout --protocol volcengine-mediakit-remove-image-background --key-env MEDIAKIT_API_KEY --model remove-image-background`，再 `vivat image cutout <ref> --engine online --provider mk-cutout --model remove-image-background` 或 `vivat cutout config engine=online provider=mk-cutout model=remove-image-background`；默认本地 BiRefNet mix 路径不变。测试：`internal/gen/action_test.go` 更新（cutout action providers 含 MediaKit provider、显式配置可解析）；`protocol/manifests/gen/skill/toolbox/mcp` 测试通过；实测真实 API Key 在线抠图与 config 切换成功。
 
-- **Seed Audio 1.5 水印接上**：`volcengine-ark-audio`、`volcengine-ark-audio-separate`、`volcengine-ark-video-dubbing` 与 TokenDance 网关的 `tokendance-seed-audio-1-5` / `tokendance-seed-audio-separate` / `tokendance-video-dubbing` 六个协议 manifest 的请求体 `watermark` 不再写死 false，改为映射顶层 `request.watermark`：CLI `--watermark`（MCP `watermark: true`，默认关）现在对这些任务生效（音频结尾加节奏标识），manifest 文档/契约快照与 `seed-audio-1-5` / `seed-audio-separate` / `seed-audio-dubbing` 三个 skill 同步说明；新增 `internal/gen/seed_audio_watermark_test.go`（六个 provider × watermark false/true 请求体断言）。
+- **Seed Audio 1.5 水印接上**：`volcengine-ark-audio`、`volcengine-ark-audio-separate`、`volcengine-ark-video-dubbing` 三个协议 manifest 的请求体 `watermark` 不再写死 false，改为映射顶层 `request.watermark`：CLI `--watermark`（MCP `watermark: true`，默认关）现在对这些任务生效（音频结尾加节奏标识），manifest 文档/契约快照与 `seed-audio-1-5` / `seed-audio-separate` / `seed-audio-dubbing` 三个 skill 同步说明；新增 `internal/gen/seed_audio_watermark_test.go`（三个 provider × watermark false/true 请求体断言）。
 - **音频提示词通用规范 skill `audio-prompt`（capability 级）**：新增内置 skill `internal/skill/bundled/audio-prompt`，`appliesTo.capabilities: [audio]`，对所有 capability=audio 模型（TTS、提示词驱动的音频生成、分轨、翻配）生效：先分任务类（朗读类 TTS / 声音设计生成 / 分轨 / 翻配），再给通用写法（台词逐字进 prompt、谁在说+怎么说、环境声/动作音效/配乐、纯音乐、多角色、时间码仅授权且在协议支持时使用、字符/时长/参考数量上限读 `limitations`、容量预算、分轨正向目标、常见错误、自检清单），模型方言（`@音频N`、`[起始s:结束s]`、音色参数等）仍由协议 skill 承担。`vivat models list --json` 的 `usageSkills` 现在对每个 audio 模型都包含 `audio-prompt` 加上其协议 skill（如 `[audio-prompt, seed-audio-1-5]`）；`seed-audio-1-5` 瘦身为方言/场景表并指向 `audio-prompt`，`seed-audio-separate` / `doubao-tts` 同样加指引；`volcengine-ark-audio` / `-separate` manifest 文档的提示词要点改为指向 `audio-prompt`；`vivat skill` 文档与生成索引说明补充能力级 skill。
 
 ## 0.1.12 (2026-12-24)
@@ -1072,7 +1072,7 @@
 
 
 
-- 内置 Seedream 5.5 协议（`volcengine-ark-image` / `tokendance-ark-image`）的 `size` 映射现在按 `--resolution` 选择 1K/1.5K/2K 像素表（各比例对应官方档位像素，如 3:4 → 1k `864x1152` / 1.5k `1344x1792` / 2k `1776x2368`）；仅当未传 resolution 时默认 2K；显式像素 `1024x1024` 仍然原样透传；空/auto 比例输出档位字符串（`1k`/`1.5k`/`2k`）。
+- 内置 Seedream 5.5 协议（`volcengine-ark-image`）的 `size` 映射现在按 `--resolution` 选择 1K/1.5K/2K 像素表（各比例对应官方档位像素，如 3:4 → 1k `864x1152` / 1.5k `1344x1792` / 2k `1776x2368`）；仅当未传 resolution 时默认 2K；显式像素 `1024x1024` 仍然原样透传；空/auto 比例输出档位字符串（`1k`/`1.5k`/`2k`）。
 
 
 - EXIF 方向：本地图片工具（`vivat image info|resize|thumbnail|crop|rotate|convert` / MCP `vivat_image`）现在解析 JPEG EXIF Orientation（1–8）：`info` 返回显示方向宽高与 `orientation` 字段；`Apply` 先按 EXIF 转正像素再做裁剪/缩放/旋转并重新编码（输出自动去掉旧 EXIF 方向）。
@@ -1132,10 +1132,10 @@
   - `assets.ExtForMime`、`cli/gen.go` 与 `materialize` 的扩展名映射补 `audio/mp3`/`x-mp3`/`opus`/`flac`/`aac`；`assets` 扩展名表补 `.oga`/`.opus`/`.weba`。
 
 
-- MP3 data URI 头兼容（仅 SeedAudio 系列）：manifest 请求投影（`request.audios` 的 `value`/`dataUrl`/`source.value` 以及自动合成的 `extra.audioSlots[].uri`）对 Seed Audio 协议（`*seed-audio*`、`volcengine-ark-audio` / `-audio-separate` / `-video-dubbing`）把 `data:audio/mpeg;...` 改写为 `data:audio/mp3;...`——TokenDance/Ark 实测 `audio/mp3` 通过、`audio/mpeg` 返回 400 `UnsupportedAudioFormat (supported audio subtypes: wav, mp3)`；其它协议仍用标准 `audio/mpeg`，内部资产 MIME 也保持 IANA `audio/mpeg`；`manifestTextMediaFormat` 兼容 `audio/mp3`。
+- MP3 data URI 头兼容（仅 SeedAudio 系列）：manifest 请求投影（`request.audios` 的 `value`/`dataUrl`/`source.value` 以及自动合成的 `extra.audioSlots[].uri`）对 Seed Audio 协议（`*seed-audio*`、`volcengine-ark-audio` / `-audio-separate` / `-video-dubbing`）把 `data:audio/mpeg;...` 改写为 `data:audio/mp3;...`——Ark 实测 `audio/mp3` 通过、`audio/mpeg` 返回 400 `UnsupportedAudioFormat (supported audio subtypes: wav, mp3)`；其它协议仍用标准 `audio/mpeg`，内部资产 MIME 也保持 IANA `audio/mpeg`；`manifestTextMediaFormat` 兼容 `audio/mp3`。
 
 
-- ASR multipart 跟随真实输入：`openai-transcription` / `minimax-transcription` / `whisper-cpp-transcription` / `tokendance-deepseek-asr` 的文件名与 Content-Type 改取 `request.audios.0.name/mimeType`（缺失时回退 `audio.wav` / `audio/wav`），不再把 mp3 标成 `audio.wav`/`audio/wav`；URL 媒体引用（`--audio-ref https://…/x.mp3`）也会从路径扩展名推断 `Name`/`MIMEType`。
+- ASR multipart 跟随真实输入：`openai-transcription` / `minimax-transcription` / `whisper-cpp-transcription` 的文件名与 Content-Type 改取 `request.audios.0.name/mimeType`（缺失时回退 `audio.wav` / `audio/wav`），不再把 mp3 标成 `audio.wav`/`audio/wav`；URL 媒体引用（`--audio-ref https://…/x.mp3`）也会从路径扩展名推断 `Name`/`MIMEType`。
 
 
 - 生成任务完成时把状态 succeeded 与 result 负载合并为同一次 job 落盘（之前分两次保存，等待者偶发看到 succeeded 但 result 为空，对应 `TestGenDefaultTaskizedWithHelper` 的 flaky）。
@@ -1430,30 +1430,6 @@
 
 
   `vivat status` 显示绑定。
-
-
-- TokenDance 词元跳动网关协议插件 `tokendance`（27 providers）：OpenAI Chat Completions /
-
-
-  Responses、Anthropic Messages、Google GenerateContent、OpenAI Images、Ark Seedream、
-
-
-  DashScope Qwen Image、Seedance 视频任务、MiniMax 视频 / TTS、Kling 文生/图生视频、Seed Audio
-
-
-  1.0 / 1.5 / 音频分轨 / 视频翻配、Seed TTS 2.0/3.0、DeepSeek/Kling TTS、Qwen/Qwen3/DeepSeek
-
-
-  ASR（仅 HTTP，不含 WebSocket）、音潮歌曲生成/扩写/纯音乐/歌词生成（`yinchao:song`、
-
-
-  `yinchao:lyric-generate`）。统一网关 `https://tokendance.space/gateway`，各原生协议带对应
-
-
-  路径前缀（`/ark`、`/minimax`、`/kling`、`/alibaba`、`/deepseek`）。同步更新 plugin-packages
-
-
-  夹具；流式 JSON 音频解析把 `code=20000000` 视为正常结束帧。
 
 
 - 本地成本审计（price packs + Job.Billing）：`internal/pricing`（价格包 schema v1、usage 归一、

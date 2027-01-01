@@ -424,6 +424,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			// since its last apply/creation (a project session can touch multiple
 			// timelines; validation must cover all of them, not only the active one).
 			if len(st.dirty) > 0 {
+				progress(fmt.Sprintf("checking %d timeline(s)", len(st.dirty)))
 				st.lastCheckStep = step
 				paths := make([]string, 0, len(st.dirty))
 				for p := range st.dirty {
@@ -480,6 +481,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		}
 		argsPreview, _ := json.Marshal(reply.Args)
 		prevTarget := st.target
+		progress(fmt.Sprintf("editing step %d/%d: %s", step, opts.MaxSteps, tool))
 		outcome, terr := st.execTool(tool, reply.Args)
 		stepRec := Step{Index: step, Kind: "tool", Tool: tool, OK: outcome.ok}
 		if outcome.ok {
@@ -490,6 +492,8 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 				if rev, ok := fileRevision(st.target); ok {
 					res.Revision = rev
 				}
+			} else if outcome.revision > 0 {
+				res.Revision = outcome.revision
 			}
 			if outcome.applied > 0 {
 				st.applied += outcome.applied

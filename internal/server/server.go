@@ -49,6 +49,12 @@ type Server struct {
 	// hints). In-memory: a daemon restart invalidates outstanding hints.
 	uploadMu      sync.Mutex
 	uploadTickets map[string]uploadTicket
+
+	// Background editing runs (POST with background=true) and their progress
+	// subscribers (SSE /api/editing/jobs/<id>/events). In-memory: a daemon
+	// restart cancels the job goroutine with the process.
+	editingJobsMu sync.Mutex
+	editingJobs   map[string]*editingJobRecord
 }
 
 // New returns a server with all routes registered and no auth (historical
@@ -67,6 +73,7 @@ func NewWithOptions(opts Options) *Server {
 		onShutdown:   opts.OnShutdown,
 		sessions:     map[string]time.Time{},
 		loginFails:   map[string]*loginThrottle{},
+		editingJobs:  map[string]*editingJobRecord{},
 	}
 	s.routes()
 	return s
@@ -112,6 +119,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/tool/", s.handleToolCall)
 	m.HandleFunc("/api/editing/sessions", s.handleEditingSessions)
 	m.HandleFunc("/api/editing/sessions/", s.handleEditingSessionPath)
+	m.HandleFunc("/api/editing/jobs", s.handleEditingJobs)
+	m.HandleFunc("/api/editing/jobs/", s.handleEditingJobPath)
 	m.HandleFunc("/api/voices", handleVoicesAPI)
 	m.HandleFunc("/api/usage", handleUsageAPI)
 	m.HandleFunc("/api/prices", s.handlePrices)

@@ -280,3 +280,32 @@ func ResolveTimelineByPath(file string) (*TimelineTarget, error) {
 	}
 	return nil, fmt.Errorf("%w: %s is not inside a vivat project", ErrNotFound, abs)
 }
+
+// SetTimelineStory updates the source-story relation of one project timeline
+// (story id + the story revision the timeline currently reflects). It is used
+// by reprojection after a story changes or its shots ledger is updated.
+func SetTimelineStory(rootArg, timelineRef, storyRef string, storyRevision int) (TimelineInfo, error) {
+	if storyRevision < 0 {
+		return TimelineInfo{}, fmt.Errorf("%w: story revision must be >= 0", ErrInvalid)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	p, err := loadUnlocked(rootArg)
+	if err != nil {
+		return TimelineInfo{}, err
+	}
+	ti, err := p.resolveTimelineIndex(timelineRef)
+	if err != nil {
+		return TimelineInfo{}, err
+	}
+	si, err := p.resolveStoryIndex(storyRef)
+	if err != nil {
+		return TimelineInfo{}, err
+	}
+	p.Manifest.Timelines[ti].StoryID = p.Manifest.Stories[si].ID
+	p.Manifest.Timelines[ti].StoryRevision = storyRevision
+	if err := p.saveUnlocked(); err != nil {
+		return TimelineInfo{}, err
+	}
+	return timelineInfo(p, p.Manifest.Timelines[ti]), nil
+}

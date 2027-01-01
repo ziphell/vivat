@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -25,6 +26,7 @@ type editingSessionRequest struct {
 	Width          int      `json:"width"`
 	Height         int      `json:"height"`
 	FPS            float64  `json:"fps"`
+	Background     bool     `json:"background"`
 }
 
 func editingResultResponse(res *editing.Result, err error) map[string]any {
@@ -70,13 +72,27 @@ func (s *Server) runEditingSession(w http.ResponseWriter, r *http.Request, sessi
 			sessionID = strings.TrimSpace(body.Thread)
 		}
 	}
-	res, rerr := editing.Run(ctx, cfg, editing.Options{
+	opts := editing.Options{
 		Prompt: body.Prompt, Path: body.Path, Project: body.Project, Timeline: body.Timeline,
 		Media: body.Media, Session: sessionID,
 		Width: body.Width, Height: body.Height, FPS: body.FPS,
 		Provider: body.Provider, Model: body.Model,
 		MaxSteps: body.MaxSteps, Timeout: timeout,
-	})
+	}
+	if body.Background {
+		rec := s.newEditingJob(sessionID)
+		jobID := rec.snap.ID
+		opts.Progress = func(stage string) { s.updateEditingJobProgress(jobID, stage) }
+		go func() {
+			res, rerr := editing.Run(context.Background(), cfg, opts)
+			s.finishEditingJob(jobID, res, rerr)
+		}()
+		writeJSON(w, http.StatusAccepted, map[string]any{
+			"ok": true, "background": true, "job": jobID, "session": sessionID,
+		})
+		return
+	}
+	res, rerr := editing.Run(ctx, cfg, opts)
 	if rerr != nil && (res == nil || res.Session == "") {
 		writeError(w, http.StatusBadRequest, rerr.Error())
 		return

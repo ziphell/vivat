@@ -3,10 +3,12 @@ package editing
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/story"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // resolveEditingStory resolves the target story of the current project. A
@@ -370,4 +372,112 @@ func (s *loopState) toolShotsProduce(args map[string]any) toolOutcome {
 		summary += " job " + jobID
 	}
 	return toolOutcome{ok: true, result: payload, summary: summary, exportAssets: outcome.exportAssets}
+}
+
+// toolTimelineReproject re-projects a story (and its shots ledger, via
+// ProjectToTimeline's sibling shots.xml lookup) onto an existing project
+// timeline. It refuses to overwrite a timeline that already reflects the
+// current story revision unless force=true.
+func (s *loopState) toolTimelineReproject(args map[string]any) toolOutcome {
+	if strings.TrimSpace(s.projectRoot) == "" {
+		return errorOutcome("editing is not bound to a project")
+	}
+	tpath, tid, tname, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	p, perr := project.Load(s.projectRoot)
+	if perr != nil {
+		return errorOutcome("%s", perr.Error())
+	}
+	var entry project.TimelineEntry
+	found := false
+	for _, e := range p.Manifest.Timelines {
+		if e.ID == tid {
+			entry, found = e, true
+			break
+		}
+	}
+	if !found {
+		return errorOutcome("timeline %q is not registered in project %s", tid, p.Manifest.Name)
+	}
+	storySel := strings.TrimSpace(strArg(args, "story"))
+	if storySel == "" {
+		storySel = entry.StoryID
+	}
+	if storySel == "" {
+		return errorOutcome("timeline %q is not linked to a story; link one with timeline_create story=... or pass story", tname)
+	}
+	ref, serr := p.Story(storySel)
+	if serr != nil {
+		return errorOutcome("%s", serr.Error())
+	}
+	doc, derr := story.LoadFile(ref.SourcePath)
+	if derr != nil {
+		return errorOutcome("%s", derr.Error())
+	}
+	force := boolArg(args, "force")
+	upToDate := entry.StoryID == ref.Entry.ID && entry.StoryRevision == doc.Revision
+	basePayload := map[string]any{
+		"ok":            true,
+		"timeline":      map[string]any{"id": tid, "name": tname, "path": tpath},
+		"story":         map[string]any{"id": ref.Entry.ID, "name": ref.Entry.Name, "path": ref.SourcePath, "revision": doc.Revision},
+		"storyRevision": doc.Revision, "previousStoryRevision": entry.StoryRevision,
+	}
+	if upToDate && !force {
+		basePayload["skipped"] = true
+		basePayload["upToDate"] = true
+		basePayload["reason"] = fmt.Sprintf("timeline already reflects story revision %d; pass force=true to reproject (for example after changing the shots selection)", doc.Revision)
+		return toolOutcome{ok: true, result: basePayload, revision: s.activeRevision(), summary: fmt.Sprintf("timeline %q already at story revision %d", tname, doc.Revision)}
+	}
+	curDoc, _, lerr := timeline.Load(tpath)
+	if lerr != nil {
+		return errorOutcome("%s", lerr.Error())
+	}
+	width, height, fps := curDoc.Width, curDoc.Height, curDoc.FPS
+	if w, ok := intArgOK(args, "width"); ok && w > 0 {
+		width = w
+	}
+	if h, ok := intArgOK(args, "height"); ok && h > 0 {
+		height = h
+	}
+	if f := floatArg(args, "fps", 0); f > 0 {
+		fps = f
+	}
+	refs := strings.TrimSpace(strArg(args, "refs"))
+	if refs == "" {
+		refs = "auto"
+	}
+	res, xerr := story.ProjectToTimeline(doc, filepath.Dir(tpath), story.ToTimelineOptions{
+		Width: width, Height: height, FPS: fps,
+		DefaultShotSeconds: floatArg(args, "shot_seconds", 0),
+		Force:              true, BaseDir: filepath.Dir(ref.SourcePath), Refs: refs,
+	})
+	if xerr != nil {
+		return errorOutcome("%s", xerr.Error())
+	}
+	if _, serr := project.SetTimelineStory(s.projectRoot, tid, ref.Entry.ID, doc.Revision); serr != nil {
+		return errorOutcome("%s", serr.Error())
+	}
+	basePayload["reprojected"] = true
+	basePayload["previousRevision"] = curDoc.Revision
+	basePayload["revision"] = res.Revision
+	basePayload["result"] = res
+	basePayload["width"] = res.Width
+	basePayload["height"] = res.Height
+	basePayload["fps"] = res.FPS
+	basePayload["duration"] = res.Duration
+	var check *timeline.CheckReport
+	if report := timeline.CheckFile(tpath); report != nil {
+		cp := *report
+		if len(cp.Issues) > 50 {
+			cp.Issues = cp.Issues[:50]
+		}
+		check = &cp
+		basePayload["check"] = cp
+	}
+	return toolOutcome{
+		ok: true, result: basePayload, revision: res.Revision, check: check, timelinePath: tpath,
+		summary: fmt.Sprintf("reprojected timeline %q from story %q revision %d: %d cards, %d clips, %d captions, %.2fs", tname, ref.Entry.Name, doc.Revision, res.Cards, res.Clips, res.Captions, res.Duration),
+	}
 }

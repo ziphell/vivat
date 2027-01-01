@@ -114,4 +114,49 @@ func TestEditingStoryShotsGenerateAndExportTools(t *testing.T) {
 	if bad := st.toolExport(map[string]any{"save": false, "dry_run": true}); bad.ok {
 		t.Fatalf("save=false without out must fail: %+v", bad)
 	}
+
+	// Story -> timeline reprojection updates the timeline and its storyRevision.
+	reproj := st.toolTimelineReproject(map[string]any{})
+	if !reproj.ok || !strings.Contains(mustJSON(reproj.result), `"reprojected":true`) || !strings.Contains(mustJSON(reproj.result), `"storyRevision":1`) {
+		t.Fatalf("timeline_reproject = %+v (%s)", reproj, mustJSON(reproj.result))
+	}
+	fresh, lerr := project.Load(p.Root)
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	for _, e := range fresh.Manifest.Timelines {
+		if e.ID == tl.ID && (e.StoryID != info.ID || e.StoryRevision != 1) {
+			t.Fatalf("timeline story relation after reproject = %+v", e)
+		}
+	}
+	again := st.toolTimelineReproject(map[string]any{})
+	if !again.ok || !strings.Contains(mustJSON(again.result), `"skipped":true`) {
+		t.Fatalf("reproject when up to date = %+v (%s)", again, mustJSON(again.result))
+	}
+	forced := st.toolTimelineReproject(map[string]any{"force": true})
+	if !forced.ok || !strings.Contains(mustJSON(forced.result), `"reprojected":true`) {
+		t.Fatalf("reproject force = %+v (%s)", forced, mustJSON(forced.result))
+	}
+
+	// Batch export: a second timeline with content, then export all as dry-run plans.
+	if created2 := st.toolCreate(map[string]any{"name": "第二剪"}); !created2.ok {
+		t.Fatalf("create second timeline = %+v (%s)", created2, mustJSON(created2.result))
+	}
+	doc2, _, lerr := timeline.Load(st.target)
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	if add2 := st.toolApply(map[string]any{
+		"expected_revision": float64(doc2.Revision),
+		"ops":               []any{map[string]any{"op": "add_overlay", "text": "second", "at": 0, "for": 1, "preset": "subtitle"}},
+	}); !add2.ok {
+		t.Fatalf("add_overlay second = %+v (%s)", add2, mustJSON(add2.result))
+	}
+	batch := st.toolExport(map[string]any{"all": true, "dry_run": true})
+	if !batch.ok || !strings.Contains(mustJSON(batch.result), `"batch":true`) || !strings.Contains(mustJSON(batch.result), `"exported":2`) || !strings.Contains(mustJSON(batch.result), `"skipped":1`) {
+		t.Fatalf("batch export = %+v (%s)", batch, mustJSON(batch.result))
+	}
+	if badBatch := st.toolExport(map[string]any{"all": true, "out": "x.mp4", "dry_run": true}); badBatch.ok {
+		t.Fatalf("batch export with out must fail: %+v", badBatch)
+	}
 }

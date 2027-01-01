@@ -16,7 +16,7 @@ const editingUsage = `usage: vivat edit --project <name> [--timeline <id|new-nam
 vivat_editing is a bounded, project-scoped editing workflow: an internal LLM loop works inside
 ONE project and can read/edit ANY of its timelines (timeline_list; timeline tools accept a
 timeline selector, timeline_create adds a new timeline to the project), plus media tools
-(recording, understand, transcribe/ASR, tts/voices, generate, story/shots tools and timeline_export). --project is required; --timeline is only
+(recording, understand, transcribe/ASR, tts/voices, generate, import_media, story/shots tools, timeline_reproject and timeline_export single/batch). --project is required; --timeline is only
 the initial active timeline (an existing id/name, or a new name creates it). --media exposes
 asset:<id>/local files as editing material. Sessions belong to the project and are persisted at
 $VIVAT_HOME/projects/<project>/sessions/<id>/session.jsonl (synced with the project bundle);

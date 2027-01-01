@@ -82,6 +82,22 @@ interface SessionSummary {
   updatedAt?: string;
 }
 
+interface EditingJob {
+  id: string;
+  status: string;
+  stage?: string;
+  progress?: string[];
+  session?: string;
+  ok: boolean;
+  error?: string;
+  result?: {
+    ok?: boolean;
+    status?: string;
+    session?: string;
+    error?: string;
+  };
+}
+
 interface ProjectLite {
   name: string;
   defaultTimeline?: string;
@@ -114,6 +130,7 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
   const [active, setActive] = useState<SessionData | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [jobStage, setJobStage] = useState('');
   const [error, setError] = useState('');
 
   // new-session form
@@ -152,6 +169,72 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
       setProjects([]);
     }
   }, []);
+
+  // Watch a background editing job: live SSE progress with polling fallback.
+  const watchEditingJob = useCallback(
+    (jobId: string) =>
+      new Promise<EditingJob>((resolve, reject) => {
+        let finished = false;
+        let es: EventSource | null = null;
+        let timer = 0;
+        const cleanup = () => {
+          finished = true;
+          try {
+            es?.close();
+          } catch {
+            /* ignore */
+          }
+          es = null;
+          if (timer) window.clearTimeout(timer);
+        };
+        const handle = (job: EditingJob) => {
+          if (!job || finished) return;
+          if (job.stage) setJobStage(job.stage);
+          if (job.status === 'succeeded' || job.status === 'failed') {
+            cleanup();
+            resolve(job);
+          }
+        };
+        const poll = async () => {
+          if (finished) return;
+          try {
+            const r = await get<{ job: EditingJob }>('/api/editing/jobs/' + encodeURIComponent(jobId));
+            if (r.job) handle(r.job);
+          } catch (e) {
+            if (!finished) {
+              cleanup();
+              reject(e);
+              return;
+            }
+          }
+          if (!finished) timer = window.setTimeout(() => void poll(), 900);
+        };
+        try {
+          es = new EventSource('/api/editing/jobs/' + encodeURIComponent(jobId) + '/events');
+          es.onmessage = (ev) => {
+            try {
+              handle(JSON.parse(ev.data) as EditingJob);
+            } catch {
+              /* ignore malformed event */
+            }
+          };
+          es.onerror = () => {
+            if (!finished) {
+              try {
+                es?.close();
+              } catch {
+                /* ignore */
+              }
+              es = null;
+              timer = window.setTimeout(() => void poll(), 100);
+            }
+          };
+        } catch {
+          void poll();
+        }
+      }),
+    [],
+  );
 
   useEffect(() => {
     void loadSessions();
@@ -201,32 +284,49 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
     const p = prompt.trim();
     if (!p || busy) return;
     setBusy(true);
+    setJobStage('');
     setError('');
     try {
       const media = parseMediaRefs(mediaText);
-      const body: Record<string, any> = { prompt: p, project: project.trim(), timeline: timeline.trim(), media };
+      const body: Record<string, any> = { prompt: p, project: project.trim(), timeline: timeline.trim(), media, background: true };
       if (width.trim()) body.width = Number(width);
       if (height.trim()) body.height = Number(height);
       if (fps.trim()) body.fps = Number(fps);
       if (provider.trim()) body.provider = provider.trim();
       if (model.trim()) body.model = model.trim();
       if (maxSteps.trim()) body.max_steps = Number(maxSteps);
-      const r = await post<{ ok: boolean; session?: string; error?: string }>('/api/editing/sessions', body);
-      if (r.session) {
-        await loadSessions();
-        await openSession(r.session);
+      const r = await post<{ ok: boolean; session?: string; job?: string; error?: string }>('/api/editing/sessions', body);
+      let sessionId = r.session || '';
+      let ok = r.ok;
+      let errText = r.error || '';
+      if (r.job) {
+        const job = await watchEditingJob(r.job);
+        sessionId = job.session || job.result?.session || sessionId;
+        ok = job.status === 'succeeded' && job.ok;
+        errText = job.error || job.result?.error || errText;
       }
-      if (!r.ok && r.error) push(r.error, 'err');
-      else push(t('剪辑完成'), 'ok');
-      setPrompt('');
-      setMediaText('');
-      setTimeline('');
+      if (sessionId) {
+        await loadSessions();
+        await openSession(sessionId);
+      }
+      if (!ok) {
+        if (errText) {
+          setError(errText);
+          push(errText, 'err');
+        }
+      } else {
+        push(t('剪辑完成'), 'ok');
+        setPrompt('');
+        setMediaText('');
+        setTimeline('');
+      }
     } catch (err) {
       const msg = errorText(err);
       setError(msg);
       push(msg, 'err');
     } finally {
       setBusy(false);
+      setJobStage('');
     }
   };
 
@@ -235,24 +335,39 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
     const p = followPrompt.trim();
     if (!p || !activeId || busy) return;
     setBusy(true);
+    setJobStage('');
     setError('');
     try {
       const media = parseMediaRefs(followMedia);
-      const r = await post<{ ok: boolean; session?: string; error?: string }>(
+      const r = await post<{ ok: boolean; session?: string; job?: string; error?: string }>(
         '/api/editing/sessions/' + encodeURIComponent(activeId) + '/turns',
-        { prompt: p, media },
+        { prompt: p, media, background: true },
       );
-      setFollowPrompt('');
-      setFollowMedia('');
+      let sessionId = r.session || activeId;
+      let ok = r.ok;
+      let errText = r.error || '';
+      if (r.job) {
+        const job = await watchEditingJob(r.job);
+        sessionId = job.session || job.result?.session || sessionId;
+        ok = job.status === 'succeeded' && job.ok;
+        errText = job.error || job.result?.error || errText;
+      }
       await loadSessions();
-      await openSession(r.session || activeId);
-      if (!r.ok && r.error) push(r.error, 'err');
+      await openSession(sessionId);
+      if (ok) {
+        setFollowPrompt('');
+        setFollowMedia('');
+      } else if (errText) {
+        setError(errText);
+        push(errText, 'err');
+      }
     } catch (err) {
       const msg = errorText(err);
       setError(msg);
       push(msg, 'err');
     } finally {
       setBusy(false);
+      setJobStage('');
     }
   };
 
@@ -424,7 +539,7 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
                   </details>
                   <div className="row" style={{ marginTop: 14, justifyContent: 'flex-end' }}>
                     <button type="submit" className="primary" disabled={busy || !prompt.trim() || !project.trim()}>
-                      {busy ? t('剪辑中…') : t('开始剪辑')}
+                      {busy ? jobStage || t('剪辑中…') : t('开始剪辑')}
                     </button>
                   </div>
                 </div>
@@ -565,7 +680,7 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
                   <span className="hint">{t('发送后会追加到同一个 session.jsonl')}</span>
                   <span className="spacer" />
                   <button type="submit" className="primary" disabled={busy || !followPrompt.trim()}>
-                    {busy ? t('剪辑中…') : t('发送')}
+                    {busy ? jobStage || t('剪辑中…') : t('发送')}
                   </button>
                 </div>
               </form>

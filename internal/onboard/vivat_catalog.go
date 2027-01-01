@@ -184,6 +184,9 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		if has("mediakit:image-remove-background") {
 			return "vivat-api-volcengine-mediakit-remove-image-background"
 		}
+		if has("minimax:h3-image-v2") {
+			return "vivat-api-minimax-image-v2"
+		}
 		if has("minimax:image-generations") || has("minimax:image-edits") {
 			return "vivat-api-minimax-image"
 		}

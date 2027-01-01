@@ -199,6 +199,9 @@ func TestVivatProtocolForH3Image(t *testing.T) {
 	if got := vivatProtocolForModel("image", []string{"minimax:image-generations", "minimax:image-edits"}, "minimax/MiniMax-H3-Image"); got != "vivat-api-minimax-image" {
 		t.Fatalf("official H3-Image protocol = %q", got)
 	}
+	if got := vivatProtocolForModel("image", []string{"minimax:h3-image-v2"}, "minimax/MiniMax-H3-Image"); got != "vivat-api-minimax-image-v2" {
+		t.Fatalf("H3-Image v2 protocol = %q", got)
+	}
 	if got := vivatProtocolForModel("image", []string{"openai:image-generations"}, "volcengine/doubao-seedream-5-0-flash-260915"); got != "vivat-api-image" {
 		t.Fatalf("generic image protocol = %q", got)
 	}

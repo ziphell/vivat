@@ -11,8 +11,8 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	cfg := &config.Config{
 		Providers: map[string]config.Provider{
 			"ds":    {Protocol: "deepseek-chat", Models: []string{"deepseek-chat"}},
-			"img":   {Protocol: "agnes-image", Models: []string{"agnes-image"}},
-			"tools": {Protocol: "image-tools-remove-background", Models: []string{"bria/remove-background"}},
+			"img":   {Protocol: "openai-images", Models: []string{"gpt-image-1"}},
+			"tools": {Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}},
 		},
 	}
 	all := Describe(cfg, Options{})
@@ -21,7 +21,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 	}
 	var tool *Model
 	for i := range all {
-		if all[i].ID == "tools://bria/remove-background" {
+		if all[i].ID == "tools://vivat/cloud-cutout" {
 			tool = &all[i]
 		}
 	}
@@ -29,7 +29,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		t.Fatalf("processing tool view = %+v", tool)
 	}
 	byAction := Describe(cfg, Options{Action: "cutout"})
-	if len(byAction) != 1 || byAction[0].ID != "tools://bria/remove-background" {
+	if len(byAction) != 1 || byAction[0].ID != "tools://vivat/cloud-cutout" {
 		t.Fatalf("action filter = %+v", byAction)
 	}
 	if none := Describe(cfg, Options{Action: "smart-crop"}); len(none) != 0 {
@@ -48,7 +48,7 @@ func TestDescribeUnifiesModelViewAndFilters(t *testing.T) {
 		t.Fatalf("inputCaps missing source: %+v", ds.InputCaps)
 	}
 	imageOnly := Describe(cfg, Options{Capability: "image"})
-	if len(imageOnly) != 2 || imageOnly[0].ID != "img://agnes-image" || imageOnly[1].ID != "tools://bria/remove-background" || imageOnly[1].Kind != "processing" {
+	if len(imageOnly) != 2 || imageOnly[0].ID != "img://gpt-image-1" || imageOnly[1].ID != "tools://vivat/cloud-cutout" || imageOnly[1].Kind != "processing" {
 		t.Fatalf("capability filter = %+v", imageOnly)
 	}
 	allowed := Describe(cfg, Options{Allow: []string{"ds/*"}})

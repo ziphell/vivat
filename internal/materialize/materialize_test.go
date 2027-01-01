@@ -287,7 +287,7 @@ func TestNewForProviderRoutesByProvider(t *testing.T) {
 	}
 	// Third-party provider: user's own OSS, never the official uploader, even
 	// when storage.backend=vivat.
-	up2, through2, err := NewForProvider(cfg, "agnes-video", "https://third.example.com", "sk-third")
+	up2, through2, err := NewForProvider(cfg, "minimax-video", "https://third.example.com", "sk-third")
 	if err != nil || through2 || up2.Mode() != "oss" {
 		t.Fatalf("third-party provider: mode=%v through=%v err=%v", up2, through2, err)
 	}
@@ -296,7 +296,7 @@ func TestNewForProviderRoutesByProvider(t *testing.T) {
 	}
 	// Third-party without storage.oss must error even if storage.vivat exists.
 	noOSS := &config.Config{Storage: config.Storage{Backend: "vivat", Vivat: cfg.Storage.Vivat}}
-	if _, _, err := NewForProvider(noOSS, "agnes-video", "https://third.example.com", "k"); err == nil || !strings.Contains(err.Error(), "third-party providers require your own object storage") {
+	if _, _, err := NewForProvider(noOSS, "minimax-video", "https://third.example.com", "k"); err == nil || !strings.Contains(err.Error(), "third-party providers require your own object storage") {
 		t.Fatalf("third-party without OSS err = %v", err)
 	}
 	// Official provider ignores missing OSS (needs only the provider API key).

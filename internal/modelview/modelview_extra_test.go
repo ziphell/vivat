@@ -122,30 +122,3 @@ func TestHappyWanUsageSkillAppliesToBothProtocols(t *testing.T) {
 		}
 	}
 }
-
-func TestMetasoH3UsageSkillAppliesToAllProtocols(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("VIVAT_HOME", home)
-	cfg := &config.Config{
-		Providers: map[string]config.Provider{
-			"metaso-video": {Protocol: "metaso-h3", Models: []string{"MiniMax-H3"}},
-			"metaso-image": {Protocol: "metaso-h3-image", Models: []string{"MiniMax-H3-Image"}},
-		},
-	}
-	entries := Describe(cfg, Options{Home: home})
-	if len(entries) != 2 {
-		t.Fatalf("entries = %d", len(entries))
-	}
-	for _, entry := range entries {
-		found := false
-		for _, name := range entry.UsageSkills {
-			if name == "metaso-h3" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("%s (%s) usageSkills = %v, want metaso-h3", entry.ID, entry.Protocol, entry.UsageSkills)
-		}
-	}
-}

@@ -140,14 +140,15 @@ func TestPricesAPIWrite(t *testing.T) {
 
 func TestPluginsAPIManage(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	raw, err := os.ReadFile(filepath.Join("..", "manifests", "a6api", "manifest.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "manifests", "openai-images", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	manifest := strings.ReplaceAll(string(raw), `"id": "a6api"`, `"id": "srv-test-plugin"`)
-	manifest = strings.ReplaceAll(manifest, `"id": "a6api-chat"`, `"id": "srv-test-plugin-chat"`)
-	manifest = strings.ReplaceAll(manifest, `"label": "A6api Chat"`, `"label": "SRV Test Chat"`)
+	manifest := strings.ReplaceAll(string(raw), `"id": "openai-images"`, `"id": "srv-test-plugin"`)
+	manifest = strings.ReplaceAll(manifest, `"id": "openai-image"`, `"id": "srv-test-plugin-image"`)
+	manifest = strings.ReplaceAll(manifest, `"label": "OpenAI Images"`, `"label": "SRV Test Images"`)
+	manifest = strings.ReplaceAll(manifest, `providerOptions.openai-image`, `providerOptions.srv-test-plugin-image`)
 	path := filepath.Join(dir, "manifest.json")
 	if err := os.WriteFile(path, []byte(manifest), 0o644); err != nil {
 		t.Fatal(err)

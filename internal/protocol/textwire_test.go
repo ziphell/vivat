@@ -71,7 +71,7 @@ func TestOfficialTextProvidersDeclareTextWireByPath(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"chat-completion", "deepseek-chat", "kimi-chat", "openrouter-chat", "zhipu-glm-chat", "xai-grok-chat", "mistral-chat", "azure-openai", "a6api-chat"} {
+	for _, id := range []string{"chat-completion", "deepseek-chat", "kimi-chat", "zhipu-glm-chat", "xai-grok-chat", "mistral-chat", "azure-openai"} {
 		if wires[id] != TextWireChatCompletion {
 			t.Errorf("%s text wire = %q, want chat-completion", id, wires[id])
 		}

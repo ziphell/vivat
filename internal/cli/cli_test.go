@@ -57,7 +57,7 @@ func TestProtocolListJSON(t *testing.T) {
 	if payload.Failures != 0 {
 		t.Fatalf("failures = %d", payload.Failures)
 	}
-	if payload.Count < 100 || payload.Providers < 100 {
+	if payload.Count < 50 || payload.Providers < 50 {
 		t.Fatalf("count = %d, providers = %d", payload.Count, payload.Providers)
 	}
 	for _, p := range payload.Protocols {
@@ -88,7 +88,7 @@ func TestProtocolListFilters(t *testing.T) {
 		return p
 	}
 	all := list()
-	if all.Count < 100 {
+	if all.Count < 50 {
 		t.Fatalf("baseline count = %d", all.Count)
 	}
 	video := list("--capability", "video")
@@ -100,29 +100,26 @@ func TestProtocolListFilters(t *testing.T) {
 			t.Fatalf("%s lacks video capability: %v", p.ID, p.Capabilities)
 		}
 	}
-	metaso := list("--search", "metaso")
-	if metaso.Count == 0 {
-		t.Fatal("search metaso returned nothing")
-	}
-	foundMetaso := false
-	for _, p := range metaso.Protocols {
-		if p.ID == "metaso-h3" {
-			foundMetaso = true
+	deepseek := list("--search", "deepseek")
+	foundDeepSeek := false
+	for _, p := range deepseek.Protocols {
+		if p.ID == "deepseek-chat" {
+			foundDeepSeek = true
 		}
 	}
-	if !foundMetaso {
-		t.Fatalf("search metaso missing metaso-h3: %+v", metaso.Protocols)
+	if !foundDeepSeek {
+		t.Fatalf("search deepseek missing deepseek-chat: %+v", deepseek.Protocols)
 	}
-	byProvider := list("--search", "metaso", "--capability", "image", "--by-provider")
-	if byProvider.Count != 1 || len(byProvider.ProviderDetails) != 1 || byProvider.ProviderDetails[0].ID != "metaso-h3-image" {
-		t.Fatalf("metaso image by-provider = %+v", byProvider)
+	byProvider := list("--search", "deepseek", "--capability", "text", "--by-provider")
+	if byProvider.Count != 1 || len(byProvider.ProviderDetails) != 1 || byProvider.ProviderDetails[0].ID != "deepseek-chat" {
+		t.Fatalf("deepseek text by-provider = %+v", byProvider)
 	}
 	if byProvider.Providers != 1 || len(byProvider.Protocols) != 1 || len(byProvider.Protocols[0].ProviderDetails) != 1 {
-		t.Fatalf("metaso image by-provider counts = %+v", byProvider)
+		t.Fatalf("deepseek by-provider counts = %+v", byProvider)
 	}
-	img := list("--provider", "metaso-h3-image")
-	if img.Count != 1 || img.Protocols[0].ID != "metaso-h3" {
-		t.Fatalf("provider filter = %+v", img)
+	only := list("--provider", "deepseek-chat")
+	if only.Count != 1 || only.Protocols[0].ID != "deepseek-chat" {
+		t.Fatalf("provider filter = %+v", only)
 	}
 	processing := list("--kind", "processing", "--by-provider")
 	if processing.Count == 0 {
@@ -143,11 +140,13 @@ func TestProtocolListFilters(t *testing.T) {
 		}
 	}
 	var out, errb bytes.Buffer
-	if code := run([]string{"protocol", "list", "--search", "metaso", "--by-provider"}, &out, &errb); code != ExitOK {
+	out.Reset()
+	errb.Reset()
+	if code := run([]string{"protocol", "list", "--search", "deepseek", "--by-provider"}, &out, &errb); code != ExitOK {
 		t.Fatalf("text by-provider exit = %d stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "metaso-h3-image") || !strings.Contains(out.String(), "metaso-h3") {
-		t.Fatalf("metaso by-provider output = %s", out.String())
+	if !strings.Contains(out.String(), "deepseek-chat") {
+		t.Fatalf("deepseek by-provider output = %s", out.String())
 	}
 	errb.Reset()
 	if code := run([]string{"protocol", "list", "--capability", "bogus"}, &out, &errb); code != ExitUsage {
@@ -158,13 +157,13 @@ func TestProtocolListFilters(t *testing.T) {
 func TestProtocolShowJSON(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	var out, errb bytes.Buffer
-	if code := run([]string{"protocol", "show", "wenew-h3-video", "--json"}, &out, &errb); code != ExitOK {
+	if code := run([]string{"protocol", "show", "deepseek-chat", "--json"}, &out, &errb); code != ExitOK {
 		t.Fatalf("exit = %d, stderr = %s", code, errb.String())
 	}
 	if !strings.Contains(out.String(), "vivat.cli-protocol-show@1") {
 		t.Fatalf("unexpected output: %s", out.String())
 	}
-	if !strings.Contains(out.String(), "wenew-h3-video") {
+	if !strings.Contains(out.String(), "deepseek-chat") {
 		t.Fatalf("provider missing: %s", out.String())
 	}
 }
@@ -239,16 +238,16 @@ func TestCLIGenerationFlow(t *testing.T) {
 		return code, out.String(), errb.String()
 	}
 
-	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key", "k", "--base-url", srv.URL, "--model", "agnes-image", "--json"); code != ExitOK {
+	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "openai-images", "--key", "k", "--base-url", srv.URL, "--model", "gpt-image-1", "--json"); code != ExitOK {
 		t.Fatalf("provider add: exit %d: %s", code, errOut)
 	}
 	if code, out, errOut := runCli("provider", "list", "--json"); code != ExitOK || !strings.Contains(out, "fake") {
 		t.Fatalf("provider list: exit %d out=%s err=%s", code, out, errOut)
 	}
-	if code, out, _ := runCli("models", "list", "--json"); code != ExitOK || !strings.Contains(out, `"fake://agnes-image"`) {
+	if code, out, _ := runCli("models", "list", "--json"); code != ExitOK || !strings.Contains(out, `"fake://gpt-image-1"`) {
 		t.Fatalf("models list: exit %d out=%s", code, out)
 	}
-	code, out, errOut := runCli("gen", "image", "--provider", "fake", "--model", "agnes-image", "--prompt", "hi", "--json")
+	code, out, errOut := runCli("gen", "image", "--provider", "fake", "--model", "gpt-image-1", "--prompt", "hi", "--json")
 	if code != ExitOK {
 		t.Fatalf("gen: exit %d: %s\n%s", code, errOut, out)
 	}
@@ -299,7 +298,7 @@ func TestProviderConfigFlow(t *testing.T) {
 		code := run(args, &out, &errb)
 		return code, out.String(), errb.String()
 	}
-	code, out, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key-env", "FAKE_KEY_ENV", "--model", "agnes-image", "--json")
+	code, out, errOut := runCli("provider", "add", "fake", "--protocol", "openai-images", "--key-env", "FAKE_KEY_ENV", "--base-url", "https://api.openai.com", "--model", "gpt-image-1", "--json")
 	if code != ExitOK {
 		t.Fatalf("provider add --key-env: exit %d: %s", code, errOut)
 	}
@@ -307,7 +306,7 @@ func TestProviderConfigFlow(t *testing.T) {
 		t.Fatalf("api key leaked in output: %s", out)
 	}
 	// add a model without re-supplying the key
-	code, out, errOut = runCli("provider", "add", "fake", "--add-model", "agnes-image-2", "--json")
+	code, out, errOut = runCli("provider", "add", "fake", "--add-model", "gpt-image-2", "--json")
 	if code != ExitOK {
 		t.Fatalf("provider add --add-model: exit %d: %s", code, errOut)
 	}
@@ -320,7 +319,7 @@ func TestProviderConfigFlow(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("bad add json: %v\n%s", err, out)
 	}
-	if len(payload.Provider.Models) != 2 || payload.Provider.Models[1] != "agnes-image-2" {
+	if len(payload.Provider.Models) != 2 || payload.Provider.Models[1] != "gpt-image-2" {
 		t.Fatalf("models = %v", payload.Provider.Models)
 	}
 	if payload.Provider.APIKey != "<redacted>" || strings.Contains(out, "secret-from-env") {
@@ -341,7 +340,7 @@ func TestLocalProviderModelSwitches(t *testing.T) {
 		code := run(args, &out, &errb)
 		return code, out.String(), errb.String()
 	}
-	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "agnes-image", "--key", "k", "--model", "model-a", "--model", "model-b", "--json"); code != ExitOK {
+	if code, _, errOut := runCli("provider", "add", "fake", "--protocol", "openai-images", "--key", "k", "--model", "model-a", "--model", "model-b", "--json"); code != ExitOK {
 		t.Fatalf("provider add: exit %d: %s", code, errOut)
 	}
 	if code, out, errOut := runCli("models", "disable", "fake://model-a", "--json"); code != ExitOK || !strings.Contains(out, `"disabled": true`) {
@@ -479,19 +478,19 @@ func TestConfigGetSetPathAndStatus(t *testing.T) {
 	if code, out, _ := runCli("config", "get", "tools.allowConfig", "--json"); code != ExitOK || !strings.Contains(out, `"value": true`) {
 		t.Fatalf("config get allowConfig: %d %q", code, out)
 	}
-	if code, _, errOut := runCli("config", "set", "models.defaults.image", "fake://agnes-image"); code != ExitOK {
+	if code, _, errOut := runCli("config", "set", "models.defaults.image", "fake://gpt-image-1"); code != ExitOK {
 		t.Fatalf("config set nested: %d %s", code, errOut)
 	}
-	if code, out, _ := runCli("config", "get", "models.defaults.image"); code != ExitOK || !strings.Contains(out, "fake://agnes-image") {
+	if code, out, _ := runCli("config", "get", "models.defaults.image"); code != ExitOK || !strings.Contains(out, "fake://gpt-image-1") {
 		t.Fatalf("config get nested: %d %q", code, out)
 	}
 	if code, _, _ := runCli("config", "set", "tools.noSuchField", "1"); code != ExitUsage {
 		t.Fatalf("unknown config key should be rejected, got %d", code)
 	}
-	if code, _, errOut := runCli("config", "set", "providers.fake.protocol", "agnes-image"); code != ExitOK {
+	if code, _, errOut := runCli("config", "set", "providers.fake.protocol", "openai-images"); code != ExitOK {
 		t.Fatalf("config set provider: %d %s", code, errOut)
 	}
-	if code, out, _ := runCli("config", "get", "providers.fake.protocol"); code != ExitOK || !strings.Contains(out, "agnes-image") {
+	if code, out, _ := runCli("config", "get", "providers.fake.protocol"); code != ExitOK || !strings.Contains(out, "openai-images") {
 		t.Fatalf("config get provider: %d %q", code, out)
 	}
 	code, out, _ := runCli("status", "--json")
@@ -523,12 +522,12 @@ func TestInitNonInteractive(t *testing.T) {
 		code := run(args, &out, &errb)
 		return code, out.String(), errb.String()
 	}
-	code, out, errOut := runCli("init", "--non-interactive", "--provider-id", "fake", "--protocol", "agnes-image", "--key", "k", "--model", "agnes-image", "--json")
+	code, out, errOut := runCli("init", "--non-interactive", "--provider-id", "fake", "--protocol", "openai-images", "--key", "k", "--model", "gpt-image-1", "--json")
 	if code != ExitOK {
 		t.Fatalf("init: exit %d: %s %s", code, out, errOut)
 	}
 	code, out, _ = runCli("models", "list", "--json")
-	if code != ExitOK || !strings.Contains(out, "fake://agnes-image") {
+	if code != ExitOK || !strings.Contains(out, "fake://gpt-image-1") {
 		t.Fatalf("models after init: %d %s", code, out)
 	}
 	// bare init with no flags creates config and succeeds

@@ -16,17 +16,17 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-// agnes-video requires public media URLs and declares no native upload, so the
+// dashscope-wan-video requires public media URLs and declares no native upload, so the
 // protocol default for images is "url". Pinning the provider to inline/base64
 // must skip object storage entirely.
 func TestTransportOverrideInlineSkipsObjectStorage(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	cfg := agnesVideoConfig()
+	cfg := publicVideoConfig()
 	p := cfg.Providers["fake"]
 	p.Transport = map[string]string{"image": "base64"}
 	cfg.Providers["fake"] = p
 
-	res, err := Run(context.Background(), cfg, agnesVideoRequest(true))
+	res, err := Run(context.Background(), cfg, publicVideoRequest(true))
 	if err != nil {
 		t.Fatalf("dry-run with inline override: %v", err)
 	}
@@ -41,7 +41,7 @@ func TestTransportOverrideInlineSkipsObjectStorage(t *testing.T) {
 
 	// A real run with the inline override never asks for object storage; it
 	// fails at the (unreachable) provider instead.
-	_, err = Run(context.Background(), cfg, agnesVideoRequest(false))
+	_, err = Run(context.Background(), cfg, publicVideoRequest(false))
 	if err == nil {
 		t.Fatal("expected provider connection error")
 	}
@@ -52,11 +52,11 @@ func TestTransportOverrideInlineSkipsObjectStorage(t *testing.T) {
 
 func TestTransportOverrideUploadNeedsDeclaration(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	cfg := agnesVideoConfig()
+	cfg := publicVideoConfig()
 	p := cfg.Providers["fake"]
 	p.Transport = map[string]string{"video": "native"}
 	cfg.Providers["fake"] = p
-	req := agnesVideoRequest(true)
+	req := publicVideoRequest(true)
 	req.Capability = protocol.CapabilityVideo
 	_, err := Run(context.Background(), cfg, req)
 	if err == nil || !strings.Contains(err.Error(), "transport.video=upload") || !strings.Contains(err.Error(), "declares no native upload") {

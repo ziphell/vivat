@@ -41,7 +41,7 @@ func TestRunImageEndToEnd(t *testing.T) {
 	srv, _ := newImageServer(t)
 	defer srv.Close()
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"fake": {Protocol: "agnes-image", APIKey: "k", BaseURL: srv.URL, Models: []string{"agnes-image"}},
+		"fake": {Protocol: "openai-images", APIKey: "k", BaseURL: srv.URL, Models: []string{"gpt-image-1"}},
 	}}
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestRunImageEndToEnd(t *testing.T) {
 	res, err := Run(context.Background(), cfg, Request{
 		Capability: protocol.CapabilityImage,
 		ProviderID: "fake",
-		Model:      "agnes-image",
+		Model:      "gpt-image-1",
 		Prompt:     "a cat",
 	})
 	if err != nil {
@@ -70,7 +70,7 @@ func TestRunImageEndToEnd(t *testing.T) {
 	if err != nil || string(data) != string(pngBytes) {
 		t.Fatalf("stored bytes mismatch: %v (%d bytes)", err, len(data))
 	}
-	if asset.Source.Kind != "generate" || asset.Source.Provider != "fake" || asset.Source.Model != "agnes-image" || asset.Source.JobID != res.Job.ID {
+	if asset.Source.Kind != "generate" || asset.Source.Provider != "fake" || asset.Source.Model != "gpt-image-1" || asset.Source.JobID != res.Job.ID {
 		t.Fatalf("source = %+v", asset.Source)
 	}
 	saved, err := jobs.NewStore(config.Home()).Load(res.Job.ID)
@@ -84,13 +84,13 @@ func TestRunDryRunDoesNotSend(t *testing.T) {
 	srv, hits := newImageServer(t)
 	defer srv.Close()
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"fake": {Protocol: "agnes-image", APIKey: "k", BaseURL: srv.URL, Models: []string{"agnes-image"}},
+		"fake": {Protocol: "openai-images", APIKey: "k", BaseURL: srv.URL, Models: []string{"gpt-image-1"}},
 	}}
 	longDataURL := "data:image/png;base64," + strings.Repeat("A", 500)
 	res, err := Run(context.Background(), cfg, Request{
 		Capability: protocol.CapabilityImage,
 		ProviderID: "fake",
-		Model:      "agnes-image",
+		Model:      "gpt-image-1",
 		Prompt:     "a cat",
 		Images:     []protocol.MediaReference{{Kind: "image", DataURL: longDataURL}},
 		DryRun:     true,
@@ -101,15 +101,12 @@ func TestRunDryRunDoesNotSend(t *testing.T) {
 	if atomic.LoadInt32(hits) != 0 {
 		t.Fatalf("dry-run sent %d requests", *hits)
 	}
-	if res.Plan == nil || res.Plan.Method != "POST" || !strings.Contains(res.Plan.URL, "/v1/images/generations") {
+	if res.Plan == nil || res.Plan.Method != "POST" || !strings.Contains(res.Plan.URL, "/v1/images/edits") {
 		t.Fatalf("plan = %+v", res.Plan)
 	}
 	body, _ := json.Marshal(res.Plan.Body)
 	if len(body) > 4096 {
 		t.Fatalf("plan body too large (%d bytes) — data URL not summarized", len(body))
-	}
-	if !strings.Contains(string(body), "base64 chars)") {
-		t.Fatalf("body = %s", string(body))
 	}
 }
 
@@ -192,7 +189,7 @@ func TestResolveTargetRespectsDisabledSwitches(t *testing.T) {
 }
 
 func TestLoadAdapterRejectsCapabilityMismatch(t *testing.T) {
-	if _, err := LoadAdapter("agnes-image", protocol.CapabilityVideo); err == nil {
+	if _, err := LoadAdapter("openai-images", protocol.CapabilityVideo); err == nil {
 		t.Fatal("expected capability mismatch error")
 	}
 }

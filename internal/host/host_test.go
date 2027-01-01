@@ -58,12 +58,12 @@ func TestExecuteSyncImage(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	adapter := bundledAdapter(t, "agnes-image")
+	adapter := bundledAdapter(t, "openai-images")
 	h := New()
 	outcome, err := h.Execute(context.Background(),
-		Provider{ID: "fake", ProtocolID: "agnes-image", BaseURL: srv.URL, APIKey: "test-key"},
+		Provider{ID: "fake", ProtocolID: "openai-images", BaseURL: srv.URL, APIKey: "test-key"},
 		adapter,
-		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "agnes-image", Prompt: "a cat"},
+		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "gpt-image-1", Prompt: "a cat"},
 		Options{PollInterval: 10 * time.Millisecond, PollMax: 20 * time.Millisecond, Timeout: 5 * time.Second},
 	)
 	if err != nil {
@@ -194,12 +194,12 @@ func TestExecuteHTTPError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"error":{"message":"bad prompt"}}`))
 	}))
 	defer srv.Close()
-	adapter := bundledAdapter(t, "agnes-image")
+	adapter := bundledAdapter(t, "openai-images")
 	h := New()
 	_, err := h.Execute(context.Background(),
-		Provider{ID: "fake", ProtocolID: "agnes-image", BaseURL: srv.URL, APIKey: "k"},
+		Provider{ID: "fake", ProtocolID: "openai-images", BaseURL: srv.URL, APIKey: "k"},
 		adapter,
-		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "agnes-image", Prompt: "p"},
+		protocol.GenerationRequest{Capability: protocol.CapabilityImage, Model: "gpt-image-1", Prompt: "p"},
 		Options{Timeout: 2 * time.Second},
 	)
 	if err == nil || !strings.Contains(err.Error(), "bad prompt") || !strings.Contains(err.Error(), "400") {

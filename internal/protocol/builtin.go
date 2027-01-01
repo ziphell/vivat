@@ -79,8 +79,7 @@ func Builtins() *Registry {
 	}
 	registry, err := NewRegistry(
 		openAIChatAdapter(), openAIResponsesAdapter(), claudeAdapter(),
-		openAIVideosAdapter(), newAPIChannel1Adapter(), newAPIVideosAdapter(), xAIVideosAdapter(), arkVideosAdapter(), jimengVideosAdapter(), geminiVeoAdapter(), novitaVideosAdapter(), miniMaxVideosAdapter(),
-		agnesAdapter(),
+		openAIVideosAdapter(), newAPIChannel1Adapter(), newAPIVideosAdapter(), xAIVideosAdapter(), arkVideosAdapter(), jimengVideosAdapter(), geminiVeoAdapter(), miniMaxVideosAdapter(),
 	)
 	if err != nil {
 		panic(err)
@@ -377,21 +376,6 @@ func geminiVeoAdapter() Adapter {
 		return RequestSpec{Method: http.MethodGet, Path: "/v1beta/" + operation}, nil
 	}
 	return builtinAdapter{info: info, create: create, parseCreate: parseGeminiVeoCreate, poll: poll, parsePoll: parseGeminiVeoPoll}
-}
-
-func novitaVideosAdapter() Adapter {
-	info := metadata("novita-video", "Novita 视频", "Novita", CapabilityVideo, "POST /v3/video/create", "GET /v3/async/task-result?task_id={id}", "application/json")
-	info.Parameters = videoParams()
-	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
-		if hasVideoImageRole(r.Images, "reference_image") {
-			return RequestSpec{}, fmt.Errorf("Novita 视频当前不支持角色或风格参考图生视频，请改用支持 reference_to_video 的模型")
-		}
-		body := map[string]any{"model_name": r.Model, "prompt": r.Prompt, "duration": defaultInt(r.Duration, 5), "aspect_ratio": defaultValue(r.AspectRatio, "16:9")}
-		if len(r.Images) > 0 {
-			body["image_url"] = mediaValue(r.Images[0])
-		}
-		return jsonSpec(http.MethodPost, "/v3/video/create", body), nil
-	})
 }
 
 func miniMaxVideosAdapter() Adapter {

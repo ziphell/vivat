@@ -51,8 +51,6 @@ func TestWatermarkDefaultsExplicitFalse(t *testing.T) {
 	}{
 		{"dashscope-qwen-image", officialPackageAdapter(t, "dashscope-qwen-image.yingce-plugin", "dashscope-qwen-image"),
 			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
-		{"qianwenai-maas-image", officialPackageAdapter(t, "qianwenai-maas-image.yingce-plugin", "qianwenai-maas-image"),
-			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
 		{"vivat-api-qwen-image", vivat["vivat-api-qwen-image"],
 			GenerationRequest{Capability: CapabilityImage, Model: "qwen-image-3.0-pro", Prompt: "灰色圆点", AspectRatio: "1:1"}},
 		{"dashscope-happywan-video", officialPackageAdapter(t, "dashscope-happywan-video.yingce-plugin", "dashscope-happywan-video"),
@@ -95,24 +93,6 @@ func TestWatermarkDefaultsExplicitFalse(t *testing.T) {
 			}
 		})
 	}
-
-	// metaso-h3 / 再生成（request.watermark 优先，providerOptions.aigc_watermark 可覆盖，未传显式 false）
-	metasoVideo := officialPackageAdapter(t, "metaso-h3.yingce-plugin", "metaso-h3")
-	t.Run("metaso-h3", func(t *testing.T) {
-		req := GenerationRequest{Model: "MiniMax-H3", Prompt: "a clip", Duration: 5, AspectRatio: "16:9"}
-		if got := build(t, metasoVideo, req)["aigc_watermark"]; got != false {
-			t.Fatalf("default aigc_watermark = %#v, want false", got)
-		}
-		req.ProviderOptions = map[string]map[string]any{"metaso-h3": {"aigc_watermark": true}}
-		if got := build(t, metasoVideo, req)["aigc_watermark"]; got != true {
-			t.Fatalf("aigc_watermark override = %#v, want true", got)
-		}
-		req.ProviderOptions = nil
-		req.Watermark = true
-		if got := build(t, metasoVideo, req)["aigc_watermark"]; got != true {
-			t.Fatalf("aigc_watermark with Watermark=true = %#v, want true", got)
-		}
-	})
 
 	// happyshrimp 音乐：此前协议层默认 true（enable_aigc_watermark），现默认 false
 	t.Run("dashscope-happyshrimp-music", func(t *testing.T) {

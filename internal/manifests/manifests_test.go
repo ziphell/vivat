@@ -16,7 +16,7 @@ func TestManifestsList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != Count() || len(list) < 100 {
+	if len(list) != Count() || len(list) < 50 {
 		t.Fatalf("list = %d, count = %d", len(list), Count())
 	}
 	for i := 1; i < len(list); i++ {

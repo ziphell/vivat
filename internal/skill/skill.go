@@ -79,7 +79,7 @@ vivat image resize asset:<id> --width 1280 --json    # image info|resize|thumbna
 vivat cutout install   # optional local cutout model BiRefNet-lite 512 mix (45.7MB, MIT) + ~15MB onnxruntime-web WASM runtime → $VIVAT_HOME/models/matting
 vivat image cutout ./photo.png --json   # dedicated cutout: local model when installed (engine auto), else online cutout provider; transparent PNG (scratch default; --out file only; --save → asset); local engine adds --contour [--contour-color #FFFFFF] [--contour-size 10] / --crop-background (also MCP vivat_image action=cutout; «vivat cutout <ref>» is an alias)
 vivat cutout config engine=auto|local|online localModel=birefnet-lite   # dedicated cutout config; local model runs offline in the system Chromium (512px alpha)
-vivat provider add mk-cutout --protocol image-tools-remove-background --key-env WAVESPEED_API_KEY --model bria/remove-background   # optional online cutout provider example (any provider declaring actions works)
+vivat provider add cloud-cutout --protocol vivat-api-cloud-cutout --key-env VIVAT_API_KEY --model vivat/cloud-cutout   # optional online cutout provider example (any provider declaring actions works)
 vivat gen image --action cutout --ref ./photo.png --json   # resolves the configured tool with action=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
 vivat gen image --action layer-decomposition --ref ./poster.png --json   # image actions: cutout, image-enhance, layer-decomposition
 vivat gen image --action image-enhance --ref ./photo.jpg --json   # cloud image quality enhancement (vivat-api-cloud-image-enhance; optional --opt vivat-api-cloud-image-enhance.tool_version=professional --opt ...multiple=2)

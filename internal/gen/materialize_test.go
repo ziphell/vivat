@@ -15,11 +15,11 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-func agnesVideoRequest(dryRun bool) Request {
+func publicVideoRequest(dryRun bool) Request {
 	return Request{
 		Capability: protocol.CapabilityVideo,
 		ProviderID: "fake",
-		Model:      "agnes-video-2.5",
+		Model:      "wan2.2-kf2v-flash",
 		Prompt:     "a cat",
 		Duration:   5,
 		DryRun:     dryRun,
@@ -30,25 +30,25 @@ func agnesVideoRequest(dryRun bool) Request {
 	}
 }
 
-func agnesVideoConfig() *config.Config {
+func publicVideoConfig() *config.Config {
 	return &config.Config{Providers: map[string]config.Provider{
-		"fake": {Protocol: "agnes-video", APIKey: "k", BaseURL: "http://127.0.0.1:1", Models: []string{"agnes-video-2.5"}},
+		"fake": {Protocol: "dashscope-wan-video", APIKey: "k", BaseURL: "http://127.0.0.1:1", Models: []string{"wan2.2-kf2v-flash"}},
 	}}
 }
 
-// The agnes-video protocol declares requiresPublicMediaURLs. With no object
+// The dashscope-wan-video protocol declares requiresPublicMediaURLs. With no object
 // storage configured, a real run must fail before anything is sent, and a
 // dry-run must still work and say that materialization would happen.
 func TestRequiresPublicRefsNeedObjectStorage(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	cfg := agnesVideoConfig()
+	cfg := publicVideoConfig()
 
-	_, err := Run(context.Background(), cfg, agnesVideoRequest(false))
+	_, err := Run(context.Background(), cfg, publicVideoRequest(false))
 	if err == nil || !strings.Contains(err.Error(), "needs your own object storage (storage.oss)") || !strings.Contains(err.Error(), "third-party providers require your own object storage") {
 		t.Fatalf("unconfigured run err = %v", err)
 	}
 
-	res, err := Run(context.Background(), cfg, agnesVideoRequest(true))
+	res, err := Run(context.Background(), cfg, publicVideoRequest(true))
 	if err != nil {
 		t.Fatalf("dry-run: %v", err)
 	}
@@ -57,7 +57,7 @@ func TestRequiresPublicRefsNeedObjectStorage(t *testing.T) {
 	}
 
 	// A request without inline references (prompt only) needs no storage at all.
-	req := agnesVideoRequest(true)
+	req := publicVideoRequest(true)
 	req.Images = nil
 	res, err = Run(context.Background(), cfg, req)
 	if err != nil || res.Plan == nil || len(res.Plan.Notes) != 0 {
@@ -93,7 +93,7 @@ func TestMaterializeRefsUsesConfiguredStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := agnesVideoRequest(false)
+	req := publicVideoRequest(false)
 	req.Images = append(req.Images, protocol.MediaReference{Kind: "image", URL: "https://example.com/already-public.png"})
 	if err := materializeRefs(context.Background(), up, &req, false); err != nil {
 		t.Fatal(err)

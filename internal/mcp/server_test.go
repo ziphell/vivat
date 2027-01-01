@@ -137,7 +137,7 @@ func TestConfigToolGateAndProviderAdd(t *testing.T) {
 	t.Setenv("MCP_TEST_KEY", "secret-key-value")
 	// writes disabled by default
 	text, isErr := callTool(t, []string{"all"}, "vivat_config", map[string]any{
-		"action": "provider_add", "id": "fake", "protocol": "agnes-image", "key_env": "MCP_TEST_KEY", "models": []any{"agnes-image"},
+		"action": "provider_add", "id": "fake", "protocol": "openai-images", "key_env": "MCP_TEST_KEY", "models": []any{"gpt-image-1"},
 	})
 	if !isErr || !strings.Contains(text, "allowConfig") {
 		t.Fatalf("expected allowConfig gate: %s", text)
@@ -148,7 +148,7 @@ func TestConfigToolGateAndProviderAdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, isErr = callTool(t, []string{"all"}, "vivat_config", map[string]any{
-		"action": "provider_add", "id": "fake", "protocol": "agnes-image", "key_env": "MCP_TEST_KEY", "models": []any{"agnes-image"},
+		"action": "provider_add", "id": "fake", "protocol": "openai-images", "key_env": "MCP_TEST_KEY", "models": []any{"gpt-image-1"},
 	})
 	if isErr {
 		t.Fatalf("provider_add failed: %s", text)
@@ -160,8 +160,8 @@ func TestConfigToolGateAndProviderAdd(t *testing.T) {
 	if isErr || !strings.Contains(text, "fake") || strings.Contains(text, "secret-key-value") {
 		t.Fatalf("provider_list = %s", text)
 	}
-	text, isErr = callTool(t, []string{"all"}, "vivat_config", map[string]any{"action": "provider_add", "id": "fake", "add_models": []any{"agnes-image-2"}})
-	if isErr || !strings.Contains(text, "agnes-image-2") {
+	text, isErr = callTool(t, []string{"all"}, "vivat_config", map[string]any{"action": "provider_add", "id": "fake", "add_models": []any{"gpt-image-2"}})
+	if isErr || !strings.Contains(text, "gpt-image-2") {
 		t.Fatalf("add_models = %s", text)
 	}
 }
@@ -184,13 +184,13 @@ func TestGenerateToolEndToEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"fake": {Protocol: "agnes-image", APIKey: "k", BaseURL: srv.URL, Models: []string{"agnes-image"}},
+		"fake": {Protocol: "openai-images", APIKey: "k", BaseURL: srv.URL, Models: []string{"gpt-image-1"}},
 	}}
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
 	text, isErr := callTool(t, []string{"core"}, "vivat_generate", map[string]any{
-		"capability": "image", "provider": "fake", "model": "agnes-image", "prompt": "a cat",
+		"capability": "image", "provider": "fake", "model": "gpt-image-1", "prompt": "a cat",
 	})
 	if isErr {
 		t.Fatalf("generate failed: %s", text)
@@ -211,14 +211,14 @@ func TestGenerateToolEndToEnd(t *testing.T) {
 	}
 	// dry-run through the tool does not hit the server
 	text, isErr = callTool(t, []string{"core"}, "vivat_generate", map[string]any{
-		"capability": "image", "provider": "fake", "model": "agnes-image", "prompt": "a cat", "dry_run": true,
+		"capability": "image", "provider": "fake", "model": "gpt-image-1", "prompt": "a cat", "dry_run": true,
 	})
 	if isErr || !strings.Contains(text, `"dryRun":true`) || !strings.Contains(text, "/v1/images/generations") {
 		t.Fatalf("dry-run = %s", text)
 	}
 	// models + assets + tasks read back the same state
 	text, isErr = callTool(t, []string{"core"}, "vivat_models", map[string]any{"capability": "image"})
-	if isErr || !strings.Contains(text, "fake://agnes-image") {
+	if isErr || !strings.Contains(text, "fake://gpt-image-1") {
 		t.Fatalf("models = %s", text)
 	}
 	text, isErr = callTool(t, []string{"core"}, "vivat_asset", map[string]any{"action": "list"})

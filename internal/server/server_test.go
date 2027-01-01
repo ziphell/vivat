@@ -65,7 +65,7 @@ func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	upstream, png := newImageServer(t)
 	defer upstream.Close()
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"fake": {Protocol: "agnes-image", APIKey: "secret-key", BaseURL: upstream.URL, Models: []string{"agnes-image"}},
+		"fake": {Protocol: "openai-images", APIKey: "secret-key", BaseURL: upstream.URL, Models: []string{"gpt-image-1"}},
 	}}
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
@@ -73,7 +73,7 @@ func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	srv := New()
 
 	body, _ := json.Marshal(map[string]any{
-		"capability": "image", "provider": "fake", "model": "agnes-image", "prompt": "hi",
+		"capability": "image", "provider": "fake", "model": "gpt-image-1", "prompt": "hi",
 	})
 	req := httptest.NewRequest(http.MethodPost, "/api/generate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -127,7 +127,7 @@ func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	// models
 	rec = httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/models?capability=image", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "fake://agnes-image") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "fake://gpt-image-1") {
 		t.Fatalf("models: %d %s", rec.Code, rec.Body.String())
 	}
 	// providers must not leak the key
@@ -144,7 +144,7 @@ func TestGenerateAssetsAndTasksAPI(t *testing.T) {
 	}
 	// dry-run does not call upstream and reports a plan
 	body, _ = json.Marshal(map[string]any{
-		"capability": "image", "provider": "fake", "model": "agnes-image", "prompt": "hi", "dry_run": true,
+		"capability": "image", "provider": "fake", "model": "gpt-image-1", "prompt": "hi", "dry_run": true,
 	})
 	req = httptest.NewRequest(http.MethodPost, "/api/generate", bytes.NewReader(body))
 	rec = httptest.NewRecorder()

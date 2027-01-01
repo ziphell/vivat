@@ -12,7 +12,7 @@ func TestBuiltinCatalogContainsRequestedProtocols(t *testing.T) {
 	registry := Builtins()
 	expected := []string{
 		"chat-completion", "openai-response", "claude-api",
-		"newapi", "newapi-channel-2", "xai-video", "volcengine-ark-video", "volcengine-jimeng-video", "gemini-veo", "novita-video", "minimax-video", "agnes-video",
+		"newapi", "newapi-channel-2", "xai-video", "volcengine-ark-video", "volcengine-jimeng-video", "gemini-veo", "minimax-video",
 	}
 	for _, id := range expected {
 		if _, ok := registry.Get(id); !ok {
@@ -26,35 +26,6 @@ func TestBuiltinCatalogContainsRequestedProtocols(t *testing.T) {
 	}
 	if _, ok := registry.Resolve("openai-video"); !ok {
 		t.Fatal("legacy OpenAI video alias was not registered")
-	}
-	available := registry.List(SurfaceUserCustomChannel, CapabilityVideo, false)
-	var agnesAvailable bool
-	for _, item := range available {
-		if item.ID == "agnes-video" {
-			agnesAvailable = true
-			if !item.Enabled || !item.Installable || item.UnavailableReason != "" {
-				t.Fatalf("Agnes metadata must be enabled: %#v", item)
-			}
-		}
-	}
-	if !agnesAvailable {
-		t.Fatal("Agnes adapter was not selectable")
-	}
-	all := registry.List(SurfaceAdminSystemChannel, CapabilityVideo, true)
-	var found bool
-	for _, item := range all {
-		if item.ID == "agnes-video" {
-			found = true
-			if !item.Enabled || item.UnavailableReason != "" {
-				t.Fatalf("Agnes metadata must stay enabled: %#v", item)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("Agnes metadata was omitted from the administrator catalog")
-	}
-	if _, ok := registry.Get("autodl-comfyui"); ok {
-		t.Fatal("AutoDL must be provided by the uploaded plugin package, not the host registry")
 	}
 }
 
@@ -130,9 +101,7 @@ func TestImageAndVideoAdaptersMapProviderShapes(t *testing.T) {
 		{"volcengine-ark-video", "/api/v3/contents/generations/tasks", "/api/v3/contents/generations/tasks/video-1", GenerationRequest{Model: "seedance", Prompt: "a clip"}},
 		{"volcengine-jimeng-video", "/CVSync2AsyncSubmitTask", "/CVSync2AsyncGetResult", GenerationRequest{Model: "jimeng_video", Prompt: "a clip"}},
 		{"gemini-veo", "/v1beta/models/veo-test:predictLongRunning", "/v1beta/operations/video-1", GenerationRequest{Model: "veo-test", Prompt: "a clip"}},
-		{"novita-video", "/v3/video/create", "/v3/async/task-result?task_id=video-1", GenerationRequest{Model: "novita", Prompt: "a clip"}},
 		{"minimax-video", "/v2/video_generation", "/v2/query/video_generation/video-1", GenerationRequest{Model: "MiniMax-H3", Prompt: "a clip"}},
-		{"agnes-video", "/v1/videos", "/agnesapi?video_id=video-1&model_name=agnes-video-2.5", GenerationRequest{Model: "agnes-video-2.5", Prompt: "a clip", Duration: 5}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.id, func(t *testing.T) {
@@ -238,7 +207,7 @@ func TestXAIVideoUsesReferenceImagesEvenForOneReferenceAsset(t *testing.T) {
 }
 
 func TestStartFrameOnlyAdaptersRejectReferenceAssetSemantics(t *testing.T) {
-	for _, id := range []string{"gemini-veo", "novita-video"} {
+	for _, id := range []string{"gemini-veo"} {
 		t.Run(id, func(t *testing.T) {
 			adapter, _ := Builtins().Get(id)
 			_, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
@@ -269,8 +238,7 @@ func TestAsyncVideoResponseNormalizesStatusAndResult(t *testing.T) {
 	}
 }
 
-func TestNormalizeStatusCoversNovitaTerminalValues(t *testing.T) {
-	// Novita 统一任务查询返回 TASK_STATUS_* 枚举；漏掉 FAILED 会让失败任务一直轮询到超时。
+func TestNormalizeStatusCoversTerminalValues(t *testing.T) {
 	for raw, want := range map[string]Status{
 		"TASK_STATUS_QUEUED": StatusPending, "TASK_STATUS_PROCESSING": StatusProcessing,
 		"TASK_STATUS_SUCCEED": StatusSucceeded, "TASK_STATUS_FAILED": StatusFailed,
@@ -279,88 +247,6 @@ func TestNormalizeStatusCoversNovitaTerminalValues(t *testing.T) {
 		if got := NormalizeStatus(raw); got != want {
 			t.Errorf("NormalizeStatus(%q) = %q, want %q", raw, got, want)
 		}
-	}
-}
-
-func TestAgnesMapsOfficialCreateAndPollContracts(t *testing.T) {
-	adapter, _ := Builtins().Get("agnes-video")
-	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "agnes-video-2.5", Prompt: "use the first frame", Duration: 5, Resolution: "960P", AspectRatio: "16:9",
-		Images: []MediaReference{{URL: "https://cdn.example/first.png"}},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := create.Body.(map[string]any)
-	if create.Path != "/v1/videos" || body["mode"] != "keyframe" || body["seconds"] != "5" || body["size"] != "960P" || body["first_frame"] != "https://cdn.example/first.png" {
-		t.Fatalf("create = %#v", create)
-	}
-	poll, err := adapter.BuildPoll(context.Background(), PollContext{Model: "agnes-video-2.5", TaskID: "video/1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !poll.OriginPath || poll.Path != "/agnesapi?video_id=video%2F1&model_name=agnes-video-2.5" {
-		t.Fatalf("poll = %#v", poll)
-	}
-	created, err := adapter.ParseCreate(context.Background(), []byte(`{"id":"task-1","video_id":"video-1","status":"queued"}`))
-	if err != nil || created.TaskID != "video-1" || created.Status != StatusPending {
-		t.Fatalf("created = %#v, err = %v", created, err)
-	}
-	completed, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "video-1"}, []byte(`{"video_id":"video-1","status":"completed","metadata":{"url":"https://cdn.example/result.mp4"}}`))
-	if err != nil || completed.Status != StatusSucceeded || completed.Result == nil || completed.Result.Videos[0].URL != "https://cdn.example/result.mp4" {
-		t.Fatalf("completed = %#v, err = %v", completed, err)
-	}
-	completedV20, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "video-2"}, []byte(`{"id":"video-2","status":"completed","url":"https://cdn.example/v20-result.mp4"}`))
-	if err != nil || completedV20.Status != StatusSucceeded || completedV20.Result == nil || completedV20.Result.Videos[0].URL != "https://cdn.example/v20-result.mp4" {
-		t.Fatalf("completed v2.0 = %#v, err = %v", completedV20, err)
-	}
-	failed, err := adapter.ParsePoll(context.Background(), PollContext{TaskID: "video-1"}, []byte(`{"video_id":"video-1","status":"failed","error":{"message":"quota exceeded"}}`))
-	if err != nil || failed.Status != StatusFailed || failed.Message != "quota exceeded" {
-		t.Fatalf("failed = %#v, err = %v", failed, err)
-	}
-}
-
-func TestAgnesVideo25SeparatesHistoricalPixelSizeFromResolutionTier(t *testing.T) {
-	adapter, _ := Builtins().Get("agnes-video")
-	create, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "agnes-video-2.5", Prompt: "test", Duration: 5, Resolution: "720", AspectRatio: "1280x720",
-	}})
-	if err != nil {
-		t.Fatalf("BuildCreate() error = %v", err)
-	}
-	body := create.Body.(map[string]any)
-	if body["size"] != "720P" || body["aspect_ratio"] != "16:9" {
-		t.Fatalf("Agnes normalized body = %#v", body)
-	}
-	if body["size"] == "1280x720" {
-		t.Fatalf("Agnes size must be a resolution tier: %#v", body)
-	}
-}
-
-func TestAgnesFlashRejectsUnsupportedOfficialInputs(t *testing.T) {
-	adapter, _ := Builtins().Get("agnes-video")
-	_, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "agnes-video-2.5-flash", Prompt: "test", Duration: 5, Resolution: "2K"}})
-	if err == nil || !strings.Contains(err.Error(), "720P") {
-		t.Fatalf("resolution error = %v", err)
-	}
-	_, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "agnes-video-2.5-flash", Prompt: "test", Duration: 5, Videos: []MediaReference{{URL: "https://cdn.example/reference.mp4"}}}})
-	if err == nil || !strings.Contains(err.Error(), "不支持参考视频") {
-		t.Fatalf("video error = %v", err)
-	}
-}
-
-func TestAgnesVideo25UsesRequestedReferenceOperationForSingleImage(t *testing.T) {
-	adapter, _ := Builtins().Get("agnes-video")
-	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "agnes-video-2.5", Prompt: "use it as a style reference", Duration: 5, Resolution: "720P", AspectRatio: "16:9",
-		Operation: "reference_to_video", Images: []MediaReference{{URL: "https://cdn.example/reference.png"}},
-	}})
-	if err != nil {
-		t.Fatalf("BuildCreate() error = %v", err)
-	}
-	body := spec.Body.(map[string]any)
-	if body["mode"] != "reference" || body["images"] == nil || body["first_frame"] != nil {
-		t.Fatalf("Agnes reference body = %#v", body)
 	}
 }
 

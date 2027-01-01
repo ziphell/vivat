@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// 视频尾帧图返回：metaso-h3 的 generate_tail_frame、HappyWan 的 return_last_frame，
+// 视频尾帧图返回：HappyWan 的 return_last_frame，
 // 以及 vivat-api H3 v2（网关 last_frame_url 或 metaso 签名 URL 派生）。
 func TestVideoTailFrameImageResults(t *testing.T) {
 	loadVivat := func(t *testing.T) map[string]Adapter {
@@ -64,33 +64,6 @@ func TestVideoTailFrameImageResults(t *testing.T) {
 			}
 		})
 	}
-
-	// metaso-h3：task.content.url 签名 URL 派生 /last-frame（仅 generate_tail_frame=true）
-	metaso := officialPackageAdapter(t, "metaso-h3.yingce-plugin", "metaso-h3")
-	t.Run("metaso-h3", func(t *testing.T) {
-		const videoURL = "https://metaso.cn/api/minimax/v2/video_generation/mt-1/content?expires=123&signature=sig"
-		const frameURL = "https://metaso.cn/api/minimax/v2/video_generation/mt-1/last-frame?expires=123&signature=sig"
-		payload := []byte(`{"task":{"id":"mt-1","status":"succeeded","content":{"url":"` + videoURL + `"}}}`)
-		ctx := PollContext{TaskID: "mt-1", Request: GenerationRequest{ProviderOptions: map[string]map[string]any{"metaso-h3": {"generate_tail_frame": true}}}}
-		res, err := metaso.ParsePoll(context.Background(), ctx, payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.Status != StatusSucceeded || res.Result == nil || len(res.Result.Videos) != 1 || len(res.Result.Images) != 1 {
-			t.Fatalf("metaso res = %#v", res)
-		}
-		if res.Result.Videos[0].URL != videoURL || res.Result.Images[0].URL != frameURL || !res.Result.Images[0].Ephemeral {
-			t.Fatalf("metaso media = %#v", res.Result)
-		}
-		// 未开启 generate_tail_frame：不派生尾帧图片。
-		res, err = metaso.ParsePoll(context.Background(), PollContext{TaskID: "mt-1"}, payload)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if res.Result == nil || len(res.Result.Videos) != 1 || len(res.Result.Images) != 0 {
-			t.Fatalf("metaso without tail frame = %#v", res.Result)
-		}
-	})
 
 	// vivat-api H3 v2：网关 last_frame_url 优先；metaso 上游无 last_frame_url 时从 content.url 派生
 	v2 := vivat["vivat-api-minimax-video-v2"]

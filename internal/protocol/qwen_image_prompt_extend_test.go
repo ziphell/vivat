@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Qwen-Image 系列协议（百炼 / 千问 AI MaaS / vivat-api）的
+// Qwen-Image 系列协议（百炼 / vivat-api）的
 // parameters.prompt_extend 默认保持官方默认 true，但必须可以通过
 // providerOptions.<protocol-id>.prompt_extend=false 显式关闭。
 func TestQwenImageProtocolsPromptExtendDefaultAndOverride(t *testing.T) {
@@ -17,7 +17,6 @@ func TestQwenImageProtocolsPromptExtendDefaultAndOverride(t *testing.T) {
 		provider  string
 	}{
 		{"dashscope-qwen-image", "dashscope-qwen-image.yingce-plugin", "dashscope-qwen-image"},
-		{"qianwenai-maas-image", "qianwenai-maas-image.yingce-plugin", "qianwenai-maas-image"},
 	}
 
 	vivatData, err := os.ReadFile(filepath.Join("..", "manifests", "vivat-api", "manifest.json"))

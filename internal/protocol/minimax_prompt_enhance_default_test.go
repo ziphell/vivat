@@ -9,7 +9,7 @@ import (
 
 // MiniMax 系列图像协议的提示词增强在协议层默认关闭（覆盖上游默认 true）：
 // - minimax-image / vivat-api-minimax-image：disable_prompt_enhanced 默认 true，传 false 开启增强
-// - vivat-api-minimax-image-v2 / metaso-h3-image：enhance_prompt 默认 false，传 true 开启增强
+// - vivat-api-minimax-image-v2：enhance_prompt 默认 false，传 true 开启增强
 func TestMiniMaxImagePromptEnhanceDefaultsOff(t *testing.T) {
 	loadVivat := func(t *testing.T) map[string]Adapter {
 		t.Helper()
@@ -73,7 +73,6 @@ func TestMiniMaxImagePromptEnhanceDefaultsOff(t *testing.T) {
 		ns      string
 	}{
 		{"vivat-api-minimax-image-v2", vivat["vivat-api-minimax-image-v2"], "minimax/MiniMax-H3-Image", "vivat-api-minimax-image-v2"},
-		{"metaso-h3-image", officialPackageAdapter(t, "metaso-h3.yingce-plugin", "metaso-h3-image"), "MiniMax-H3-Image", "metaso-h3-image"},
 	}
 	for _, c := range enableCases {
 		if c.adapter == nil {

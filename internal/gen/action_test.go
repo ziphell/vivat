@@ -8,17 +8,11 @@ import (
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
 
-const layerDecompositionModel = "bytedance/seedream-v5.0-pro/layer-decomposition"
-
 func actionTestConfig() *config.Config {
 	return &config.Config{Providers: map[string]config.Provider{
 		"mk-cutout": {
-			Protocol: "image-tools-remove-background",
-			Models:   []string{"bria/remove-background"},
-		},
-		"mk-layers": {
-			Protocol: "image-tools-layer-decomposition",
-			Models:   []string{layerDecompositionModel},
+			Protocol: "vivat-api-cloud-cutout",
+			Models:   []string{"vivat/cloud-cutout"},
 		},
 	}}
 }
@@ -26,35 +20,31 @@ func actionTestConfig() *config.Config {
 func TestResolveActionUniqueAndAmbiguous(t *testing.T) {
 	cfg := actionTestConfig()
 	provider, model, err := ResolveAction(cfg, protocol.CapabilityImage, "cutout")
-	if err != nil || provider != "mk-cutout" || model != "bria/remove-background" {
+	if err != nil || provider != "mk-cutout" || model != "vivat/cloud-cutout" {
 		t.Fatalf("cutout = %s/%s err=%v", provider, model, err)
 	}
-	provider, model, err = ResolveAction(cfg, protocol.CapabilityImage, "layer-decomposition")
-	if err != nil || provider != "mk-layers" || model != layerDecompositionModel {
-		t.Fatalf("layer-decomposition = %s/%s err=%v", provider, model, err)
-	}
 	// A second configured cutout provider makes the action ambiguous.
-	cfg.Providers["mk-cutout-2"] = config.Provider{Protocol: "image-tools-remove-background", Models: []string{"bria/remove-background"}}
+	cfg.Providers["mk-cutout-2"] = config.Provider{Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}}
 	_, _, err = ResolveAction(cfg, protocol.CapabilityImage, "cutout")
-	if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), "mk-cutout/bria/remove-background") || !strings.Contains(err.Error(), "mk-cutout-2/bria/remove-background") {
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), "mk-cutout/vivat/cloud-cutout") || !strings.Contains(err.Error(), "mk-cutout-2/vivat/cloud-cutout") {
 		t.Fatalf("cutout ambiguity error = %v", err)
 	}
 }
 
 func TestResolveActionUnconfiguredListsBundledProviders(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"mk-cutout": {Protocol: "image-tools-remove-background", Models: []string{"bria/remove-background"}},
+		"mk-cutout": {Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}},
 	}}
-	_, _, err := ResolveAction(cfg, protocol.CapabilityImage, "layer-decomposition")
-	if err == nil || !strings.Contains(err.Error(), "no configured image model has action \"layer-decomposition\"") {
+	_, _, err := ResolveAction(cfg, protocol.CapabilityImage, "image-enhance")
+	if err == nil || !strings.Contains(err.Error(), "no configured image model has action \"image-enhance\"") {
 		t.Fatalf("unconfigured action error = %v", err)
 	}
-	if !strings.Contains(err.Error(), "image-tools-layer-decomposition") {
+	if !strings.Contains(err.Error(), "vivat-api-cloud-image-enhance") {
 		t.Fatalf("unconfigured action error missing bundled provider hint: %v", err)
 	}
 	// Unknown action mentions the known action vocabulary.
 	_, _, err = ResolveAction(cfg, protocol.CapabilityImage, "no-such-action")
-	if err == nil || !strings.Contains(err.Error(), "no bundled provider declares this action") || !strings.Contains(err.Error(), "known actions: cutout") {
+	if err == nil || !strings.Contains(err.Error(), "no bundled provider declares this action") || !strings.Contains(err.Error(), "known actions:") || !strings.Contains(err.Error(), "cutout") {
 		t.Fatalf("unknown action error = %v", err)
 	}
 }
@@ -82,9 +72,6 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	seen := map[string]ActionProviderInfo{}
 	for _, p := range providers {
 		seen[p.Protocol] = p
-	}
-	if _, ok := seen["image-tools-remove-background"]; !ok {
-		t.Fatalf("action providers missing WaveSpeed remove-background: %+v", providers)
 	}
 	if _, ok := seen["vivat-api-cloud-cutout"]; !ok {
 		t.Fatalf("cloud cutout provider missing from action providers: %+v", providers)
@@ -116,16 +103,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	if err != nil || provider != "cloud-cutout" || model != "vivat/cloud-cutout" {
 		t.Fatalf("cloud cutout = %s/%s err=%v", provider, model, err)
 	}
-	layers := ActionProviders("layer-decomposition", protocol.CapabilityImage)
-	foundLayers := false
-	for _, p := range layers {
-		if p.Protocol == "image-tools-layer-decomposition" {
-			foundLayers = true
-		}
-	}
-	if !foundLayers {
-		t.Fatalf("layer-decomposition action provider missing: %+v", layers)
-	}
+
 }
 
 func TestResolveActionFixedToolWithoutModelList(t *testing.T) {

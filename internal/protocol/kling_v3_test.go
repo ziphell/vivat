@@ -29,8 +29,13 @@ func TestKlingOfficialPluginV3AndOmni(t *testing.T) {
 		t.Fatalf("official Kling body must not send model: %#v", body)
 	}
 	settings, _ := body["settings"].(map[string]any)
-	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "16:9" || settings["duration"] != float64(5) || settings["audio"] != "native" || settings["multi_shot"] != true {
+	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "16:9" || settings["duration"] != float64(5) || settings["audio"] != "native" || settings["multi_shot"] != true || settings["enhance_prompt"] != false {
 		t.Fatalf("t2v settings = %#v", settings)
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != false {
+		t.Fatalf("t2v watermark options = %#v", body["options"])
 	}
 
 	// v3 image-to-video: first + last frame into contents, no aspect_ratio.
@@ -68,6 +73,9 @@ func TestKlingOfficialPluginV3AndOmni(t *testing.T) {
 	if _, hasAspect := settings["aspect_ratio"]; hasAspect {
 		t.Fatalf("i2v must omit aspect_ratio: %#v", settings)
 	}
+	if settings["audio"] != "off" || settings["enhance_prompt"] != false {
+		t.Fatalf("i2v defaults = %#v", settings)
+	}
 
 	// o3 Omni: refer image + feature video + native audio.
 	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
@@ -95,8 +103,24 @@ func TestKlingOfficialPluginV3AndOmni(t *testing.T) {
 		t.Fatalf("omni contents = %#v", contents)
 	}
 	settings, _ = body["settings"].(map[string]any)
-	if settings["resolution"] != "1080p" || settings["audio"] != "native" || settings["aspect_ratio"] != "16:9" {
+	if settings["resolution"] != "1080p" || settings["audio"] != "native" || settings["aspect_ratio"] != "16:9" || settings["enhance_prompt"] != false {
 		t.Fatalf("omni settings = %#v", settings)
+	}
+
+	// Prompt enhancement is opt-in; watermark flag overrides the default no-watermark output.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0", Prompt: "enhanced", Watermark: true,
+		ProviderOptions: map[string]map[string]any{"kling-video": {"enhance_prompt": true}},
+	}})
+	if err != nil {
+		t.Fatalf("enhance build: %v", err)
+	}
+	body = manifestTestBody(t, spec)
+	settings, _ = body["settings"].(map[string]any)
+	opts, _ = body["options"].(map[string]any)
+	wm, _ = opts["watermark_info"].(map[string]any)
+	if settings["enhance_prompt"] != true || wm["enabled"] != true {
+		t.Fatalf("enhance/watermark override body = %#v", body)
 	}
 
 	// Reference video requires omni model.
@@ -153,7 +177,7 @@ func TestVivatAPIKlingProviders(t *testing.T) {
 		t.Fatalf("t2v body = %#v", body)
 	}
 	settings, _ := body["settings"].(map[string]any)
-	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "16:9" || settings["duration"] != float64(6) || settings["audio"] != "native" {
+	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "16:9" || settings["duration"] != float64(6) || settings["audio"] != "native" || settings["enhance_prompt"] != false {
 		t.Fatalf("t2v settings = %#v", settings)
 	}
 
@@ -197,7 +221,7 @@ func TestVivatAPIKlingProviders(t *testing.T) {
 		t.Fatalf("omni contents = %#v", contents)
 	}
 	settings, _ = body["settings"].(map[string]any)
-	if settings["audio"] != "off" {
-		t.Fatalf("omni default audio = %#v", settings)
+	if settings["audio"] != "off" || settings["enhance_prompt"] != false {
+		t.Fatalf("omni default settings = %#v", settings)
 	}
 }

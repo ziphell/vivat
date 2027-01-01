@@ -14594,6 +14594,13 @@
             "description": "是否生成音频（native/off）。"
           },
           {
+            "name": "enhancePrompt",
+            "type": "boolean",
+            "required": false,
+            "mapping": "settings.enhance_prompt",
+            "description": "是否启用提示词增强（协议层默认 false，传 true 开启）。"
+          },
+          {
             "name": "providerOptions",
             "type": "object",
             "required": false,
@@ -14675,6 +14682,24 @@
                   },
                   true
                 ]
+              },
+              "enhance_prompt": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-t2v.enhance_prompt"
+                  },
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-t2v.enhancePrompt"
+                  },
+                  false
+                ]
+              }
+            },
+            "options": {
+              "watermark_info": {
+                "enabled": {
+                  "$ref": "request.watermark"
+                }
               }
             }
           }
@@ -14831,6 +14856,13 @@
             "description": "是否生成音频（native/off）。"
           },
           {
+            "name": "enhancePrompt",
+            "type": "boolean",
+            "required": false,
+            "mapping": "settings.enhance_prompt",
+            "description": "是否启用提示词增强（协议层默认 false，传 true 开启）。"
+          },
+          {
             "name": "providerOptions",
             "type": "object",
             "required": false,
@@ -14942,6 +14974,24 @@
                   },
                   true
                 ]
+              },
+              "enhance_prompt": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-i2v.enhance_prompt"
+                  },
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-i2v.enhancePrompt"
+                  },
+                  false
+                ]
+              }
+            },
+            "options": {
+              "watermark_info": {
+                "enabled": {
+                  "$ref": "request.watermark"
+                }
               }
             }
           }
@@ -15112,6 +15162,13 @@
             "description": "是否生成音频（native/off）。"
           },
           {
+            "name": "enhancePrompt",
+            "type": "boolean",
+            "required": false,
+            "mapping": "settings.enhance_prompt",
+            "description": "是否启用提示词增强（协议层默认 false，传 true 开启）。"
+          },
+          {
             "name": "providerOptions",
             "type": "object",
             "required": false,
@@ -15278,6 +15335,24 @@
                   },
                   true
                 ]
+              },
+              "enhance_prompt": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-omni.enhance_prompt"
+                  },
+                  {
+                    "$ref": "request.providerOptions.vivat-api-kling-3-0-omni.enhancePrompt"
+                  },
+                  false
+                ]
+              }
+            },
+            "options": {
+              "watermark_info": {
+                "enabled": {
+                  "$ref": "request.watermark"
+                }
               }
             }
           }

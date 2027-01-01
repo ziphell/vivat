@@ -172,6 +172,9 @@ func editingPayload(res *editing.Result) map[string]any {
 	if res.Checks != nil {
 		payload["checks"] = res.Checks
 	}
+	if len(res.TimelineChecks) > 0 {
+		payload["timelineChecks"] = res.TimelineChecks
+	}
 	if len(res.Usage) > 0 {
 		payload["usage"] = res.Usage
 	}

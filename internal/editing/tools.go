@@ -13,13 +13,15 @@ import (
 
 // toolOutcome is the structured result of one internal tool call.
 type toolOutcome struct {
-	ok       bool
-	result   map[string]any
-	applied  int
-	revision int
-	check    *timeline.CheckReport
-	summary  string
-	errMsg   string
+	ok              bool
+	result          map[string]any
+	applied         int
+	revision        int
+	check           *timeline.CheckReport
+	timelinePath    string
+	createdTimeline bool
+	summary         string
+	errMsg          string
 }
 
 func (o toolOutcome) errText() string {
@@ -255,7 +257,7 @@ func (s *loopState) toolCreate(args map[string]any) toolOutcome {
 	if warning != "" {
 		payload["warning"] = warning
 	}
-	return toolOutcome{ok: true, result: payload, revision: info.Revision, summary: fmt.Sprintf("created timeline %q (%s) in project %s (revision %d); it is now active", info.Name, info.ID, s.projectName, info.Revision)}
+	return toolOutcome{ok: true, result: payload, revision: info.Revision, timelinePath: abs, createdTimeline: true, summary: fmt.Sprintf("created timeline %q (%s) in project %s (revision %d); it is now active", info.Name, info.ID, s.projectName, info.Revision)}
 }
 
 func (s *loopState) toolState(args map[string]any) toolOutcome {
@@ -488,7 +490,7 @@ func (s *loopState) toolApply(args map[string]any) toolOutcome {
 		payload["label"] = label
 	}
 	return toolOutcome{
-		ok: true, result: payload, applied: len(ops), revision: next.Revision,
+		ok: true, result: payload, applied: len(ops), revision: next.Revision, timelinePath: tpath,
 		summary: fmt.Sprintf("applied %d op(s) to %q: revision %d -> %d", len(ops), tname, doc.Revision, next.Revision),
 	}
 }
@@ -508,7 +510,7 @@ func (s *loopState) toolCheck(args map[string]any) toolOutcome {
 	}
 	payload := map[string]any{"ok": true, "check": cp}
 	summary := fmt.Sprintf("check %q: ok=%v (%d issues)", tname, cp.OK, len(cp.Issues))
-	return toolOutcome{ok: true, result: payload, revision: cp.Revision, check: &cp, summary: summary}
+	return toolOutcome{ok: true, result: payload, revision: cp.Revision, check: &cp, timelinePath: tpath, summary: summary}
 }
 
 func opsFromArgs(args map[string]any) ([]timeline.Op, error) {

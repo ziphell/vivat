@@ -19,36 +19,37 @@ const sessionFile = "session.jsonl"
 
 // SessionEvent is one JSONL line in $VIVAT_HOME/sessions/<id>/session.jsonl.
 type SessionEvent struct {
-	Type        string                `json:"type"` // meta | turn | step | assistant
-	Version     int                   `json:"version,omitempty"`
-	ID          string                `json:"id,omitempty"`
-	Engine      string                `json:"engine,omitempty"`
-	At          string                `json:"at,omitempty"`
-	TurnID      string                `json:"turnId,omitempty"`
-	Role        string                `json:"role,omitempty"`
-	Content     string                `json:"content,omitempty"`
-	Index       int                   `json:"index,omitempty"`
-	Kind        string                `json:"kind,omitempty"`
-	Tool        string                `json:"tool,omitempty"`
-	OK          bool                  `json:"ok,omitempty"`
-	Summary     string                `json:"summary,omitempty"`
-	Error       string                `json:"error,omitempty"`
-	Revision    int                   `json:"revision,omitempty"`
-	Args        map[string]any        `json:"args,omitempty"`
-	Result      string                `json:"result,omitempty"`
-	Status      string                `json:"status,omitempty"`
-	Provider    string                `json:"provider,omitempty"`
-	Model       string                `json:"model,omitempty"`
-	Project     string                `json:"project,omitempty"`
-	ProjectRoot string                `json:"projectRoot,omitempty"`
-	Timeline    string                `json:"timeline,omitempty"`
-	TimelineID  string                `json:"timelineId,omitempty"`
-	Path        string                `json:"path,omitempty"`
-	Created     bool                  `json:"created,omitempty"`
-	Applied     int                   `json:"applied,omitempty"`
-	Media       []mediaInput          `json:"media,omitempty"`
-	Checks      *timeline.CheckReport `json:"checks,omitempty"`
-	Usage       []map[string]any      `json:"usage,omitempty"`
+	Type           string                           `json:"type"` // meta | turn | step | assistant
+	Version        int                              `json:"version,omitempty"`
+	ID             string                           `json:"id,omitempty"`
+	Engine         string                           `json:"engine,omitempty"`
+	At             string                           `json:"at,omitempty"`
+	TurnID         string                           `json:"turnId,omitempty"`
+	Role           string                           `json:"role,omitempty"`
+	Content        string                           `json:"content,omitempty"`
+	Index          int                              `json:"index,omitempty"`
+	Kind           string                           `json:"kind,omitempty"`
+	Tool           string                           `json:"tool,omitempty"`
+	OK             bool                             `json:"ok,omitempty"`
+	Summary        string                           `json:"summary,omitempty"`
+	Error          string                           `json:"error,omitempty"`
+	Revision       int                              `json:"revision,omitempty"`
+	Args           map[string]any                   `json:"args,omitempty"`
+	Result         string                           `json:"result,omitempty"`
+	Status         string                           `json:"status,omitempty"`
+	Provider       string                           `json:"provider,omitempty"`
+	Model          string                           `json:"model,omitempty"`
+	Project        string                           `json:"project,omitempty"`
+	ProjectRoot    string                           `json:"projectRoot,omitempty"`
+	Timeline       string                           `json:"timeline,omitempty"`
+	TimelineID     string                           `json:"timelineId,omitempty"`
+	Path           string                           `json:"path,omitempty"`
+	Created        bool                             `json:"created,omitempty"`
+	Applied        int                              `json:"applied,omitempty"`
+	Media          []mediaInput                     `json:"media,omitempty"`
+	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
+	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Usage          []map[string]any                 `json:"usage,omitempty"`
 }
 
 // SessionStep is one persisted loop step inside a turn.
@@ -67,27 +68,28 @@ type SessionStep struct {
 
 // SessionTurn is one user prompt + its loop steps + assistant answer.
 type SessionTurn struct {
-	ID          string                `json:"id"`
-	At          string                `json:"at,omitempty"`
-	Prompt      string                `json:"prompt"`
-	Answer      string                `json:"answer,omitempty"`
-	Status      string                `json:"status,omitempty"`
-	OK          bool                  `json:"ok"`
-	Error       string                `json:"error,omitempty"`
-	Provider    string                `json:"provider,omitempty"`
-	Model       string                `json:"model,omitempty"`
-	Project     string                `json:"project,omitempty"`
-	ProjectRoot string                `json:"projectRoot,omitempty"`
-	Timeline    string                `json:"timeline,omitempty"`
-	TimelineID  string                `json:"timelineId,omitempty"`
-	Path        string                `json:"path,omitempty"`
-	Revision    int                   `json:"revision,omitempty"`
-	Created     bool                  `json:"created,omitempty"`
-	Applied     int                   `json:"applied,omitempty"`
-	Media       []mediaInput          `json:"media,omitempty"`
-	Checks      *timeline.CheckReport `json:"checks,omitempty"`
-	Usage       []map[string]any      `json:"usage,omitempty"`
-	Steps       []SessionStep         `json:"steps,omitempty"`
+	ID             string                           `json:"id"`
+	At             string                           `json:"at,omitempty"`
+	Prompt         string                           `json:"prompt"`
+	Answer         string                           `json:"answer,omitempty"`
+	Status         string                           `json:"status,omitempty"`
+	OK             bool                             `json:"ok"`
+	Error          string                           `json:"error,omitempty"`
+	Provider       string                           `json:"provider,omitempty"`
+	Model          string                           `json:"model,omitempty"`
+	Project        string                           `json:"project,omitempty"`
+	ProjectRoot    string                           `json:"projectRoot,omitempty"`
+	Timeline       string                           `json:"timeline,omitempty"`
+	TimelineID     string                           `json:"timelineId,omitempty"`
+	Path           string                           `json:"path,omitempty"`
+	Revision       int                              `json:"revision,omitempty"`
+	Created        bool                             `json:"created,omitempty"`
+	Applied        int                              `json:"applied,omitempty"`
+	Media          []mediaInput                     `json:"media,omitempty"`
+	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
+	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Usage          []map[string]any                 `json:"usage,omitempty"`
+	Steps          []SessionStep                    `json:"steps,omitempty"`
 }
 
 // SessionData is a loaded editing session.
@@ -358,6 +360,7 @@ func LoadSession(id string) (*SessionData, error) {
 			t.Created = ev.Created
 			t.Applied = ev.Applied
 			t.Checks = ev.Checks
+			t.TimelineChecks = ev.TimelineChecks
 			t.Usage = ev.Usage
 			if len(ev.Media) > 0 {
 				t.Media = ev.Media

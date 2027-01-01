@@ -360,3 +360,45 @@ func TestEditingMultiTimelineProjectSession(t *testing.T) {
 		t.Fatalf("loaded session = %+v err=%v", sess, err)
 	}
 }
+
+func TestEditingAutoChecksAllEditedTimelines(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	p, err := project.CreateNamed("AutoCheckMulti", project.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl2, err := project.CreateTimeline(p.Root, "第二条", project.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newFakeModel(t,
+		`{"tool":"timeline_apply","args":{"timeline":"`+p.DefaultTimelineID()+`","expected_revision":1,"ops":[{"op":"rename","name":"A改"}]}}`,
+		`{"tool":"timeline_apply","args":{"timeline":"`+tl2.ID+`","expected_revision":1,"ops":[{"op":"rename","name":"B改"}]}}`,
+		`{"final":{"summary":"两条都改了"}}`,
+	)
+	res, err := Run(context.Background(), testConfig(srv.URL), Options{Prompt: "两条都改名", Project: p.Manifest.Name})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.OK || res.Status != "succeeded" || res.Applied != 2 {
+		t.Fatalf("result = %+v", res)
+	}
+	if len(res.TimelineChecks) != 2 {
+		t.Fatalf("timelineChecks = %+v (want 2 timelines auto-checked)", res.TimelineChecks)
+	}
+	for name, rep := range res.TimelineChecks {
+		if rep == nil || !rep.OK {
+			t.Fatalf("timeline %q check = %+v", name, rep)
+		}
+	}
+	res2, err := Run(context.Background(), testConfig(srv.URL), Options{Prompt: "再改一下第一条", Session: res.Session})
+	_ = res2
+	if err != nil {
+		// fake server has no more replies; default final succeeds (no edits -> no check)
+		t.Fatalf("follow-up: %v", err)
+	}
+	if res2.Session != res.Session || res2.Project != p.Manifest.Name {
+		t.Fatalf("follow-up session/project = %+v", res2)
+	}
+}

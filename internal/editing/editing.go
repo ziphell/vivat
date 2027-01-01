@@ -89,26 +89,27 @@ type Step struct {
 
 // Result is the outcome of one editing call.
 type Result struct {
-	OK           bool                  `json:"ok"`
-	Status       string                `json:"status"` // succeeded | max_steps | check_failed | no_timeline
-	Session      string                `json:"session,omitempty"`
-	Thread       string                `json:"thread,omitempty"`
-	ParentThread string                `json:"parentThread,omitempty"`
-	Summary      string                `json:"summary,omitempty"`
-	Provider     string                `json:"provider,omitempty"`
-	Model        string                `json:"model,omitempty"`
-	Path         string                `json:"path,omitempty"`
-	Project      string                `json:"project,omitempty"`
-	Timeline     string                `json:"timeline,omitempty"`
-	TimelineID   string                `json:"timelineId,omitempty"`
-	Created      bool                  `json:"created,omitempty"`
-	Revision     int                   `json:"revision"`
-	Applied      int                   `json:"applied,omitempty"`
-	Steps        []Step                `json:"steps,omitempty"`
-	Checks       *timeline.CheckReport `json:"checks,omitempty"`
-	Usage        []map[string]any      `json:"usage,omitempty"`
-	ModelCalls   int                   `json:"modelCalls,omitempty"`
-	Error        string                `json:"error,omitempty"`
+	OK             bool                             `json:"ok"`
+	Status         string                           `json:"status"` // succeeded | max_steps | check_failed | no_timeline
+	Session        string                           `json:"session,omitempty"`
+	Thread         string                           `json:"thread,omitempty"`
+	ParentThread   string                           `json:"parentThread,omitempty"`
+	Summary        string                           `json:"summary,omitempty"`
+	Provider       string                           `json:"provider,omitempty"`
+	Model          string                           `json:"model,omitempty"`
+	Path           string                           `json:"path,omitempty"`
+	Project        string                           `json:"project,omitempty"`
+	Timeline       string                           `json:"timeline,omitempty"`
+	TimelineID     string                           `json:"timelineId,omitempty"`
+	Created        bool                             `json:"created,omitempty"`
+	Revision       int                              `json:"revision"`
+	Applied        int                              `json:"applied,omitempty"`
+	Steps          []Step                           `json:"steps,omitempty"`
+	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
+	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Usage          []map[string]any                 `json:"usage,omitempty"`
+	ModelCalls     int                              `json:"modelCalls,omitempty"`
+	Error          string                           `json:"error,omitempty"`
 }
 
 type historyTurn struct {
@@ -117,27 +118,29 @@ type historyTurn struct {
 }
 
 type loopState struct {
-	ctx           context.Context
-	cfg           *config.Config
-	target        string
-	projectName   string
-	projectRoot   string
-	timelineName  string
-	timelineID    string
-	createOpts    project.CreateOptions
-	media         []mediaInput
-	created       bool
-	provider      string
-	model         string
-	timeout       time.Duration
-	progress      func(string)
-	applied       int
-	steps         []Step
-	usage         []map[string]any
-	calls         int
-	checks        *timeline.CheckReport
-	lastApplyStep int
-	lastCheckStep int
+	ctx              context.Context
+	cfg              *config.Config
+	target           string
+	projectName      string
+	projectRoot      string
+	timelineName     string
+	timelineID       string
+	createOpts       project.CreateOptions
+	media            []mediaInput
+	created          bool
+	provider         string
+	model            string
+	timeout          time.Duration
+	progress         func(string)
+	applied          int
+	steps            []Step
+	usage            []map[string]any
+	calls            int
+	checks           *timeline.CheckReport
+	checksByTimeline map[string]*timeline.CheckReport
+	dirty            map[string]bool
+	lastApplyStep    int
+	lastCheckStep    int
 }
 
 // Run executes one editing call (fresh or session continuation).
@@ -299,6 +302,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		timelineName: tgt.timelineName, timelineID: tgt.timelineID,
 		createOpts: project.CreateOptions{Width: opts.Width, Height: opts.Height, FPS: opts.FPS},
 		media:      media, created: tgt.created,
+		checksByTimeline: map[string]*timeline.CheckReport{}, dirty: map[string]bool{},
 		provider: providerID, model: modelID,
 		timeout: opts.Timeout, progress: progress,
 		lastApplyStep: -1, lastCheckStep: -1,
@@ -325,7 +329,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			Status: res.Status, OK: res.OK, Error: res.Error, Provider: providerID, Model: modelID,
 			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, TimelineID: st.timelineID, Path: st.target,
 			Revision: res.Revision, Created: st.created, Applied: st.applied, Media: st.media,
-			Checks: res.Checks, Usage: st.usage,
+			Checks: res.Checks, TimelineChecks: res.TimelineChecks, Usage: st.usage,
 		})
 	}
 
@@ -413,20 +417,43 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 				finished = true
 				break
 			}
-			// Auto-verify edits that were not checked after the last apply/creation.
-			if (st.applied > 0 || st.created) && st.lastCheckStep <= st.lastApplyStep {
+			// Auto-verify every timeline edited in this session that was not checked
+			// since its last apply/creation (a project session can touch multiple
+			// timelines; validation must cover all of them, not only the active one).
+			if len(st.dirty) > 0 {
 				st.lastCheckStep = step
-				st.checks = timeline.CheckFile(st.target)
+				paths := make([]string, 0, len(st.dirty))
+				for p := range st.dirty {
+					paths = append(paths, p)
+				}
+				sort.Strings(paths)
+				for _, p := range paths {
+					rep := timeline.CheckFile(p)
+					st.checksByTimeline[p] = rep
+					st.checks = rep
+					delete(st.dirty, p)
+				}
 			}
-			// If verification found errors, feed them back for a bounded repair
-			// attempt while steps remain instead of silently finishing.
-			if st.checks != nil && !st.checks.OK && step < opts.MaxSteps {
+			// Any edited timeline whose last check is failing blocks finishing;
+			// feed all failing timelines back for a bounded repair attempt.
+			failed := map[string]any{}
+			for p, rep := range st.checksByTimeline {
+				if rep == nil || rep.OK {
+					continue
+				}
+				name := timelineNameForPath(st.projectRoot, p)
+				if name == "" {
+					name = filepath.Base(filepath.Dir(p))
+				}
+				failed[name] = rep
+			}
+			if len(failed) > 0 && step < opts.MaxSteps {
 				stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary, Error: "timeline check reported errors"}
 				st.steps = append(st.steps, stepRec)
-				if err := writeStep(stepRec, nil, checkSummaryJSON(st.checks)); err != nil {
+				if err := writeStep(stepRec, nil, mustJSON(failed)); err != nil {
 					return res, err
 				}
-				appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant tried to finish, but timeline check reported errors:\n%s\nFix the errors with the edit tools or revise the timeline before finishing.", step, checkSummaryJSON(st.checks)))
+				appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant tried to finish, but timeline check reported errors on timeline(s):\n%s\nFix the errors with the edit tools or revise the timelines before finishing.", step, mustJSON(failed)))
 				finalSummary = ""
 				continue
 			}
@@ -464,12 +491,20 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			if outcome.applied > 0 {
 				st.applied += outcome.applied
 				st.lastApplyStep = step
+				if outcome.timelinePath != "" {
+					st.dirty[outcome.timelinePath] = true
+				}
 				stateJSON, _ = stateJSONForPrompt(st.target)
 				if rev, ok := fileRevision(st.target); ok {
 					res.Revision = rev
 				}
 			}
-			if outcome.check != nil {
+			if outcome.createdTimeline && outcome.timelinePath != "" {
+				st.dirty[outcome.timelinePath] = true
+			}
+			if outcome.check != nil && outcome.timelinePath != "" {
+				st.checksByTimeline[outcome.timelinePath] = outcome.check
+				delete(st.dirty, outcome.timelinePath)
 				st.checks = outcome.check
 				st.lastCheckStep = step
 			}
@@ -496,7 +531,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if res.Error == "" {
 			res.Error = "no timeline was created; call again with project and prompt to create one"
 		}
-	} else if finished && (st.checks == nil || st.checks.OK) {
+	} else if finished && len(st.dirty) == 0 && allChecksOK(st.checksByTimeline) {
 		res.OK = true
 		res.Status = "succeeded"
 	} else if finished {
@@ -526,6 +561,32 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	return res, nil
 }
 
+func allChecksOK(checks map[string]*timeline.CheckReport) bool {
+	for _, rep := range checks {
+		if rep != nil && !rep.OK {
+			return false
+		}
+	}
+	return true
+}
+
+func timelineNameForPath(projectRoot, path string) string {
+	if projectRoot == "" || path == "" {
+		return ""
+	}
+	p, err := project.Load(projectRoot)
+	if err != nil {
+		return ""
+	}
+	for _, e := range p.Manifest.Timelines {
+		src, serr := p.Timeline(e.ID)
+		if serr == nil && samePath(src.SourcePath, path) {
+			return e.Name
+		}
+	}
+	return ""
+}
+
 func syncResult(res *Result, st *loopState) {
 	res.Steps = append([]Step{}, st.steps...)
 	res.Usage = append([]map[string]any{}, st.usage...)
@@ -542,6 +603,23 @@ func syncResult(res *Result, st *loopState) {
 			cp.Issues = cp.Issues[:50]
 		}
 		res.Checks = &cp
+	}
+	if len(st.checksByTimeline) > 0 {
+		res.TimelineChecks = map[string]*timeline.CheckReport{}
+		for path, rep := range st.checksByTimeline {
+			if rep == nil {
+				continue
+			}
+			name := timelineNameForPath(st.projectRoot, path)
+			if name == "" {
+				name = path
+			}
+			cp := *rep
+			if len(cp.Issues) > 50 {
+				cp.Issues = cp.Issues[:50]
+			}
+			res.TimelineChecks[name] = &cp
+		}
 	}
 	if st.target != "" {
 		if rev, ok := fileRevision(st.target); ok {

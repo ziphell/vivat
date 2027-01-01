@@ -50,7 +50,12 @@ func computeBilling(req Request, adapter protocol.Adapter, job *jobs.Job, usage 
 		}
 	}
 
-	ix := pricing.Load(config.Home())
+	var ix *pricing.Index
+	if job != nil && job.PriceSnapshot != nil {
+		ix = pricing.IndexFromPacks(job.PriceSnapshot)
+	} else {
+		ix = pricing.Load(config.Home())
+	}
 	if ix.Empty() {
 		return nil
 	}

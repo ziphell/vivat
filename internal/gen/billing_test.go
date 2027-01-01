@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -268,5 +269,52 @@ func TestComputeBillingNoPack(t *testing.T) {
 	req := Request{Capability: protocol.CapabilityAudio, ProviderID: "ark-main", Model: "m"}
 	if b := computeBilling(req, adapter, &jobs.Job{}, map[string]any{"duration_ms": float64(1000)}, nil); b != nil {
 		t.Fatalf("billing = %+v, want nil without packs", b)
+	}
+}
+
+func TestComputeBillingUsesSubmissionPriceSnapshot(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	if _, _, err := pricing.Install(home, []byte(seedAudioPricePack)); err != nil {
+		t.Fatalf("install pack: %v", err)
+	}
+	adapter, err := LoadAdapter("volcengine-ark-audio", protocol.CapabilityAudio)
+	if err != nil {
+		t.Fatalf("load adapter: %v", err)
+	}
+	req := Request{
+		Capability: protocol.CapabilityAudio,
+		ProviderID: "ark-main",
+		Model:      "doubao-seed-audio-1-5-261128",
+		Prompt:     "hello",
+		Videos: []protocol.MediaReference{{
+			Kind:     "video",
+			Metadata: map[string]any{protocol.MediaDurationSecondsKey: float64(10)},
+		}},
+	}
+	quote, snapshot := computeQuoteWithSnapshot(req, adapter, time.Now())
+	if quote == nil || snapshot == nil {
+		t.Fatalf("quote/snapshot = %+v / %+v", quote, snapshot)
+	}
+	// Refresh the installed pack to double the price while the job is in flight.
+	updated := strings.ReplaceAll(seedAudioPricePack, `"unitPrice": 6.0`, `"unitPrice": 12.0`)
+	if _, _, err := pricing.Install(home, []byte(updated)); err != nil {
+		t.Fatalf("reinstall pack: %v", err)
+	}
+	usage := map[string]any{"duration_ms": float64(90000)} // 1.5 min
+	job := &jobs.Job{ID: "job_locked", CreatedAt: time.Now(), Quote: quote, PriceSnapshot: snapshot}
+	b := computeBilling(req, adapter, job, usage, nil)
+	if b == nil || b.Status != pricing.StatusComputed {
+		t.Fatalf("locked billing = %+v", b)
+	}
+	// Locked pack: video_ref = 6 元/min × 1.5 = 9 元; refreshed pack would be 18 元.
+	if b.CostMicros != 9000000 {
+		t.Fatalf("locked billing cost = %d, want 9000000", b.CostMicros)
+	}
+	// A new job without a snapshot sees the refreshed 12 元/min price.
+	newJob := &jobs.Job{ID: "job_new", CreatedAt: time.Now()}
+	bNew := computeBilling(req, adapter, newJob, usage, nil)
+	if bNew == nil || bNew.CostMicros != 18000000 {
+		t.Fatalf("new billing = %+v, want 18000000", bNew)
 	}
 }

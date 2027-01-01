@@ -79,6 +79,32 @@ func Load(home string) *Index {
 	return ix
 }
 
+// SnapshotFor returns a minimal Pack containing only the matched entry for
+// keys, preserving pack metadata. Jobs store it at submission so pre-run quote
+// and post-run local billing use the same locked price configuration even if
+// packs are refreshed/updated while the job is in flight.
+func (ix *Index) SnapshotFor(keys []string) *Pack {
+	pack, entry, key := ix.findEntry(keys)
+	if pack == nil || entry == nil {
+		return nil
+	}
+	cp := *pack
+	cp.Entries = map[string]Entry{key: *entry}
+	return &cp
+}
+
+// IndexFromPacks builds an in-memory index from explicit packs (used to
+// evaluate billing against a job's locked price snapshot).
+func IndexFromPacks(packs ...*Pack) *Index {
+	ix := &Index{}
+	for _, p := range packs {
+		if p != nil {
+			ix.packs = append(ix.packs, p)
+		}
+	}
+	return ix
+}
+
 // Empty reports whether there is no installed pricing at all.
 func (ix *Index) Empty() bool {
 	return ix == nil || len(ix.packs) == 0

@@ -905,12 +905,15 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 
 	// Pre-execution quote: record it on the job and enforce --max-cost before
 	// any upstream call is made.
-	quote := computeQuote(req, adapter, time.Now())
+	quote, priceSnapshot := computeQuoteWithSnapshot(req, adapter, time.Now())
 	if err := checkBudget(quote, req.MaxCostMicros, req.MaxCostCurrency, pricing.LoadRates(config.Home())); err != nil {
 		return fail(err)
 	}
 	if quote != nil {
 		job.Quote = quote
+		if priceSnapshot != nil {
+			job.PriceSnapshot = priceSnapshot
+		}
 		_ = jobStore.Save(job)
 	}
 

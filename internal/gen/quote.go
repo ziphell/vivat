@@ -401,9 +401,17 @@ func numericInt64(v any) (int64, bool) {
 // computeQuote prices a request before it runs, from predicted usage. It
 // returns nil when no pack is installed or no entry matches.
 func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.QuoteResult {
+	q, _ := computeQuoteWithSnapshot(req, adapter, at)
+	return q
+}
+
+// computeQuoteWithSnapshot prices a request and returns the minimal pack entry
+// snapshot matched at the same time. Jobs store the snapshot so post-run local
+// billing uses the same locked price version as the pre-run quote.
+func computeQuoteWithSnapshot(req Request, adapter protocol.Adapter, at time.Time) (*pricing.QuoteResult, *pricing.Pack) {
 	ix := pricing.Load(config.Home())
 	if ix.Empty() {
-		return nil
+		return nil, nil
 	}
 	est := estimateRequest(req, adapter)
 	keys := quoteKeys(req, adapter)
@@ -422,7 +430,7 @@ func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.
 		Selector: selectorContext(req, est.mode, adapter, est.usage),
 	}, at)
 	applyBaseQuote(q, pricing.LoadRates(config.Home()))
-	return q
+	return q, ix.SnapshotFor(keys)
 }
 
 // packHasOutputTokenTiers reports whether the matched pack entry prices video

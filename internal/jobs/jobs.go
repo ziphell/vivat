@@ -103,6 +103,9 @@ type Job struct {
 	// Quote is the pre-execution cost quote (price pack tier evaluated on
 	// usage predicted from the request inputs), recorded when the job runs.
 	Quote *pricing.QuoteResult `json:"quote,omitempty"`
+	// PriceSnapshot is the minimal price pack entry matched at submission; the
+	// pre-run quote and final local billing both stay on this locked version.
+	PriceSnapshot *pricing.Pack `json:"priceSnapshot,omitempty"`
 }
 
 // Billing is the cost audit record of a succeeded job.

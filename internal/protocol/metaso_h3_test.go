@@ -42,6 +42,7 @@ func TestMetasoH3NewGenerationFields(t *testing.T) {
 		Audios: []MediaReference{{URL: "https://cdn.example/ref.mp3"}},
 		ProviderOptions: map[string]map[string]any{
 			"metaso-h3": {
+				"fast_mode":           true,
 				"context_ir_enabled":  true,
 				"generate_tail_frame": true,
 				"callback_url":        "https://cb.example/hook",
@@ -64,10 +65,8 @@ func TestMetasoH3NewGenerationFields(t *testing.T) {
 	if body["aigc_watermark"] != true {
 		t.Fatalf("aigc_watermark = %#v, want true", body["aigc_watermark"])
 	}
-	if v, ok := body["fast_mode"]; ok && v != nil {
-		t.Fatalf("priority fast_mode must not be exposed/mapped: %#v", v)
-	}
 	for key, want := range map[string]any{
+		"fast_mode":           true,
 		"context_ir_enabled":  true,
 		"generate_tail_frame": true,
 		"callback_url":        "https://cb.example/hook",

@@ -107,12 +107,12 @@ func TestSelectorContextKlingPricingFields(t *testing.T) {
 	}
 }
 
-func TestKlingQuoteUsesResolutionAndAudioTiers(t *testing.T) {
+func TestVideoQuoteUsesResolutionAndAudioTiers(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)
 	const pack = `{
-  "schemaVersion":1,"name":"kling-tiers","currency":"CNY",
-  "entries":{"vivat-api-kling-3-0-t2v/kling/kling-3.0-t2v":{"tiers":[
+  "schemaVersion":1,"name":"video-tiers","currency":"CNY",
+  "entries":{"vivat-api-seedance/seedance/seedance-2.0":{"tiers":[
     {"meter":"video_out_seconds","unit":"per_second","unitPrice":1.2,"selector":{"settings.resolution":"1080p","settings.audio":"native"}},
     {"meter":"video_out_seconds","unit":"per_second","unitPrice":0.8,"selector":{"settings.resolution":"1080p"}},
     {"meter":"video_out_seconds","unit":"per_second","unitPrice":0.6}
@@ -120,20 +120,20 @@ func TestKlingQuoteUsesResolutionAndAudioTiers(t *testing.T) {
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatalf("install pack: %v", err)
 	}
-	adapter, err := LoadAdapter("vivat-api-kling-3-0-t2v", protocol.CapabilityVideo)
+	adapter, err := LoadAdapter("vivat-api-seedance", protocol.CapabilityVideo)
 	if err != nil {
 		t.Fatalf("load adapter: %v", err)
 	}
 	yes := true
-	req := Request{Capability: protocol.CapabilityVideo, ProviderID: "vivat-api-kling-3-0-t2v", Model: "kling/kling-3.0-t2v", Prompt: "x", Duration: 5, Resolution: "1080P", GenerateAudio: &yes}
+	req := Request{Capability: protocol.CapabilityVideo, ProviderID: "vivat-api-seedance", Model: "seedance/seedance-2.0", Prompt: "x", Duration: 5, Resolution: "1080P", GenerateAudio: &yes}
 	q := computeQuote(req, adapter, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 	if q == nil || q.Tier != 1 || q.Microcredits != 6000000 {
-		t.Fatalf("kling audio quote = %+v", q)
+		t.Fatalf("video audio quote = %+v", q)
 	}
 	no := false
 	req.GenerateAudio = &no
 	q = computeQuote(req, adapter, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
 	if q == nil || q.Tier != 2 || q.Microcredits != 4000000 {
-		t.Fatalf("kling silent quote = %+v", q)
+		t.Fatalf("video silent quote = %+v", q)
 	}
 }

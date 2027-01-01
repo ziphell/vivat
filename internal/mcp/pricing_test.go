@@ -30,7 +30,7 @@ func TestGenerateQuoteAndMaxCostMCP(t *testing.T) {
 	if err := config.Save(cfg); err != nil {
 		t.Fatal(err)
 	}
-	pack := `{"schemaVersion":1,"name":"ds-llm","entries":{"ds/deepseek-chat":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]}}}`
+	pack := `{"schemaVersion":1,"name":"ds-llm","entries":{"ds/deepseek-chat":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}],"estimateTiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]}}}`
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatal(err)
 	}

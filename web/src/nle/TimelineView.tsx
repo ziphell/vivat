@@ -1,7 +1,9 @@
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import type { PlayheadStore } from './preview/playhead.tsx';
 import { useI18n } from '../ui/i18n';
+import { createFilmstripSession, filmstripPicks, type FilmstripSession } from './filmstrip.ts';
+import { isStill } from './timeline/render-clips.ts';
 import type { GoClip, GoDocument, GoOverlay, GoTrack } from './types.ts';
 import type { NleSelection } from './selection.ts';
 import { selectedMovables, type MovableSelectionItem } from './selection.ts';
@@ -37,7 +39,20 @@ export interface TimelineViewProps {
   disabled?: boolean;
   playing?: boolean;
   snap?: boolean;
+  /** Resolves a clip src to the media URL the preview uses (asset: blob, /api/media, images). */
+  urlOf?: (src: string) => string | null;
 }
+
+/** A clip's thumbnail: a picture cover for stills, or filmstrip frames over its source window. */
+interface ClipThumb {
+  cover: string | null;
+  frames: string[];
+}
+
+const NO_THUMB: ClipThumb = { cover: null, frames: [] };
+
+/** Sound files never yield a filmstrip frame; audio lanes are skipped by track kind as well. */
+const AUDIO_SRC = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|aiff?|wma)(?:[?#].*)?$/i;
 
 function goDuration(doc: GoDocument): number {
   let end = 0;
@@ -273,6 +288,7 @@ function beginBlockDrag(
 function ClipBlock({
   clip,
   track,
+  thumb,
   callbacks,
   findDropTrack,
   groupMembers,
@@ -281,6 +297,7 @@ function ClipBlock({
 }: {
   clip: GoClip;
   track: GoTrack;
+  thumb: ClipThumb;
   callbacks: BlockCallbacks;
   findDropTrack: (clientX: number, clientY: number) => GoTrack | null;
   groupMembers: MovableSelectionItem[];
@@ -406,9 +423,11 @@ function ClipBlock({
       ? `${clipLabel(clip)} · ${fmtClock(liveStart)}–${fmtClock(liveEnd)}`
       : clipLabel(clip);
 
+  const hasThumb = thumb.cover !== null || thumb.frames.length > 0;
+
   return (
     <div
-      className={`nle-block nle-clip ${(clip.src || '').match(/\.(png|jpe?g|webp|gif|avif|bmp)$/i) ? 'is-image' : 'is-video'} ${callbacks.selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${drag ? 'dragging' : ''}`}
+      className={`nle-block nle-clip ${isStill(clip.src || '') ? 'is-image' : 'is-video'} ${hasThumb ? 'has-thumb' : ''} ${callbacks.selected ? 'selected' : ''} ${locked ? 'locked' : ''} ${drag ? 'dragging' : ''}`}
       style={{ left, width }}
       title={`${clip.id ?? ''} · ${clip.src ?? ''}\nDrag to move · edges to trim · Ctrl/Cmd-click multi-select · Alt disables snap · Esc cancels`}
       data-clip-id={id}
@@ -420,6 +439,15 @@ function ClipBlock({
         event.stopPropagation();
       }}
     >
+      {thumb.cover ? (
+        <img className="nle-clip-cover" src={thumb.cover} alt="" draggable={false} />
+      ) : thumb.frames.length > 0 ? (
+        <div className="nle-clip-strip" aria-hidden="true">
+          {thumb.frames.map((src, index) => (
+            <img key={index} src={src} alt="" draggable={false} />
+          ))}
+        </div>
+      ) : null}
       <span className="nle-block-label">{liveLabel}</span>
       <span className="nle-block-meta">{clip.id}</span>
       {!locked && (
@@ -619,8 +647,47 @@ export function TimelineView({
   disabled,
   playing,
   snap = true,
+  urlOf,
 }: TimelineViewProps) {
   const { t } = useI18n();
+  /**
+   * Filmstrips belong to this editor mount (Craft's rule): closing the editor drops the frames,
+   * blob URLs and cache with it, so reopening after a media file was overwritten extracts it again
+   * instead of showing the old pictures for the life of the page. Created in the effect (and the
+   * bump makes the clips ask again) so dev StrictMode's mount → cleanup → mount cycle ends with a
+   * live session rather than a disposed one.
+   */
+  const stripSessionRef = useRef<FilmstripSession | null>(null);
+  const [, bumpStrips] = useReducer((value: number) => value + 1, 0);
+  useEffect(() => {
+    const session = createFilmstripSession();
+    stripSessionRef.current = session;
+    const unsubscribe = session.subscribe(() => bumpStrips());
+    bumpStrips();
+    return () => {
+      unsubscribe();
+      session.dispose();
+      if (stripSessionRef.current === session) stripSessionRef.current = null;
+    };
+  }, []);
+  /** A clip's cover (stills) or the frames of its source window mapped onto the cached strip. */
+  const clipThumb = useCallback((clip: GoClip, track: GoTrack): ClipThumb => {
+    const src = (clip.src || '').trim();
+    if (!src || !urlOf || track.kind === 'audio' || /^https?:/i.test(src)) return NO_THUMB;
+    const url = urlOf(src);
+    if (!url) return NO_THUMB;
+    if (isStill(src)) return { cover: url, frames: [] };
+    if (AUDIO_SRC.test(src)) return NO_THUMB;
+    const session = stripSessionRef.current;
+    if (!session) return NO_THUMB;
+    // Keyed by the resolved URL: it names the timeline and the file, so two timelines cannot share
+    // a strip and this mount's cache never outlives the editor.
+    const strip = session.get(url, url);
+    if (!strip) return NO_THUMB;
+    const span = clip.freeze ? 0 : Math.max(0, (clip.for || 0) * clipSpeed(clip));
+    const frames = filmstripPicks(strip, Math.max(0, clip.in || 0), span);
+    return frames.length > 0 ? { cover: null, frames } : NO_THUMB;
+  }, [urlOf]);
   const [pxPerSecond, setPxPerSecond] = useState(72);
   const [addKind, setAddKind] = useState('video');
   const [snapGuide, setSnapGuide] = useState<number | null>(null);
@@ -1070,6 +1137,7 @@ export function TimelineView({
                       key={clip.id ?? `clip-${trackId}-${ci}`}
                       clip={clip}
                       track={track}
+                      thumb={clipThumb(clip, track)}
                       findDropTrack={(x, y) => findClipDropTrack(x, y, track)}
                       groupMembers={movables}
                       sharedDrag={sharedDrag}

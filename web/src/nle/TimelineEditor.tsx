@@ -512,6 +512,7 @@ export const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorPro
                   onApply={apply}
                   disabled={busy}
                   playing={playing}
+                  urlOf={engine.urlOf}
                 />
               ) : (
                 <div className="card nle-timeline-empty muted">

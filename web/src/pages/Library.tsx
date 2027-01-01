@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { api, assetRef, assetURL, fmtBytes, get, post, toolCall, type Asset, type Job } from '../api';
+import { TERMINAL, api, assetRef, assetURL, fmtBytes, get, post, toolCall, type Asset, type Job } from '../api';
 import { MediaPreview } from '../components/MediaCard';
 import { errorText, useToast } from '../components/Toast';
 import { relTime, shortDuration } from '../ui/format';
@@ -560,6 +560,18 @@ export function LibraryPage({
     return () => window.clearInterval(timer);
   }, [view, loadTasks, loadTraces, reloadTick]);
 
+  const cancelTask = async (id: string) => {
+    if (!window.confirm(tr('取消这个运行中的任务？'))) return;
+    try {
+      const r = await post('/api/tasks/' + encodeURIComponent(id), { action: 'cancel' });
+      if (r && r.ok === false) push(String(r.error || tr('取消失败')), 'err');
+      else push(tr('已取消任务'), 'ok');
+      loadTasks();
+    } catch (e) {
+      push(errorText(e), 'err');
+    }
+  };
+
   const pruneTasks = async () => {
     if (!window.confirm(tr('清理已完成且超过 7 天的任务记录？不影响资产与项目。'))) return;
     setPruning(true);
@@ -1095,6 +1107,11 @@ export function LibraryPage({
                       </div>
                     )}
                     <div className="task-meta">
+                      {!TERMINAL.has(task.status) && (
+                        <button type="button" className="sm ghost" onClick={() => void cancelTask(task.id)} title={tr('取消运行中的任务')}>
+                          {tr('取消')}
+                        </button>
+                      )}
                       {traces[task.id] && (
                         <button type="button" className="sm ghost" onClick={() => setTraceOpen(task.id)} title={tr('查看上游 HTTP Trace')}>
                           Trace

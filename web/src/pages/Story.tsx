@@ -593,6 +593,9 @@ export function StoryPage() {
   const [tlOut, setTlOut] = useState('');
   const [tlRefs, setTlRefs] = useState('auto');
   const [tlResult, setTlResult] = useState<ToTimelineResult | null>(null);
+  const [reprojTimeline, setReprojTimeline] = useState('');
+  const [reprojForce, setReprojForce] = useState(false);
+  const [reprojResult, setReprojResult] = useState<any>(null);
 
   const [devices, setDevices] = useState<Device[]>([]);
   const [deviceId, setDeviceId] = useState('');
@@ -659,6 +662,20 @@ export function StoryPage() {
     [projects, projectRef],
   );
   const projectStories = selectedProject?.stories || [];
+  const projectTimelines = selectedProject?.timelines || [];
+
+  useEffect(() => {
+    if (projectTimelines.length === 0) {
+      setReprojTimeline('');
+      return;
+    }
+    setReprojTimeline((cur) => {
+      if (cur && projectTimelines.some((tl) => tl.id === cur)) return cur;
+      const linked = projectTimelines.find((tl) => storyRef && tl.storyId === storyRef);
+      return (linked || projectTimelines[0]).id;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProject, storyRef]);
 
   const loadProjects = useCallback(async () => {
     try {
@@ -876,6 +893,28 @@ export function StoryPage() {
       });
       setTlResult(r.result as ToTimelineResult);
       toast(t('已投影为项目时间线'), 'ok');
+    } catch (e) {
+      toast(errorText(e), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runReproject = async () => {
+    if (!projectRef || !storyRef || !reprojTimeline) return;
+    setBusy(true);
+    try {
+      const r = await post('/api/story/reproject', {
+        project: projectRef,
+        timeline: reprojTimeline,
+        story: storyRef,
+        refs: tlRefs,
+        force: reprojForce,
+      });
+      setReprojResult(r);
+      if (r.skipped) toast(t('时间线已是最新故事版本（勾选强制可重新投影）'), 'ok');
+      else toast(t('已重投影时间线 {name}', { name: r.timeline?.name || reprojTimeline }), 'ok');
+      await loadProjects();
     } catch (e) {
       toast(errorText(e), 'err');
     } finally {
@@ -1501,6 +1540,62 @@ export function StoryPage() {
                       {tlResult.clips} clips · {tlResult.cards} cards · {tlResult.captions} captions · {tlResult.markers} markers · {tlResult.duration.toFixed(2)}s · rev {tlResult.revision}
                     </span>
                   </div>
+                )}
+
+                <div className="hr" style={{ margin: '14px 0' }} />
+                <div className="story-row">
+                  <b>{t('重投影到已有时间线')}</b>
+                </div>
+                {projectTimelines.length === 0 ? (
+                  <div className="field-hint" style={{ marginTop: 6 }}>{t('当前项目还没有时间线，请先用上面的「投影到时间线」创建一个。')}</div>
+                ) : (
+                  <>
+                    <div className="story-grid" style={{ marginTop: 8 }}>
+                      <label className="story-field" style={{ gridColumn: 'span 2' }}>
+                        {t('目标时间线')}
+                        <select value={reprojTimeline} onChange={(e) => setReprojTimeline(e.target.value)}>
+                          {projectTimelines.map((tl) => {
+                            const linked = tl.storyId === storyRef;
+                            const stale = linked && doc?.revision != null && (tl.storyRevision ?? 0) !== (doc.revision ?? 0);
+                            return (
+                              <option key={tl.id} value={tl.id}>
+                                {tl.name} ({tl.id}) ·{' '}
+                                {linked
+                                  ? `${t('故事版本')} ${tl.storyRevision ?? 0}${stale ? ` / ${t('当前')} ${doc?.revision ?? 0}（stale）` : ''}`
+                                  : t('未关联当前故事')}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </label>
+                    </div>
+                    <div className="story-row" style={{ marginTop: 8 }}>
+                      <label className="row gap-sm" style={{ fontSize: 12 }}>
+                        <input type="checkbox" checked={reprojForce} onChange={(e) => setReprojForce(e.target.checked)} />
+                        {t('强制重投影（版本已一致时也覆盖）')}
+                      </label>
+                    </div>
+                    <div className="story-row" style={{ marginTop: 8 }}>
+                      <button type="button" disabled={busy || !reprojTimeline} onClick={() => void runReproject()}>
+                        {t('重投影已有时间线')}
+                      </button>
+                      <span className="field-hint">{t('用当前故事和 shots.xml 已选镜头重建该时间线的卡片/字幕/镜头，并更新 storyRevision；会覆盖该时间线现有编辑。')}</span>
+                    </div>
+                    {reprojResult && (
+                      <div className="story-row" style={{ marginTop: 8 }}>
+                        <span className={`badge ${reprojResult.skipped ? '' : 'ok'}`}>{reprojResult.skipped ? t('已是最新') : 'OK'}</span>
+                        {reprojResult.skipped ? (
+                          <span className="muted">{reprojResult.reason || t('已是最新故事版本')}</span>
+                        ) : (
+                          <span className="muted">
+                            {reprojResult.result?.clips ?? 0} clips · {reprojResult.result?.cards ?? 0} cards · {reprojResult.result?.captions ?? 0} captions · {' '}
+                            {reprojResult.result?.markers ?? 0} markers · {(reprojResult.result?.duration ?? 0).toFixed(2)}s · rev {reprojResult.result?.revision ?? reprojResult.timeline?.revision ?? 0}
+                            {reprojResult.check && !reprojResult.check.ok ? ` · ${t('检查发现 {n} 个问题', { n: reprojResult.check.issues?.length ?? 0 })}` : ''}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             )}

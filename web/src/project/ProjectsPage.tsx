@@ -37,7 +37,7 @@ function sameProjectInfo(a: ProjectInfo, b: ProjectInfo): boolean {
   });
 }
 
-export default function ProjectsPage({ onNleChange, sub }: { onNleChange?: (active: boolean) => void; sub?: string }) {
+export default function ProjectsPage({ onNleChange, sub, assets = [] }: { onNleChange?: (active: boolean) => void; sub?: string; assets?: Asset[] }) {
   const push = useToast();
   const { t } = useI18n();
   const [nameDraft, setNameDraft] = useState('');
@@ -605,6 +605,7 @@ export default function ProjectsPage({ onNleChange, sub }: { onNleChange?: (acti
             projectRef={project!.id || project!.name}
             timelinePath={activeTimeline!.path}
             editorRef={editorRef}
+            assets={assets}
           />
         </div>
         <div className="project-editor-col">

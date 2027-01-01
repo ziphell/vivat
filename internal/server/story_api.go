@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,9 +12,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/story"
@@ -49,6 +52,7 @@ func (s *Server) storyRoutes() {
 	m.HandleFunc("/api/story/refs", handleStoryRefsAPI)
 	m.HandleFunc("/api/story/export", handleStoryExportAPI)
 	m.HandleFunc("/api/story/to-timeline", handleStoryToTimelineAPI)
+	m.HandleFunc("/api/story/reproject", handleStoryReprojectAPI)
 	m.HandleFunc("/api/story/instantiate", handleStoryInstantiateAPI)
 	m.HandleFunc("/api/story/devices", handleStoryDevicesAPI)
 	m.HandleFunc("/api/story/device", handleStoryDeviceAPI)
@@ -1169,6 +1173,7 @@ func (s *Server) handleStoryShotsProduceAPI(w http.ResponseWriter, r *http.Reque
 		Model      string   `json:"model"`
 		Refs       []string `json:"refs"`
 		DryRun     bool     `json:"dry_run"`
+		Background bool     `json:"background"`
 	}
 	if err := decodeStoryBody(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
@@ -1255,6 +1260,47 @@ func (s *Server) handleStoryShotsProduceAPI(w http.ResponseWriter, r *http.Reque
 	if capability == protocol.CapabilityImage {
 		req.ImageCount = 1
 	}
+	if body.Background {
+		if body.DryRun {
+			writeError(w, http.StatusBadRequest, "background cannot be combined with dry_run")
+			return
+		}
+		jobID := jobs.NewID()
+		now := time.Now().UTC()
+		placeholder := jobs.Job{
+			ID: jobID, Kind: "generate", Capability: string(capability), Status: jobs.StatusRunning,
+			Provider: providerID, Model: modelID, PromptChars: len([]rune(spec.Prompt)),
+			Prompt: spec.Prompt, CreatedAt: now, UpdatedAt: now, Stage: "starting", Meta: spec.Meta,
+		}
+		store := jobs.NewStore(config.Home())
+		if serr := store.Save(placeholder); serr != nil {
+			writeError(w, http.StatusInternalServerError, serr.Error())
+			return
+		}
+		req.JobID = jobID
+		req.Timeout = 45 * time.Minute
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
+			defer cancel()
+			if _, gerr := gen.Run(ctx, cfg, req); gerr != nil {
+				_, _ = store.Update(jobID, func(j *jobs.Job) error {
+					if j.Status == jobs.StatusRunning {
+						fin := time.Now().UTC()
+						j.Status = jobs.StatusFailed
+						j.Error = gerr.Error()
+						j.FinishedAt = &fin
+					}
+					return nil
+				})
+			}
+		}()
+		payload := map[string]any{
+			"ok": true, "background": true, "status": jobs.StatusRunning, "job": placeholder,
+			"block": spec.Block, "prompt": spec.Prompt, "meta": spec.Meta, "fingerprint": spec.Fingerprint,
+		}
+		writeJSON(w, http.StatusAccepted, payload)
+		return
+	}
 	result, gerr2 := gen.Run(r.Context(), cfg, req)
 	payload := map[string]any{"block": spec.Block, "prompt": spec.Prompt, "meta": spec.Meta, "fingerprint": spec.Fingerprint}
 	if result != nil {
@@ -1283,4 +1329,65 @@ func (s *Server) handleStoryShotsProduceAPI(w http.ResponseWriter, r *http.Reque
 	}
 	payload["ok"] = true
 	writeJSON(w, http.StatusOK, payload)
+}
+
+// handleStoryReprojectAPI re-projects a story (and its shots ledger) onto an
+// existing project timeline, updating the timeline's storyRevision. When the
+// timeline already reflects the current story revision it returns skipped
+// unless force=true.
+func handleStoryReprojectAPI(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "POST required")
+		return
+	}
+	var body struct {
+		Project     string  `json:"project"`
+		Timeline    string  `json:"timeline"`
+		TimelineID  string  `json:"timeline_id"`
+		Story       string  `json:"story"`
+		StoryID     string  `json:"story_id"`
+		Refs        string  `json:"refs"`
+		ShotSeconds float64 `json:"shot_seconds"`
+		Width       int     `json:"width"`
+		Height      int     `json:"height"`
+		FPS         float64 `json:"fps"`
+		Force       bool    `json:"force"`
+	}
+	if err := decodeStoryBody(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	tlRef := strings.TrimSpace(body.Timeline)
+	if tlRef == "" {
+		tlRef = strings.TrimSpace(body.TimelineID)
+	}
+	if tlRef == "" {
+		writeError(w, http.StatusBadRequest, "timeline (id or name) is required")
+		return
+	}
+	storyRef := strings.TrimSpace(body.Story)
+	if storyRef == "" {
+		storyRef = strings.TrimSpace(body.StoryID)
+	}
+	res, err := project.ReprojectTimeline(p.Root, tlRef, project.ReprojectOptions{
+		StoryRef: storyRef, Width: body.Width, Height: body.Height, FPS: body.FPS,
+		DefaultShotSeconds: body.ShotSeconds, Refs: body.Refs, Force: body.Force,
+	})
+	if err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "project": res.Project, "storyId": res.StoryID, "story": res.StoryName,
+		"storyPath": res.StoryPath, "storyRevision": res.StoryRevision,
+		"previousStoryRevision": res.PreviousStoryRevision,
+		"skipped":               res.Skipped, "upToDate": res.UpToDate, "reason": res.Reason,
+		"previousRevision": res.PreviousRevision, "timeline": res.Timeline,
+		"timelineId": res.Timeline.ID, "out": res.Timeline.Path,
+		"result": res.Result, "check": res.Check,
+	})
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ApiError, get, post } from '../api';
+import { ApiError, TERMINAL, get, post } from '../api';
 import { errorText, useToast } from '../components/Toast';
 import { useI18n } from '../ui/i18n';
 
@@ -126,6 +126,8 @@ export function ShotsPanel({ path, revision }: { path: string; revision: number 
   const [issues, setIssues] = useState<ShotIssue[] | null>(null);
   const [capability, setCapability] = useState('video');
   const [producing, setProducing] = useState(false);
+  const [produceJob, setProduceJob] = useState('');
+  const [produceCancelBusy, setProduceCancelBusy] = useState(false);
   const [produceNote, setProduceNote] = useState('');
 
   const loadDetail = useCallback(
@@ -228,21 +230,64 @@ export function ShotsPanel({ path, revision }: { path: string; revision: number 
     }
   };
 
+  const cancelProduce = async () => {
+    if (!produceJob) return;
+    setProduceCancelBusy(true);
+    try {
+      await post('/api/tasks/' + encodeURIComponent(produceJob), { action: 'cancel' });
+    } catch (e) {
+      toast(errorText(e), 'err');
+    } finally {
+      setProduceCancelBusy(false);
+    }
+  };
+
   const produce = async () => {
     if (!path || !blockId) return;
     setProducing(true);
-    setProduceNote('');
+    setProduceJob('');
+    setProduceNote(t('提交生成…'));
     try {
-      const r = await post('/api/story/shots/produce', { path, block: blockId, capability });
+      const r = await post('/api/story/shots/produce', { path, block: blockId, capability, background: true });
       if (r.dryRun) {
         const note = `${t('已生成请求计划（dry-run）')} · ${t('提示词')}: ${String(r.prompt || '').split('\n')[0]}`;
         setProduceNote(note);
         toast(note, 'ok');
         return;
       }
-      const assets: string[] = (r.assets || []).map((a: any) => (typeof a === 'string' ? a : a.id || '')).filter(Boolean);
       const jobId = r.job?.id || '';
-      const msg = assets.length ? `${t('已生成')}: ${assets.join(', ')}` : jobId ? `${t('任务')} ${jobId}` : t('已提交生成');
+      if (jobId) {
+        setProduceJob(jobId);
+        let done: any = null;
+        for (let i = 0; i < 3600; i += 1) {
+          await new Promise((res) => window.setTimeout(res, 1000));
+          const tr = await get<{ task?: any }>('/api/tasks/' + encodeURIComponent(jobId));
+          const task = tr.task;
+          if (!task) continue;
+          const parts = [`${t('任务')} ${jobId}`, task.status || ''];
+          if (task.stage) parts.push(task.stage);
+          if (typeof task.progress === 'number' && task.progress > 0) parts.push(`${Math.round(task.progress * 100)}%`);
+          setProduceNote(parts.filter(Boolean).join(' · '));
+          if (TERMINAL.has(task.status)) {
+            done = task;
+            break;
+          }
+        }
+        if (!done) throw new Error(t('生成超时，请到任务页查看'));
+        if (done.status === 'canceled') {
+          setProduceNote(t('已取消'));
+          return;
+        }
+        if (done.status !== 'succeeded') throw new Error(done.error || t('生成失败'));
+        const assets: string[] = (done.assets || []).filter(Boolean);
+        const msg = assets.length ? `${t('已生成')}: ${assets.join(', ')}` : t('已生成');
+        setProduceNote(msg);
+        toast(msg, 'ok');
+        await refresh(blockId);
+        return;
+      }
+      const assets: string[] = (r.assets || []).map((a: any) => (typeof a === 'string' ? a : a.id || '')).filter(Boolean);
+      const msg = assets.length ? `${t('已生成')}: ${assets.join(', ')}` : t('已提交生成');
       setProduceNote(msg);
       toast(msg, 'ok');
       await refresh(blockId);
@@ -252,6 +297,7 @@ export function ShotsPanel({ path, revision }: { path: string; revision: number 
       toast(msg, 'err');
     } finally {
       setProducing(false);
+      setProduceJob('');
     }
   };
 
@@ -486,6 +532,11 @@ export function ShotsPanel({ path, revision }: { path: string; revision: number 
                     <button type="button" className="primary" disabled={producing || busy} onClick={() => void produce()}>
                       {producing ? t('生成中…') : t('生成 take')}
                     </button>
+                    {producing && produceJob && (
+                      <button type="button" className="sm ghost" disabled={produceCancelBusy} onClick={() => void cancelProduce()}>
+                        {produceCancelBusy ? t('取消中…') : t('取消任务')}
+                      </button>
+                    )}
                     <span className="muted mono">
                       --meta shot={detail.state.block} · req {detail.state.fingerprint}
                     </span>

@@ -308,7 +308,7 @@ function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLo
                 onView={(v) => go(v === 'tasks' ? 'tasks' : 'library')}
               />
             )}
-            {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} sub={sub} />}
+            {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} sub={sub} assets={assets} />}
             {tab === 'settings' && <SettingsPage assets={assets} refreshAssets={refreshAssets} section={sub} onSection={(s) => go('settings', s === 'providers' ? undefined : s)} />}
           </div>
         </main>

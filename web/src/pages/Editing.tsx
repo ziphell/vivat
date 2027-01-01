@@ -139,6 +139,7 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
   const [timeline, setTimeline] = useState('');
   const [mediaText, setMediaText] = useState('');
   const [mediaPick, setMediaPick] = useState('');
+  const [projectMedia, setProjectMedia] = useState<Asset[]>([]);
   const [width, setWidth] = useState('');
   const [height, setHeight] = useState('');
   const [fps, setFps] = useState('');
@@ -278,6 +279,41 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
   );
 
   const currentProject = useMemo(() => projects.find((p) => p.name === project), [projects, project]);
+
+  useEffect(() => {
+    const ref = project.trim();
+    if (!ref) {
+      setProjectMedia([]);
+      return;
+    }
+    let cancelled = false;
+    get<{ media?: Asset[] }>('/api/project/media?project=' + encodeURIComponent(ref))
+      .then((r) => {
+        if (!cancelled) setProjectMedia(r.media || []);
+      })
+      .catch(() => {
+        if (!cancelled) setProjectMedia([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project]);
+
+  const mediaOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { id: string; label: string }[] = [];
+    for (const a of projectMedia) {
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      out.push({ id: a.id, label: `${t('项目素材')} · ${a.source?.name || a.id} · ${a.mediaType}` });
+    }
+    for (const a of assets) {
+      if (seen.has(a.id)) continue;
+      seen.add(a.id);
+      out.push({ id: a.id, label: `${a.source?.name || a.id} · ${a.mediaType}` });
+    }
+    return out;
+  }, [assets, projectMedia, t]);
 
   const submitNew = async (e: FormEvent) => {
     e.preventDefault();
@@ -498,8 +534,8 @@ export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; on
                     <div className="row nowrap gap-sm" style={{ marginBottom: 6 }}>
                       <select value={mediaPick} onChange={(e) => { setMediaPick(e.target.value); appendAsset(e.target.value); }}>
                         <option value="">{t('从资产库添加…')}</option>
-                        {assets.map((a) => (
-                          <option key={a.id} value={'asset:' + a.id}>{a.source?.name || a.id} · {a.mediaType}</option>
+                        {mediaOptions.map((a) => (
+                          <option key={a.id} value={'asset:' + a.id}>{a.label}</option>
                         ))}
                       </select>
                     </div>

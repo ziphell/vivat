@@ -21,6 +21,7 @@ const projectUsage = `usage: vivat project create <name> [--width 1920 --height 
        vivat project timeline rename <name> <id|name> --name N [--json]
        vivat project timeline remove <name> <id|name> [--json]
        vivat project timeline move <name> <id|name> --to <index> [--json]
+       vivat project timeline reproject <name> <id|name> [--story S] [--refs auto|off] [--shot-seconds S] [--width W] [--height H] [--fps F] [--force] [--json]
        vivat project story list <name> [--json]
        vivat project story create <name> [--name N] [--form script|novel|storyboard] [--expression <text>] [--json]
        vivat project story rename <name> <id|name> --name N [--json]
@@ -369,6 +370,8 @@ func projectTimeline(e *env, args []string) int {
 		return projectTimelineRemove(e, args[1:])
 	case "move", "reorder":
 		return projectTimelineMove(e, args[1:])
+	case "reproject", "reproject-story", "resync":
+		return projectTimelineReproject(e, args[1:])
 	default:
 		fmt.Fprintf(e.err, "unknown project timeline subcommand %q\n%s\n", args[0], projectUsage)
 		return ExitUsage
@@ -1006,5 +1009,82 @@ func projectStoryRemove(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "removed story %q from project %q\n", pos[1], pos[0])
+	return ExitOK
+}
+
+func projectTimelineReproject(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args,
+		map[string]bool{"story": true, "refs": true, "shot-seconds": true, "width": true, "height": true, "fps": true},
+		map[string]bool{"json": true, "force": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project timeline reproject <name> <id|name> [--story S] [--refs auto|off] [--shot-seconds S] [--width W] [--height H] [--fps F] [--force] [--json]")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	opts := project.ReprojectOptions{StoryRef: vals["story"], Refs: vals["refs"], Force: bools["force"]}
+	if v := strings.TrimSpace(vals["width"]); v != "" {
+		n, cerr := strconv.Atoi(v)
+		if cerr != nil {
+			fmt.Fprintln(e.err, "--width must be an integer")
+			return ExitUsage
+		}
+		opts.Width = n
+	}
+	if v := strings.TrimSpace(vals["height"]); v != "" {
+		n, cerr := strconv.Atoi(v)
+		if cerr != nil {
+			fmt.Fprintln(e.err, "--height must be an integer")
+			return ExitUsage
+		}
+		opts.Height = n
+	}
+	if v := strings.TrimSpace(vals["fps"]); v != "" {
+		f, ferr := strconv.ParseFloat(v, 64)
+		if ferr != nil {
+			fmt.Fprintln(e.err, "--fps must be a number")
+			return ExitUsage
+		}
+		opts.FPS = f
+	}
+	if v := strings.TrimSpace(vals["shot-seconds"]); v != "" {
+		f, ferr := strconv.ParseFloat(v, 64)
+		if ferr != nil {
+			fmt.Fprintln(e.err, "--shot-seconds must be a number")
+			return ExitUsage
+		}
+		opts.DefaultShotSeconds = f
+	}
+	res, err := project.ReprojectTimeline(root, pos[1], opts)
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return projectExitFor(err)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-timeline-reproject@1", map[string]any{"ok": true, "result": res})
+		return ExitOK
+	}
+	if res.Skipped {
+		fmt.Fprintf(e.out, "timeline %s (\"%s\") already at story revision %d — %s\n", res.Timeline.ID, res.Timeline.Name, res.StoryRevision, res.Reason)
+		return ExitOK
+	}
+	cards, clips, captions, markers := 0, 0, 0, 0
+	duration := 0.0
+	if res.Result != nil {
+		cards, clips, captions, markers, duration = res.Result.Cards, res.Result.Clips, res.Result.Captions, res.Result.Markers, res.Result.Duration
+	}
+	fmt.Fprintf(e.out, "reprojected timeline %s (\"%s\") from story %s rev %d: %d cards, %d clips, %d captions, %d markers, %.2fs\n",
+		res.Timeline.ID, res.Timeline.Name, res.StoryName, res.StoryRevision, cards, clips, captions, markers, duration)
 	return ExitOK
 }

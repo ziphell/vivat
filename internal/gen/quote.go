@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -243,10 +244,15 @@ func quoteKeys(req Request, adapter protocol.Adapter) []string {
 
 // selectorContext exposes request-derived facts to selector-based price tiers
 // (price pack selector: vquality, videoSeconds, mode, …).
-func selectorContext(req Request, mode string) map[string]string {
+func selectorContext(req Request, mode string, adapter protocol.Adapter) map[string]string {
 	ctx := map[string]string{}
 	if m := strings.TrimSpace(mode); m != "" {
 		ctx["mode"] = m
+	}
+	if req.Capability == protocol.CapabilityImage {
+		if px, ok := imageOutputPixels(req, adapter); ok {
+			ctx["image_pixels"] = strconv.FormatInt(px, 10)
+		}
 	}
 	if r := strings.ToLower(strings.TrimSpace(req.Resolution)); r != "" {
 		ctx["vquality"] = r
@@ -270,6 +276,89 @@ func selectorContext(req Request, mode string) map[string]string {
 	return ctx
 }
 
+// imageOutputPixels predicts the per-image output pixel count of an image
+// request from the protocol's actual create body (computed by BuildCreate,
+// e.g. Seedream aspect ratio + resolution presets). It never depends on media
+// references, so it is safe to call before uploads/materialization.
+func imageOutputPixels(req Request, adapter protocol.Adapter) (int64, bool) {
+	if req.Capability != protocol.CapabilityImage || adapter == nil {
+		return 0, false
+	}
+	gr := buildGenerationRequest(req, adapter, "")
+	gr.Images, gr.Videos, gr.Audios, gr.Subtitles = nil, nil, nil, nil
+	gr.Inputs = nil
+	spec, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{Request: gr})
+	if err != nil {
+		return 0, false
+	}
+	body, ok := spec.Body.(map[string]any)
+	if !ok {
+		return 0, false
+	}
+	for _, k := range []string{"size", "image_size", "imageSize", "resolution", "area"} {
+		if raw, ok := body[k].(string); ok {
+			if px, ok := parseImagePixelsValue(raw); ok {
+				return px, true
+			}
+		}
+	}
+	if w, ok := numericInt64(body["width"]); ok {
+		if h, ok := numericInt64(body["height"]); ok && w > 0 && h > 0 {
+			return w * h, true
+		}
+	}
+	return 0, false
+}
+
+func parseImagePixelsValue(raw string) (int64, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if s == "" {
+		return 0, false
+	}
+	s = strings.ReplaceAll(s, "×", "x")
+	s = strings.ReplaceAll(s, "*", "x")
+	parts := strings.Split(s, "x")
+	if len(parts) == 2 {
+		w, err1 := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64)
+		h, err2 := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		if err1 == nil && err2 == nil && w > 0 && h > 0 {
+			return w * h, true
+		}
+		return 0, false
+	}
+	s = strings.TrimSuffix(s, "px")
+	switch strings.TrimSpace(s) {
+	case "1k", "1.0k":
+		return 1024 * 1024, true
+	case "1.5k":
+		return 1536 * 1536, true
+	case "2k", "2.0k":
+		return 2048 * 2048, true
+	case "4k", "4.0k":
+		return 4096 * 4096, true
+	}
+	return 0, false
+}
+
+func numericInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case float64:
+		return int64(math.Round(n)), true
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := n.Float64(); err == nil {
+			return int64(math.Round(f)), true
+		}
+	}
+	return 0, false
+}
+
 // computeQuote prices a request before it runs, from predicted usage. It
 // returns nil when no pack is installed or no entry matches.
 func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.QuoteResult {
@@ -284,7 +373,7 @@ func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.
 		Basis:    est.basis,
 		High:     est.high,
 		Unknown:  est.unknown,
-		Selector: selectorContext(req, est.mode),
+		Selector: selectorContext(req, est.mode, adapter),
 	}, at)
 	applyBaseQuote(q, pricing.LoadRates(config.Home()))
 	return q

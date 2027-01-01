@@ -128,6 +128,9 @@ type Tier struct {
 	// Selector matches request-derived facts (vquality, videoSeconds, mode, …)
 	// by exact (case-insensitive) value; "*" matches any value.
 	Selector map[string]string `json:"selector,omitempty"`
+	// SelectorRange matches numeric request-derived facts (image_pixels, …)
+	// against gt/gte/lt/lte bounds.
+	SelectorRange map[string]IntRange `json:"selectorRange,omitempty"`
 
 	// Token rates, 元 per million tokens. nil = not declared for this tier.
 	InputPerMillion       *float64 `json:"inputPerMillion,omitempty"`
@@ -321,6 +324,17 @@ func validateTier(t *Tier) error {
 	for k, v := range t.Selector {
 		if strings.TrimSpace(k) == "" || strings.TrimSpace(v) == "" {
 			return fmt.Errorf("selector contains an empty key or value")
+		}
+	}
+	for k, r := range t.SelectorRange {
+		if strings.TrimSpace(k) == "" {
+			return fmt.Errorf("selectorRange contains an empty key")
+		}
+		if r.Gt == nil && r.Gte == nil && r.Lt == nil && r.Lte == nil {
+			return fmt.Errorf("selectorRange.%s has no bounds", k)
+		}
+		if err := r.validate(); err != nil {
+			return fmt.Errorf("selectorRange.%s: %w", k, err)
 		}
 	}
 	return nil
@@ -559,6 +573,25 @@ func tierMatches(t *Tier, mode string, at time.Time, u Usage, selector map[strin
 			}
 			got := strings.ToLower(strings.TrimSpace(selector[k]))
 			if got != want {
+				return false
+			}
+		}
+	}
+	if t.SelectorRange != nil {
+		for k, r := range t.SelectorRange {
+			raw := strings.TrimSpace(selector[k])
+			if raw == "" {
+				return false
+			}
+			n, err := strconv.ParseInt(raw, 10, 64)
+			if err != nil {
+				f, ferr := strconv.ParseFloat(raw, 64)
+				if ferr != nil {
+					return false
+				}
+				n = int64(math.Round(f))
+			}
+			if !r.matches(n) {
 				return false
 			}
 		}

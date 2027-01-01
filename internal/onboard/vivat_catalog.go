@@ -190,6 +190,9 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		if has("minimax:image-generations") || has("minimax:image-edits") {
 			return "vivat-api-minimax-image"
 		}
+		if has("ark:image-generations") {
+			return "vivat-api-ark-image"
+		}
 		if has("openai:image-generations") {
 			return "vivat-api-image"
 		}
@@ -365,14 +368,20 @@ func vivatEstimateTierToPricing(et VivatCatalogEstimateTier) []pricing.Tier {
 	return withSelectors(base, selectors)
 }
 
-func withSelectors(base pricing.Tier, selectors []map[string]string) []pricing.Tier {
+type vivatSelectorVariant struct {
+	exact  map[string]string
+	ranges map[string]pricing.IntRange
+}
+
+func withSelectors(base pricing.Tier, selectors []vivatSelectorVariant) []pricing.Tier {
 	if len(selectors) == 0 {
 		return []pricing.Tier{base}
 	}
 	out := make([]pricing.Tier, 0, len(selectors))
 	for _, sel := range selectors {
 		t := base
-		t.Selector = sel
+		t.Selector = sel.exact
+		t.SelectorRange = sel.ranges
 		out = append(out, t)
 	}
 	return out
@@ -474,7 +483,7 @@ func microsToUSD(micros int64) float64 {
 	return float64(micros) / 1_000_000
 }
 
-func expandVivatSelector(raw json.RawMessage) ([]map[string]string, bool) {
+func expandVivatSelector(raw json.RawMessage) ([]vivatSelectorVariant, bool) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return nil, true
@@ -493,21 +502,36 @@ func expandVivatSelector(raw json.RawMessage) ([]map[string]string, bool) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	variants := []map[string]string{{}}
+	variants := []vivatSelectorVariant{{}}
 	for _, k := range keys {
-		values, ok := vivatSelectorValues(obj[k])
-		if !ok || len(values) == 0 {
+		key := vivatSelectorKey(k)
+		choices, ok := vivatSelectorChoices(key, obj[k])
+		if !ok || len(choices) == 0 {
 			return nil, false
 		}
-		next := make([]map[string]string, 0, len(variants)*len(values))
+		next := make([]vivatSelectorVariant, 0, len(variants)*len(choices))
 		for _, base := range variants {
-			for _, v := range values {
-				m := make(map[string]string, len(base)+1)
-				for bk, bv := range base {
-					m[bk] = bv
+			for _, choice := range choices {
+				merged := vivatSelectorVariant{}
+				if len(base.exact) > 0 || len(choice.exact) > 0 {
+					merged.exact = make(map[string]string, len(base.exact)+len(choice.exact))
+					for ek, ev := range base.exact {
+						merged.exact[ek] = ev
+					}
+					for ek, ev := range choice.exact {
+						merged.exact[ek] = ev
+					}
 				}
-				m[vivatSelectorKey(k)] = v
-				next = append(next, m)
+				if len(base.ranges) > 0 || len(choice.ranges) > 0 {
+					merged.ranges = make(map[string]pricing.IntRange, len(base.ranges)+len(choice.ranges))
+					for rk, rv := range base.ranges {
+						merged.ranges[rk] = rv
+					}
+					for rk, rv := range choice.ranges {
+						merged.ranges[rk] = rv
+					}
+				}
+				next = append(next, merged)
 			}
 		}
 		variants = next
@@ -522,6 +546,79 @@ func vivatSelectorKey(key string) string {
 	default:
 		return key
 	}
+}
+
+// vivatSelectorChoices converts one catalog selector condition into pricing
+// variants. Exact values (string/number/bool/array/eq/in) become Selector
+// entries; numeric gt/gte/lt/lte objects become SelectorRange entries.
+func vivatSelectorChoices(key string, v any) ([]vivatSelectorVariant, bool) {
+	if obj, ok := v.(map[string]any); ok {
+		hasRange := false
+		for op := range obj {
+			switch strings.ToLower(strings.TrimSpace(op)) {
+			case "gt", "gte", "lt", "lte":
+				hasRange = true
+			}
+		}
+		if hasRange {
+			if len(obj) == 0 {
+				return nil, false
+			}
+			var r pricing.IntRange
+			for op, raw := range obj {
+				n, ok := vivatSelectorInt64(raw)
+				if !ok {
+					return nil, false
+				}
+				v := n
+				switch strings.ToLower(strings.TrimSpace(op)) {
+				case "gt":
+					r.Gt = &v
+				case "gte":
+					r.Gte = &v
+				case "lt":
+					r.Lt = &v
+				case "lte":
+					r.Lte = &v
+				default:
+					return nil, false
+				}
+			}
+			return []vivatSelectorVariant{{ranges: map[string]pricing.IntRange{key: r}}}, true
+		}
+	}
+	values, ok := vivatSelectorValues(v)
+	if !ok || len(values) == 0 {
+		return nil, false
+	}
+	out := make([]vivatSelectorVariant, 0, len(values))
+	for _, val := range values {
+		out = append(out, vivatSelectorVariant{exact: map[string]string{key: val}})
+	}
+	return out, true
+}
+
+func vivatSelectorInt64(v any) (int64, bool) {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return i, true
+		}
+		if f, err := x.Float64(); err == nil {
+			return int64(f), true
+		}
+	case float64:
+		return int64(x), true
+	case int64:
+		return x, true
+	case int:
+		return int64(x), true
+	case string:
+		if i, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64); err == nil {
+			return i, true
+		}
+	}
+	return 0, false
 }
 
 func vivatSelectorValues(v any) ([]string, bool) {

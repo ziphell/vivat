@@ -57,6 +57,7 @@ func TestVivatCatalogSeedream55PixelTiers(t *testing.T) {
 	at := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	qLow := ix.Quote([]string{"vivat-api-ark-image/volcengine/doubao-seedream-5-5-261028"}, pricing.QuoteInput{
 		Usage:    pricing.Usage{Images: 1, InputImages: 1},
+		Basis:    map[string]string{"images": "input", "inputImages": "input"},
 		Selector: map[string]string{"image_pixels": "2359296"},
 	}, at)
 	if qLow == nil || qLow.Microcredits != 130000 || qLow.Tier != 1 {
@@ -64,6 +65,7 @@ func TestVivatCatalogSeedream55PixelTiers(t *testing.T) {
 	}
 	qHigh := ix.Quote([]string{"vivat-api-ark-image/volcengine/doubao-seedream-5-5-261028"}, pricing.QuoteInput{
 		Usage:    pricing.Usage{Images: 1, InputImages: 2},
+		Basis:    map[string]string{"images": "input", "inputImages": "input"},
 		Selector: map[string]string{"image_pixels": "2408448"},
 	}, at)
 	if qHigh == nil || qHigh.Microcredits != 280000 || qHigh.Tier != 2 {

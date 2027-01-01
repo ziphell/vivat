@@ -16,6 +16,9 @@ func TestSeedream55QuoteUsesResolutionTier(t *testing.T) {
   "entries":{"vivat-api-ark-image/volcengine/doubao-seedream-5-5-261028":{"tiers":[
     {"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1,"selectorRange":{"image_pixels":{"lte":2360000}}},
     {"meter":"images","unit":"per_item","unitPrice":0.23,"inputImagePrice":0.05,"freeInputImages":1}
+  ],"estimateTiers":[
+    {"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1,"selectorRange":{"image_pixels":{"lte":2360000}}},
+    {"meter":"images","unit":"per_item","unitPrice":0.23,"inputImagePrice":0.05,"freeInputImages":1}
   ]}}}`
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatalf("install pack: %v", err)

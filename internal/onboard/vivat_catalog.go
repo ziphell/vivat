@@ -318,36 +318,19 @@ func vivatModelTiers(capability, protocol string, m VivatCatalogModel) []pricing
 	return out
 }
 
-// vivatModelEstimateTiers builds a complete estimate formula set when the
-// catalog carries explicit estimate tiers. Tiers without an explicit estimate
-// formula fall back to their sale conversion so every selector stays covered.
+// vivatModelEstimateTiers converts only the catalog's explicit estimateTiers
+// (display-only estimate formula). Sale/cost tiers are never reused as an
+// estimate: when a request cannot be priced exactly and no estimate formula is
+// configured, the client displays "billed by actual usage/duration".
 func vivatModelEstimateTiers(capability, protocol string, m VivatCatalogModel) []pricing.Tier {
 	if len(m.EstimateTiers) == 0 {
 		return nil
 	}
-	byID := map[string]VivatCatalogEstimateTier{}
-	for _, et := range m.EstimateTiers {
-		if id := strings.TrimSpace(et.ID); id != "" {
-			byID[id] = et
-		}
-	}
 	var out []pricing.Tier
-	used := map[string]bool{}
-	for _, t := range m.Tiers {
-		if et, ok := byID[strings.TrimSpace(t.ID)]; ok {
-			if converted := vivatEstimateTierToPricing(et); len(converted) > 0 {
-				out = append(out, converted...)
-				used[et.ID] = true
-				continue
-			}
-		}
-		out = append(out, vivatTierToPricing(capability, protocol, t)...)
-	}
 	for _, et := range m.EstimateTiers {
-		if used[et.ID] || et.ID == "" {
-			continue
+		if converted := vivatEstimateTierToPricing(et); len(converted) > 0 {
+			out = append(out, converted...)
 		}
-		out = append(out, vivatEstimateTierToPricing(et)...)
 	}
 	if len(out) == 0 {
 		return nil

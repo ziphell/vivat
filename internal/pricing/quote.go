@@ -18,6 +18,11 @@ const (
 	QuoteEstimated = "estimated"
 	QuotePartial   = "partial"
 	QuoteUnknown   = "unknown"
+	// QuoteBilledByUsage means no exact price can be determined from the sale
+	// formula and the price pack has no estimateTiers configured for display;
+	// the caller should show "billed by actual usage/duration" instead of a
+	// numeric estimate.
+	QuoteBilledByUsage = "billed_by_usage"
 )
 
 // QuoteInput is the pre-execution prediction for one request.
@@ -92,14 +97,50 @@ func (ix *Index) findEntry(keys []string) (*Pack, *Entry, string) {
 	return nil, nil, ""
 }
 
-// Quote prices a request from predicted usage (before execution). It mirrors
-// Evaluate: keys are tried in order across the installed packs and the first
-// matching tier wins. It returns nil when no entry matches any key.
+// Quote prices a request from predicted usage (before execution).
+//
+// Semantics:
+//  1. Try the sale/cost tiers first; when every priced component is
+//     input-determined the quote is exact and returned as-is.
+//  2. If exact is unavailable and the entry configures estimateTiers, use the
+//     estimate formula (display-only) and return an estimated quote.
+//  3. Otherwise return QuoteBilledByUsage (no numeric amount): the UI should
+//     show "billed by actual usage/duration" rather than falling back to the
+//     sale formula.
 func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult {
 	pack, entry, key := ix.findEntry(keys)
 	if pack == nil {
 		return nil
 	}
+	// 1) Sale tiers: exact only.
+	saleRes := quoteWithTiers(pack, entry, key, entry.Tiers, in, at, false)
+	if saleRes != nil && saleRes.Status == QuoteExact {
+		return saleRes
+	}
+	// 2) Optional estimate formula for frontend display (never exact).
+	if len(entry.EstimateTiers) > 0 {
+		if estRes := quoteWithTiers(pack, entry, key, entry.EstimateTiers, in, at, true); estRes != nil && estRes.Tier > 0 {
+			return estRes
+		}
+	}
+	// A request that matched no sale tier at all is unknown (e.g. selector
+	// mismatch), not a valid billed-by-usage quote.
+	if saleRes != nil && saleRes.Tier == 0 {
+		return saleRes
+	}
+	// 3) Matched sale tier but exact unavailable and no estimate configured:
+	// bill by actual usage; do not expose a sale-formula estimate.
+	return &QuoteResult{
+		Status:         QuoteBilledByUsage,
+		Currency:       pack.Currency,
+		Mode:           strings.TrimSpace(in.Mode),
+		Key:            key,
+		Pack:           pack.Name,
+		PriceUpdatedAt: pack.UpdatedAt,
+	}
+}
+
+func quoteWithTiers(pack *Pack, entry *Entry, key string, tiers []Tier, in QuoteInput, at time.Time, estimateRule bool) *QuoteResult {
 	mode := strings.TrimSpace(in.Mode)
 	out := &QuoteResult{
 		Status:         QuoteUnknown,
@@ -108,12 +149,7 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 		Key:            key,
 		Pack:           pack.Name,
 		PriceUpdatedAt: pack.UpdatedAt,
-	}
-	estimateRule := len(entry.EstimateTiers) > 0
-	tiers := entry.Tiers
-	if estimateRule {
-		tiers = entry.EstimateTiers
-		out.EstimateRule = true
+		EstimateRule:   estimateRule,
 	}
 	for i := range tiers {
 		tier := &tiers[i]

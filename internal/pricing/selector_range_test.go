@@ -12,6 +12,9 @@ func TestEvaluateSelectorRange(t *testing.T) {
   "entries":{"p/seedream-5.5":{"tiers":[
     {"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1,"selectorRange":{"image_pixels":{"lte":2360000}}},
     {"meter":"images","unit":"per_item","unitPrice":0.23,"inputImagePrice":0.05,"freeInputImages":1}
+  ],"estimateTiers":[
+    {"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1,"selectorRange":{"image_pixels":{"lte":2360000}}},
+    {"meter":"images","unit":"per_item","unitPrice":0.23,"inputImagePrice":0.05,"freeInputImages":1}
   ]}}}`
 	ix := mustIndex(t, pack)
 	at := time.Now()

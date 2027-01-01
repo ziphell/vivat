@@ -448,11 +448,7 @@ func packHasOutputTokenTiers(ix *pricing.Index, keys []string) bool {
 			if !strings.EqualFold(view.Key, key) {
 				continue
 			}
-			tiers := view.Entry.Tiers
-			if len(view.Entry.EstimateTiers) > 0 {
-				tiers = view.Entry.EstimateTiers
-			}
-			for _, t := range tiers {
+			for _, t := range view.Entry.Tiers {
 				if t.OutputPerMillion != nil {
 					return true
 				}
@@ -538,7 +534,7 @@ func applyBaseQuote(q *pricing.QuoteResult, rates pricing.Rates) {
 		return
 	}
 	q.BaseCurrency = rates.Currency()
-	if q.Status == pricing.QuoteUnknown {
+	if q.Status == pricing.QuoteUnknown || q.Status == pricing.QuoteBilledByUsage {
 		return
 	}
 	if usd, ok := rates.ConvertTo(q.Microcredits, q.Currency, pricing.AnchorCurrency); ok {
@@ -569,7 +565,7 @@ func checkBudget(quote *pricing.QuoteResult, limitMicros int64, limitCurrency st
 	if _, ok := rates.Rate(target); !ok {
 		return fmt.Errorf("--max-cost: %s", rateError(target, target, primary))
 	}
-	if quote == nil || quote.Status == pricing.QuoteUnknown {
+	if quote == nil || quote.Status == pricing.QuoteUnknown || quote.Status == pricing.QuoteBilledByUsage {
 		return fmt.Errorf("--max-cost: no usable cost quote for this request (install a price pack with `vivat price add` and make sure the model/mode matches a tier, or omit --max-cost)")
 	}
 	if quote.Status == pricing.QuotePartial {

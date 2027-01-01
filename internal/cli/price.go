@@ -693,6 +693,8 @@ func formatQuote(q *pricing.QuoteResult) string {
 	switch q.Status {
 	case pricing.QuoteExact:
 		parts = append(parts, fmt.Sprintf("%s %s (exact)", pricing.FormatYuan(q.Microcredits), q.Currency))
+	case pricing.QuoteBilledByUsage:
+		parts = append(parts, "按实际生成时长/用量结算")
 	case pricing.QuoteEstimated:
 		if q.HighMicrocredits > q.Microcredits {
 			parts = append(parts, fmt.Sprintf("~%s %s (estimated; up to %s %s)", pricing.FormatYuan(q.Microcredits), q.Currency, pricing.FormatYuan(q.HighMicrocredits), q.Currency))

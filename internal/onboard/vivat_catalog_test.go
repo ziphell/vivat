@@ -89,18 +89,25 @@ func TestVivatCatalogPricePackMeters(t *testing.T) {
 		t.Fatalf("image tier = %+v", tier)
 	}
 	seedanceViews := ix.FindEntries("vivat-api-seedance/volcengine/doubao-seedance-2-5-260628")
-	if len(seedanceViews) != 1 || len(seedanceViews[0].Entry.Tiers) != 2 || len(seedanceViews[0].Entry.EstimateTiers) != 2 {
+	if len(seedanceViews) != 1 || len(seedanceViews[0].Entry.Tiers) != 2 || len(seedanceViews[0].Entry.EstimateTiers) != 1 {
 		t.Fatalf("seedance entry = %+v", seedanceViews)
 	}
-	// Explicit estimate for 720p; 1080p falls back to the sale formula so the
-	// estimate tier set covers every selector.
+	// Only the explicitly configured 720p estimate formula is included; sale
+	// tiers are never copied into estimateTiers as a fallback.
 	est720 := seedanceViews[0].Entry.EstimateTiers[0]
 	if est720.Selector["resolution"] != "720p" || est720.Meter != "video_total_seconds" || est720.Unit != "per_second" || est720.UnitPrice == nil || *est720.UnitPrice != 0.5 {
 		t.Fatalf("seedance 720p estimate tier = %+v", est720)
 	}
-	est1080 := seedanceViews[0].Entry.EstimateTiers[1]
-	if est1080.Selector["resolution"] != "1080p" || est1080.OutputPerMillion == nil || *est1080.OutputPerMillion != 8 {
-		t.Fatalf("seedance 1080p estimate fallback = %+v", est1080)
+	// 1080p has no estimate formula and its token sale tier is not exact from
+	// predicted output tokens: client shows billed-by-usage, not a fake quote.
+	q1080 := ix.Quote([]string{"vivat-api-seedance/volcengine/doubao-seedance-2-5-260628"}, pricing.QuoteInput{
+		Mode:     "generate",
+		Usage:    pricing.Usage{OutputTokens: 243000},
+		Basis:    map[string]string{"outputPerMillion": "estimated"},
+		Selector: map[string]string{"resolution": "1080p"},
+	}, time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC))
+	if q1080 == nil || q1080.Status != pricing.QuoteBilledByUsage || q1080.Microcredits != 0 {
+		t.Fatalf("seedance 1080p quote = %+v, want billed_by_usage", q1080)
 	}
 }
 

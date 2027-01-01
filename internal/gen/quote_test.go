@@ -238,7 +238,7 @@ func TestComputeQuoteSeparateFromWAV(t *testing.T) {
 func TestComputeQuoteTextMissingOutput(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)
-	pack := `{"schemaVersion":1,"name":"llm","entries":{"ds/deepseek-chat":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]}}}`
+	pack := `{"schemaVersion":1,"name":"llm","entries":{"ds/deepseek-chat":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}],"estimateTiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]}}}`
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatalf("install pack: %v", err)
 	}

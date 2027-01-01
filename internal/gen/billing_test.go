@@ -19,18 +19,92 @@ const seedAudioPricePack = `{
   "entries": {
     "volcengine-ark-audio/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": ["t2a", "ta2a", "ti2a"]}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 1.0},
-        {"match": {"mode": "video_ref"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 6.0}
+        {
+          "match": {
+            "mode": [
+              "t2a",
+              "ta2a",
+              "ti2a"
+            ]
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 1.0
+        },
+        {
+          "match": {
+            "mode": "video_ref"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 6.0
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": [
+              "t2a",
+              "ta2a",
+              "ti2a"
+            ]
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 1.0
+        },
+        {
+          "match": {
+            "mode": "video_ref"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 6.0
+        }
       ]
     },
     "volcengine-ark-audio-separate/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": "separate"}, "meter": "track_seconds", "unit": "per_minute", "unitPrice": 0.35}
+        {
+          "match": {
+            "mode": "separate"
+          },
+          "meter": "track_seconds",
+          "unit": "per_minute",
+          "unitPrice": 0.35
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": "separate"
+          },
+          "meter": "track_seconds",
+          "unit": "per_minute",
+          "unitPrice": 0.35
+        }
       ]
     },
     "volcengine-ark-video-dubbing/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": "dubbing"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 4.0}
+        {
+          "match": {
+            "mode": "dubbing"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 4.0
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": "dubbing"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 4.0
+        }
       ]
     }
   }
@@ -163,6 +237,9 @@ func TestComputeBillingImageOutputsUseActualNotRequestedMax(t *testing.T) {
     "vivat-api-image/volcengine/doubao-seedream-5-5-261028": {
       "tiers": [
         {"meter": "images", "unit": "per_item", "unitPrice": 0.13, "inputImagePrice": 0.05, "freeInputImages": 1}
+      ],
+      "estimateTiers": [
+        {"meter": "images", "unit": "per_item", "unitPrice": 0.13, "inputImagePrice": 0.05, "freeInputImages": 1}
       ]
     }
   }
@@ -221,7 +298,8 @@ func TestComputeBillingHappyWanUsesUsageTotalSeconds(t *testing.T) {
   "currency": "CNY",
   "entries": {
     "vivat-api-dashscope-happywan-video/dashscope/happywan": {
-      "tiers": [{"meter": "video_total_seconds", "unit": "per_second", "unitPrice": 0.5}]
+      "tiers": [{"meter": "video_total_seconds", "unit": "per_second", "unitPrice": 0.5}],
+      "estimateTiers": [{"meter": "video_total_seconds", "unit": "per_second", "unitPrice": 0.5}]
     }
   }
 }`

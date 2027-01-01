@@ -18,6 +18,10 @@ func TestQwen37ContextTierQuote(t *testing.T) {
     {"inputPerMillion":0.2,"cachedPerMillion":0.04,"outputPerMillion":0.8,"selectorRange":{"input_tokens":{"lte":32000}}},
     {"inputPerMillion":0.6,"cachedPerMillion":0.12,"outputPerMillion":2.4,"selectorRange":{"input_tokens":{"gt":32000,"lte":256000}}},
     {"inputPerMillion":1.2,"cachedPerMillion":0.24,"outputPerMillion":4.8,"selectorRange":{"input_tokens":{"gt":256000}}}
+  ],"estimateTiers":[
+    {"inputPerMillion":0.2,"cachedPerMillion":0.04,"outputPerMillion":0.8,"selectorRange":{"input_tokens":{"lte":32000}}},
+    {"inputPerMillion":0.6,"cachedPerMillion":0.12,"outputPerMillion":2.4,"selectorRange":{"input_tokens":{"gt":32000,"lte":256000}}},
+    {"inputPerMillion":1.2,"cachedPerMillion":0.24,"outputPerMillion":4.8,"selectorRange":{"input_tokens":{"gt":256000}}}
   ]}}}`
 	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
 		t.Fatalf("install pack: %v", err)
@@ -49,6 +53,9 @@ func TestSeedanceQuoteDistinguishesVideoInput(t *testing.T) {
 	const pack = `{
   "schemaVersion":1,"name":"seedance-tiers","currency":"CNY",
   "entries":{"vivat-api-seedance/volcengine/doubao-seedance-2-5-260628":{"tiers":[
+    {"outputPerMillion":19,"selector":{"content.type":"video_url"}},
+    {"outputPerMillion":31}
+  ],"estimateTiers":[
     {"outputPerMillion":19,"selector":{"content.type":"video_url"}},
     {"outputPerMillion":31}
   ]}}}`

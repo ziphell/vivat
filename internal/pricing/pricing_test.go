@@ -92,25 +92,174 @@ const doubaoLitePack = `{
   "entries": {
     "ark-main/doubao-seed-2.0-lite": {
       "tiers": [
-        {"when": {"inputTokens": {"lte": 32000}}, "inputPerMillion": 0.6, "inputAudioPerMillion": 9.0, "cachedPerMillion": 0.12, "cachedAudioPerMillion": 1.8, "outputPerMillion": 3.6},
-        {"when": {"inputTokens": {"gt": 32000, "lte": 128000}}, "inputPerMillion": 0.9, "inputAudioPerMillion": 13.5, "cachedPerMillion": 0.18, "cachedAudioPerMillion": 2.7, "outputPerMillion": 5.4},
-        {"when": {"inputTokens": {"gt": 128000, "lte": 256000}}, "inputPerMillion": 1.8, "inputAudioPerMillion": 27.0, "cachedPerMillion": 0.36, "cachedAudioPerMillion": 5.4, "outputPerMillion": 10.8}
+        {
+          "when": {
+            "inputTokens": {
+              "lte": 32000
+            }
+          },
+          "inputPerMillion": 0.6,
+          "inputAudioPerMillion": 9.0,
+          "cachedPerMillion": 0.12,
+          "cachedAudioPerMillion": 1.8,
+          "outputPerMillion": 3.6
+        },
+        {
+          "when": {
+            "inputTokens": {
+              "gt": 32000,
+              "lte": 128000
+            }
+          },
+          "inputPerMillion": 0.9,
+          "inputAudioPerMillion": 13.5,
+          "cachedPerMillion": 0.18,
+          "cachedAudioPerMillion": 2.7,
+          "outputPerMillion": 5.4
+        },
+        {
+          "when": {
+            "inputTokens": {
+              "gt": 128000,
+              "lte": 256000
+            }
+          },
+          "inputPerMillion": 1.8,
+          "inputAudioPerMillion": 27.0,
+          "cachedPerMillion": 0.36,
+          "cachedAudioPerMillion": 5.4,
+          "outputPerMillion": 10.8
+        }
+      ],
+      "estimateTiers": [
+        {
+          "when": {
+            "inputTokens": {
+              "lte": 32000
+            }
+          },
+          "inputPerMillion": 0.6,
+          "inputAudioPerMillion": 9.0,
+          "cachedPerMillion": 0.12,
+          "cachedAudioPerMillion": 1.8,
+          "outputPerMillion": 3.6
+        },
+        {
+          "when": {
+            "inputTokens": {
+              "gt": 32000,
+              "lte": 128000
+            }
+          },
+          "inputPerMillion": 0.9,
+          "inputAudioPerMillion": 13.5,
+          "cachedPerMillion": 0.18,
+          "cachedAudioPerMillion": 2.7,
+          "outputPerMillion": 5.4
+        },
+        {
+          "when": {
+            "inputTokens": {
+              "gt": 128000,
+              "lte": 256000
+            }
+          },
+          "inputPerMillion": 1.8,
+          "inputAudioPerMillion": 27.0,
+          "cachedPerMillion": 0.36,
+          "cachedAudioPerMillion": 5.4,
+          "outputPerMillion": 10.8
+        }
       ]
     },
     "volcengine-ark-audio/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": ["t2a", "ta2a", "ti2a"]}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 1.0},
-        {"match": {"mode": "video_ref"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 6.0}
+        {
+          "match": {
+            "mode": [
+              "t2a",
+              "ta2a",
+              "ti2a"
+            ]
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 1.0
+        },
+        {
+          "match": {
+            "mode": "video_ref"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 6.0
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": [
+              "t2a",
+              "ta2a",
+              "ti2a"
+            ]
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 1.0
+        },
+        {
+          "match": {
+            "mode": "video_ref"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 6.0
+        }
       ]
     },
     "volcengine-ark-audio-separate/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": "separate"}, "meter": "track_seconds", "unit": "per_minute", "unitPrice": 0.35}
+        {
+          "match": {
+            "mode": "separate"
+          },
+          "meter": "track_seconds",
+          "unit": "per_minute",
+          "unitPrice": 0.35
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": "separate"
+          },
+          "meter": "track_seconds",
+          "unit": "per_minute",
+          "unitPrice": 0.35
+        }
       ]
     },
     "volcengine-ark-video-dubbing/doubao-seed-audio-1-5-261128": {
       "tiers": [
-        {"match": {"mode": "dubbing"}, "meter": "audio_out_seconds", "unit": "per_minute", "unitPrice": 4.0}
+        {
+          "match": {
+            "mode": "dubbing"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 4.0
+        }
+      ],
+      "estimateTiers": [
+        {
+          "match": {
+            "mode": "dubbing"
+          },
+          "meter": "audio_out_seconds",
+          "unit": "per_minute",
+          "unitPrice": 4.0
+        }
       ]
     }
   }
@@ -367,7 +516,7 @@ func TestQuoteEstimatedAndHighBound(t *testing.T) {
 
 func TestQuotePartialAndUnknown(t *testing.T) {
 	pack := `{"schemaVersion":1,"name":"quote-cases","entries":{
-	  "p/m":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]},
+	  "p/m":{"tiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}],"estimateTiers":[{"inputPerMillion":1.0,"outputPerMillion":2.0}]},
 	  "p/unpriced":{"tiers":[{"match":{"mode":"special"},"inputPerMillion":1.0}]}
 	}}`
 	ix := mustIndex(t, pack)
@@ -443,7 +592,8 @@ func TestEstimateAndCostCanUseDifferentCurrencies(t *testing.T) {
 
 func TestImageInputFeeAndFreeAllowance(t *testing.T) {
 	pack := `{"schemaVersion":1,"name":"image-input","entries":{"img/edit":{
-		"tiers":[{"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1}]
+		"tiers":[{"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1}],
+		"estimateTiers":[{"meter":"images","unit":"per_item","unitPrice":0.13,"inputImagePrice":0.05,"freeInputImages":1}]
 	}}}`
 	ix := mustIndex(t, pack)
 	// 3 input images minus 1 free = 2×0.05; 2 output images ×0.13 => 0.36 元.
@@ -471,12 +621,19 @@ func TestQuotePerRequestTierIsExact(t *testing.T) {
 	}
 }
 
-func TestQuoteBasisDefaultsToEstimated(t *testing.T) {
+func TestQuoteWithoutEstimateConfigIsBilledByUsage(t *testing.T) {
 	pack := `{"schemaVersion":1,"name":"per-request2","entries":{"p/img":{"tiers":[{"perRequest":0.5}]}}}`
 	ix := mustIndex(t, pack)
 	res := ix.Quote([]string{"p/img"}, QuoteInput{Usage: Usage{Images: 2}}, time.Now())
-	if res.Status != QuoteEstimated {
-		t.Fatalf("status = %s, want estimated when basis is not declared", res.Status)
+	if res.Status != QuoteBilledByUsage || res.Microcredits != 0 || res.Cost != "" {
+		t.Fatalf("quote = %+v, want billed_by_usage with no amount", res)
+	}
+	// Exact from the sale tier still displays a numeric exact quote.
+	res = ix.Quote([]string{"p/img"}, QuoteInput{
+		Usage: Usage{Images: 2}, Basis: map[string]string{"perRequest": "input"},
+	}, time.Now())
+	if res.Status != QuoteExact || res.Microcredits != 500000 {
+		t.Fatalf("exact quote = %+v", res)
 	}
 }
 
@@ -572,5 +729,28 @@ func TestNormalizeUsageVideoImageAndOutputTokens(t *testing.T) {
 	u = NormalizeUsage(map[string]any{"total_tokens": float64(100000)})
 	if u.OutputTokens != 100000 {
 		t.Fatalf("total-only usage = %+v", u)
+	}
+}
+
+func TestQuotePrefersExactThenConfiguredEstimateThenBilledByUsage(t *testing.T) {
+	pack := `{"schemaVersion":1,"name":"display","entries":{
+	  "p/m":{"tiers":[{"perRequest":1.0}],"estimateTiers":[{"perRequest":2.0}]},
+	  "p/noest":{"tiers":[{"perRequest":1.0}]}
+	}}`
+	ix := mustIndex(t, pack)
+	// Exact from sale tiers wins even when estimateTiers is configured.
+	exact := ix.Quote([]string{"p/m"}, QuoteInput{Usage: Usage{}, Basis: map[string]string{"perRequest": "input"}}, time.Now())
+	if exact == nil || exact.Status != QuoteExact || exact.Microcredits != 1_000_000 || exact.EstimateRule {
+		t.Fatalf("exact quote = %+v, want sale exact 1.0", exact)
+	}
+	// Exact unavailable: use estimateTiers and label estimated.
+	est := ix.Quote([]string{"p/m"}, QuoteInput{Usage: Usage{}}, time.Now())
+	if est == nil || est.Status != QuoteEstimated || !est.EstimateRule || est.Microcredits != 2_000_000 {
+		t.Fatalf("estimate quote = %+v, want estimated 2.0 from estimateTiers", est)
+	}
+	// No estimate formula configured: no numeric amount; billed by actual usage.
+	usageOnly := ix.Quote([]string{"p/noest"}, QuoteInput{Usage: Usage{}}, time.Now())
+	if usageOnly == nil || usageOnly.Status != QuoteBilledByUsage || usageOnly.Microcredits != 0 || usageOnly.Cost != "" {
+		t.Fatalf("billed-by-usage quote = %+v, want no amount", usageOnly)
 	}
 }

@@ -269,13 +269,33 @@ func selectorContext(req Request, mode string, adapter protocol.Adapter, usage p
 			ctx["image_pixels"] = strconv.FormatInt(px, 10)
 		}
 	}
-	if req.Capability == protocol.CapabilityVideo && len(req.Videos) > 0 {
-		// Seedance price tiers distinguish requests with reference video input.
-		ctx["content.type"] = "video_url"
+	if req.Capability == protocol.CapabilityVideo {
+		// Video price tiers: Seedance uses content.type, Kling uses settings.*.
+		if len(req.Videos) > 0 {
+			ctx["content.type"] = "video_url"
+			role := strings.ToLower(strings.TrimSpace(req.Videos[0].Role))
+			if role == "base_video" || role == "edit_video" {
+				ctx["contents.type"] = "base_video"
+			} else {
+				ctx["contents.type"] = "feature_video"
+			}
+		}
+		audio := "off"
+		if req.GenerateAudio != nil && *req.GenerateAudio {
+			audio = "native"
+		}
+		for _, opts := range req.ProviderOptions {
+			if v, ok := opts["audio"].(string); ok && strings.TrimSpace(v) != "" {
+				audio = strings.ToLower(strings.TrimSpace(v))
+				break
+			}
+		}
+		ctx["settings.audio"] = audio
 	}
 	if r := strings.ToLower(strings.TrimSpace(req.Resolution)); r != "" {
 		ctx["vquality"] = r
 		ctx["resolution"] = r
+		ctx["settings.resolution"] = r
 	}
 	if req.Duration > 0 {
 		ctx["videoSeconds"] = strconv.Itoa(req.Duration)

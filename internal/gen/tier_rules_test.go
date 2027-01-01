@@ -84,3 +84,56 @@ func TestSelectorContextVideoInput(t *testing.T) {
 		t.Fatalf("no video refs must not set content.type: %#v", ctx)
 	}
 }
+
+func TestSelectorContextKlingPricingFields(t *testing.T) {
+	yes, no := true, false
+	ctx := selectorContext(Request{
+		Capability: protocol.CapabilityVideo, Resolution: "1080P", GenerateAudio: &yes,
+		Videos: []protocol.MediaReference{{Kind: "video", Role: "base_video"}},
+	}, "", nil, pricing.Usage{})
+	if ctx["settings.resolution"] != "1080p" || ctx["settings.audio"] != "native" || ctx["contents.type"] != "base_video" || ctx["content.type"] != "video_url" {
+		t.Fatalf("kling audio context = %#v", ctx)
+	}
+	ctx = selectorContext(Request{Capability: protocol.CapabilityVideo, GenerateAudio: &no}, "", nil, pricing.Usage{})
+	if ctx["settings.audio"] != "off" {
+		t.Fatalf("kling silent context = %#v", ctx)
+	}
+	ctx = selectorContext(Request{
+		Capability: protocol.CapabilityVideo, GenerateAudio: &no,
+		ProviderOptions: map[string]map[string]any{"kling-video": {"audio": "original"}},
+	}, "", nil, pricing.Usage{})
+	if ctx["settings.audio"] != "original" {
+		t.Fatalf("kling original audio context = %#v", ctx)
+	}
+}
+
+func TestKlingQuoteUsesResolutionAndAudioTiers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	const pack = `{
+  "schemaVersion":1,"name":"kling-tiers","currency":"CNY",
+  "entries":{"vivat-api-kling-3-0-t2v/kling/kling-3.0-t2v":{"tiers":[
+    {"meter":"video_out_seconds","unit":"per_second","unitPrice":1.2,"selector":{"settings.resolution":"1080p","settings.audio":"native"}},
+    {"meter":"video_out_seconds","unit":"per_second","unitPrice":0.8,"selector":{"settings.resolution":"1080p"}},
+    {"meter":"video_out_seconds","unit":"per_second","unitPrice":0.6}
+  ]}}}`
+	if _, _, err := pricing.Install(home, []byte(pack)); err != nil {
+		t.Fatalf("install pack: %v", err)
+	}
+	adapter, err := LoadAdapter("vivat-api-kling-3-0-t2v", protocol.CapabilityVideo)
+	if err != nil {
+		t.Fatalf("load adapter: %v", err)
+	}
+	yes := true
+	req := Request{Capability: protocol.CapabilityVideo, ProviderID: "vivat-api-kling-3-0-t2v", Model: "kling/kling-3.0-t2v", Prompt: "x", Duration: 5, Resolution: "1080P", GenerateAudio: &yes}
+	q := computeQuote(req, adapter, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	if q == nil || q.Tier != 1 || q.Microcredits != 6000000 {
+		t.Fatalf("kling audio quote = %+v", q)
+	}
+	no := false
+	req.GenerateAudio = &no
+	q = computeQuote(req, adapter, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC))
+	if q == nil || q.Tier != 2 || q.Microcredits != 4000000 {
+		t.Fatalf("kling silent quote = %+v", q)
+	}
+}

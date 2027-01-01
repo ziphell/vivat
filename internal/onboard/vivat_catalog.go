@@ -212,6 +212,15 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		if has("seedance:generations") {
 			return "vivat-api-seedance"
 		}
+		if has("kling:video-t2v") {
+			return "vivat-api-kling-3-0-t2v"
+		}
+		if has("kling:video-i2v") {
+			return "vivat-api-kling-3-0-i2v"
+		}
+		if has("kling:video-omni") {
+			return "vivat-api-kling-3-0-omni"
+		}
 		return ""
 	case "audio":
 		if has("ark:tts-v3") {

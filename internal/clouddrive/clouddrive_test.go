@@ -392,6 +392,16 @@ func TestProjectBundleSync(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.Root, "notes.txt"), []byte("project notes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	storyInfo, err := project.CreateStory(p.Root, "第 1 集", func(scriptPath string) error {
+		return os.WriteFile(scriptPath, []byte("<script-source version=\"1\"></script-source>\n"), 0o644)
+	})
+	if err != nil {
+		t.Fatalf("create story: %v", err)
+	}
+	storyTL, err := project.CreateTimeline(p.Root, "第 1 集粗剪", project.CreateOptions{Width: 1080, Height: 1920, FPS: 30, StoryID: storyInfo.ID, StoryRevision: 1})
+	if err != nil {
+		t.Fatalf("create story timeline: %v", err)
+	}
 	pushRes, err := Push(ctx, assets.NewStore(homeA), client, false)
 	if err != nil {
 		t.Fatalf("push: %v", err)
@@ -426,6 +436,26 @@ func TestProjectBundleSync(t *testing.T) {
 	}
 	if gotNotes, err := os.ReadFile(filepath.Join(projects[0].Root, "notes.txt")); err != nil || string(gotNotes) != "project notes" {
 		t.Fatalf("restored notes = %q err=%v", gotNotes, err)
+	}
+	restored, err := project.Load(projects[0].Root)
+	if err != nil {
+		t.Fatalf("restored project manifest: %v", err)
+	}
+	if len(restored.Manifest.Stories) != 1 || restored.Manifest.Stories[0].ID != storyInfo.ID || restored.Manifest.Stories[0].Name != "第 1 集" {
+		t.Fatalf("restored stories = %+v", restored.Manifest.Stories)
+	}
+	storyBytes, err := os.ReadFile(filepath.Join(projects[0].Root, "stories", storyInfo.ID, "script.xml"))
+	if err != nil || !strings.Contains(string(storyBytes), "<script-source") {
+		t.Fatalf("restored story file = %q err=%v", storyBytes, err)
+	}
+	linkOK := false
+	for _, tl := range restored.Manifest.Timelines {
+		if tl.ID == storyTL.ID && tl.StoryID == storyInfo.ID && tl.StoryRevision == 1 {
+			linkOK = true
+		}
+	}
+	if !linkOK {
+		t.Fatalf("restored timeline story link missing: %+v", restored.Manifest.Timelines)
 	}
 }
 

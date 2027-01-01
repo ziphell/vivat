@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -124,14 +124,47 @@ type SessionSummary struct {
 	Model     string `json:"model,omitempty"`
 }
 
-// SessionDir is $VIVAT_HOME/sessions/<id>.
-func SessionDir(id string) string { return filepath.Join(config.Home(), "sessions", id) }
+// sessionFileInProject is <projectRoot>/sessions/<id>/session.jsonl. Editing
+// sessions belong to a project (the project is the ownership + sync unit).
+func sessionFileInProject(projectRoot, id string) string {
+	return filepath.Join(projectRoot, "sessions", id, sessionFile)
+}
 
-// SessionPath is $VIVAT_HOME/sessions/<id>/session.jsonl.
-func SessionPath(id string) string { return filepath.Join(SessionDir(id), sessionFile) }
+// findSessionDir locates a session directory across the named project store.
+// Project-scoped sessions live inside their project folder so they travel with
+// the project bundle.
+func findSessionDir(id string) (dir, projectRoot string, err error) {
+	if !validSessionID(id) {
+		return "", "", fmt.Errorf("session %q is not a valid handle", id)
+	}
+	entries, rerr := os.ReadDir(project.StoreDir())
+	if rerr != nil {
+		if os.IsNotExist(rerr) {
+			return "", "", fmt.Errorf("session %q was not found in any project", id)
+		}
+		return "", "", rerr
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		root := filepath.Join(project.StoreDir(), e.Name())
+		path := sessionFileInProject(root, id)
+		if st, serr := os.Stat(path); serr == nil && !st.IsDir() {
+			return filepath.Join(root, "sessions", id), root, nil
+		}
+	}
+	return "", "", fmt.Errorf("session %q was not found in any project", id)
+}
 
-// SessionsRoot is $VIVAT_HOME/sessions.
-func SessionsRoot() string { return filepath.Join(config.Home(), "sessions") }
+// SessionPath returns the session.jsonl path of an existing session (empty
+// when not found). Sessions live at <project>/sessions/<id>/session.jsonl.
+func SessionPath(id string) string {
+	if dir, _, err := findSessionDir(id); err == nil {
+		return filepath.Join(dir, sessionFile)
+	}
+	return ""
+}
 
 func validSessionID(id string) bool {
 	if len(id) < 3 || len(id) > 64 {
@@ -169,14 +202,26 @@ type sessionWriter struct {
 	f  *os.File
 }
 
-func openSessionWriter(id string) (*sessionWriter, error) {
+func openSessionWriter(id, projectRoot string) (*sessionWriter, error) {
 	if !validSessionID(id) {
 		return nil, fmt.Errorf("session %q is not a valid handle", id)
 	}
-	if err := os.MkdirAll(SessionDir(id), 0o700); err != nil {
+	if dir, _, ferr := findSessionDir(id); ferr == nil {
+		f, err := os.OpenFile(filepath.Join(dir, sessionFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		return &sessionWriter{id: id, f: f}, nil
+	}
+	projectRoot = strings.TrimSpace(projectRoot)
+	if projectRoot == "" {
+		return nil, fmt.Errorf("editing session %q has no owning project (editing requires a project-owned timeline)", id)
+	}
+	dir := filepath.Join(projectRoot, "sessions", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(SessionPath(id), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := os.OpenFile(filepath.Join(dir, sessionFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -209,11 +254,15 @@ func LoadSession(id string) (*SessionData, error) {
 	if !validSessionID(id) {
 		return nil, fmt.Errorf("session %q is not a valid handle", id)
 	}
-	data, err := os.ReadFile(SessionPath(id))
+	dir, projectRoot, ferr := findSessionDir(id)
+	if ferr != nil {
+		return nil, fmt.Errorf("session %q is no longer available (it was never saved, or was removed); start a new call without session", id)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, sessionFile))
 	if err != nil {
 		return nil, fmt.Errorf("session %q is no longer available (it was never saved, or was removed); start a new call without session", id)
 	}
-	sess := &SessionData{ID: id}
+	sess := &SessionData{ID: id, ProjectRoot: projectRoot}
 	byTurn := map[string]*SessionTurn{}
 	order := make([]string, 0)
 	ensureTurn := func(turnID string) *SessionTurn {
@@ -358,9 +407,10 @@ func titleFromPrompt(prompt string) string {
 	return s
 }
 
-// ListSessions lists editing sessions (newest first).
+// ListSessions lists editing sessions across all projects (newest first).
 func ListSessions() ([]SessionSummary, error) {
-	entries, err := os.ReadDir(SessionsRoot())
+	projectsDir := project.StoreDir()
+	entries, err := os.ReadDir(projectsDir)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return []SessionSummary{}, nil
@@ -368,20 +418,30 @@ func ListSessions() ([]SessionSummary, error) {
 		return nil, err
 	}
 	out := make([]SessionSummary, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() || !validSessionID(e.Name()) {
+	for _, pe := range entries {
+		if !pe.IsDir() {
 			continue
 		}
-		sess, lerr := LoadSession(e.Name())
-		if lerr != nil || (sess.Engine != "" && sess.Engine != EngineName) {
+		sessRoot := filepath.Join(projectsDir, pe.Name(), "sessions")
+		ids, rerr := os.ReadDir(sessRoot)
+		if rerr != nil {
 			continue
 		}
-		item := SessionSummary{
-			ID: sess.ID, Title: sess.Title, Project: sess.Project, Timeline: sess.Timeline, Path: sess.Path,
-			Status: sess.Status, OK: sess.OK, Turns: len(sess.Turns),
-			CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt, Provider: sess.Provider, Model: sess.Model,
+		for _, se := range ids {
+			if !se.IsDir() || !validSessionID(se.Name()) {
+				continue
+			}
+			sess, lerr := LoadSession(se.Name())
+			if lerr != nil || (sess.Engine != "" && sess.Engine != EngineName) {
+				continue
+			}
+			item := SessionSummary{
+				ID: sess.ID, Title: sess.Title, Project: sess.Project, Timeline: sess.Timeline, Path: sess.Path,
+				Status: sess.Status, OK: sess.OK, Turns: len(sess.Turns),
+				CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt, Provider: sess.Provider, Model: sess.Model,
+			}
+			out = append(out, item)
 		}
-		out = append(out, item)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].UpdatedAt != out[j].UpdatedAt {
@@ -398,8 +458,9 @@ func DeleteSession(id string) error {
 	if !validSessionID(id) {
 		return fmt.Errorf("session %q is not a valid handle", id)
 	}
-	if err := os.RemoveAll(SessionDir(id)); err != nil {
+	dir, _, err := findSessionDir(id)
+	if err != nil {
 		return err
 	}
-	return nil
+	return os.RemoveAll(dir)
 }

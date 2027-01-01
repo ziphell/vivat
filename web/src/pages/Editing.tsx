@@ -301,7 +301,7 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
             </button>
           ))}
         </div>
-        <div className="agent-sessions-foot">$VIVAT_HOME/sessions/&lt;id&gt;/session.jsonl</div>
+        <div className="agent-sessions-foot">$VIVAT_HOME/projects/&lt;project&gt;/sessions/&lt;id&gt;/session.jsonl</div>
       </aside>
 
       <section className="agent-main">

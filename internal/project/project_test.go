@@ -197,7 +197,7 @@ func TestManifestValidationAndSafety(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	base := Manifest{Kind: ManifestKind, SchemaVersion: 1, Name: "P", Timelines: []TimelineEntry{
+	base := Manifest{Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: "P", Stories: []StoryEntry{}, Timelines: []TimelineEntry{
 		{ID: "timeline-01", Name: InitialTimelineName, Path: "timeline-01/index.tlml.html", Order: 0},
 	}}
 
@@ -206,7 +206,7 @@ func TestManifestValidationAndSafety(t *testing.T) {
 		edit func(*Manifest)
 	}{
 		{"wrong kind", func(m *Manifest) { m.Kind = "other" }},
-		{"wrong schema", func(m *Manifest) { m.SchemaVersion = 2 }},
+		{"old schema", func(m *Manifest) { m.SchemaVersion = 1 }},
 		{"duplicate id", func(m *Manifest) { m.Timelines = append(m.Timelines, m.Timelines[0]) }},
 		{"escape path", func(m *Manifest) { m.Timelines[0].Path = "../outside/index.tlml.html" }},
 		{"absolute path", func(m *Manifest) { m.Timelines[0].Path = filepath.Join(root, "timeline-01", "index.tlml.html") }},
@@ -223,7 +223,7 @@ func TestManifestValidationAndSafety(t *testing.T) {
 		}
 	}
 	// display order is normalized on load; the lowest Order is the default timeline
-	orderTest := Manifest{Kind: ManifestKind, SchemaVersion: 1, Name: "P", Timelines: []TimelineEntry{
+	orderTest := Manifest{Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: "P", Stories: []StoryEntry{}, Timelines: []TimelineEntry{
 		{ID: "a", Name: "A", Path: "a/index.tlml.html", Order: 1},
 		{ID: "b", Name: "B", Path: "b/index.tlml.html", Order: 0},
 	}}
@@ -389,5 +389,101 @@ func TestNamedProjectStore(t *testing.T) {
 	// bare unknown name is refused (not treated as a relative path)
 	if _, err := Load("not-a-project"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown name err = %v", err)
+	}
+}
+
+func TestProjectStoriesAndConstraints(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	p, err := CreateNamed("StoryProject", CreateOptions{Width: 1280, Height: 720, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := CreateStory(p.Root, "第一集", func(scriptPath string) error {
+		return os.WriteFile(scriptPath, []byte("<script-source version=\"1\"></script-source>"), 0o644)
+	})
+	if err != nil {
+		t.Fatalf("CreateStory: %v", err)
+	}
+	if info.ID == "" || len(info.ID) != 8 || info.Name != "第一集" || info.Path != filepath.Join(p.Root, "stories", info.ID, "script.xml") {
+		t.Fatalf("story info = %+v", info)
+	}
+	if _, err := os.Stat(info.Path); err != nil {
+		t.Fatalf("story file missing: %v", err)
+	}
+	// Lookup by id/name, rename.
+	if ref, err := ResolveStory(p.Root, "第一集"); err != nil || ref.Entry.ID != info.ID {
+		t.Fatalf("ResolveStory name = %+v err=%v", ref, err)
+	}
+	renamed, err := RenameStory(p.Root, info.ID, "EP01")
+	if err != nil || renamed.Name != "EP01" {
+		t.Fatalf("RenameStory = %+v err=%v", renamed, err)
+	}
+	// Timeline linked to a story must record valid story id/revision; invalid id rejected.
+	if _, err := CreateTimeline(p.Root, "bad", CreateOptions{StoryID: "s-missing"}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("unknown story timeline err = %v", err)
+	}
+	tl, err := CreateTimeline(p.Root, "第一集粗剪", CreateOptions{Width: 1080, Height: 1920, FPS: 30, StoryID: info.ID, StoryRevision: 3})
+	if err != nil {
+		t.Fatalf("CreateTimeline with story: %v", err)
+	}
+	if tl.StoryID != info.ID || tl.StoryRevision != 3 {
+		t.Fatalf("timeline story link = %+v", tl)
+	}
+	dup, err := DuplicateTimeline(p.Root, tl.ID, "第一集竖版")
+	if err != nil || dup.StoryID != info.ID || dup.StoryRevision != 3 {
+		t.Fatalf("duplicate timeline story link = %+v err=%v", dup, err)
+	}
+	// Story referenced by timelines cannot be removed.
+	if err := RemoveStory(p.Root, info.ID); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("removing referenced story err = %v", err)
+	}
+	// Unreferenced story can be removed with its directory.
+	other, err := CreateStory(p.Root, "草稿", func(scriptPath string) error {
+		return os.WriteFile(scriptPath, []byte("<script-source version=\"1\"></script-source>"), 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveStory(p.Root, other.ID); err != nil {
+		t.Fatalf("RemoveStory unreferenced: %v", err)
+	}
+	if _, err := os.Stat(filepath.Dir(other.Path)); !os.IsNotExist(err) {
+		t.Fatalf("removed story dir still exists: %v", err)
+	}
+	loaded, err := Load(p.Root)
+	if err != nil || len(loaded.Manifest.Stories) != 1 || loaded.Manifest.Stories[0].ID != info.ID {
+		t.Fatalf("manifest stories = %+v err=%v", loaded, err)
+	}
+	// Manifest constraints: canonical story path, shared id namespace, unknown story link.
+	writeManifest := func(m Manifest) {
+		raw, _ := json.Marshal(m)
+		if err := os.WriteFile(filepath.Join(p.Root, ManifestFileName), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := Manifest{Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: "P",
+		Stories:   []StoryEntry{{ID: info.ID, Name: "EP01", Path: "stories/" + info.ID + "/script.xml", Order: 0}},
+		Timelines: []TimelineEntry{{ID: tl.ID, Name: "T", Path: tl.ID + "/index.tlml.html", Order: 0, StoryID: info.ID, StoryRevision: 3}},
+	}
+	cases := []struct {
+		name string
+		edit func(*Manifest)
+	}{
+		{"story path outside stories", func(m *Manifest) { m.Stories[0].Path = info.ID + "/script.xml" }},
+		{"story path wrong dir", func(m *Manifest) { m.Stories[0].Path = "stories/other/script.xml" }},
+		{"story id collides timeline", func(m *Manifest) { m.Stories[0].ID = tl.ID; m.Stories[0].Path = "stories/" + tl.ID + "/script.xml" }},
+		{"timeline unknown story", func(m *Manifest) { m.Timelines[0].StoryID = "s-missing" }},
+		{"storyRevision without source", func(m *Manifest) { m.Timelines[0].StoryID = "" }},
+	}
+	for _, tc := range cases {
+		m := base
+		m.Stories = append([]StoryEntry(nil), base.Stories...)
+		m.Timelines = append([]TimelineEntry(nil), base.Timelines...)
+		tc.edit(&m)
+		writeManifest(m)
+		if _, err := Load(p.Root); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: err = %v, want ErrInvalid", tc.name, err)
+		}
 	}
 }

@@ -71,7 +71,7 @@ func TestEditingSessionsHTTPAPI(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || !created.OK || created.Session == "" || !created.Result.Created || created.Result.Timeline != "API 新集" {
 		t.Fatalf("create response = %s (%v)", rec.Body.String(), err)
 	}
-	sessionPath := filepath.Join(home, "sessions", created.Session, "session.jsonl")
+	sessionPath := filepath.Join(p.Root, "sessions", created.Session, "session.jsonl")
 	raw, err := os.ReadFile(sessionPath)
 	if err != nil {
 		t.Fatalf("session.jsonl missing: %v", err)

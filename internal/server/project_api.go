@@ -7,10 +7,12 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/story"
 )
 
 // projectRoutes registers the Project container APIs. Projects live in the
@@ -26,6 +28,9 @@ func (s *Server) projectRoutes() {
 	m.HandleFunc("/api/project/timeline/rename", handleProjectTimelineRename)
 	m.HandleFunc("/api/project/timeline/remove", handleProjectTimelineRemove)
 	m.HandleFunc("/api/project/timeline/move", handleProjectTimelineMove)
+	m.HandleFunc("/api/project/story/create", handleProjectStoryCreate)
+	m.HandleFunc("/api/project/story/rename", handleProjectStoryRename)
+	m.HandleFunc("/api/project/story/remove", handleProjectStoryRemove)
 	m.HandleFunc("/api/project/resources", handleProjectResources)
 	m.HandleFunc("/api/project/media", handleProjectMedia)
 }
@@ -319,6 +324,7 @@ func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 		Width   int     `json:"width"`
 		Height  int     `json:"height"`
 		FPS     float64 `json:"fps"`
+		Story   string  `json:"story"`
 	}
 	if !decodeProjectBody(w, r, &body) {
 		return
@@ -331,7 +337,19 @@ func handleProjectTimelineCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "timeline id is generated automatically; pass name and optional size instead")
 		return
 	}
-	info, err := project.CreateTimeline(p.Root, body.Name, project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS})
+	opts := project.CreateOptions{Width: body.Width, Height: body.Height, FPS: body.FPS}
+	if sref := strings.TrimSpace(body.Story); sref != "" {
+		ref, rerr := p.Story(sref)
+		if rerr != nil {
+			writeProjectError(w, rerr)
+			return
+		}
+		opts.StoryID = ref.Entry.ID
+		if doc, lerr := story.LoadFile(ref.SourcePath); lerr == nil {
+			opts.StoryRevision = doc.Revision
+		}
+	}
+	info, err := project.CreateTimeline(p.Root, body.Name, opts)
 	if err != nil {
 		writeProjectError(w, err)
 		return
@@ -471,4 +489,107 @@ func handleProjectResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+func handleProjectStoryCreate(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Project    string `json:"project"`
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Form       string `json:"form"`
+		Expression string `json:"expression"`
+	}
+	if !decodeProjectBody(w, r, &body) {
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	if strings.TrimSpace(body.ID) != "" {
+		writeError(w, http.StatusBadRequest, "story id is generated automatically; pass name/form instead")
+		return
+	}
+	form := strings.ToLower(strings.TrimSpace(body.Form))
+	if form == "" {
+		form = story.FormScript
+	}
+	if !story.FormValid(form) {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown form %q (want script|novel|storyboard)", body.Form))
+		return
+	}
+	name := strings.TrimSpace(body.Name)
+	expression := strings.TrimSpace(body.Expression)
+	info, err := project.CreateStory(p.Root, name, func(scriptPath string) error {
+		docName := name
+		if docName == "" {
+			docName = filepath.Base(filepath.Dir(scriptPath))
+		}
+		doc := story.New(docName, form)
+		doc.Expression = expression
+		return story.SaveFile(scriptPath, doc)
+	})
+	if err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"ok": true, "story": info})
+}
+
+func handleProjectStoryRename(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Project string `json:"project"`
+		ID      string `json:"id"`
+		Story   string `json:"story"`
+		Name    string `json:"name"`
+	}
+	if !decodeProjectBody(w, r, &body) {
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	ref := strings.TrimSpace(body.ID)
+	if ref == "" {
+		ref = strings.TrimSpace(body.Story)
+	}
+	if ref == "" {
+		writeError(w, http.StatusBadRequest, "id (or story) is required")
+		return
+	}
+	info, err := project.RenameStory(p.Root, ref, body.Name)
+	if err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "story": info})
+}
+
+func handleProjectStoryRemove(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Project string `json:"project"`
+		ID      string `json:"id"`
+		Story   string `json:"story"`
+	}
+	if !decodeProjectBody(w, r, &body) {
+		return
+	}
+	p, ok := resolveProjectBody(w, body.Project)
+	if !ok {
+		return
+	}
+	ref := strings.TrimSpace(body.ID)
+	if ref == "" {
+		ref = strings.TrimSpace(body.Story)
+	}
+	if ref == "" {
+		writeError(w, http.StatusBadRequest, "id (or story) is required")
+		return
+	}
+	if err := project.RemoveStory(p.Root, ref); err != nil {
+		writeProjectError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removed": ref})
 }

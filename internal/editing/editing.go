@@ -253,7 +253,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		return nil, fmt.Errorf("model is fixed for a session (%s/%s) and cannot change mid-session; leave provider/model out on the follow-up, or start a new call without session", sessionProvider, sessionModel)
 	}
 
-	writer, werr := openSessionWriter(sessionID)
+	writer, werr := openSessionWriter(sessionID, projectRoot)
 	if werr != nil {
 		return nil, fmt.Errorf("open session: %w", werr)
 	}
@@ -847,10 +847,15 @@ func resolveExistingTarget(spec string) (file, projectName, timelineName, projec
 		return "", "", "", "", fmt.Errorf("timeline target is required")
 	}
 	if f, _, serr := timeline.ResolveSource(spec); serr == nil {
-		if abs, aerr := filepath.Abs(f); aerr == nil {
-			f = abs
+		abs := f
+		if a, aerr := filepath.Abs(f); aerr == nil {
+			abs = a
 		}
-		return f, "", "", "", nil
+		target, perr := project.ResolveTimelineByPath(abs)
+		if perr != nil {
+			return "", "", "", "", fmt.Errorf("timeline must belong to a vivat project (use project + timeline or a project timeline path): %w", perr)
+		}
+		return target.Ref.SourcePath, target.Project.Manifest.Name, target.Ref.Entry.Name, target.Project.Root, nil
 	}
 	if looksLikeTimelinePath(spec) {
 		return "", "", "", "", fmt.Errorf("timeline source not found: %s", spec)

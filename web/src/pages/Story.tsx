@@ -5,6 +5,7 @@ import { Icon } from '../ui/icons';
 import { useI18n } from '../ui/i18n';
 import { ArcSection, RelationForm, StateForm } from './StoryForms';
 import { ShotsPanel } from './ShotsPanel';
+import type { ProjectInfo } from '../project/types';
 
 /* ── types ─────────────────────────────────────────────────────────────── */
 
@@ -566,13 +567,10 @@ function SceneTreeList({
 export function StoryPage() {
   const { t } = useI18n();
   const toast = useToast();
-  const [pathInput, setPathInput] = useState<string>(() => {
-    try {
-      return localStorage.getItem(STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [projects, setProjects] = useState<ProjectInfo[]>([]);
+  const [projectRef, setProjectRef] = useState('');
+  const [storyRef, setStoryRef] = useState('');
+  const [pathInput, setPathInput] = useState('');
   const [path, setPath] = useState('');
   const [doc, setDoc] = useState<StoryDoc | null>(null);
   const [counts, setCounts] = useState<Counts | null>(null);
@@ -594,7 +592,6 @@ export function StoryPage() {
   const [exportText, setExportText] = useState('');
   const [tlOut, setTlOut] = useState('');
   const [tlRefs, setTlRefs] = useState('auto');
-  const [tlForce, setTlForce] = useState(false);
   const [tlResult, setTlResult] = useState<ToTimelineResult | null>(null);
 
   const [devices, setDevices] = useState<Device[]>([]);
@@ -628,9 +625,7 @@ export function StoryPage() {
         setDoc(d);
         setCounts(r.counts || null);
         setPath(r.path || p);
-        const docPath: string = r.path || p;
-        const tlBase = docPath.replace(/[\\/]script\.xml$/i, '');
-        setTlOut(`${tlBase}-timeline`);
+        setTlOut((cur) => cur || d.name || '');
         try {
           localStorage.setItem(STORAGE_KEY, p);
         } catch {
@@ -659,11 +654,73 @@ export function StoryPage() {
     [pathInput, sceneId, beatId],
   );
 
-  useEffect(() => {
-    const saved = pathInput.trim();
-    if (saved) void load(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.name === projectRef || p.id === projectRef) || null,
+    [projects, projectRef],
+  );
+  const projectStories = selectedProject?.stories || [];
+
+  const loadProjects = useCallback(async () => {
+    try {
+      const r = await get<{ projects: ProjectInfo[] }>('/api/projects');
+      setProjects(r.projects || []);
+    } catch {
+      setProjects([]);
+    }
   }, []);
+
+  useEffect(() => {
+    void loadProjects();
+  }, [loadProjects]);
+
+  useEffect(() => {
+    if (projectRef || projects.length === 0) return;
+    let savedProject = '';
+    try {
+      savedProject = localStorage.getItem('vivat.story.project') || '';
+    } catch {
+      savedProject = '';
+    }
+    const pick = projects.find((p) => p.name === savedProject) || projects.find((p) => (p.stories || []).length > 0) || projects[0];
+    if (pick) {
+      setProjectRef(pick.name);
+      const stories = pick.stories || [];
+      if (stories.length > 0) {
+        setStoryRef(stories[0].id);
+        setPathInput(stories[0].path);
+        void load(stories[0].path);
+      }
+    }
+  }, [projects, projectRef, load]);
+
+  const selectProject = (name: string) => {
+    setProjectRef(name);
+    setStoryRef('');
+    setDoc(null);
+    setPath('');
+    setErr('');
+    try {
+      localStorage.setItem('vivat.story.project', name);
+    } catch {
+      /* ignore */
+    }
+    const p = projects.find((x) => x.name === name);
+    const stories = p?.stories || [];
+    if (stories.length > 0) {
+      setStoryRef(stories[0].id);
+      setPathInput(stories[0].path);
+      void load(stories[0].path);
+    }
+  };
+
+  const selectStory = (id: string) => {
+    setStoryRef(id);
+    const story = projectStories.find((st) => st.id === id);
+    if (story) {
+      setPathInput(story.path);
+      void load(story.path);
+    }
+  };
 
   useEffect(() => {
     if (!scene) return;
@@ -731,16 +788,23 @@ export function StoryPage() {
   );
 
   const createStory = async () => {
-    const p = pathInput.trim();
-    if (!p) {
-      toast(t('请填写故事目录路径'), 'err');
+    if (!projectRef) {
+      toast(t('请先选择项目'), 'err');
       return;
     }
+    const name = window.prompt(t('新故事名称（留空自动命名）'), '') ?? '';
     setBusy(true);
     try {
-      await post('/api/story/create', { path: p });
+      const r = await post<{ ok: boolean; story?: { id: string; name: string; path: string } }>('/api/project/story/create', {
+        project: projectRef, name: name.trim(),
+      });
       toast(t('已创建故事文档'), 'ok');
-      await load(p);
+      await loadProjects();
+      if (r.story) {
+        setStoryRef(r.story.id);
+        setPathInput(r.story.path);
+        await load(r.story.path);
+      }
     } catch (e) {
       toast(errorText(e), 'err');
     } finally {
@@ -801,12 +865,17 @@ export function StoryPage() {
   };
 
   const runToTimeline = async () => {
-    if (!path || !tlOut.trim()) return;
+    if (!projectRef || !storyRef || !tlOut.trim()) return;
     setBusy(true);
     try {
-      const r = await post('/api/story/to-timeline', { path, out: tlOut.trim(), refs: tlRefs, force: tlForce });
+      const r = await post('/api/story/to-timeline', {
+        project: projectRef,
+        story: storyRef,
+        name: tlOut.trim(),
+        refs: tlRefs,
+      });
       setTlResult(r.result as ToTimelineResult);
-      toast(t('已投影到 TLML 时间线'), 'ok');
+      toast(t('已投影为项目时间线'), 'ok');
     } catch (e) {
       toast(errorText(e), 'err');
     } finally {
@@ -887,21 +956,20 @@ export function StoryPage() {
           </div>
         </div>
         <div className="page-actions">
-          <input
-            style={{ width: 260 }}
-            value={pathInput}
-            placeholder={t('故事目录或 script.xml 路径')}
-            onChange={(e) => setPathInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') void load();
-            }}
-            aria-label={t('故事目录或 script.xml 路径')}
-          />
-          <button type="button" className="primary" disabled={loading || busy} onClick={() => void load()}>
-            {t('加载')}
-          </button>
-          <button type="button" disabled={loading || busy} onClick={() => void createStory()}>
-            {t('新建')}
+          <select value={projectRef} onChange={(e) => selectProject(e.target.value)} aria-label={t('项目')} style={{ minWidth: 140 }}>
+            <option value="">{t('选择项目…')}</option>
+            {projects.map((p) => (
+              <option key={p.id || p.name} value={p.name}>{p.name}</option>
+            ))}
+          </select>
+          <select value={storyRef} onChange={(e) => selectStory(e.target.value)} disabled={!projectRef} aria-label={t('故事')} style={{ minWidth: 160 }}>
+            <option value="">{projectStories.length ? t('选择故事…') : t('项目里还没有故事')}</option>
+            {projectStories.map((st) => (
+              <option key={st.id} value={st.id}>{st.name}</option>
+            ))}
+          </select>
+          <button type="button" className="primary" disabled={loading || busy || !projectRef} onClick={() => void createStory()}>
+            {t('新建故事')}
           </button>
           <button type="button" className="ghost" disabled={!doc || loading} title={t('刷新')} onClick={() => void load(path)}>
             <Icon name="refresh" size={15} />
@@ -912,14 +980,14 @@ export function StoryPage() {
       {err && (
         <div className="panel" style={{ marginBottom: 10 }}>
           <div className="mono" style={{ color: 'var(--err)' }}>{err}</div>
-          <div className="field-hint">{t('可在路径栏输入一个目录（如 ep01）后点「新建」创建 script.xml。')}</div>
+          <div className="field-hint">{t('请选择项目后新建故事；故事位于项目 stories/<id>/script.xml，随项目同步。')}</div>
         </div>
       )}
 
       {!doc && !err && (
         <div className="empty">
           <div className="empty-title">{t('还没有打开故事文档')}</div>
-          <div className="empty-hint">{t('输入故事目录或 script.xml 路径后点「加载」，或输入新目录名点「新建」。')}</div>
+          <div className="empty-hint">{t('选择项目和故事，或点击「新建故事」在项目中创建。')}</div>
         </div>
       )}
 
@@ -1408,7 +1476,7 @@ export function StoryPage() {
                 </div>
                 <div className="story-grid" style={{ marginTop: 8 }}>
                   <label className="story-field" style={{ gridColumn: 'span 2' }}>
-                    {t('输出目录')}
+                    {t('时间线名称（加入当前项目）')}
                     <input value={tlOut} onChange={(e) => setTlOut(e.target.value)} />
                   </label>
                   <label className="story-field">
@@ -1418,16 +1486,12 @@ export function StoryPage() {
                       <option value="off">{t('off：全部文字卡')}</option>
                     </select>
                   </label>
-                  <label className="story-field" style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-end' }}>
-                    <input type="checkbox" checked={tlForce} onChange={(e) => setTlForce(e.target.checked)} />
-                    {t('覆盖已有')}
-                  </label>
                 </div>
                 <div className="story-row" style={{ marginTop: 8 }}>
-                  <button type="button" className="primary" disabled={busy} onClick={() => void runToTimeline()}>
+                  <button type="button" className="primary" disabled={busy || !projectRef || !storyRef} onClick={() => void runToTimeline()}>
                     {t('投影到时间线')}
                   </button>
-                  <span className="field-hint">{t('生成 index.tlml.html：场的/节拍 marker、镜头（shot.ref 可解析成真 clip）、台词字幕；随后可在「项目」里继续剪辑。')}</span>
+                  <span className="field-hint">{t('在项目内创建时间线并记录来源 Story：场/节拍 marker、镜头（shot.ref 可解析成真 clip）、台词字幕；随后可在「项目」里继续剪辑。')}</span>
                 </div>
                 {tlResult && (
                   <div className="story-row" style={{ marginTop: 8 }}>

@@ -1,8 +1,8 @@
 // Package project implements vivat's Project container: one folder marked by
-// vivat.project.json holding multiple timeline documents and shared resources.
-//
-// A project is a filesystem boundary only: each timeline remains an independent
-// TLML document with its own revision and ops. The manifest is just an index.
+// vivat.project.json holding stories (script sources), timelines and shared
+// resources. The project is the ownership and sync unit: every story and
+// timeline belongs to exactly one project; story-derived timelines record their
+// source story id/revision. The manifest is the authoritative index.
 package project
 
 import (
@@ -29,17 +29,18 @@ import (
 const (
 	ManifestFileName    = "vivat.project.json"
 	ManifestKind        = "vivat.project"
-	SchemaVersion       = 1
+	SchemaVersion       = 2
 	InitialTimelineName = "时间线 01"
+	InitialStoryName    = "故事 01"
 	timelineIDLength    = 8
 	timelineIDAlphabet  = "0123456789abcdefghijklmnopqrstuvwxyz"
 )
 
-// newRandomTimelineID returns an opaque, name-independent timeline id:
-// "t" followed by 7 lowercase base36 characters (e.g. tk3f9a2c).
-func newRandomTimelineID() (string, error) {
+// newRandomID returns an opaque, name-independent id: prefix followed by 7
+// lowercase base36 characters (e.g. tk3f9a2c / sa1b2c3d).
+func newRandomID(prefix byte) (string, error) {
 	out := make([]byte, 0, timelineIDLength)
-	out = append(out, 't')
+	out = append(out, prefix)
 	buf := make([]byte, 32)
 	for len(out) < timelineIDLength {
 		if _, err := rand.Read(buf); err != nil {
@@ -59,15 +60,34 @@ func newRandomTimelineID() (string, error) {
 	return string(out), nil
 }
 
-// allocateTimelineID generates an id that is unique within the manifest and
-// does not collide with an existing directory under root.
+func newRandomTimelineID() (string, error) { return newRandomID('t') }
+func newRandomStoryID() (string, error)    { return newRandomID('s') }
+
+func idTakenByAny(m *Manifest, id string) bool {
+	if m == nil {
+		return false
+	}
+	if entryIndex(m, id) >= 0 {
+		return true
+	}
+	for i := range m.Stories {
+		if m.Stories[i].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// allocateTimelineID generates an id that is unique within the manifest
+// (stories and timelines share one namespace) and does not collide with an
+// existing directory under root.
 func allocateTimelineID(root string, m *Manifest) (string, error) {
 	for attempt := 0; attempt < 32; attempt++ {
 		id, err := newRandomTimelineID()
 		if err != nil {
 			return "", err
 		}
-		if m != nil && entryIndex(m, id) >= 0 {
+		if idTakenByAny(m, id) {
 			continue
 		}
 		if _, statErr := os.Stat(filepath.Join(root, id)); statErr == nil {
@@ -76,6 +96,25 @@ func allocateTimelineID(root string, m *Manifest) (string, error) {
 		return id, nil
 	}
 	return "", errors.New("could not generate a unique timeline id")
+}
+
+// allocateStoryID generates an id unique across stories+timelines and checks
+// the story directory under stories/ as well.
+func allocateStoryID(root string, m *Manifest) (string, error) {
+	for attempt := 0; attempt < 32; attempt++ {
+		id, err := newRandomStoryID()
+		if err != nil {
+			return "", err
+		}
+		if idTakenByAny(m, id) {
+			continue
+		}
+		if _, statErr := os.Stat(filepath.Join(root, "stories", id)); statErr == nil {
+			continue
+		}
+		return id, nil
+	}
+	return "", errors.New("could not generate a unique story id")
 }
 
 // nextTimelineName returns the smallest unused "时间线 NN" name.
@@ -88,6 +127,22 @@ func nextTimelineName(m *Manifest) string {
 	}
 	for n := 1; ; n++ {
 		name := fmt.Sprintf("时间线 %02d", n)
+		if !used[name] {
+			return name
+		}
+	}
+}
+
+// nextStoryName returns the smallest unused "故事 NN" name.
+func nextStoryName(m *Manifest) string {
+	used := map[string]bool{}
+	if m != nil {
+		for _, e := range m.Stories {
+			used[strings.TrimSpace(e.Name)] = true
+		}
+	}
+	for n := 1; ; n++ {
+		name := fmt.Sprintf("故事 %02d", n)
 		if !used[name] {
 			return name
 		}
@@ -138,26 +193,41 @@ var (
 	idPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 	reservedIDs = map[string]bool{
 		"media": true, "fonts": true, "templates": true, "notes": true, "exports": true,
+		"stories": true, "sessions": true,
 	}
 )
 
-// Manifest is the on-disk vivat.project.json. Timelines are kept in display
-// order; the first timeline is the project's default (there is no separate
-// default pointer stored).
+// Manifest is the on-disk vivat.project.json (schemaVersion 2). Stories and
+// timelines are kept in display order; the first timeline is the project's
+// default (there is no separate default pointer stored). Every story and
+// timeline belongs to exactly one project.
 type Manifest struct {
 	Kind          string          `json:"kind"`
 	SchemaVersion int             `json:"schemaVersion"`
 	Name          string          `json:"name"`
+	Stories       []StoryEntry    `json:"stories"`
 	Timelines     []TimelineEntry `json:"timelines"`
 }
 
-// TimelineEntry is one timeline in the project manifest. Path is relative to
-// the project root.
-type TimelineEntry struct {
+// StoryEntry is one story (script.xml) owned by the project. Path is relative
+// to the project root and must be stories/<id>/script.xml.
+type StoryEntry struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	Path  string `json:"path"`
 	Order int    `json:"order"`
+}
+
+// TimelineEntry is one timeline in the project manifest. Path is relative to
+// the project root. A timeline may record the story it was projected from
+// (StoryID + StoryRevision); both are 0/empty for standalone timelines.
+type TimelineEntry struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Path          string `json:"path"`
+	Order         int    `json:"order"`
+	StoryID       string `json:"storyId,omitempty"`
+	StoryRevision int    `json:"storyRevision,omitempty"`
 }
 
 // Project is a loaded manifest with resolved absolute paths.
@@ -169,17 +239,39 @@ type Project struct {
 
 // TimelineInfo is the API/CLI summary of one timeline.
 type TimelineInfo struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Path       string   `json:"path"`
-	Dir        string   `json:"dir"`
-	Revision   int      `json:"revision"`
-	Duration   float64  `json:"duration"`
-	FPS        float64  `json:"fps,omitempty"`
-	Width      int      `json:"width,omitempty"`
-	Height     int      `json:"height,omitempty"`
-	ModifiedAt string   `json:"modifiedAt,omitempty"`
-	Warnings   []string `json:"warnings,omitempty"`
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	Path          string   `json:"path"`
+	Dir           string   `json:"dir"`
+	Revision      int      `json:"revision"`
+	Duration      float64  `json:"duration"`
+	FPS           float64  `json:"fps,omitempty"`
+	Width         int      `json:"width,omitempty"`
+	Height        int      `json:"height,omitempty"`
+	ModifiedAt    string   `json:"modifiedAt,omitempty"`
+	StoryID       string   `json:"storyId,omitempty"`
+	StoryRevision int      `json:"storyRevision,omitempty"`
+	Warnings      []string `json:"warnings,omitempty"`
+}
+
+// StoryInfo is the API/CLI summary of one project story.
+type StoryInfo struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Path        string   `json:"path"`
+	Dir         string   `json:"dir"`
+	Order       int      `json:"order"`
+	TimelineIDs []string `json:"timelineIds,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+}
+
+// StoryRef identifies one story inside a project.
+type StoryRef struct {
+	ProjectRoot  string
+	ManifestPath string
+	Entry        StoryEntry
+	SourcePath   string
+	Dir          string
 }
 
 // ProjectInfo is what /api/project and vivat project list return.
@@ -190,6 +282,7 @@ type ProjectInfo struct {
 	ManifestPath    string         `json:"manifestPath"`
 	Name            string         `json:"name"`
 	DefaultTimeline string         `json:"defaultTimeline"`
+	Stories         []StoryInfo    `json:"stories"`
 	Timelines       []TimelineInfo `json:"timelines"`
 	Warnings        []string       `json:"warnings,omitempty"`
 }
@@ -203,11 +296,14 @@ type TimelineRef struct {
 	Dir          string
 }
 
-// CreateOptions controls the skeleton of a new timeline.
+// CreateOptions controls the skeleton of a new timeline and its optional
+// source story relation (StoryID/StoryRevision).
 type CreateOptions struct {
-	Width  int
-	Height int
-	FPS    float64
+	Width         int
+	Height        int
+	FPS           float64
+	StoryID       string
+	StoryRevision int
 }
 
 func (o CreateOptions) normalized() CreateOptions {
@@ -306,27 +402,87 @@ func sortTimelinesByOrder(m *Manifest) {
 	}
 }
 
+func normalizeStoryEntry(e StoryEntry) (StoryEntry, error) {
+	e.ID = strings.TrimSpace(e.ID)
+	if !validTimelineID(e.ID) {
+		return e, fmt.Errorf("%w: invalid story id %q (use [a-z0-9][a-z0-9-]{0,63}, not reserved)", ErrInvalid, e.ID)
+	}
+	e.Name = strings.TrimSpace(e.Name)
+	if e.Name == "" {
+		e.Name = e.ID
+	}
+	wantPath := "stories/" + e.ID + "/" + "script.xml"
+	e.Path = strings.TrimSpace(strings.ReplaceAll(e.Path, "\\", "/"))
+	if e.Path == "" {
+		e.Path = wantPath
+	}
+	e.Path = filepath.ToSlash(filepath.Clean(filepath.FromSlash(e.Path)))
+	if e.Path != wantPath {
+		return e, fmt.Errorf("%w: story path must be %q (got %q)", ErrInvalid, wantPath, e.Path)
+	}
+	return e, nil
+}
+
+func sortStoriesByOrder(m *Manifest) {
+	sort.SliceStable(m.Stories, func(i, j int) bool { return m.Stories[i].Order < m.Stories[j].Order })
+	for i := range m.Stories {
+		m.Stories[i].Order = i
+	}
+}
+
 func validateManifest(root string, m *Manifest) error {
 	if m.Kind != ManifestKind {
 		return fmt.Errorf("%w: %s kind must be %q", ErrInvalid, ManifestFileName, ManifestKind)
 	}
 	if m.SchemaVersion != SchemaVersion {
-		return fmt.Errorf("%w: unsupported schemaVersion %d (want %d)", ErrInvalid, m.SchemaVersion, SchemaVersion)
+		return fmt.Errorf("%w: unsupported schemaVersion %d (want %d; old project manifests are not migrated)", ErrInvalid, m.SchemaVersion, SchemaVersion)
 	}
 	m.Name = strings.TrimSpace(m.Name)
 	if m.Name == "" {
 		m.Name = filepath.Base(root)
 	}
 	seen := map[string]bool{}
+	storyIDs := map[string]bool{}
+	for i := range m.Stories {
+		entry, err := normalizeStoryEntry(m.Stories[i])
+		if err != nil {
+			return err
+		}
+		if seen[entry.ID] || storyIDs[entry.ID] {
+			return fmt.Errorf("%w: duplicate story id %q", ErrInvalid, entry.ID)
+		}
+		seen[entry.ID] = true
+		storyIDs[entry.ID] = true
+		m.Stories[i] = entry
+		abs, err := resolveInsideRoot(root, entry.Path)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, abs)
+		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
+			return fmt.Errorf("%w: story path %q escapes the project", ErrInvalid, entry.Path)
+		}
+	}
+	sortStoriesByOrder(m)
 	for i := range m.Timelines {
 		entry, err := normalizeEntry(m.Timelines[i])
 		if err != nil {
 			return err
 		}
 		if seen[entry.ID] {
-			return fmt.Errorf("%w: duplicate timeline id %q", ErrInvalid, entry.ID)
+			return fmt.Errorf("%w: duplicate id %q (stories and timelines share one id namespace)", ErrInvalid, entry.ID)
 		}
 		seen[entry.ID] = true
+		entry.StoryID = strings.TrimSpace(entry.StoryID)
+		if entry.StoryID != "" && !storyIDs[entry.StoryID] {
+			return fmt.Errorf("%w: timeline %q references unknown story %q", ErrInvalid, entry.ID, entry.StoryID)
+		}
+		if entry.StoryID == "" && entry.StoryRevision != 0 {
+			return fmt.Errorf("%w: timeline %q has storyRevision without storyId", ErrInvalid, entry.ID)
+		}
+		if entry.StoryRevision < 0 {
+			return fmt.Errorf("%w: timeline %q has invalid storyRevision %d", ErrInvalid, entry.ID, entry.StoryRevision)
+		}
 		m.Timelines[i] = entry
 		abs, err := resolveInsideRoot(root, entry.Path)
 		if err != nil {
@@ -690,7 +846,7 @@ func initUnlocked(rootArg, name string, opts CreateOptions) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, dir := range []string{firstDir, filepath.Join(root, "media"), filepath.Join(root, "fonts"), filepath.Join(root, "templates"), filepath.Join(root, "notes")} {
+	for _, dir := range []string{firstDir, filepath.Join(root, "stories"), filepath.Join(root, "sessions"), filepath.Join(root, "media"), filepath.Join(root, "fonts"), filepath.Join(root, "templates"), filepath.Join(root, "notes")} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return nil, err
 		}
@@ -700,6 +856,7 @@ func initUnlocked(rootArg, name string, opts CreateOptions) (*Project, error) {
 	}
 	m := Manifest{
 		Kind: ManifestKind, SchemaVersion: SchemaVersion, Name: name,
+		Stories:   []StoryEntry{},
 		Timelines: []TimelineEntry{{ID: firstID, Name: InitialTimelineName, Path: firstID + "/" + timeline.DefaultSourceFile, Order: 0}},
 	}
 	p := &Project{Root: root, ManifestPath: manifestPath, Manifest: m}
@@ -867,7 +1024,7 @@ func ResolveNamedTimelines(rootArg string, names []string, all bool) ([]Timeline
 }
 
 func timelineInfo(p *Project, e TimelineEntry) TimelineInfo {
-	info := TimelineInfo{ID: e.ID, Name: e.Name}
+	info := TimelineInfo{ID: e.ID, Name: e.Name, StoryID: e.StoryID, StoryRevision: e.StoryRevision}
 	src, err := p.entrySource(e)
 	if err != nil {
 		info.Warnings = append(info.Warnings, err.Error())
@@ -916,7 +1073,7 @@ func (p *Project) Info() ProjectInfo {
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Order < entries[j].Order })
 	out := ProjectInfo{
 		OK: true, ID: filepath.Base(p.Root), Root: p.Root, ManifestPath: p.ManifestPath,
-		Name: p.Manifest.Name, Timelines: make([]TimelineInfo, 0, len(entries)),
+		Name: p.Manifest.Name, Stories: p.storyInfos(), Timelines: make([]TimelineInfo, 0, len(entries)),
 	}
 	if len(entries) > 0 {
 		out.DefaultTimeline = entries[0].ID
@@ -950,6 +1107,15 @@ func CreateTimeline(rootArg, name string, opts CreateOptions) (TimelineInfo, err
 	if name == "" {
 		name = nextTimelineName(&p.Manifest)
 	}
+	storyID := strings.TrimSpace(opts.StoryID)
+	if storyID != "" {
+		if _, serr := p.Story(storyID); serr != nil {
+			return TimelineInfo{}, fmt.Errorf("%w: story %q is not in project %s", ErrInvalid, storyID, p.Manifest.Name)
+		}
+	}
+	if opts.StoryRevision < 0 {
+		return TimelineInfo{}, fmt.Errorf("%w: story revision must be >= 0", ErrInvalid)
+	}
 	id, idErr := allocateTimelineID(p.Root, &p.Manifest)
 	if idErr != nil {
 		return TimelineInfo{}, idErr
@@ -969,7 +1135,7 @@ func CreateTimeline(rootArg, name string, opts CreateOptions) (TimelineInfo, err
 	if err := os.WriteFile(src, []byte(timeline.PrintTLML(doc)), 0o644); err != nil {
 		return TimelineInfo{}, err
 	}
-	entry := TimelineEntry{ID: id, Name: name, Path: id + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
+	entry := TimelineEntry{ID: id, Name: name, Path: id + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest), StoryID: storyID, StoryRevision: opts.StoryRevision}
 	p.Manifest.Timelines = append(p.Manifest.Timelines, entry)
 	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {
@@ -1065,7 +1231,11 @@ func DuplicateTimeline(rootArg, fromRef, name string) (TimelineInfo, error) {
 		_ = os.RemoveAll(dstDir)
 		return TimelineInfo{}, err
 	}
-	entry := TimelineEntry{ID: newID, Name: name, Path: newID + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest)}
+	srcEntry := p.Manifest.Timelines[srcIdx]
+	entry := TimelineEntry{
+		ID: newID, Name: name, Path: newID + "/" + timeline.DefaultSourceFile, Order: nextOrder(&p.Manifest),
+		StoryID: srcEntry.StoryID, StoryRevision: srcEntry.StoryRevision,
+	}
 	p.Manifest.Timelines = append(p.Manifest.Timelines, entry)
 	renumberTimelineOrders(&p.Manifest)
 	if err := p.saveUnlocked(); err != nil {

@@ -3,10 +3,12 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/story"
 )
 
 const projectUsage = `usage: vivat project create <name> [--width 1920 --height 1080 --fps 30] [--json]
@@ -19,6 +21,10 @@ const projectUsage = `usage: vivat project create <name> [--width 1920 --height 
        vivat project timeline rename <name> <id|name> --name N [--json]
        vivat project timeline remove <name> <id|name> [--json]
        vivat project timeline move <name> <id|name> --to <index> [--json]
+       vivat project story list <name> [--json]
+       vivat project story create <name> [--name N] [--form script|novel|storyboard] [--expression <text>] [--json]
+       vivat project story rename <name> <id|name> --name N [--json]
+       vivat project story remove <name> <id|name> [--json]
        vivat project media list <name> [--json]
        vivat project media add <name> <file...> [--json]
        vivat project media rm <name> <asset:<id>|id> [--json]
@@ -122,6 +128,7 @@ func projectPayload(info project.ProjectInfo) map[string]any {
 		"manifestPath":    info.ManifestPath,
 		"name":            info.Name,
 		"defaultTimeline": info.DefaultTimeline,
+		"stories":         info.Stories,
 		"timelines":       info.Timelines,
 		"warnings":        info.Warnings,
 	}
@@ -129,18 +136,20 @@ func projectPayload(info project.ProjectInfo) map[string]any {
 
 func timelineInfoPayload(info project.TimelineInfo) map[string]any {
 	return map[string]any{
-		"ok":         true,
-		"id":         info.ID,
-		"name":       info.Name,
-		"path":       info.Path,
-		"dir":        info.Dir,
-		"revision":   info.Revision,
-		"duration":   info.Duration,
-		"fps":        info.FPS,
-		"width":      info.Width,
-		"height":     info.Height,
-		"modifiedAt": info.ModifiedAt,
-		"warnings":   info.Warnings,
+		"ok":            true,
+		"id":            info.ID,
+		"name":          info.Name,
+		"path":          info.Path,
+		"dir":           info.Dir,
+		"revision":      info.Revision,
+		"duration":      info.Duration,
+		"fps":           info.FPS,
+		"width":         info.Width,
+		"height":        info.Height,
+		"modifiedAt":    info.ModifiedAt,
+		"storyId":       info.StoryID,
+		"storyRevision": info.StoryRevision,
+		"warnings":      info.Warnings,
 	}
 }
 
@@ -163,6 +172,8 @@ func cmdProject(e *env, args []string) int {
 		return projectRename(e, args[1:])
 	case "timeline":
 		return projectTimeline(e, args[1:])
+	case "story", "stories":
+		return projectStory(e, args[1:])
 	case "media":
 		return projectMedia(e, args[1:])
 	case "export":
@@ -319,6 +330,12 @@ func projectShow(e *env, args []string) int {
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "project %q (id %s)  root=%s  default=%s\n", info.Name, info.ID, info.Root, info.DefaultTimeline)
+	for _, st := range info.Stories {
+		fmt.Fprintf(e.out, "  story %-10s %-24s %s\n", st.ID, st.Name, st.Path)
+		for _, w := range st.Warnings {
+			fmt.Fprintf(e.out, "    warning: %s\n", w)
+		}
+	}
 	for _, tl := range info.Timelines {
 		fmt.Fprintf(e.out, "  %-12s %-24s rev %-4d %6.2fs  %s\n", tl.ID, tl.Name, tl.Revision, tl.Duration, tl.Path)
 		for _, w := range tl.Warnings {
@@ -427,7 +444,7 @@ func timelineDimensions(vals map[string]string) (project.CreateOptions, error) {
 
 func projectTimelineCreate(e *env, args []string) int {
 	pos, vals, bools, err := parseProjectFlags(args,
-		map[string]bool{"name": true, "width": true, "height": true, "fps": true},
+		map[string]bool{"name": true, "width": true, "height": true, "fps": true, "story": true},
 		map[string]bool{"json": true})
 	if err != nil {
 		fmt.Fprintln(e.err, err)
@@ -450,6 +467,25 @@ func projectTimelineCreate(e *env, args []string) int {
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
+	}
+	if storyRef := strings.TrimSpace(vals["story"]); storyRef != "" {
+		p, perr := project.ResolveStoredProject(pos[0])
+		if perr != nil {
+			fmt.Fprintln(e.err, perr)
+			return projectExitFor(perr)
+		}
+		ref, rerr := p.Story(storyRef)
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return projectExitFor(rerr)
+		}
+		doc, lerr := story.LoadFile(ref.SourcePath)
+		if lerr != nil {
+			fmt.Fprintln(e.err, lerr)
+			return ExitError
+		}
+		opts.StoryID = ref.Entry.ID
+		opts.StoryRevision = doc.Revision
 	}
 	info, err := project.CreateTimeline(root, vals["name"], opts)
 	if err != nil {
@@ -793,4 +829,182 @@ func projectMedia(e *env, args []string) int {
 		fmt.Fprintf(e.err, "unknown project media subcommand %q (list|add|rm|replace)\n", sub)
 		return ExitUsage
 	}
+}
+
+func projectStory(e *env, args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(e.err, projectUsage)
+		return ExitUsage
+	}
+	switch args[0] {
+	case "-h", "--help", "help":
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	case "list", "ls":
+		return projectStoryList(e, args[1:])
+	case "create", "new", "add":
+		return projectStoryCreate(e, args[1:])
+	case "rename":
+		return projectStoryRename(e, args[1:])
+	case "remove", "rm", "delete":
+		return projectStoryRemove(e, args[1:])
+	default:
+		fmt.Fprintf(e.err, "unknown project story subcommand %q\n%s\n", args[0], projectUsage)
+		return ExitUsage
+	}
+}
+
+func projectStoryList(e *env, args []string) int {
+	pos, _, bools, err := parseProjectFlags(args, map[string]bool{}, map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat project story list <name> [--json]")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	info, lerr := project.List(root)
+	if lerr != nil {
+		fmt.Fprintln(e.err, lerr)
+		return projectExitFor(lerr)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-stories@1", map[string]any{
+			"ok": true, "root": info.Root, "name": info.Name, "stories": info.Stories,
+		})
+		return ExitOK
+	}
+	if len(info.Stories) == 0 {
+		fmt.Fprintf(e.out, "project %q has no stories\n", info.Name)
+		return ExitOK
+	}
+	for _, st := range info.Stories {
+		fmt.Fprintf(e.out, "%-10s %-24s %s\n", st.ID, st.Name, st.Path)
+	}
+	return ExitOK
+}
+
+func projectStoryCreate(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args,
+		map[string]bool{"name": true, "form": true, "expression": true},
+		map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat project story create <name> [--name N] [--form script|novel|storyboard] [--expression <text>] [--json]")
+		return ExitUsage
+	}
+	form := strings.ToLower(strings.TrimSpace(vals["form"]))
+	if form == "" {
+		form = story.FormScript
+	}
+	if !story.FormValid(form) {
+		fmt.Fprintf(e.err, "unknown form %q (want script|novel|storyboard)\n", vals["form"])
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	name := strings.TrimSpace(vals["name"])
+	expression := strings.TrimSpace(vals["expression"])
+	info, cerr := project.CreateStory(root, name, func(scriptPath string) error {
+		docName := name
+		if docName == "" {
+			docName = filepath.Base(filepath.Dir(scriptPath))
+		}
+		doc := story.New(docName, form)
+		doc.Expression = expression
+		return story.SaveFile(scriptPath, doc)
+	})
+	if cerr != nil {
+		fmt.Fprintln(e.err, cerr)
+		return projectExitFor(cerr)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-story@1", map[string]any{"ok": true, "story": info})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "created story %s (%q) at %s\n", info.ID, info.Name, info.Path)
+	return ExitOK
+}
+
+func projectStoryRename(e *env, args []string) int {
+	pos, vals, bools, err := parseProjectFlags(args, map[string]bool{"name": true}, map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 2 || strings.TrimSpace(vals["name"]) == "" {
+		fmt.Fprintln(e.err, "usage: vivat project story rename <name> <id|name> --name N [--json]")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	info, nerr := project.RenameStory(root, pos[1], vals["name"])
+	if nerr != nil {
+		fmt.Fprintln(e.err, nerr)
+		return projectExitFor(nerr)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-story@1", map[string]any{"ok": true, "story": info})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "renamed story %s -> %q\n", info.ID, info.Name)
+	return ExitOK
+}
+
+func projectStoryRemove(e *env, args []string) int {
+	pos, _, bools, err := parseProjectFlags(args, map[string]bool{}, map[string]bool{"json": true})
+	if err != nil {
+		fmt.Fprintln(e.err, err)
+		return ExitUsage
+	}
+	if bools["help"] {
+		fmt.Fprintln(e.out, projectUsage)
+		return ExitOK
+	}
+	if len(pos) != 2 {
+		fmt.Fprintln(e.err, "usage: vivat project story remove <name> <id|name> [--json]")
+		return ExitUsage
+	}
+	root, rerr := storedProjectRoot(pos[0])
+	if rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	if rerr := project.RemoveStory(root, pos[1]); rerr != nil {
+		fmt.Fprintln(e.err, rerr)
+		return projectExitFor(rerr)
+	}
+	if bools["json"] {
+		_ = writeJSON(e.out, "vivat.cli-project-story@1", map[string]any{"ok": true, "removed": pos[1]})
+		return ExitOK
+	}
+	fmt.Fprintf(e.out, "removed story %q from project %q\n", pos[1], pos[0])
+	return ExitOK
 }

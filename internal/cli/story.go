@@ -7,10 +7,13 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/story"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
-const storyUsage = `usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]
+const storyUsage = `usage: vivat story create --project <project> [--name N] [--form script|novel|storyboard] [--expression <text>] [--json]
+       vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]   (local draft outside a project; not synced)
        vivat story show <dir|script.xml> [--full] [--depth scene|beat] [--from N] [--limit N] [--json]
        vivat story apply <dir|script.xml> --ops <json|@file> [--expected-revision N] [--dry-run] [--json]
        vivat story schema [--set script|shots|kernel|series|all] [--op <name>] [--json]
@@ -41,7 +44,8 @@ const storyUsage = `usage: vivat story create <dir|script.xml> [--name <name>] [
        vivat story devices add <file.json> [--name <pack>] [--force] [--json] | remove <pack> | validate <file.json> | dir
        vivat story device <id> [--json]
        vivat story instantiate <dir|script.xml> --scene <id> --device <id> [--param k=v]... [--expected-revision N] [--dry-run] [--json]
-       vivat story to-timeline <dir|script.xml> --out <timeline-dir> [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--force] [--json]
+       vivat story to-timeline --project <project> --story <id|name> [--name <timeline-name>] [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--json]
+       vivat story to-timeline <dir|script.xml> --out <timeline-dir> [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--force] [--json]   (standalone timeline)
 
 script-source@1 — the story/script document (one episode per file): scenes → beats → blocks.
   blocks are typed by surface form: prose (novel) · action/dialogue/transition (script) · shot (storyboard).
@@ -212,23 +216,69 @@ func storyDefaultName(file string) string {
 
 func storyCreate(e *env, args []string) int {
 	fs := newFlagSet("story create")
-	name := fs.String("name", "", "document name (default: directory/file name)")
+	name := fs.String("name", "", "story/document name (default: next 故事 NN in a project, or directory/file name)")
 	form := fs.String("form", story.FormScript, "primary form: script|novel|storyboard")
 	expression := fs.String("expression", "", "one sentence: why this story must be told (stored as script meta expression)")
-	force := fs.Bool("force", false, "overwrite an existing document")
+	projectFlag := fs.String("project", "", "create the story inside this existing project (stories/<id>/script.xml)")
+	force := fs.Bool("force", false, "overwrite an existing document (local draft path mode only)")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
-	if len(rest) != 1 {
-		fmt.Fprintln(e.err, "usage: vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]")
-		return ExitUsage
-	}
 	formVal := strings.ToLower(strings.TrimSpace(*form))
 	if !story.FormValid(formVal) {
 		fmt.Fprintf(e.err, "unknown form %q (want script|novel|storyboard)\n", *form)
+		return ExitUsage
+	}
+	projectRef := strings.TrimSpace(*projectFlag)
+	if projectRef != "" {
+		if len(rest) != 0 {
+			fmt.Fprintln(e.err, "story create --project takes no path argument (the story lives at stories/<id>/script.xml in the project)")
+			return ExitUsage
+		}
+		p, perr := project.ResolveStoredProject(projectRef)
+		if perr != nil {
+			fmt.Fprintln(e.err, perr)
+			return projectExitFor(perr)
+		}
+		docName := strings.TrimSpace(*name)
+		expr := strings.TrimSpace(*expression)
+		info, cerr := project.CreateStory(p.Root, docName, func(scriptPath string) error {
+			n := docName
+			if n == "" {
+				n = filepath.Base(filepath.Dir(scriptPath))
+			}
+			doc := story.New(n, formVal)
+			doc.Expression = expr
+			return story.SaveFile(scriptPath, doc)
+		})
+		if cerr != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-story-create@1", map[string]any{"ok": false, "error": cerr.Error()})
+			} else {
+				fmt.Fprintln(e.err, cerr)
+			}
+			return projectExitFor(cerr)
+		}
+		doc, _ := story.LoadFile(info.Path)
+		rev := 0
+		if doc != nil {
+			rev = doc.Revision
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-story-create@1", map[string]any{
+				"ok": true, "project": p.Manifest.Name, "story": info, "storyId": info.ID,
+				"path": info.Path, "name": docName, "form": formVal, "expression": expr, "revision": rev,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "created story %s (%s) in project %q at %s\n", info.ID, info.Name, p.Manifest.Name, info.Path)
+		return ExitOK
+	}
+	if len(rest) != 1 {
+		fmt.Fprintln(e.err, "usage: vivat story create --project <project> [--name N] [--form script|novel|storyboard] [--expression <text>] [--json]\n       vivat story create <dir|script.xml> [--name <name>] [--form script|novel|storyboard] [--expression <text>] [--force] [--json]")
 		return ExitUsage
 	}
 	file, err := story.ResolveCreatePath(rest[0])
@@ -951,21 +1001,106 @@ func storyPOV(e *env, args []string) int {
 
 func storyToTimeline(e *env, args []string) int {
 	fs := newFlagSet("story to-timeline")
-	out := fs.String("out", "", "output timeline directory (index.tlml.html + timeline-runtime.js)")
-	width := fs.Int("width", 1080, "frame width in pixels")
-	height := fs.Int("height", 1920, "frame height in pixels")
-	fps := fs.Float64("fps", 30, "frames per second")
+	out := fs.String("out", "", "output timeline directory (standalone mode)")
+	projectRef := fs.String("project", "", "existing project to add a timeline to")
+	storyRef := fs.String("story", "", "story id/name inside --project")
+	timelineName := fs.String("name", "", "new timeline name (project mode; default: next 时间线 NN)")
+	width := fs.Int("width", 1080, "frame width")
+	height := fs.Int("height", 1920, "frame height")
+	fps := fs.Float64("fps", 30, "frame rate")
 	shotSeconds := fs.Float64("shot-seconds", 2, "default duration for a shot without durationSec")
-	force := fs.Bool("force", false, "overwrite an existing index.tlml.html")
 	refs := fs.String("refs", "auto", "shot.ref handling: auto (existing image/video asset or file → real TLML clip, else text card) | off (always text cards)")
+	force := fs.Bool("force", false, "standalone mode: overwrite an existing index.tlml.html")
 	asJSON := fs.Bool("json", false, "JSON output")
 	rest, err := parseWithLeadingPositional(fs, args)
 	if err != nil {
 		fmt.Fprintln(e.err, err)
 		return ExitUsage
 	}
+	pRef, sRef := strings.TrimSpace(*projectRef), strings.TrimSpace(*storyRef)
+	if pRef != "" || sRef != "" {
+		if pRef == "" || sRef == "" {
+			fmt.Fprintln(e.err, "--project and --story must be given together")
+			return ExitUsage
+		}
+		if len(rest) != 0 || strings.TrimSpace(*out) != "" {
+			fmt.Fprintln(e.err, "story to-timeline --project/--story takes no path or --out (the timeline is registered in the project)")
+			return ExitUsage
+		}
+		p, perr := project.ResolveStoredProject(pRef)
+		if perr != nil {
+			fmt.Fprintln(e.err, perr)
+			return projectExitFor(perr)
+		}
+		ref, rerr := p.Story(sRef)
+		if rerr != nil {
+			fmt.Fprintln(e.err, rerr)
+			return projectExitFor(rerr)
+		}
+		doc, lerr := story.LoadFile(ref.SourcePath)
+		if lerr != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-story-to-timeline@1", map[string]any{"ok": false, "error": lerr.Error(), "path": ref.SourcePath})
+			} else {
+				fmt.Fprintln(e.err, lerr)
+			}
+			return ExitError
+		}
+		tlName := strings.TrimSpace(*timelineName)
+		if tlName == "" {
+			tlName = ref.Entry.Name
+		}
+		info, cerr := project.CreateTimeline(p.Root, tlName, project.CreateOptions{
+			Width: *width, Height: *height, FPS: *fps,
+			StoryID: ref.Entry.ID, StoryRevision: doc.Revision,
+		})
+		if cerr != nil {
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-story-to-timeline@1", map[string]any{"ok": false, "error": cerr.Error(), "path": ref.SourcePath})
+			} else {
+				fmt.Fprintln(e.err, cerr)
+			}
+			return projectExitFor(cerr)
+		}
+		if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
+			fmt.Fprintln(e.err, werr)
+			return ExitError
+		}
+		res, perr := story.ProjectToTimeline(doc, info.Dir, story.ToTimelineOptions{
+			Width: *width, Height: *height, FPS: *fps, DefaultShotSeconds: *shotSeconds,
+			Force: true, BaseDir: filepath.Dir(ref.SourcePath), Refs: *refs,
+		})
+		if perr != nil {
+			_, _ = project.RemoveTimeline(p.Root, info.ID)
+			if *asJSON {
+				_ = writeJSON(e.out, "vivat.cli-story-to-timeline@1", map[string]any{"ok": false, "error": perr.Error(), "path": ref.SourcePath})
+			} else {
+				fmt.Fprintln(e.err, perr)
+			}
+			return ExitError
+		}
+		if fresh, lerr := project.Load(p.Root); lerr == nil {
+			for _, tli := range fresh.Info().Timelines {
+				if tli.ID == info.ID {
+					info = tli
+					break
+				}
+			}
+		}
+		if *asJSON {
+			_ = writeJSON(e.out, "vivat.cli-story-to-timeline@1", map[string]any{
+				"ok": true, "project": p.Manifest.Name, "storyId": ref.Entry.ID, "story": ref.Entry.Name,
+				"path": ref.SourcePath, "timeline": info, "timelineId": info.ID, "out": res.Path, "result": res,
+			})
+			return ExitOK
+		}
+		fmt.Fprintf(e.out, "created timeline %s (%q) in project %q from story %s · %d cards · %d captions · %d markers · %.2fs · %dx%d@%g (revision %d)\n",
+			info.ID, info.Name, p.Manifest.Name, ref.Entry.Name, res.Cards, res.Captions, res.Markers, res.Duration, res.Width, res.Height, res.FPS, res.Revision)
+		fmt.Fprintf(e.out, "open: %s\n", res.Path)
+		return ExitOK
+	}
 	if len(rest) != 1 || strings.TrimSpace(*out) == "" {
-		fmt.Fprintln(e.err, "usage: vivat story to-timeline <dir|script.xml> --out <timeline-dir> [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--force] [--json]")
+		fmt.Fprintln(e.err, "usage: vivat story to-timeline --project <project> --story <id|name> [--name <timeline>] [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--json]\n       vivat story to-timeline <dir|script.xml> --out <timeline-dir> [--width 1080] [--height 1920] [--fps 30] [--shot-seconds 2] [--refs auto|off] [--force] [--json]")
 		return ExitUsage
 	}
 	file, _, rerr := story.ResolveSource(rest[0])

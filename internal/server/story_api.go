@@ -14,9 +14,11 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/protocol"
 	"github.com/vivat-ai/vivat/internal/story"
 	"github.com/vivat-ai/vivat/internal/surface"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // storyAPIMaxBody bounds a story POST body. Ops batches for big documents can
@@ -165,18 +167,64 @@ func handleStoryCreateAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Path  string `json:"path"`
-		Name  string `json:"name"`
-		Form  string `json:"form"`
-		Force bool   `json:"force"`
+		Path       string `json:"path"`
+		Project    string `json:"project"`
+		Name       string `json:"name"`
+		Form       string `json:"form"`
+		Expression string `json:"expression"`
+		Force      bool   `json:"force"`
 	}
 	if err := decodeStoryBody(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
+	if projectRef := strings.TrimSpace(body.Project); projectRef != "" {
+		if strings.TrimSpace(body.Path) != "" {
+			writeError(w, http.StatusBadRequest, "project story create takes project (+ name/form) without path")
+			return
+		}
+		form := strings.ToLower(strings.TrimSpace(body.Form))
+		if form == "" {
+			form = story.FormScript
+		}
+		if !story.FormValid(form) {
+			writeError(w, http.StatusBadRequest, fmt.Sprintf("unknown form %q (want script|novel|storyboard)", body.Form))
+			return
+		}
+		p, perr := project.ResolveStoredProject(projectRef)
+		if perr != nil {
+			writeProjectError(w, perr)
+			return
+		}
+		name := strings.TrimSpace(body.Name)
+		expr := strings.TrimSpace(body.Expression)
+		info, cerr := project.CreateStory(p.Root, name, func(scriptPath string) error {
+			docName := name
+			if docName == "" {
+				docName = filepath.Base(filepath.Dir(scriptPath))
+			}
+			doc := story.New(docName, form)
+			doc.Expression = expr
+			return story.SaveFile(scriptPath, doc)
+		})
+		if cerr != nil {
+			writeProjectError(w, cerr)
+			return
+		}
+		doc, _ := story.LoadFile(info.Path)
+		rev := 0
+		if doc != nil {
+			rev = doc.Revision
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"ok": true, "project": p.Manifest.Name, "story": info, "storyId": info.ID,
+			"path": info.Path, "name": name, "form": form, "revision": rev,
+		})
+		return
+	}
 	path := strings.TrimSpace(body.Path)
 	if path == "" {
-		writeError(w, http.StatusBadRequest, "path is required")
+		writeError(w, http.StatusBadRequest, "path or project is required")
 		return
 	}
 	file, err := story.ResolveCreatePath(path)
@@ -507,6 +555,10 @@ func handleStoryToTimelineAPI(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Path        string  `json:"path"`
 		Out         string  `json:"out"`
+		Project     string  `json:"project"`
+		Story       string  `json:"story"`
+		StoryID     string  `json:"story_id"`
+		Name        string  `json:"name"`
 		Width       int     `json:"width"`
 		Height      int     `json:"height"`
 		FPS         float64 `json:"fps"`
@@ -518,10 +570,79 @@ func handleStoryToTimelineAPI(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
+	pRef := strings.TrimSpace(body.Project)
+	sRef := strings.TrimSpace(body.Story)
+	if sRef == "" {
+		sRef = strings.TrimSpace(body.StoryID)
+	}
+	if pRef != "" || sRef != "" {
+		if pRef == "" || sRef == "" {
+			writeError(w, http.StatusBadRequest, "project and story (or story_id) must be given together")
+			return
+		}
+		if strings.TrimSpace(body.Path) != "" || strings.TrimSpace(body.Out) != "" {
+			writeError(w, http.StatusBadRequest, "project story to-timeline takes project + story without path/out")
+			return
+		}
+		p, perr := project.ResolveStoredProject(pRef)
+		if perr != nil {
+			writeProjectError(w, perr)
+			return
+		}
+		ref, rerr := p.Story(sRef)
+		if rerr != nil {
+			writeProjectError(w, rerr)
+			return
+		}
+		doc, lerr := story.LoadFile(ref.SourcePath)
+		if lerr != nil {
+			writeError(w, http.StatusBadRequest, lerr.Error())
+			return
+		}
+		tlName := strings.TrimSpace(body.Name)
+		if tlName == "" {
+			tlName = ref.Entry.Name
+		}
+		info, cerr := project.CreateTimeline(p.Root, tlName, project.CreateOptions{
+			Width: body.Width, Height: body.Height, FPS: body.FPS,
+			StoryID: ref.Entry.ID, StoryRevision: doc.Revision,
+		})
+		if cerr != nil {
+			writeProjectError(w, cerr)
+			return
+		}
+		if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
+			_, _ = project.RemoveTimeline(p.Root, info.ID)
+			writeError(w, http.StatusInternalServerError, werr.Error())
+			return
+		}
+		res, perr2 := story.ProjectToTimeline(doc, info.Dir, story.ToTimelineOptions{
+			Width: body.Width, Height: body.Height, FPS: body.FPS, DefaultShotSeconds: body.ShotSeconds,
+			Force: true, BaseDir: filepath.Dir(ref.SourcePath), Refs: body.Refs,
+		})
+		if perr2 != nil {
+			_, _ = project.RemoveTimeline(p.Root, info.ID)
+			writeError(w, http.StatusBadRequest, perr2.Error())
+			return
+		}
+		if fresh, lerr := project.Load(p.Root); lerr == nil {
+			for _, tli := range fresh.Info().Timelines {
+				if tli.ID == info.ID {
+					info = tli
+					break
+				}
+			}
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"ok": true, "project": p.Manifest.Name, "storyId": ref.Entry.ID, "story": ref.Entry.Name,
+			"path": ref.SourcePath, "timeline": info, "timelineId": info.ID, "out": res.Path, "result": res,
+		})
+		return
+	}
 	path := strings.TrimSpace(body.Path)
 	out := strings.TrimSpace(body.Out)
 	if path == "" || out == "" {
-		writeError(w, http.StatusBadRequest, "path and out are required")
+		writeError(w, http.StatusBadRequest, "path and out are required (or project + story)")
 		return
 	}
 	file, _, rerr := storyAPIResolve(path)

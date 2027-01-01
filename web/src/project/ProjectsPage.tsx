@@ -453,7 +453,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
                 onClick={() => void openProjectByName(item.name)}
               >
                 <span className="pc-name">{item.name}</span>
-                <span className="pc-meta">{t('{n} 条时间线', { n: item.timelines?.length ?? 0 })}</span>
+                <span className="pc-meta">{t('{n} 条时间线', { n: item.timelines?.length ?? 0 })}{item.stories?.length ? ` · ${t('{n} 个故事', { n: item.stories.length })}` : ''}</span>
               </button>
             ))}
             {creating ? (
@@ -559,6 +559,33 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
 
       <div className="project-workspace">
         <div className="project-bin-col">
+          {project!.stories && project!.stories.length > 0 && (
+            <div className="card" style={{ marginBottom: 10 }}>
+              <div className="story-row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <b>{t('项目故事')}</b>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => {
+                    try {
+                      localStorage.setItem('vivat.story.project', project!.name);
+                    } catch {
+                      /* ignore */
+                    }
+                    location.hash = '#story';
+                  }}
+                >
+                  {t('打开故事页')}
+                </button>
+              </div>
+              {project!.stories.map((st) => (
+                <div key={st.id} style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '5px 0', borderTop: '1px solid var(--line-soft)' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 550 }}>{st.name}</span>
+                  <span className="muted small">{st.id}{st.timelineIds?.length ? ` · ${t('时间线 {n}', { n: st.timelineIds.length })}` : ''}</span>
+                </div>
+              ))}
+            </div>
+          )}
           <ProjectBin
             projectRef={project!.id || project!.name}
             timelinePath={activeTimeline!.path}

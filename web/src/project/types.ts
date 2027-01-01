@@ -9,6 +9,18 @@ export interface ProjectTimelineInfo {
   width?: number;
   height?: number;
   modifiedAt?: string;
+  storyId?: string;
+  storyRevision?: number;
+  warnings?: string[];
+}
+
+export interface StoryInfo {
+  id: string;
+  name: string;
+  path: string;
+  dir: string;
+  order: number;
+  timelineIds?: string[];
   warnings?: string[];
 }
 
@@ -19,6 +31,7 @@ export interface ProjectInfo {
   manifestPath: string;
   name: string;
   defaultTimeline: string;
+  stories: StoryInfo[];
   timelines: ProjectTimelineInfo[];
   warnings?: string[];
 }

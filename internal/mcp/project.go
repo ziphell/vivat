@@ -3,9 +3,11 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/story"
 )
 
 func projectArg(args map[string]any) string {
@@ -80,13 +82,79 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	}
 	root = stored.Root
 	switch action {
+	case "story_create":
+		if strings.TrimSpace(argString(args, "story_id")) != "" || strings.TrimSpace(argString(args, "id")) != "" {
+			return fail("story_create generates the story id automatically; pass name/form instead")
+		}
+		form := strings.ToLower(strings.TrimSpace(argString(args, "form")))
+		if form == "" {
+			form = story.FormScript
+		}
+		if !story.FormValid(form) {
+			return fail(fmt.Sprintf("unknown form %q (want script|novel|storyboard)", argString(args, "form")))
+		}
+		name := strings.TrimSpace(argString(args, "name"))
+		expr := strings.TrimSpace(argString(args, "expression"))
+		info, err := project.CreateStory(root, name, func(scriptPath string) error {
+			n := name
+			if n == "" {
+				n = filepath.Base(filepath.Dir(scriptPath))
+			}
+			doc := story.New(n, form)
+			doc.Expression = expr
+			return story.SaveFile(scriptPath, doc)
+		})
+		if err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "story": info}), false
+	case "story_rename":
+		ref := strings.TrimSpace(argString(args, "story_id"))
+		if ref == "" {
+			ref = strings.TrimSpace(argString(args, "story"))
+		}
+		if ref == "" {
+			ref = strings.TrimSpace(argString(args, "id"))
+		}
+		if ref == "" {
+			return fail("story_rename needs story (id or name) and name")
+		}
+		info, err := project.RenameStory(root, ref, argString(args, "name"))
+		if err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "story": info}), false
+	case "story_remove":
+		ref := strings.TrimSpace(argString(args, "story_id"))
+		if ref == "" {
+			ref = strings.TrimSpace(argString(args, "story"))
+		}
+		if ref == "" {
+			ref = strings.TrimSpace(argString(args, "id"))
+		}
+		if ref == "" {
+			return fail("story_remove needs story (id or name)")
+		}
+		if err := project.RemoveStory(root, ref); err != nil {
+			return fail(err.Error())
+		}
+		return jsonPayload("vivat.mcp-project@1", map[string]any{"ok": true, "removed": ref}), false
 	case "timeline_create":
 		if strings.TrimSpace(argString(args, "id")) != "" || strings.TrimSpace(argString(args, "timeline")) != "" {
 			return fail("timeline_create generates the timeline id automatically; pass name and optional size instead")
 		}
-		info, err := project.CreateTimeline(root, argString(args, "name"), project.CreateOptions{
-			Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
-		})
+		opts := project.CreateOptions{Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0)}
+		if sref := strings.TrimSpace(argString(args, "story")); sref != "" {
+			ref, rerr := stored.Story(sref)
+			if rerr != nil {
+				return fail(rerr.Error())
+			}
+			opts.StoryID = ref.Entry.ID
+			if doc, lerr := story.LoadFile(ref.SourcePath); lerr == nil {
+				opts.StoryRevision = doc.Revision
+			}
+		}
+		info, err := project.CreateTimeline(root, argString(args, "name"), opts)
 		if err != nil {
 			return fail(err.Error())
 		}
@@ -212,7 +280,7 @@ func handleProject(ctx context.Context, args map[string]any) (string, bool) {
 	case "export":
 		return handleProjectExport(ctx, root, args)
 	default:
-		return fail(fmt.Sprintf("unknown action %q (list|state|create|project_rename|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|timeline_move|media_list|media_add|media_remove|media_replace|export)", action))
+		return fail(fmt.Sprintf("unknown action %q (list|state|create|project_rename|story_create|story_rename|story_remove|timeline_create|timeline_duplicate|timeline_rename|timeline_remove|timeline_move|media_list|media_add|media_remove|media_replace|export)", action))
 	}
 }
 
@@ -224,6 +292,7 @@ func projectInfoFields(info project.ProjectInfo) map[string]any {
 		"manifestPath":    info.ManifestPath,
 		"name":            info.Name,
 		"defaultTimeline": info.DefaultTimeline,
+		"stories":         info.Stories,
 		"timelines":       info.Timelines,
 	}
 	if len(info.Warnings) > 0 {

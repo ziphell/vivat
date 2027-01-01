@@ -12,7 +12,9 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/ask"
 	"github.com/vivat-ai/vivat/internal/config"
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/story"
+	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
 // storyPersonaAsk is the text-model call used by vivat_story action=personascan
@@ -176,8 +178,44 @@ func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 		return storyPayload(map[string]any{"device": dev})
 
 	case "create":
+		if projectRef := strings.TrimSpace(argString(args, "project")); projectRef != "" {
+			if path != "" {
+				return storyErr("story create with project takes project (+ name/form) without path", nil)
+			}
+			form := strings.ToLower(strings.TrimSpace(argString(args, "form")))
+			if form == "" {
+				form = story.FormScript
+			}
+			if !story.FormValid(form) {
+				return storyErr(fmt.Sprintf("unknown form %q (want script|novel|storyboard)", argString(args, "form")), nil)
+			}
+			p, perr := project.ResolveStoredProject(projectRef)
+			if perr != nil {
+				return storyErr(perr.Error(), nil)
+			}
+			name := strings.TrimSpace(argString(args, "name"))
+			expr := strings.TrimSpace(argString(args, "expression"))
+			info, cerr := project.CreateStory(p.Root, name, func(scriptPath string) error {
+				n := name
+				if n == "" {
+					n = filepath.Base(filepath.Dir(scriptPath))
+				}
+				doc := story.New(n, form)
+				doc.Expression = expr
+				return story.SaveFile(scriptPath, doc)
+			})
+			if cerr != nil {
+				return storyErr(cerr.Error(), nil)
+			}
+			doc, _ := story.LoadFile(info.Path)
+			rev := 0
+			if doc != nil {
+				rev = doc.Revision
+			}
+			return storyPayload(map[string]any{"project": p.Manifest.Name, "story": info, "storyId": info.ID, "path": info.Path, "name": name, "form": form, "revision": rev})
+		}
 		if path == "" {
-			return storyErr("path is required", nil)
+			return storyErr("path or project is required", nil)
 		}
 		file, err := story.ResolveCreatePath(path)
 		if err != nil {
@@ -576,6 +614,64 @@ func handleStory(ctx context.Context, args map[string]any) (string, bool) {
 		return storyPayload(map[string]any{"path": file, "form": form, "content": text})
 
 	case "to_timeline":
+		projectRef := strings.TrimSpace(argString(args, "project"))
+		storyRef := strings.TrimSpace(argString(args, "story"))
+		if projectRef != "" || storyRef != "" {
+			if projectRef == "" || storyRef == "" {
+				return storyErr("to_timeline with project needs project and story together", nil)
+			}
+			if path != "" || strings.TrimSpace(argString(args, "out")) != "" {
+				return storyErr("to_timeline with project + story takes no path/out; the timeline is registered in the project", nil)
+			}
+			p, perr := project.ResolveStoredProject(projectRef)
+			if perr != nil {
+				return storyErr(perr.Error(), nil)
+			}
+			ref, rerr := p.Story(storyRef)
+			if rerr != nil {
+				return storyErr(rerr.Error(), nil)
+			}
+			doc, lerr := story.LoadFile(ref.SourcePath)
+			if lerr != nil {
+				return storyErr(lerr.Error(), map[string]any{"path": ref.SourcePath})
+			}
+			tlName := strings.TrimSpace(argString(args, "name"))
+			if tlName == "" {
+				tlName = ref.Entry.Name
+			}
+			info, cerr := project.CreateTimeline(p.Root, tlName, project.CreateOptions{
+				Width: argInt(args, "width"), Height: argInt(args, "height"), FPS: argFloat(args, "fps", 0),
+				StoryID: ref.Entry.ID, StoryRevision: doc.Revision,
+			})
+			if cerr != nil {
+				return storyErr(cerr.Error(), nil)
+			}
+			if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
+				_, _ = project.RemoveTimeline(p.Root, info.ID)
+				return storyErr(werr.Error(), nil)
+			}
+			res, perr2 := story.ProjectToTimeline(doc, info.Dir, story.ToTimelineOptions{
+				Width: argInt(args, "width"), Height: argInt(args, "height"),
+				FPS: argFloat(args, "fps", 0), DefaultShotSeconds: argFloat(args, "shot_seconds", 0),
+				Force: true, BaseDir: filepath.Dir(ref.SourcePath), Refs: argString(args, "refs"),
+			})
+			if perr2 != nil {
+				_, _ = project.RemoveTimeline(p.Root, info.ID)
+				return storyErr(perr2.Error(), map[string]any{"path": ref.SourcePath})
+			}
+			if fresh, lerr := project.Load(p.Root); lerr == nil {
+				for _, tli := range fresh.Info().Timelines {
+					if tli.ID == info.ID {
+						info = tli
+						break
+					}
+				}
+			}
+			return storyPayload(map[string]any{
+				"project": p.Manifest.Name, "storyId": ref.Entry.ID, "story": ref.Entry.Name,
+				"path": ref.SourcePath, "timeline": info, "timelineId": info.ID, "out": res.Path, "result": res,
+			})
+		}
 		if path == "" {
 			return storyErr("path is required", nil)
 		}

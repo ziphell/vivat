@@ -12,11 +12,13 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/gorilla/websocket"
 )
 
@@ -58,6 +60,11 @@ const probeScript = `(async () => {
 type Session struct {
 	cmd         *exec.Cmd
 	userDataDir string
+	// keepProfile is set when userDataDir is the shared fixed profile
+	// directory: Close leaves it in place (and releases profileLock) so the
+	// next session reuses it instead of leaking a new copy per launch.
+	keepProfile bool
+	profileLock *flock.Flock
 	browserWS   string
 	httpBase    string
 	stderrDone  chan struct{}
@@ -66,12 +73,52 @@ type Session struct {
 	closeOnce   sync.Once
 }
 
+// FixedProfileDir is the user-data dir reused by browser sessions. It is a
+// single fixed path (not a fresh MkdirTemp per launch): a browser whose owner
+// is killed can leave its profile behind without piling up copies in %TEMP%.
+// Only one live session may own it; see acquireProfileDir.
+func FixedProfileDir() string {
+	return filepath.Join(os.TempDir(), "vivat-browser")
+}
+
+// acquireProfileDir returns the user-data dir for a new browser session and
+// the lock that keeps other sessions out of it.
+//
+// The shared fixed directory is preferred. When another live session already
+// holds it (parallel CLI runs while the daemon has a browser open), the
+// caller gets a one-off temp directory instead — and the lock stays nil so
+// Close removes it. Either way no random directory outlives its session.
+func acquireProfileDir() (dir string, lock *flock.Flock, err error) {
+	fixed := FixedProfileDir()
+	fl := flock.New(fixed + ".lock")
+	if ok, lerr := fl.TryLock(); lerr == nil && ok {
+		if merr := os.MkdirAll(fixed, 0o700); merr == nil {
+			return fixed, fl, nil
+		}
+		_ = fl.Unlock()
+	}
+	_ = fl.Close()
+	dir, err = os.MkdirTemp("", "vivat-browser-*")
+	return dir, nil, err
+}
+
 // Open launches headless Chromium at browserPath (typically Resolve().Path)
-// with a temporary user-data dir and a random DevTools port.
+// with a user-data dir (the shared fixed one when free) and a random DevTools
+// port.
 func Open(ctx context.Context, browserPath string) (*Session, error) {
-	dir, err := os.MkdirTemp("", "vivat-browser-*")
+	dir, lock, err := acquireProfileDir()
 	if err != nil {
 		return nil, err
+	}
+	releaseDir := func() {
+		if lock != nil {
+			_ = lock.Unlock()
+			_ = lock.Close()
+			return
+		}
+		if dir != "" {
+			_ = os.RemoveAll(dir)
+		}
 	}
 	args := []string{
 		"--headless=new",
@@ -84,6 +131,14 @@ func Open(ctx context.Context, browserPath string) (*Session, error) {
 		"--disable-sync",
 		"--mute-audio",
 		"--window-size=1280,720",
+		// Edge 154+ (Chromium issue 541310282) calls LogonUser with an
+		// invalid password for the current user on every new browser root
+		// process. Each call records a failed logon (event 4625) and, with
+		// an account-lockout policy, repeated launches lock the local
+		// Windows account (event 4740). Turning this feature off stops the
+		// probe: verified on Edge 159 headless — one 4625 per launch without
+		// the flag, none with it.
+		"--disable-features=AutofillAiWalletPrivatePasses",
 	}
 	if runtime.GOOS == "linux" && os.Geteuid() == 0 {
 		args = append(args, "--no-sandbox")
@@ -97,14 +152,14 @@ func Open(ctx context.Context, browserPath string) (*Session, error) {
 	cmd.SysProcAttr = browserSysProcAttr()
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
-		_ = os.RemoveAll(dir)
+		releaseDir()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
-		_ = os.RemoveAll(dir)
+		releaseDir()
 		return nil, fmt.Errorf("launch %s: %w", browserPath, err)
 	}
-	s := &Session{cmd: cmd, userDataDir: dir, stderrDone: make(chan struct{}), done: make(chan struct{}), jobHandle: browserJobForProcess(cmd.Process.Pid)}
+	s := &Session{cmd: cmd, userDataDir: dir, keepProfile: lock != nil, profileLock: lock, stderrDone: make(chan struct{}), done: make(chan struct{}), jobHandle: browserJobForProcess(cmd.Process.Pid)}
 	go func() {
 		_ = cmd.Wait()
 		close(s.done)
@@ -184,7 +239,12 @@ func (s *Session) Close() {
 		// around and releases its locks on the profile directory.
 		closeBrowserJob(s.jobHandle)
 		s.jobHandle = 0
-		if s.userDataDir != "" {
+		if s.profileLock != nil {
+			_ = s.profileLock.Unlock()
+			_ = s.profileLock.Close()
+			s.profileLock = nil
+		}
+		if s.userDataDir != "" && !s.keepProfile {
 			_ = os.RemoveAll(s.userDataDir)
 		}
 	})

@@ -53,6 +53,7 @@ var toolPolicies = map[string]Policy{
 	"vivat_generate":   {Kind: KindSpend},
 	"vivat_understand": {Kind: KindSpend},
 	"vivat_ask":        {Kind: KindSpend},
+	"vivat_editing":    {Kind: KindSpend},
 	"vivat_doctor":     {Kind: KindRead},
 	"vivat_models": {
 		Kind:        KindRead,

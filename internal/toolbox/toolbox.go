@@ -175,6 +175,29 @@ func builtinCatalog() []Tool {
 			}, "prompt"),
 		},
 		{
+			Name:        "vivat_editing",
+			Annotations: hints(false, true, false, false),
+			Pack:        "editing",
+			Title:       "Edit a timeline (bounded LLM workflow)",
+			Description: "Bounded timeline editing workflow (vivat_editing = the edit counterpart of vivat_understand): one call runs an internal LLM loop over a fixed allowlist of in-process timeline tools to satisfy a natural-language editing instruction on ONE existing timeline. " +
+				"The loop reads timeline state, can look up TLML op documentation (timeline_ops), applies atomic op batches (timeline_apply with expected_revision), validates with timeline_check and retries boundedly (max_steps, default 8, ceiling 16). " +
+				"Target the timeline with path (directory/index.tlml.html, project/timeline, unique timeline id/name, or project name) or project + timeline. " +
+				"No shell, no arbitrary filesystem access, no external memory and no session runtime: continuation is an immutable thread handle returned in `thread`; pass it back with a new prompt to continue or branch (target and provider/model are fixed per thread). " +
+				"Output: ok/status, summary, path/project/timeline, revision, applied ops, steps (tool calls and outcomes), checks (timeline.CheckReport), modelCalls, usage, thread/parentThread. " +
+				"Stops with status=max_steps or check_failed (isError) when the budget is exhausted or validation still reports errors.",
+			InputSchema: schema(object{
+				"prompt":          str("natural-language editing instruction for the timeline (required)"),
+				"path":            str("timeline target: timeline directory or index.tlml.html, project/timeline, a unique timeline id/name, or a project name for its default timeline (or use project + timeline)"),
+				"project":         str("project name/id from the project store (use with timeline instead of path)"),
+				"timeline":        str("timeline id or exact name inside the project (use with project instead of path)"),
+				"thread":          str("earlier editing thread handle (thread ...) to continue or branch from; target and provider/model are inherited and fixed"),
+				"provider":        str("text provider for the internal loop (default: models.defaults.text / provider defaults)"),
+				"model":           str("text model id, <provider>://<model>"),
+				"max_steps":       intProp("maximum model/tool loop steps (default 8, ceiling 16)"),
+				"timeout_seconds": map[string]any{"type": "number", "description": "timeout per model call in seconds (default 1800)"},
+			}, "prompt"),
+		},
+		{
 			Name:        "vivat_recording",
 			Annotations: hints(false, false, true, false),
 			Pack:        "recording",
@@ -632,6 +655,7 @@ var corePacks = map[string][]string{
 	"generate":   {"vivat_generate"},
 	"understand": {"vivat_understand"},
 	"ask":        {"vivat_ask"},
+	"editing":    {"vivat_editing"},
 	"recording":  {"vivat_recording"},
 	"image":      {"vivat_image"},
 	"video":      {"vivat_video", "vivat_ocr"},
@@ -646,10 +670,10 @@ var corePacks = map[string][]string{
 
 // CompositePacks bundle core packs. "all" and "*" expand to every core pack.
 var compositePacks = map[string][]string{
-	"core":         {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story"},
+	"core":         {"generate", "understand", "ask", "editing", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story"},
 	"image-studio": {"generate", "understand", "ask", "image", "tasks", "assets", "models"},
-	"video-editor": {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "doctor"},
-	"all":          {"generate", "understand", "ask", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "config", "doctor"},
+	"video-editor": {"generate", "understand", "ask", "editing", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "doctor"},
+	"all":          {"generate", "understand", "ask", "editing", "recording", "image", "video", "tasks", "assets", "models", "timeline", "story", "config", "doctor"},
 }
 
 // DefaultPlatformPacks is the default pack list per entry point.

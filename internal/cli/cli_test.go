@@ -432,9 +432,9 @@ func TestToolsAndMCPConfig(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("bad tools json: %v\n%s", err, out)
 	}
-	wantCore, wantAll := 13, 15 // + vivat_project/vivat_video/vivat_ocr/vivat_story; + config/doctor in all
+	wantCore, wantAll := 14, 16 // + vivat_project/vivat_video/vivat_ocr/vivat_story/vivat_editing; + config/doctor in all
 	if toolbox.DetectCapabilities().Browser {
-		wantCore, wantAll = 14, 16 // vivat_timeline joins core and all when a browser is present
+		wantCore, wantAll = 15, 17 // vivat_timeline joins core and all when a browser is present
 	}
 	if payload.Format != "vivat.cli-tools@1" || payload.Enabled != wantCore {
 		t.Fatalf("mcp default should expose core (%d): %+v", wantCore, payload)
@@ -507,9 +507,9 @@ func TestConfigGetSetPathAndStatus(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &payload); err != nil {
 		t.Fatalf("bad status json: %v %s", err, out)
 	}
-	wantMTools := 13
+	wantMTools := 14
 	if toolbox.DetectCapabilities().Browser {
-		wantMTools = 14
+		wantMTools = 15
 	}
 	if payload.Format != "vivat.cli-status@1" || payload.Providers != 1 || payload.MTools != wantMTools {
 		t.Fatalf("status payload = %+v (want %d MCP tools)", payload, wantMTools)

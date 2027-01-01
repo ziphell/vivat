@@ -46,6 +46,7 @@ func BuildHandlers() map[string]Handler {
 		"vivat_generate":   handleGenerate,
 		"vivat_understand": handleUnderstand,
 		"vivat_ask":        handleAsk,
+		"vivat_editing":    handleEditing,
 		"vivat_recording":  handleRecording,
 		"vivat_image":      handleImage,
 		"vivat_video":      handleVideo,

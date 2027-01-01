@@ -71,7 +71,7 @@ func computeBilling(req Request, adapter protocol.Adapter, job *jobs.Job, usage 
 	if job != nil && !job.CreatedAt.IsZero() {
 		at = job.CreatedAt
 	}
-	res := ix.EvaluateWithContext(keys, mode, at, u, selectorContext(req, mode, adapter))
+	res := ix.EvaluateWithContext(keys, mode, at, u, selectorContext(req, mode, adapter, u))
 	if res == nil {
 		return nil
 	}

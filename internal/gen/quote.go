@@ -244,15 +244,22 @@ func quoteKeys(req Request, adapter protocol.Adapter) []string {
 
 // selectorContext exposes request-derived facts to selector-based price tiers
 // (price pack selector: vquality, videoSeconds, mode, …).
-func selectorContext(req Request, mode string, adapter protocol.Adapter) map[string]string {
+func selectorContext(req Request, mode string, adapter protocol.Adapter, usage pricing.Usage) map[string]string {
 	ctx := map[string]string{}
 	if m := strings.TrimSpace(mode); m != "" {
 		ctx["mode"] = m
+	}
+	if tokens := usage.TotalInputTokens(); tokens > 0 {
+		ctx["input_tokens"] = strconv.FormatInt(tokens, 10)
 	}
 	if req.Capability == protocol.CapabilityImage {
 		if px, ok := imageOutputPixels(req, adapter); ok {
 			ctx["image_pixels"] = strconv.FormatInt(px, 10)
 		}
+	}
+	if req.Capability == protocol.CapabilityVideo && len(req.Videos) > 0 {
+		// Seedance price tiers distinguish requests with reference video input.
+		ctx["content.type"] = "video_url"
 	}
 	if r := strings.ToLower(strings.TrimSpace(req.Resolution)); r != "" {
 		ctx["vquality"] = r
@@ -367,16 +374,120 @@ func computeQuote(req Request, adapter protocol.Adapter, at time.Time) *pricing.
 		return nil
 	}
 	est := estimateRequest(req, adapter)
-	q := ix.Quote(quoteKeys(req, adapter), pricing.QuoteInput{
+	keys := quoteKeys(req, adapter)
+	if req.Capability == protocol.CapabilityVideo && est.usage.OutputTokens == 0 && packHasOutputTokenTiers(ix, keys) {
+		if tokens, ok := estimateVideoOutputTokens(req, est.usage.VideoInSeconds); ok {
+			est.usage.OutputTokens = tokens
+			est.basis["outputPerMillion"] = "estimated"
+		}
+	}
+	q := ix.Quote(keys, pricing.QuoteInput{
 		Mode:     est.mode,
 		Usage:    est.usage,
 		Basis:    est.basis,
 		High:     est.high,
 		Unknown:  est.unknown,
-		Selector: selectorContext(req, est.mode, adapter),
+		Selector: selectorContext(req, est.mode, adapter, est.usage),
 	}, at)
 	applyBaseQuote(q, pricing.LoadRates(config.Home()))
 	return q
+}
+
+// packHasOutputTokenTiers reports whether the matched pack entry prices video
+// output by token (Seedance-style outputPerMillion tiers), so the quote can
+// predict output tokens from duration/resolution/ratio.
+func packHasOutputTokenTiers(ix *pricing.Index, keys []string) bool {
+	if ix == nil {
+		return false
+	}
+	for _, key := range keys {
+		if strings.TrimSpace(key) == "" {
+			continue
+		}
+		for _, view := range ix.FindEntries(key) {
+			if !strings.EqualFold(view.Key, key) {
+				continue
+			}
+			tiers := view.Entry.Tiers
+			if len(view.Entry.EstimateTiers) > 0 {
+				tiers = view.Entry.EstimateTiers
+			}
+			for _, t := range tiers {
+				if t.OutputPerMillion != nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// estimateVideoOutputTokens mirrors the gateway's Seedance token formula:
+// ceil((outputSeconds + referenceVideoSeconds) × width × height × 24 / 1024).
+// Quotes are estimates; settlement uses provider-reported completion_tokens.
+func estimateVideoOutputTokens(req Request, inputVideoSeconds float64) (int64, bool) {
+	if req.Capability != protocol.CapabilityVideo {
+		return 0, false
+	}
+	seconds := float64(req.Duration)
+	if seconds <= 0 {
+		seconds = 5
+	}
+	if inputVideoSeconds > 0 {
+		seconds += inputVideoSeconds
+	}
+	var pixels int64
+	aspect := strings.TrimSpace(req.AspectRatio)
+	if parts := strings.SplitN(strings.ToLower(aspect), "x", 2); len(parts) == 2 {
+		w, errW := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64)
+		h, errH := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		if errW == nil && errH == nil && w > 0 && h > 0 {
+			pixels = w * h
+		}
+	}
+	if pixels <= 0 {
+		shortEdge := int64(720)
+		switch strings.ToLower(strings.TrimSpace(req.Resolution)) {
+		case "480", "480p":
+			shortEdge = 480
+		case "720", "720p":
+			shortEdge = 720
+		case "1080", "1080p":
+			shortEdge = 1080
+		case "2k", "1440p":
+			shortEdge = 1440
+		case "4k", "2160p":
+			shortEdge = 2160
+		}
+		ratio := 16.0 / 9.0
+		if parts := strings.SplitN(aspect, ":", 2); len(parts) == 2 {
+			w, errW := strconv.ParseFloat(strings.TrimSpace(parts[0]), 64)
+			h, errH := strconv.ParseFloat(strings.TrimSpace(parts[1]), 64)
+			if errW == nil && errH == nil && w > 0 && h > 0 {
+				ratio = w / h
+			}
+		}
+		if ratio <= 0 {
+			ratio = 16.0 / 9.0
+		}
+		var width, height int64
+		if ratio >= 1 {
+			height = shortEdge
+			width = int64(math.Round(float64(shortEdge) * ratio))
+		} else {
+			width = shortEdge
+			height = int64(math.Round(float64(shortEdge) / ratio))
+		}
+		pixels = width * height
+	}
+	if pixels <= 0 {
+		return 0, false
+	}
+	tokens := int64(math.Ceil(seconds * float64(pixels) * 24 / 1024))
+	if tokens < 1 {
+		tokens = 1
+	}
+	return tokens, true
 }
 
 // applyBaseQuote attaches the USD-anchor and primary-currency equivalents of a

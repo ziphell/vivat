@@ -510,8 +510,12 @@ export function CreatePage({
   useEffect(() => {
     setMode('');
     setProtoValues({});
-    setImageValues({});
-  }, [modelId]);
+    const defaults: Record<string, any> = {};
+    for (const p of imageParams) {
+      if (p.default !== undefined && p.default !== null) defaults[p.name] = p.default;
+    }
+    setImageValues(defaults);
+  }, [modelId, imageParams]);
 
   // Restore recent generation tasks so refreshing or returning to the page
   // does not lose the result list and background jobs keep being tracked.

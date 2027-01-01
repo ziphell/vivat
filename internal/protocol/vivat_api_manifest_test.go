@@ -232,16 +232,18 @@ func TestVivatAPIH3V2FamilyProviders(t *testing.T) {
 	if img == nil {
 		t.Fatal("vivat-api-minimax-image-v2 missing")
 	}
-	for _, imgID := range []string{"vivat-api-minimax-image", "vivat-api-minimax-image-v2"} {
-		a := byID[imgID]
-		if a == nil {
-			t.Fatalf("%s missing", imgID)
-		}
-		if _, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-			Model: "minimax/MiniMax-H3-Image-Highspeed", Prompt: "a paper boat",
-		}}); err == nil || !strings.Contains(err.Error(), "仅支持 MiniMax-H3-Image") {
-			t.Fatalf("%s must reject Highspeed image, got %v", imgID, err)
-		}
+	// v2 async provider only serves the standard H3-Image model.
+	if _, err := byID["vivat-api-minimax-image-v2"].BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "minimax/MiniMax-H3-Image-Highspeed", Prompt: "a paper boat",
+	}}); err == nil || !strings.Contains(err.Error(), "仅支持 MiniMax-H3-Image") {
+		t.Fatalf("vivat-api-minimax-image-v2 must reject Highspeed image, got %v", err)
+	}
+	// The v1 sync provider is direct official MiniMax H3-Image and still
+	// supports the official Highspeed model.
+	if _, err := byID["vivat-api-minimax-image"].BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "minimax/MiniMax-H3-Image-Highspeed", Prompt: "a paper boat", AspectRatio: "16:9",
+	}}); err != nil {
+		t.Fatalf("vivat-api-minimax-image must keep direct official Highspeed support, got %v", err)
 	}
 	spec, err := img.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "minimax/MiniMax-H3-Image", Prompt: "a paper boat",

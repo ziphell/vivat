@@ -7042,7 +7042,7 @@
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "网关模型 ID（MiniMax-H3-Image）。"
+            "description": "网关模型 ID（如 minimax/MiniMax-H3-Image 或 minimax/MiniMax-H3-Image-Highspeed）。"
           },
           {
             "name": "prompt",
@@ -7102,30 +7102,6 @@
               ]
             },
             "message": "需要模型 ID"
-          },
-          {
-            "assert": {
-              "$in": [
-                {
-                  "$last": {
-                    "$split": [
-                      {
-                        "$lower": {
-                          "$trim": {
-                            "$ref": "request.model"
-                          }
-                        }
-                      },
-                      "/"
-                    ]
-                  }
-                },
-                [
-                  "minimax-h3-image"
-                ]
-              ]
-            },
-            "message": "vivat-api 图片仅支持 MiniMax-H3-Image"
           },
           {
             "assert": {

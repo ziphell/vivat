@@ -100,6 +100,7 @@ type Result struct {
 	Path         string                `json:"path,omitempty"`
 	Project      string                `json:"project,omitempty"`
 	Timeline     string                `json:"timeline,omitempty"`
+	TimelineID   string                `json:"timelineId,omitempty"`
 	Created      bool                  `json:"created,omitempty"`
 	Revision     int                   `json:"revision"`
 	Applied      int                   `json:"applied,omitempty"`
@@ -122,6 +123,7 @@ type loopState struct {
 	projectName   string
 	projectRoot   string
 	timelineName  string
+	timelineID    string
 	createOpts    project.CreateOptions
 	media         []mediaInput
 	created       bool
@@ -168,8 +170,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		sessionID = strings.TrimSpace(opts.Thread)
 	}
 	var sess *SessionData
-	var target, projectName, timelineName, projectRoot string
-	var created bool
+	var tgt editTarget
 	var media []mediaInput
 	var history []historyTurn
 	var sessionProvider, sessionModel string
@@ -182,7 +183,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			return nil, fmt.Errorf("session %q belongs to %s, not %s; start a new call without session", sessionID, sd.Engine, EngineName)
 		}
 		sess = sd
-		target, projectName, timelineName, projectRoot = sd.Path, sd.Project, sd.Timeline, sd.ProjectRoot
+		tgt = editTarget{path: sd.Path, projectName: sd.Project, projectRoot: sd.ProjectRoot, timelineName: sd.Timeline, timelineID: sd.TimelineID}
 		media = append(media, sd.Media...)
 		sessionProvider, sessionModel = sd.Provider, sd.Model
 		for _, t := range sd.Turns {
@@ -190,35 +191,54 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 				history = append(history, historyTurn{Question: t.Prompt, Answer: t.Answer})
 			}
 		}
-		if target == "" && projectName != "" && projectRoot == "" {
-			if p, perr := project.ResolveStoredProject(projectName); perr == nil {
-				projectRoot, projectName = p.Root, p.Manifest.Name
+		if strings.TrimSpace(tgt.projectRoot) == "" && strings.TrimSpace(tgt.projectName) != "" {
+			if p, perr := project.ResolveStoredProject(tgt.projectName); perr == nil {
+				tgt.projectRoot, tgt.projectName = p.Root, p.Manifest.Name
 			}
 		}
-		if strings.TrimSpace(target) == "" && strings.TrimSpace(projectRoot) == "" && strings.TrimSpace(projectName) == "" {
-			return nil, fmt.Errorf("session %q has no recorded timeline or project target; start a new call with a timeline target or project", sessionID)
+		if strings.TrimSpace(tgt.projectRoot) == "" {
+			return nil, fmt.Errorf("session %q has no owning project; editing sessions belong to a project", sessionID)
 		}
-		hasTargetArgs := strings.TrimSpace(opts.Path) != "" || strings.TrimSpace(opts.Project) != "" || strings.TrimSpace(opts.Timeline) != ""
-		if target != "" {
-			if hasTargetArgs {
-				resolved, pname, tname, _, _, rerr := resolveTargetFlagsExisting(opts)
-				if rerr != nil {
-					return nil, rerr
+		if p, perr := project.Load(tgt.projectRoot); perr == nil {
+			activeOK := false
+			if tgt.timelineID != "" {
+				if _, terr := p.Timeline(tgt.timelineID); terr == nil {
+					activeOK = true
 				}
-				if !samePath(resolved, target) {
-					return nil, fmt.Errorf("timeline is fixed for a session (%s) and cannot change mid-session; leave path/project/timeline out on the follow-up, or start a new call without session", target)
-				}
-				projectName, timelineName = pname, tname
 			}
-		} else if hasTargetArgs {
-			t2, p2, tl2, r2, c2, rerr := resolveInitialTarget(opts)
+			if !activeOK && strings.TrimSpace(tgt.path) != "" {
+				if resolved, terr := project.ResolveTimelineByPath(tgt.path); terr == nil && samePath(resolved.Project.Root, tgt.projectRoot) {
+					tgt = editTargetFromProjectTimeline(resolved)
+					activeOK = true
+				}
+			}
+			if !activeOK {
+				if ref, terr := p.Timeline(p.DefaultTimelineID()); terr == nil {
+					tgt = editTarget{path: absPath(ref.SourcePath), projectName: p.Manifest.Name, projectRoot: p.Root, timelineName: ref.Entry.Name, timelineID: ref.Entry.ID}
+				}
+			}
+		}
+		// Project is fixed for a session; an explicit project/path/timeline may
+		// switch the active timeline inside the same project.
+		hasTimelineArg := strings.TrimSpace(opts.Path) != "" || strings.TrimSpace(opts.Timeline) != ""
+		if hasTimelineArg {
+			t2, rerr := resolveInitialTarget(opts)
 			if rerr != nil {
 				return nil, rerr
 			}
-			if projectRoot != "" && r2 != "" && !samePath(projectRoot, r2) {
-				return nil, fmt.Errorf("project is fixed for a session (%s) and cannot change mid-session; start a new call without session", projectRoot)
+			if !samePath(t2.projectRoot, tgt.projectRoot) {
+				return nil, fmt.Errorf("project is fixed for a session (%s) and cannot change mid-session; start a new call without session", tgt.projectRoot)
 			}
-			target, projectName, timelineName, projectRoot, created = t2, p2, tl2, r2, c2
+			t2.created = t2.created || tgt.created
+			tgt = t2
+		} else if strings.TrimSpace(opts.Project) != "" {
+			p2, perr := project.ResolveStoredProject(opts.Project)
+			if perr != nil {
+				return nil, perr
+			}
+			if !samePath(p2.Root, tgt.projectRoot) {
+				return nil, fmt.Errorf("project is fixed for a session (%s) and cannot change mid-session; start a new call without session", tgt.projectRoot)
+			}
 		}
 		if len(opts.Media) > 0 {
 			incoming, merr := resolveMedia(opts.Media)
@@ -229,11 +249,11 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		}
 	} else {
 		sessionID = newSessionID()
-		t2, p2, tl2, r2, c2, rerr := resolveInitialTarget(opts)
+		var rerr error
+		tgt, rerr = resolveInitialTarget(opts)
 		if rerr != nil {
 			return nil, rerr
 		}
-		target, projectName, timelineName, projectRoot, created = t2, p2, tl2, r2, c2
 		incoming, merr := resolveMedia(opts.Media)
 		if merr != nil {
 			return nil, merr
@@ -253,7 +273,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		return nil, fmt.Errorf("model is fixed for a session (%s/%s) and cannot change mid-session; leave provider/model out on the follow-up, or start a new call without session", sessionProvider, sessionModel)
 	}
 
-	writer, werr := openSessionWriter(sessionID, projectRoot)
+	writer, werr := openSessionWriter(sessionID, tgt.projectRoot)
 	if werr != nil {
 		return nil, fmt.Errorf("open session: %w", werr)
 	}
@@ -266,18 +286,19 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 
 	res := &Result{
 		Session: sessionID, Thread: sessionID,
-		Provider: providerID, Model: modelID, Path: target,
-		Project: projectName, Timeline: timelineName, Created: created,
+		Provider: providerID, Model: modelID, Path: tgt.path,
+		Project: tgt.projectName, Timeline: tgt.timelineName, TimelineID: tgt.timelineID, Created: tgt.created,
 	}
-	if target != "" {
-		if rev, ok := fileRevision(target); ok {
+	if tgt.path != "" {
+		if rev, ok := fileRevision(tgt.path); ok {
 			res.Revision = rev
 		}
 	}
 	st := &loopState{
-		ctx: runCtx, cfg: cfg, target: target, projectName: projectName, projectRoot: projectRoot, timelineName: timelineName,
+		ctx: runCtx, cfg: cfg, target: tgt.path, projectName: tgt.projectName, projectRoot: tgt.projectRoot,
+		timelineName: tgt.timelineName, timelineID: tgt.timelineID,
 		createOpts: project.CreateOptions{Width: opts.Width, Height: opts.Height, FPS: opts.FPS},
-		media:      media, created: created,
+		media:      media, created: tgt.created,
 		provider: providerID, model: modelID,
 		timeout: opts.Timeout, progress: progress,
 		lastApplyStep: -1, lastCheckStep: -1,
@@ -286,7 +307,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	if err := writer.append(SessionEvent{
 		Type: "turn", TurnID: turnID, At: nowISO(), Role: "user", Content: opts.Prompt,
 		Provider: providerID, Model: modelID, Project: st.projectName, ProjectRoot: st.projectRoot,
-		Timeline: st.timelineName, Path: st.target, Media: st.media,
+		Timeline: st.timelineName, TimelineID: st.timelineID, Path: st.target, Media: st.media,
 	}); err != nil {
 		return res, fmt.Errorf("write session: %w", err)
 	}
@@ -295,25 +316,25 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			Type: "step", TurnID: turnID, At: nowISO(), Index: stepRec.Index, Kind: stepRec.Kind, Tool: stepRec.Tool,
 			OK: stepRec.OK, Summary: stepRec.Summary, Error: stepRec.Error, Revision: stepRec.Revision,
 			Args: args, Result: result, Provider: providerID, Model: modelID,
-			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, Path: st.target,
+			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, TimelineID: st.timelineID, Path: st.target,
 		})
 	}
 	writeAssistant := func(answerText string) error {
 		return writer.append(SessionEvent{
 			Type: "assistant", TurnID: turnID, At: nowISO(), Role: "assistant", Content: answerText,
 			Status: res.Status, OK: res.OK, Error: res.Error, Provider: providerID, Model: modelID,
-			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, Path: st.target,
+			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, TimelineID: st.timelineID, Path: st.target,
 			Revision: res.Revision, Created: st.created, Applied: st.applied, Media: st.media,
 			Checks: res.Checks, Usage: st.usage,
 		})
 	}
 
-	// Fresh state goes into the initial user prompt so the model starts from
-	// the current revision without spending a step.
+	// State goes into the initial user prompt so the model starts from the
+	// current revision without spending a step.
 	stateJSON := ""
-	if target != "" {
+	if tgt.path != "" {
 		var serr error
-		stateJSON, serr = stateJSONForPrompt(target)
+		stateJSON, serr = stateJSONForPrompt(tgt.path)
 		if serr != nil {
 			return res, serr
 		}
@@ -330,8 +351,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			return res, err
 		}
 		progress(fmt.Sprintf("editing step %d/%d", step, opts.MaxSteps))
-		instructions := buildSystemPrompt(st.target != "", st.projectRoot != "")
-		userPrompt := buildUserPrompt(history, opts.Prompt, st.projectName, st.target, st.media, stateJSON, transcript)
+		instructions := buildSystemPrompt()
+		timelinesJSON := timelineListJSON(st.projectRoot, st.timelineID)
+		userPrompt := buildUserPrompt(history, opts.Prompt, st.projectName, st.target, st.media, timelinesJSON, stateJSON, transcript)
 		vl, verr := gen.Run(runCtx, cfg, gen.Request{
 			Capability:   protocol.CapabilityText,
 			ProviderID:   providerID,
@@ -512,6 +534,7 @@ func syncResult(res *Result, st *loopState) {
 	res.Path = st.target
 	res.Project = st.projectName
 	res.Timeline = st.timelineName
+	res.TimelineID = st.timelineID
 	res.Created = st.created
 	if st.checks != nil {
 		cp := *st.checks
@@ -623,7 +646,7 @@ func extractJSONObject(text string) (string, error) {
 	return "", fmt.Errorf("model response contains an incomplete JSON object")
 }
 
-func buildUserPrompt(history []historyTurn, task, projectName, target string, media []mediaInput, stateJSON string, transcript []string) string {
+func buildUserPrompt(history []historyTurn, task, projectName, target string, media []mediaInput, timelinesJSON, stateJSON string, transcript []string) string {
 	var b strings.Builder
 	if len(history) > 0 {
 		b.WriteString("Earlier in this thread:\n")
@@ -634,6 +657,11 @@ func buildUserPrompt(history []historyTurn, task, projectName, target string, me
 	fmt.Fprintf(&b, "Task:\n%s\n\n", strings.TrimSpace(task))
 	if projectName != "" {
 		fmt.Fprintf(&b, "Project: %s\n\n", projectName)
+	}
+	if timelinesJSON != "" {
+		b.WriteString("Timelines in this project (JSON; \"active\" marks the current active timeline; pass \"timeline\":\"<id|name>\" to a timeline tool to switch):\n")
+		b.WriteString(timelinesJSON)
+		b.WriteString("\n\n")
 	}
 	if len(media) > 0 {
 		b.WriteString("Provided media (use ref as clip src in timeline_apply; metadata from local probe; stills need an explicit for duration):\n")
@@ -754,124 +782,118 @@ func samePath(a, b string) bool {
 	return strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
 }
 
-func resolveTargetFlagsExisting(opts Options) (file, projectName, timelineName, projectRoot string, created bool, err error) {
-	path := strings.TrimSpace(opts.Path)
-	pRef := strings.TrimSpace(opts.Project)
-	tRef := strings.TrimSpace(opts.Timeline)
-	if path != "" && (pRef != "" || tRef != "") {
-		return "", "", "", "", false, fmt.Errorf("give either path, or project + timeline (not both)")
-	}
-	if path != "" {
-		f, pn, tn, pr, rerr := resolveExistingTarget(path)
-		return f, pn, tn, pr, false, rerr
-	}
-	if pRef == "" || tRef == "" {
-		return "", "", "", "", false, fmt.Errorf("project and timeline must be given together to resolve an existing timeline")
-	}
-	p, perr := project.ResolveStoredProject(pRef)
-	if perr != nil {
-		return "", "", "", "", false, perr
-	}
-	ref, rerr := p.TimelineByName(tRef)
-	if rerr != nil {
-		return "", "", "", "", false, rerr
-	}
-	file, _, serr := timeline.ResolveSource(ref.SourcePath)
-	if serr != nil {
-		return "", "", "", "", false, serr
-	}
-	if abs, aerr := filepath.Abs(file); aerr == nil {
-		file = abs
-	}
-	return file, p.Manifest.Name, ref.Entry.Name, p.Root, false, nil
+type editTarget struct {
+	path         string
+	projectName  string
+	projectRoot  string
+	timelineName string
+	timelineID   string
+	created      bool
 }
 
-func resolveInitialTarget(opts Options) (file, projectName, timelineName, projectRoot string, created bool, err error) {
+func absPath(p string) string {
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
+}
+
+func editTargetFromProjectTimeline(target *project.TimelineTarget) editTarget {
+	if target == nil || target.Project == nil || target.Ref == nil {
+		return editTarget{}
+	}
+	return editTarget{
+		path: absPath(target.Ref.SourcePath), projectName: target.Project.Manifest.Name, projectRoot: target.Project.Root,
+		timelineName: target.Ref.Entry.Name, timelineID: target.Ref.Entry.ID,
+	}
+}
+
+// resolveInitialTarget resolves the owning project and initial active timeline
+// for a fresh editing call. The session is project-scoped; timeline is only
+// the initially active timeline (existing, or created when missing).
+func resolveInitialTarget(opts Options) (editTarget, error) {
 	path := strings.TrimSpace(opts.Path)
 	pRef := strings.TrimSpace(opts.Project)
 	tRef := strings.TrimSpace(opts.Timeline)
 	if path != "" && (pRef != "" || tRef != "") {
-		return "", "", "", "", false, fmt.Errorf("give either path, or project + timeline (not both)")
+		return editTarget{}, fmt.Errorf("give either path, or project + timeline (not both)")
 	}
 	if path != "" {
-		f, pn, tn, pr, rerr := resolveExistingTarget(path)
-		return f, pn, tn, pr, false, rerr
+		return resolveExistingTarget(path)
 	}
 	if pRef != "" {
 		p, perr := project.ResolveStoredProject(pRef)
 		if perr != nil {
-			return "", "", "", "", false, fmt.Errorf("project %q: %w (create a project first with `vivat project create <name>`)", pRef, perr)
+			return editTarget{}, fmt.Errorf("project %q: %w (create a project first with `vivat project create <name>`)", pRef, perr)
 		}
 		if tRef == "" {
-			return "", p.Manifest.Name, "", p.Root, false, nil
+			id := p.DefaultTimelineID()
+			ref, rerr := p.Timeline(id)
+			if rerr != nil {
+				return editTarget{}, rerr
+			}
+			return editTarget{path: absPath(ref.SourcePath), projectName: p.Manifest.Name, projectRoot: p.Root, timelineName: ref.Entry.Name, timelineID: ref.Entry.ID}, nil
 		}
 		ref, rerr := p.TimelineByName(tRef)
 		if rerr == nil {
-			f, _, serr := timeline.ResolveSource(ref.SourcePath)
-			if serr != nil {
-				return "", "", "", "", false, serr
-			}
-			if abs, aerr := filepath.Abs(f); aerr == nil {
-				f = abs
-			}
-			return f, p.Manifest.Name, ref.Entry.Name, p.Root, false, nil
+			return editTarget{path: absPath(ref.SourcePath), projectName: p.Manifest.Name, projectRoot: p.Root, timelineName: ref.Entry.Name, timelineID: ref.Entry.ID}, nil
 		}
 		if !errors.Is(rerr, project.ErrNotFound) {
-			return "", "", "", "", false, rerr
+			return editTarget{}, rerr
 		}
-		// The project exists but the named timeline does not: create a new
-		// timeline in that project and continue editing it.
 		info, cerr := project.CreateTimeline(p.Root, tRef, project.CreateOptions{Width: opts.Width, Height: opts.Height, FPS: opts.FPS})
 		if cerr != nil {
-			return "", "", "", "", false, cerr
+			return editTarget{}, cerr
 		}
 		if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
-			return "", "", "", "", false, werr
+			_, _ = project.RemoveTimeline(p.Root, info.ID)
+			return editTarget{}, werr
 		}
-		f := info.Path
-		if abs, aerr := filepath.Abs(f); aerr == nil {
-			f = abs
-		}
-		return f, p.Manifest.Name, info.Name, p.Root, true, nil
+		return editTarget{path: absPath(info.Path), projectName: p.Manifest.Name, projectRoot: p.Root, timelineName: info.Name, timelineID: info.ID, created: true}, nil
 	}
 	if tRef != "" {
-		f, pn, tn, pr, rerr := resolveExistingTarget(tRef)
-		return f, pn, tn, pr, false, rerr
+		return resolveExistingTarget(tRef)
 	}
-	return "", "", "", "", false, fmt.Errorf("a timeline target is required: pass path, project + timeline, or project alone (to create a new timeline)")
+	return editTarget{}, fmt.Errorf("a project is required: pass project (+ optional timeline; missing timeline is created), or a project-owned timeline path")
 }
 
-func resolveExistingTarget(spec string) (file, projectName, timelineName, projectRoot string, err error) {
+func resolveExistingTarget(spec string) (editTarget, error) {
 	spec = strings.TrimSpace(spec)
 	if spec == "" {
-		return "", "", "", "", fmt.Errorf("timeline target is required")
+		return editTarget{}, fmt.Errorf("timeline target is required")
 	}
 	if f, _, serr := timeline.ResolveSource(spec); serr == nil {
-		abs := f
-		if a, aerr := filepath.Abs(f); aerr == nil {
-			abs = a
-		}
-		target, perr := project.ResolveTimelineByPath(abs)
+		target, perr := project.ResolveTimelineByPath(absPath(f))
 		if perr != nil {
-			return "", "", "", "", fmt.Errorf("timeline must belong to a vivat project (use project + timeline or a project timeline path): %w", perr)
+			return editTarget{}, fmt.Errorf("timeline must belong to a vivat project (use project + timeline or a project timeline path): %w", perr)
 		}
-		return target.Ref.SourcePath, target.Project.Manifest.Name, target.Ref.Entry.Name, target.Project.Root, nil
+		return editTargetFromProjectTimeline(target), nil
 	}
 	if looksLikeTimelinePath(spec) {
-		return "", "", "", "", fmt.Errorf("timeline source not found: %s", spec)
+		return editTarget{}, fmt.Errorf("timeline source not found: %s", spec)
 	}
 	target, terr := project.ResolveTimelineSpec(spec)
 	if terr != nil {
-		return "", "", "", "", terr
+		return editTarget{}, terr
 	}
-	f, _, serr := timeline.ResolveSource(target.SourcePath())
-	if serr != nil {
-		return "", "", "", "", serr
+	return editTargetFromProjectTimeline(target), nil
+}
+
+func timelineListJSON(projectRoot, activeID string) string {
+	if strings.TrimSpace(projectRoot) == "" {
+		return ""
 	}
-	if abs, aerr := filepath.Abs(f); aerr == nil {
-		f = abs
+	p, err := project.Load(projectRoot)
+	if err != nil {
+		return ""
 	}
-	return f, target.Project.Info().Name, target.Ref.Entry.Name, target.Project.Root, nil
+	out := make([]map[string]any, 0, len(p.Manifest.Timelines))
+	for _, e := range p.Manifest.Timelines {
+		out = append(out, map[string]any{
+			"id": e.ID, "name": e.Name, "path": e.Path, "order": e.Order, "active": e.ID == activeID,
+		})
+	}
+	return mustJSON(out)
 }
 
 func resolveMedia(refs []string) ([]mediaInput, error) {

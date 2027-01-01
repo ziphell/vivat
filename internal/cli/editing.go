@@ -9,19 +9,18 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 )
 
-const editingUsage = `usage: vivat edit <timeline> <prompt...> [--media ref]... [--session <id>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
-       vivat edit --project <name> --timeline <id|new-name> <prompt...> [--media ref]... [options]
-       vivat edit --project <name> <prompt...> [--media ref]... [options]
+const editingUsage = `usage: vivat edit --project <name> [--timeline <id|new-name>] <prompt...> [--media ref]... [--session <id>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
+       vivat edit <project-timeline-path> <prompt...> [options]
        vivat edit --session <id> <prompt...> [options]
 
-vivat_editing is a bounded timeline-editing workflow: an internal LLM loop reads the timeline,
-calls a fixed allowlist of timeline/media tools (state/read/ops/apply/check, recording,
-understand, transcribe, tts, timeline_create when no timeline exists yet) and applies TLML ops.
-With an existing project, --timeline names an existing timeline or creates a new timeline with
-that name; --project alone lets the loop create a new timeline via timeline_create. --media
-exposes asset:<id>/local files as editing material. The conversation (user prompt, tool steps,
-assistant answer) is persisted under $VIVAT_HOME/sessions/<id>/session.jsonl; pass --session
-(or legacy --thread) to continue appending to it. There is no shell and no external memory.`
+vivat_editing is a bounded, project-scoped editing workflow: an internal LLM loop works inside
+ONE project and can read/edit ANY of its timelines (timeline_list; timeline tools accept a
+timeline selector, timeline_create adds a new timeline to the project), plus media tools
+(recording, understand, transcribe/ASR, tts/voices). --project is required; --timeline is only
+the initial active timeline (an existing id/name, or a new name creates it). --media exposes
+asset:<id>/local files as editing material. Sessions belong to the project and are persisted at
+$VIVAT_HOME/projects/<project>/sessions/<id>/session.jsonl (synced with the project bundle);
+pass --session (or --thread) to continue. There is no shell and no external memory.`
 
 func cmdEditing(e *env, args []string) int {
 	fs := newFlagSet("edit")
@@ -148,6 +147,9 @@ func editingPayload(res *editing.Result) map[string]any {
 		"applied":    res.Applied,
 		"steps":      res.Steps,
 		"modelCalls": res.ModelCalls,
+	}
+	if res.TimelineID != "" {
+		payload["timelineId"] = res.TimelineID
 	}
 	if res.Session != "" {
 		payload["session"] = res.Session

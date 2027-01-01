@@ -62,6 +62,9 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		if res.Timeline != "" {
 			payload["timeline"] = res.Timeline
 		}
+		if res.TimelineID != "" {
+			payload["timelineId"] = res.TimelineID
+		}
 		if res.Created {
 			payload["created"] = true
 		}

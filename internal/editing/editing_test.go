@@ -295,7 +295,7 @@ func TestEditingProjectOnlyCreatesTimelineWithMedia(t *testing.T) {
 		firstPrompt = fm.prompts[0]
 	}
 	fm.mu.Unlock()
-	if !strings.Contains(firstPrompt, "Provided media") || !strings.Contains(firstPrompt, mediaRef) || !strings.Contains(firstPrompt, "timeline_create") {
+	if !strings.Contains(firstPrompt, "Provided media") || !strings.Contains(firstPrompt, mediaRef) || !strings.Contains(firstPrompt, "Timelines in this project") {
 		t.Fatalf("initial prompt missing media/create instructions: %s", firstPrompt)
 	}
 	// Thread continuation inherits the created timeline target.
@@ -307,23 +307,56 @@ func TestEditingProjectOnlyCreatesTimelineWithMedia(t *testing.T) {
 	}
 }
 
-func TestEditingProjectOnlyRequiresTimelineCreation(t *testing.T) {
+func TestEditingMultiTimelineProjectSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)
-	p, err := project.CreateNamed("NoTimelineYet", project.CreateOptions{})
+	p, err := project.CreateNamed("MultiTimeline", project.CreateOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, srv := newFakeModel(t, `{"final":{"summary":"nothing to do"}}`)
-	res, err := Run(context.Background(), testConfig(srv.URL), Options{Prompt: "随便记一下", Project: p.Manifest.Name, MaxSteps: 1})
+	defRef, err := p.Timeline(p.DefaultTimelineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl2, err := project.CreateTimeline(p.Root, "第二剪", project.CreateOptions{Width: 1080, Height: 1920, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newFakeModel(t,
+		`{"tool":"timeline_list","args":{}}`,
+		`{"tool":"timeline_apply","args":{"timeline":"第二剪","expected_revision":1,"ops":[{"op":"rename","name":"第二剪改名"}]}}`,
+		`{"tool":"timeline_check","args":{"timeline":"`+tl2.ID+`"}}`,
+		`{"tool":"timeline_apply","args":{"timeline":"`+p.DefaultTimelineID()+`","expected_revision":1,"ops":[{"op":"rename","name":"默认剪改名"}]}}`,
+		`{"tool":"timeline_check","args":{"timeline":"`+p.DefaultTimelineID()+`"}}`,
+		`{"final":{"summary":"Edited both timelines in the project."}}`,
+	)
+	res, err := Run(context.Background(), testConfig(srv.URL), Options{
+		Prompt: "项目里两条时间线都改名", Project: p.Manifest.Name,
+	})
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	if res.OK || res.Status != "no_timeline" || res.Path != "" || res.Thread == "" {
-		t.Fatalf("no-timeline result = %+v", res)
+	if !res.OK || res.Status != "succeeded" || res.Applied != 2 || res.ModelCalls != 6 {
+		t.Fatalf("result = %+v", res)
 	}
-	reloaded, _ := project.ResolveStoredProject(p.Manifest.Name)
-	if len(reloaded.Info().Timelines) != 1 {
-		t.Fatalf("no timeline should have been added: %+v", reloaded.Info().Timelines)
+	if res.Steps[0].Tool != "timeline_list" || !res.Steps[0].OK || !strings.Contains(res.Steps[0].Summary, "2 timeline") {
+		t.Fatalf("timeline_list step = %+v", res.Steps[0])
+	}
+	if res.Steps[1].Tool != "timeline_apply" || !res.Steps[1].OK || !strings.Contains(res.Steps[1].Summary, "第二剪") {
+		t.Fatalf("apply tl2 step = %+v", res.Steps[1])
+	}
+	docDef, _, err := timeline.Load(defRef.SourcePath)
+	if err != nil || docDef.Name != "默认剪改名" || docDef.Revision != 2 {
+		t.Fatalf("default timeline = %+v err=%v", docDef, err)
+	}
+	doc2, _, err := timeline.Load(tl2.Path)
+	if err != nil || doc2.Name != "第二剪改名" || doc2.Revision != 2 {
+		t.Fatalf("second timeline = %+v err=%v", doc2, err)
+	}
+	// The session is project-scoped: the persisted session records the project
+	// and the active timeline was switched by the timeline selector.
+	sess, err := LoadSession(res.Session)
+	if err != nil || sess.ProjectRoot == "" || len(sess.Turns) != 1 || len(sess.Turns[0].Steps) != 6 {
+		t.Fatalf("loaded session = %+v err=%v", sess, err)
 	}
 }

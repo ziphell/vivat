@@ -179,20 +179,20 @@ func builtinCatalog() []Tool {
 			Annotations: hints(false, true, false, false),
 			Pack:        "editing",
 			Title:       "Edit a timeline (bounded LLM workflow)",
-			Description: "Bounded timeline editing workflow (vivat_editing = the edit counterpart of vivat_understand): one call runs an internal LLM loop over a fixed allowlist of in-process timeline tools to satisfy a natural-language editing instruction on ONE timeline. " +
-				"The loop reads timeline state, can look up TLML op documentation (timeline_ops), applies atomic op batches (timeline_apply with expected_revision), validates with timeline_check and retries boundedly (max_steps, default 8, ceiling 16). " +
+			Description: "Bounded, project-scoped editing workflow (vivat_editing = the edit counterpart of vivat_understand): one session works inside ONE project and can read/edit ANY of its timelines. " +
+				"The internal loop has timeline_list, timeline_create, timeline_state/read/at/refs/grep/ops/apply/check (every timeline tool accepts timeline = id/name; default = active timeline), applies atomic op batches (timeline_apply with expected_revision), validates with timeline_check and retries boundedly (max_steps, default 8, ceiling 16). " +
 				"It also has internal media tools: recording (probe/analyze motion/beats/loudness/extract_audio), understand (vision/audio understanding of a media ref), transcribe (ASR with timed cues + SRT), tts (voiceover/audio synthesis, voices for preset voice IDs) — so it can understand source media and align cuts, subtitles and dubbing. " +
-				"Target an existing timeline with path (directory/index.tlml.html, project/timeline, unique timeline id/name, or project name) or project + timeline. " +
-				"New timeline in an existing project: project + timeline (name not present → creates that new timeline in the project) or project alone (loop calls timeline_create to create a new timeline with a chosen name/dimensions) — media refs in `media` are exposed to the loop with local probe metadata so clips can be built from them. " +
-				"The conversation is persisted as JSONL under $VIVAT_HOME/sessions/<session>/session.jsonl (user prompt, every tool step with args/result, assistant answer); each call returns `session` (and legacy `thread`); pass it with a new prompt to append another turn (target, media and provider/model are fixed per session). " +
+				"Target an existing project with project (project + timeline sets the initial active timeline; a missing timeline name creates that new timeline as active; project alone uses the project's default timeline as active and the loop may switch/create timelines via tools). " +
+				"A path to a project-owned timeline is also accepted (it resolves the owning project). Media refs in `media` are exposed to the loop with local probe metadata so clips can be built from them. " +
+				"The session belongs to the project and is persisted as JSONL under $VIVAT_HOME/projects/<project>/sessions/<session>/session.jsonl (user prompt, every tool step with args/result, assistant answer), so it syncs with the project bundle; each call returns `session` (and legacy `thread`); pass it with a new prompt to append another turn (project, media and provider/model are fixed per session; timelines can be switched inside the same project). " +
 				"No shell, no arbitrary filesystem access, no external memory; there is no free-form chat runtime — only this bounded editing loop. " +
 				"Output: ok/status, summary, session/thread, path/project/timeline, revision, applied ops, steps (tool calls and outcomes), checks (timeline.CheckReport), modelCalls, usage. " +
 				"Stops with status=max_steps or check_failed (isError) when the budget is exhausted or validation still reports errors.",
 			InputSchema: schema(object{
 				"prompt":          str("natural-language editing instruction for the timeline (required)"),
-				"path":            str("timeline target: timeline directory or index.tlml.html, project/timeline, a unique timeline id/name, or a project name for its default timeline (or use project + timeline)"),
-				"project":         str("existing project name/id; with timeline edits or creates that timeline, alone lets the loop create a new timeline in it"),
-				"timeline":        str("timeline id or exact name inside project (a missing name creates a new timeline with that name)"),
+				"path":            str("optional project-owned timeline path (resolves its owning project; standalone timeline files are rejected)"),
+				"project":         str("existing project name/id that owns this editing session (required unless a project-owned timeline path is given)"),
+				"timeline":        str("optional initial active timeline id/name inside project (a missing name creates a new timeline with that name); omit to start on the project's default timeline"),
 				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media references exposed to the loop as editing material: asset:<id> or local path (repeatable); local probe metadata (duration/size/etc.) is included in the prompt and each ref is usable as a clip src"},
 				"width":           intProp("width in pixels for a newly created timeline (default 1920)"),
 				"height":          intProp("height in pixels for a newly created timeline (default 1080)"),

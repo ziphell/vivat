@@ -310,7 +310,7 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
             <div className="agent-head">
               <div>
                 <div className="ah-title">{t('剪辑')}</div>
-                <div className="ah-meta">{t('自然语言驱动时间线：理解素材、剪辑、字幕、配音；会话持久化到 session.jsonl')}</div>
+                <div className="ah-meta">{t('项目级剪辑会话：可操作项目内多条时间线，理解素材、剪辑、字幕、配音；会话持久化到 session.jsonl')}</div>
               </div>
             </div>
             <div className="agent-scroll">
@@ -335,7 +335,7 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
                       <input
                         value={timeline}
                         onChange={(e) => setTimeline(e.target.value)}
-                        placeholder={t('留空让助手新建；或填现有时间线 id/名称/新名称')}
+                        placeholder={t('可选：初始时间线（现有 id/名称或新名称）；留空用默认时间线')}
                         list="editing-timeline-options"
                       />
                       <datalist id="editing-timeline-options">
@@ -343,7 +343,7 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
                           <option key={tl.id} value={tl.name || tl.id} />
                         ))}
                       </datalist>
-                      <span className="field-hint">{t('写一个不存在的时间线名称会在项目里新建；留空则由循环调用 timeline_create。')}</span>
+                      <span className="field-hint">{t('会话跟随项目，可在同一会话里切换或新建多条时间线；这里只指定初始活动时间线。')}</span>
                     </label>
                     <label className="field">
                       <span className="lab">{t('新建时间线规格（可选）')}</span>

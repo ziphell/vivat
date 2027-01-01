@@ -42,6 +42,7 @@ type SessionEvent struct {
 	Project     string                `json:"project,omitempty"`
 	ProjectRoot string                `json:"projectRoot,omitempty"`
 	Timeline    string                `json:"timeline,omitempty"`
+	TimelineID  string                `json:"timelineId,omitempty"`
 	Path        string                `json:"path,omitempty"`
 	Created     bool                  `json:"created,omitempty"`
 	Applied     int                   `json:"applied,omitempty"`
@@ -78,6 +79,7 @@ type SessionTurn struct {
 	Project     string                `json:"project,omitempty"`
 	ProjectRoot string                `json:"projectRoot,omitempty"`
 	Timeline    string                `json:"timeline,omitempty"`
+	TimelineID  string                `json:"timelineId,omitempty"`
 	Path        string                `json:"path,omitempty"`
 	Revision    int                   `json:"revision,omitempty"`
 	Created     bool                  `json:"created,omitempty"`
@@ -100,6 +102,7 @@ type SessionData struct {
 	Project     string         `json:"project,omitempty"`
 	ProjectRoot string         `json:"projectRoot,omitempty"`
 	Timeline    string         `json:"timeline,omitempty"`
+	TimelineID  string         `json:"timelineId,omitempty"`
 	Path        string         `json:"path,omitempty"`
 	Media       []mediaInput   `json:"media,omitempty"`
 	Status      string         `json:"status,omitempty"`
@@ -312,6 +315,9 @@ func LoadSession(id string) (*SessionData, error) {
 			if ev.Timeline != "" {
 				t.Timeline = ev.Timeline
 			}
+			if ev.TimelineID != "" {
+				t.TimelineID = ev.TimelineID
+			}
 			if ev.Path != "" {
 				t.Path = ev.Path
 			}
@@ -346,6 +352,7 @@ func LoadSession(id string) (*SessionData, error) {
 			t.Project = ev.Project
 			t.ProjectRoot = ev.ProjectRoot
 			t.Timeline = ev.Timeline
+			t.TimelineID = ev.TimelineID
 			t.Path = ev.Path
 			t.Revision = ev.Revision
 			t.Created = ev.Created
@@ -379,6 +386,9 @@ func applyState(sess *SessionData, t *SessionTurn) {
 	}
 	if t.Timeline != "" {
 		sess.Timeline = t.Timeline
+	}
+	if t.TimelineID != "" {
+		sess.TimelineID = t.TimelineID
 	}
 	if t.Path != "" {
 		sess.Path = t.Path

@@ -49,14 +49,13 @@ func errorOutcome(format string, args ...any) toolOutcome {
 	return toolOutcome{ok: false, result: map[string]any{"ok": false, "error": msg}, errMsg: msg}
 }
 
-func buildSystemPrompt(hasTarget, canCreate bool) string {
+func buildSystemPrompt() string {
 	ops := []string{}
 	if raw, ok := timeline.Vocabulary()["ops"].([]string); ok {
 		ops = raw
 	}
 	var b strings.Builder
-	b.WriteString(`You are vivat's timeline editing workflow (vivat_editing). You edit ONE vivat TLML timeline by calling the tools below.
-If this call starts with a project and no timeline yet, create a new timeline in that project first with timeline_create, then edit it.
+	b.WriteString(`You are vivat's timeline editing workflow (vivat_editing). You work inside ONE vivat project and can edit ANY of its timelines. The user prompt lists the project's timelines and the current active timeline state.
 
 Return EXACTLY ONE JSON object per turn, with no markdown fences and no prose around it:
 - To call a tool: {"tool":"<tool_name>","args":{...}}
@@ -64,42 +63,35 @@ Return EXACTLY ONE JSON object per turn, with no markdown fences and no prose ar
 
 Rules:
 - Work only through the tools. There is no shell, no arbitrary filesystem access and no persistent memory.
+- This is a multi-timeline project: call timeline_list to see all timelines. Timeline tools operate on the active timeline by default; pass "timeline":"<timeline id|name>" to any timeline tool (state/read/at/refs/grep/apply/check) to operate another timeline in the same project. timeline_create makes a new timeline in the project and makes it active.
 - Read the current timeline state before editing and use ids/revisions from that state.
 - Before using an operation you are unsure about, call timeline_ops with its op name to see its exact fields, constraints and example.
-- Apply edits in atomic batches with timeline_apply. Pass expected_revision from the latest state/apply result. If an apply fails, read the error and correct the ops.
-- After editing, run timeline_check. If it reports errors, fix them before finishing.
+- Apply edits in atomic batches with timeline_apply. Pass expected_revision from the latest state/apply result for that timeline. If an apply fails, read the error and correct the ops.
+- After editing, run timeline_check on the edited timeline(s). If it reports errors, fix them before finishing.
 - Do not claim edits you did not apply via timeline_apply. Do not invent source paths or asset ids not present in the state, the task, the user's prompt or the provided media list.
 - Prefer the smallest set of operations that satisfies the task. If the task is ambiguous or impossible, finish with a final summary explaining what is missing.
 - Understand your material before cutting: call recording for metadata / motion analysis / beats / loudness, understand for high-level visual or audio understanding of a media ref, transcribe (ASR) for speech/timing/subtitles, and tts for voiceover or generated audio. For dubbing, transcribe the source first, write matching lines, synthesize them with tts (voice/language), then place audio clips and subtitles with timeline_apply so timing matches; use beats/loudness when syncing cuts or music.
 - Keep summaries concise and in the language of the user's task.
 
 Available tools:
-- timeline_state: {"track?":"<track id|index>","kind?":"video|audio|image|caption|text|graphics","from?":0,"to?":0,"limit?":0,"no_text?":false} — read tracks/clips/overlays/masks/markers with ids and revision. Use filters on long timelines.
-- timeline_read: {"id":"<clip|overlay|track|marker id>"} — full details of one entity.
-- timeline_at: {"at":12.5} — what plays at a time in seconds.
-- timeline_refs: {"id":"<entity id|asset:<id>|src substring>"} — find where an entity/source is used.
-- timeline_grep: {"pattern":"<literal text>","what?":"clip|overlay|marker|track","case_sensitive?":false,"limit?":50} — search overlay/caption text, sources, generation payloads, marker names and ids.
+- timeline_list: {} — list every timeline in this project (id, name, path, order, active flag).
+- timeline_create: {"name?":"<new timeline name>","width?":1920,"height?":1080,"fps?":30} — create a new timeline in this project and make it the active timeline.
+- timeline_state: {"timeline?":"<id|name>","track?":"<track id|index>","kind?":"video|audio|image|caption|text|graphics","from?":0,"to?":0,"limit?":0,"no_text?":false} — read tracks/clips/overlays/masks/markers with ids and revision. Use filters on long timelines.
+- timeline_read: {"timeline?":"<id|name>","id":"<clip|overlay|track|marker id>"} — full details of one entity.
+- timeline_at: {"timeline?":"<id|name>","at":12.5} — what plays at a time in seconds.
+- timeline_refs: {"timeline?":"<id|name>","id":"<entity id|asset:<id>|src substring>"} — find where an entity/source is used.
+- timeline_grep: {"timeline?":"<id|name>","pattern":"<literal text>","what?":"clip|overlay|marker|track","case_sensitive?":false,"limit?":50} — search overlay/caption text, sources, generation payloads, marker names and ids.
 - timeline_ops: {"op?":"<op name>"} — list TLML op names, or return the full field/example documentation for one or more ops (ops: ["add_clip", ...]).
-- timeline_apply: {"ops":[{"op":"..."}, ...],"expected_revision":N,"label?":"..."} — atomically apply 1-50 operations, bump the revision and write the timeline. On failure nothing is written.
-- timeline_check: {} — validate the timeline (parse issues, overlaps, missing sources/fonts, masks, etc.). Returns {ok, check:{ok, issues, ...}}.
+- timeline_apply: {"timeline?":"<id|name>","ops":[{"op":"..."}, ...],"expected_revision":N,"label?":"..."} — atomically apply 1-50 operations to that timeline, bump its revision and write the file. On failure nothing is written.
+- timeline_check: {"timeline?":"<id|name>"} — validate that timeline (parse issues, overlaps, missing sources/fonts, masks, etc.). Returns {ok, check:{ok, issues, ...}}.
 - recording: {"action":"probe|analyze|beats|loudness|extract_audio","media":"<asset:<id>|local path>","from?":0,"to?":0,"fps?":2,"threshold?":0.3,"max_samples?":600,"max_edge?":256,"bucket?":0.02,"sensitivity?":0.5,"save?":false} — local media inspection/analysis: probe container metadata; analyze measured picture-change windows (cut candidates); beats tempo grid; loudness (LUFS / true peak); extract_audio to MP3 (save=true stores it as an asset).
 - understand: {"media":"<asset:<id>|local path|timeline path|array of images>","prompt?":"<question>","instructions?":"...","mode?":"auto|native-video|frames-audio|audio|frames|transcript|transcript-frames","sampling?":"auto|timeline|changes","fps?":2,"from?":0,"to?":0,"frames?":0-24|"off","audio?":true,"max_edge?":768,"provider?":"...","model?":"...","thread?":"uth-..."} — high-level media understanding (vision/audio model with locally prepared evidence); returns text/facts/route/thread. Use it to understand visual content, topics, shots, on-screen text or audio before deciding cuts.
 - transcribe: {"media":"<asset:<id>|local audio/video path>","provider?":"...","model?":"...","language?":"zh","extra?":{...}} — speech-to-text (ASR; uses configured transcription model or local ASR); returns text plus timed cues [{start,end,text}] and inline srt that timeline_apply add_subtitles accepts directly.
 - voices: {"family?":"tts-2.0|tts-3.0","search?":"<text>"} — list preset TTS voice IDs (id/name/language/tags) to choose a voice for tts.
 - tts: {"text?":"<text to speak>","prompt?":"<audio prompt/text>","voice?":"<voice id>","language?":"zh","instructions?":"...","speed?":1,"duration?":0,"provider?":"...","model?":"...","extra?":{...},"provider_options?":{...}} — synthesize voiceover/speech or other audio with the configured audio model; returns stored audio assets (assetIds/assets) to place on an audio track via timeline_apply add_clip (src asset:<id>, at, for).
 `)
-	if !hasTarget && canCreate {
-		b.WriteString("- timeline_create: {\"name?\":\"<new timeline name>\",\"width?\":1920,\"height?\":1080,\"fps?\":30} — create a new timeline in this project and make it the edit target. This is available only while no timeline exists for this workflow. Call it first when no timeline exists yet.\n")
-	}
 	b.WriteString("\nTLML op names: " + strings.Join(ops, ", ") + ".\n")
 	b.WriteString("Timeline structure: tracks are ordered (later tracks paint above earlier); clips live on video/audio/image tracks; captions/text/graphics are overlay tracks. Times are seconds (float).\n")
-	if !hasTarget {
-		if canCreate {
-			b.WriteString("No timeline exists yet for this workflow: your first tool call MUST be timeline_create before reading state, applying ops or checking.\n")
-		} else {
-			b.WriteString("No timeline exists yet and no project context is available.\n")
-		}
-	}
 	return b.String()
 }
 
@@ -110,10 +102,13 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	name := strings.ToLower(strings.TrimSpace(tool))
 	name = strings.TrimPrefix(name, "timeline_")
 	mediaOnly := name == "recording" || name == "record" || name == "understand" || name == "transcribe" || name == "asr" || name == "transcription" || name == "tts" || name == "audio" || name == "generate_audio" || name == "voiceover" || name == "voices" || name == "voice"
-	if s.target == "" && !mediaOnly && name != "create" && name != "ops" && name != "op" && name != "vocabulary" && name != "ops_help" {
-		return errorOutcome("no timeline exists yet in this project; call timeline_create first"), nil
+	metaTools := name == "list" || name == "timelines" || name == "create" || name == "new" || name == "init" || name == "ops" || name == "op" || name == "vocabulary" || name == "ops_help"
+	if s.target == "" && !mediaOnly && !metaTools {
+		return errorOutcome("no active timeline; call timeline_list and pass timeline, or call timeline_create"), nil
 	}
 	switch name {
+	case "list", "timelines":
+		return s.toolTimelineList(args), nil
 	case "create", "new", "init":
 		return s.toolCreate(args), nil
 	case "recording", "record":
@@ -147,12 +142,86 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	}
 }
 
+func (s *loopState) resolveToolTimeline(args map[string]any) (path, id, name string, err error) {
+	if strings.TrimSpace(s.projectRoot) == "" {
+		return "", "", "", fmt.Errorf("editing is not bound to a project")
+	}
+	p, lerr := project.Load(s.projectRoot)
+	if lerr != nil {
+		return "", "", "", lerr
+	}
+	sel := strings.TrimSpace(strArg(args, "timeline"))
+	if sel == "" {
+		sel = strings.TrimSpace(strArg(args, "timeline_id"))
+	}
+	var ref *project.TimelineRef
+	if sel == "" {
+		if s.timelineID != "" {
+			if r, rerr := p.Timeline(s.timelineID); rerr == nil {
+				ref = r
+			}
+		}
+		if ref == nil {
+			if r, rerr := p.Timeline(p.DefaultTimelineID()); rerr == nil {
+				ref = r
+			}
+		}
+		if ref == nil {
+			return "", "", "", fmt.Errorf("project %s has no timeline to operate on; call timeline_create first", p.Manifest.Name)
+		}
+	} else {
+		r, rerr := p.TimelineByName(sel)
+		if rerr != nil {
+			return "", "", "", fmt.Errorf("%w (use timeline_list to see timelines in project %s)", rerr, p.Manifest.Name)
+		}
+		ref = r
+	}
+	s.target = absPath(ref.SourcePath)
+	s.timelineID = ref.Entry.ID
+	s.timelineName = ref.Entry.Name
+	return s.target, ref.Entry.ID, ref.Entry.Name, nil
+}
+
+func (s *loopState) toolTimelineList(args map[string]any) toolOutcome {
+	if strings.TrimSpace(s.projectRoot) == "" {
+		return errorOutcome("editing is not bound to a project")
+	}
+	p, err := project.Load(s.projectRoot)
+	if err != nil {
+		return errorOutcome("%s", err.Error())
+	}
+	list := make([]map[string]any, 0, len(p.Manifest.Timelines))
+	for _, e := range p.Manifest.Timelines {
+		path := e.Path
+		rev := 0
+		if src, serr := p.Timeline(e.ID); serr == nil {
+			path = src.SourcePath
+			if r, ok := fileRevision(src.SourcePath); ok {
+				rev = r
+			}
+		}
+		list = append(list, map[string]any{
+			"id": e.ID, "name": e.Name, "path": path, "order": e.Order, "revision": rev,
+			"active": e.ID == s.timelineID, "storyId": e.StoryID, "storyRevision": e.StoryRevision,
+		})
+	}
+	active := map[string]any{"id": s.timelineID, "name": s.timelineName, "path": s.target}
+	return toolOutcome{ok: true, result: map[string]any{
+		"ok": true, "project": p.Manifest.Name, "active": active, "count": len(list), "timelines": list,
+	}, revision: s.activeRevision(), summary: fmt.Sprintf("project %s has %d timeline(s); active %s", p.Manifest.Name, len(list), s.timelineName)}
+}
+
+func (s *loopState) activeRevision() int {
+	if s.target == "" {
+		return 0
+	}
+	rev, _ := fileRevision(s.target)
+	return rev
+}
+
 func (s *loopState) toolCreate(args map[string]any) toolOutcome {
 	if s.projectRoot == "" {
-		return errorOutcome("timeline_create requires a project context; start a call with project (and optionally a new timeline name)")
-	}
-	if s.target != "" {
-		return errorOutcome("this workflow already edits a timeline (%s); start a new call with project (and no timeline name) to create another timeline", s.target)
+		return errorOutcome("timeline_create requires a project context")
 	}
 	opts := s.createOpts
 	if w, ok := intArgOK(args, "width"); ok && w > 0 {
@@ -173,26 +242,28 @@ func (s *loopState) toolCreate(args map[string]any) toolOutcome {
 	if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
 		warning = "runtime file: " + werr.Error()
 	}
-	abs := info.Path
-	if a, aerr := filepath.Abs(abs); aerr == nil {
-		abs = a
-	}
+	abs := absPath(info.Path)
 	s.target = abs
+	s.timelineID = info.ID
 	s.timelineName = info.Name
 	s.created = true
 	payload := map[string]any{
 		"ok": true, "project": s.projectName, "id": info.ID, "name": info.Name,
-		"path": abs, "dir": info.Dir, "revision": info.Revision,
+		"timelineId": info.ID, "path": abs, "dir": info.Dir, "revision": info.Revision,
 		"width": info.Width, "height": info.Height, "fps": info.FPS,
 	}
 	if warning != "" {
 		payload["warning"] = warning
 	}
-	return toolOutcome{ok: true, result: payload, revision: info.Revision, summary: fmt.Sprintf("created timeline %q (%s) in project %s (revision %d)", info.Name, info.ID, s.projectName, info.Revision)}
+	return toolOutcome{ok: true, result: payload, revision: info.Revision, summary: fmt.Sprintf("created timeline %q (%s) in project %s (revision %d); it is now active", info.Name, info.ID, s.projectName, info.Revision)}
 }
 
 func (s *loopState) toolState(args map[string]any) toolOutcome {
-	doc, warnings, err := timeline.Load(s.target)
+	tpath, _, tname, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	doc, warnings, err := timeline.Load(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -212,7 +283,8 @@ func (s *loopState) toolState(args map[string]any) toolOutcome {
 	if len(warnings) > 0 {
 		fields["warnings"] = warnings
 	}
-	return toolOutcome{ok: true, result: fields, revision: doc.Revision, summary: fmt.Sprintf("state revision %d (%d tracks, %d clips, %d overlays)", doc.Revision, len(doc.Tracks), len(sum.Clips), len(sum.Overlays))}
+	fields["timeline"] = map[string]any{"id": s.timelineID, "name": tname, "path": tpath}
+	return toolOutcome{ok: true, result: fields, revision: doc.Revision, summary: fmt.Sprintf("state of %q revision %d (%d tracks, %d clips, %d overlays)", tname, doc.Revision, len(doc.Tracks), len(sum.Clips), len(sum.Overlays))}
 }
 
 func (s *loopState) toolRead(args map[string]any) toolOutcome {
@@ -220,7 +292,11 @@ func (s *loopState) toolRead(args map[string]any) toolOutcome {
 	if id == "" {
 		return errorOutcome("timeline_read requires id (a clip, overlay, track or marker id from state)")
 	}
-	doc, _, err := timeline.Load(s.target)
+	tpath, _, _, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	doc, _, err := timeline.Load(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -236,7 +312,11 @@ func (s *loopState) toolAt(args map[string]any) toolOutcome {
 	if t < 0 {
 		return errorOutcome("timeline_at requires at (timeline time in seconds, >= 0)")
 	}
-	doc, _, err := timeline.Load(s.target)
+	tpath, _, _, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	doc, _, err := timeline.Load(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -258,7 +338,11 @@ func (s *loopState) toolRefs(args map[string]any) toolOutcome {
 	if target == "" {
 		return errorOutcome("timeline_refs requires id (an entity id, asset:<id>, or source path fragment)")
 	}
-	doc, _, err := timeline.Load(s.target)
+	tpath, _, _, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	doc, _, err := timeline.Load(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -274,7 +358,11 @@ func (s *loopState) toolGrep(args map[string]any) toolOutcome {
 	if pattern == "" {
 		return errorOutcome("timeline_grep requires pattern")
 	}
-	doc, _, err := timeline.Load(s.target)
+	tpath, _, _, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	doc, _, err := timeline.Load(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -343,7 +431,11 @@ func (s *loopState) toolApply(args map[string]any) toolOutcome {
 	if len(ops) == 0 {
 		return errorOutcome("timeline_apply requires ops (a non-empty array of operation objects)")
 	}
-	file, _, err := timeline.ResolveSource(s.target)
+	tpath, tid, tname, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	file, _, err := timeline.ResolveSource(tpath)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
 	}
@@ -376,7 +468,8 @@ func (s *loopState) toolApply(args map[string]any) toolOutcome {
 	}
 	payload := map[string]any{
 		"ok":               true,
-		"path":             s.target,
+		"path":             tpath,
+		"timeline":         map[string]any{"id": tid, "name": tname, "path": tpath},
 		"applied":          len(ops),
 		"notes":            notes,
 		"previousRevision": doc.Revision,
@@ -396,12 +489,16 @@ func (s *loopState) toolApply(args map[string]any) toolOutcome {
 	}
 	return toolOutcome{
 		ok: true, result: payload, applied: len(ops), revision: next.Revision,
-		summary: fmt.Sprintf("applied %d op(s): revision %d -> %d", len(ops), doc.Revision, next.Revision),
+		summary: fmt.Sprintf("applied %d op(s) to %q: revision %d -> %d", len(ops), tname, doc.Revision, next.Revision),
 	}
 }
 
 func (s *loopState) toolCheck(args map[string]any) toolOutcome {
-	report := timeline.CheckFile(s.target)
+	tpath, _, tname, terr := s.resolveToolTimeline(args)
+	if terr != nil {
+		return errorOutcome("%s", terr.Error())
+	}
+	report := timeline.CheckFile(tpath)
 	if report == nil {
 		return errorOutcome("timeline check failed")
 	}
@@ -410,7 +507,7 @@ func (s *loopState) toolCheck(args map[string]any) toolOutcome {
 		cp.Issues = cp.Issues[:50]
 	}
 	payload := map[string]any{"ok": true, "check": cp}
-	summary := fmt.Sprintf("check %s: ok=%v (%d issues)", s.target, cp.OK, len(cp.Issues))
+	summary := fmt.Sprintf("check %q: ok=%v (%d issues)", tname, cp.OK, len(cp.Issues))
 	return toolOutcome{ok: true, result: payload, revision: cp.Revision, check: &cp, summary: summary}
 }
 

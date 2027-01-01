@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
@@ -49,6 +50,7 @@ type SessionEvent struct {
 	Media          []mediaInput                     `json:"media,omitempty"`
 	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
 	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Exports        []assets.Asset                   `json:"exports,omitempty"`
 	Usage          []map[string]any                 `json:"usage,omitempty"`
 }
 
@@ -88,6 +90,7 @@ type SessionTurn struct {
 	Media          []mediaInput                     `json:"media,omitempty"`
 	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
 	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Exports        []assets.Asset                   `json:"exports,omitempty"`
 	Usage          []map[string]any                 `json:"usage,omitempty"`
 	Steps          []SessionStep                    `json:"steps,omitempty"`
 }
@@ -115,18 +118,19 @@ type SessionData struct {
 
 // SessionSummary is one entry in the WebUI session list.
 type SessionSummary struct {
-	ID        string `json:"id"`
-	Title     string `json:"title,omitempty"`
-	Project   string `json:"project,omitempty"`
-	Timeline  string `json:"timeline,omitempty"`
-	Path      string `json:"path,omitempty"`
-	Status    string `json:"status,omitempty"`
-	OK        bool   `json:"ok"`
-	Turns     int    `json:"turns"`
-	CreatedAt string `json:"createdAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
-	Provider  string `json:"provider,omitempty"`
-	Model     string `json:"model,omitempty"`
+	ID         string `json:"id"`
+	Title      string `json:"title,omitempty"`
+	Project    string `json:"project,omitempty"`
+	Timeline   string `json:"timeline,omitempty"`
+	TimelineID string `json:"timelineId,omitempty"`
+	Path       string `json:"path,omitempty"`
+	Status     string `json:"status,omitempty"`
+	OK         bool   `json:"ok"`
+	Turns      int    `json:"turns"`
+	CreatedAt  string `json:"createdAt,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	Model      string `json:"model,omitempty"`
 }
 
 // sessionFileInProject is <projectRoot>/sessions/<id>/session.jsonl. Editing
@@ -361,6 +365,7 @@ func LoadSession(id string) (*SessionData, error) {
 			t.Applied = ev.Applied
 			t.Checks = ev.Checks
 			t.TimelineChecks = ev.TimelineChecks
+			t.Exports = ev.Exports
 			t.Usage = ev.Usage
 			if len(ev.Media) > 0 {
 				t.Media = ev.Media
@@ -449,7 +454,7 @@ func ListSessions() ([]SessionSummary, error) {
 				continue
 			}
 			item := SessionSummary{
-				ID: sess.ID, Title: sess.Title, Project: sess.Project, Timeline: sess.Timeline, Path: sess.Path,
+				ID: sess.ID, Title: sess.Title, Project: sess.Project, Timeline: sess.Timeline, TimelineID: sess.TimelineID, Path: sess.Path,
 				Status: sess.Status, OK: sess.OK, Turns: len(sess.Turns),
 				CreatedAt: sess.CreatedAt, UpdatedAt: sess.UpdatedAt, Provider: sess.Provider, Model: sess.Model,
 			}

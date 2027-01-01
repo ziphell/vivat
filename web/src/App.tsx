@@ -297,7 +297,7 @@ function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLo
                 onGotoSettings={() => go('settings')}
               />
             )}
-            {tab === 'editing' && <EditingPage assets={assets} />}
+            {tab === 'editing' && <EditingPage assets={assets} onOpenNle={(p, tid) => go('projects', encodeURIComponent(p) + '/' + encodeURIComponent(tid))} />}
             {tab === 'story' && <StoryPage />}
             {(tab === 'library' || tab === 'tasks') && (
               <LibraryPage
@@ -308,7 +308,7 @@ function AppShell({ passwordLogin, onLoggedOut }: { passwordLogin: boolean; onLo
                 onView={(v) => go(v === 'tasks' ? 'tasks' : 'library')}
               />
             )}
-            {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} />}
+            {tab === 'projects' && <ProjectsPage onNleChange={setNleFullscreen} sub={sub} />}
             {tab === 'settings' && <SettingsPage assets={assets} refreshAssets={refreshAssets} section={sub} onSection={(s) => go('settings', s === 'providers' ? undefined : s)} />}
           </div>
         </main>

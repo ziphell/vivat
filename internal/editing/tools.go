@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/project"
+	"github.com/vivat-ai/vivat/internal/story"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -20,6 +22,7 @@ type toolOutcome struct {
 	check           *timeline.CheckReport
 	timelinePath    string
 	createdTimeline bool
+	exportAssets    []assets.Asset
 	summary         string
 	errMsg          string
 }
@@ -72,12 +75,13 @@ Rules:
 - After editing, run timeline_check on the edited timeline(s). If it reports errors, fix them before finishing.
 - Do not claim edits you did not apply via timeline_apply. Do not invent source paths or asset ids not present in the state, the task, the user's prompt or the provided media list.
 - Prefer the smallest set of operations that satisfies the task. If the task is ambiguous or impossible, finish with a final summary explaining what is missing.
+- Story & shots: call story_list / story_show to understand the project's stories. shots_board shows the shot list and takes; shots_create initializes the ledger; shots_produce generates a take for a shot from its derived requirement (video or image) — the generated assets come back as assetIds and the job is tagged so shots_board lists it as a take; shots_apply selects/approves takes or edits the ledger. Place generated or selected shot assets on a timeline with timeline_apply (src asset:<id>). When a story changes, story_list flags timelines whose storyRevision is stale; re-produce/update as needed. When the cut is ready, use timeline_export to render the finished media file (it is also stored as a library asset).
 - Understand your material before cutting: call recording for metadata / motion analysis / beats / loudness, understand for high-level visual or audio understanding of a media ref, transcribe (ASR) for speech/timing/subtitles, and tts for voiceover or generated audio. For dubbing, transcribe the source first, write matching lines, synthesize them with tts (voice/language), then place audio clips and subtitles with timeline_apply so timing matches; use beats/loudness when syncing cuts or music.
 - Keep summaries concise and in the language of the user's task.
 
 Available tools:
 - timeline_list: {} — list every timeline in this project (id, name, path, order, active flag).
-- timeline_create: {"name?":"<new timeline name>","width?":1920,"height?":1080,"fps?":30} — create a new timeline in this project and make it the active timeline.
+- timeline_create: {"name?":"<new timeline name>","width?":1920,"height?":1080,"fps?":30,"story?":"<story id|name>","story_revision?":N} — create a new timeline in this project and make it the active timeline; pass story to link it to a story (defaults to the story's current revision).
 - timeline_state: {"timeline?":"<id|name>","track?":"<track id|index>","kind?":"video|audio|image|caption|text|graphics","from?":0,"to?":0,"limit?":0,"no_text?":false} — read tracks/clips/overlays/masks/markers with ids and revision. Use filters on long timelines.
 - timeline_read: {"timeline?":"<id|name>","id":"<clip|overlay|track|marker id>"} — full details of one entity.
 - timeline_at: {"timeline?":"<id|name>","at":12.5} — what plays at a time in seconds.
@@ -91,6 +95,15 @@ Available tools:
 - transcribe: {"media":"<asset:<id>|local audio/video path>","provider?":"...","model?":"...","language?":"zh","extra?":{...}} — speech-to-text (ASR; uses configured transcription model or local ASR); returns text plus timed cues [{start,end,text}] and inline srt that timeline_apply add_subtitles accepts directly.
 - voices: {"family?":"tts-2.0|tts-3.0","search?":"<text>"} — list preset TTS voice IDs (id/name/language/tags) to choose a voice for tts.
 - tts: {"text?":"<text to speak>","prompt?":"<audio prompt/text>","voice?":"<voice id>","language?":"zh","instructions?":"...","speed?":1,"duration?":0,"provider?":"...","model?":"...","extra?":{...},"provider_options?":{...}} — synthesize voiceover/speech or other audio with the configured audio model; returns stored audio assets (assetIds/assets) to place on an audio track via timeline_apply add_clip (src asset:<id>, at, for).
+- generate: {"capability":"image|video|audio","prompt":"...","provider?":"...","model?":"...","aspect_ratio?":"16:9","resolution?":"720p","duration?":5,"count?":1,"mode?":"...","image_refs?":["<asset:<id>|local path|first_frame=...>"],"video_refs?":[],"audio_refs?":[],"generate_audio?":true,"watermark?":false,"provider_options?":{},"extra?":{},"dry_run?":false} — generate images, video or audio with the configured model; returns stored assets (assetIds/assets) for timeline_apply. generate_image / generate_video are capability shortcuts; generate_audio is an alias of tts.
+- story_list: {} — list the project's stories (id, name, path, revision, form) and the timelines linked to each story, with stale flags when a timeline's storyRevision differs from the story's current revision.
+- story_show: {"story?":"<story id|name>","depth?":"scene|beat","scene?":"<scene/beat id>","from?":1,"limit?":200,"seconds?":false} — read a story's outline (scenes, beats, counts, cast); defaults to the active timeline's story or the only story.
+- shots_board: {"story?":"<id|name>","block?":"<shot block id>","from?":1,"limit?":0} — show the shots ledger board and generated takes (status, selected, approved, stale, inflight/failed), or one shot's requirement/detail when block is given.
+- shots_create: {"story?":"<id|name>","name?":"...","force?":false} — create the shots ledger (shots.xml) beside the story script.
+- shots_apply: {"story?":"<id|name>","ops":[{"op":"update_shot","block":"s1","selected":"asset:<id>","approved":true}, ...],"expected_revision":N,"dry_run?":false} — atomically update the shots ledger. Ops: set_meta, add_shot, update_shot (can set selected/approved/note/prompt/refs/provider/model/durationSec), remove_shot, add_take (block + asset or job), remove_take.
+- shots_produce: {"story?":"<id|name>","block":"<shot block id>","capability?":"video|image","prompt?":"...","provider?":"...","model?":"...","image_refs?":[],"aspect_ratio?":"...","resolution?":"...","dry_run?":false} — generate one take from a shot's derived requirement (story context, camera, style, refs). The job is tagged with shot metadata so shots_board lists it as a take; returns the generated assets to place on a timeline.
+- import_media: {"path":"<local media path>","mime?":"..."} — import a local media file into the project's media scope; returns its handle asset:<id> (deduplicated by content) for timeline_apply. project_media: {} lists the project's imported media.
+- timeline_export: {"timeline?":"<id|name>","container?":"mp4|webm|mp3|gif|webp","preset?":"project|vertical|vertical-lite|square|landscape|sticker|sticker-small","width?":1080,"height?":1920,"fps?":30,"bitrate?":6000,"quality?":"high","from?":0,"to?":0,"audio_only?":false,"transparent?":false,"loudness?":0,"out?":"<path>","save?":true,"dry_run?":false} — render the timeline to a finished media file through the export pipeline, store it as a library asset (returned as asset) and optionally copy it to out. Use dry_run=true to validate settings without rendering.
 `)
 	b.WriteString("\nTLML op names: " + strings.Join(ops, ", ") + ".\n")
 	b.WriteString("Timeline structure: tracks are ordered (later tracks paint above earlier); clips live on video/audio/image tracks; captions/text/graphics are overlay tracks. Times are seconds (float).\n")
@@ -103,7 +116,11 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	}
 	name := strings.ToLower(strings.TrimSpace(tool))
 	name = strings.TrimPrefix(name, "timeline_")
-	mediaOnly := name == "recording" || name == "record" || name == "understand" || name == "transcribe" || name == "asr" || name == "transcription" || name == "tts" || name == "audio" || name == "generate_audio" || name == "voiceover" || name == "voices" || name == "voice"
+	mediaOnly := name == "recording" || name == "record" || name == "understand" || name == "transcribe" || name == "asr" || name == "transcription" || name == "tts" || name == "audio" || name == "generate_audio" || name == "voiceover" || name == "voices" || name == "voice" ||
+		name == "generate" || name == "generate_image" || name == "image" || name == "generate_video" || name == "video" ||
+		name == "story_list" || name == "stories" || name == "story_show" || name == "story" ||
+		name == "shots_board" || name == "shots" || name == "shots_create" || name == "shots_apply" || name == "shots_produce" ||
+		name == "import_media" || name == "media_import" || name == "project_media" || name == "media_list"
 	metaTools := name == "list" || name == "timelines" || name == "create" || name == "new" || name == "init" || name == "ops" || name == "op" || name == "vocabulary" || name == "ops_help"
 	if s.target == "" && !mediaOnly && !metaTools {
 		return errorOutcome("no active timeline; call timeline_list and pass timeline, or call timeline_create"), nil
@@ -123,6 +140,30 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 		return s.toolTTS(args), nil
 	case "voices", "voice":
 		return s.toolVoices(args), nil
+	case "generate":
+		return s.toolGenerate(args, ""), nil
+	case "generate_image", "image":
+		return s.toolGenerate(args, "image"), nil
+	case "generate_video", "video":
+		return s.toolGenerate(args, "video"), nil
+	case "story_list", "stories":
+		return s.toolStoryList(args), nil
+	case "story_show", "story":
+		return s.toolStoryShow(args), nil
+	case "shots_board", "shots":
+		return s.toolShotsBoard(args), nil
+	case "shots_create":
+		return s.toolShotsCreate(args), nil
+	case "shots_apply":
+		return s.toolShotsApply(args), nil
+	case "shots_produce":
+		return s.toolShotsProduce(args), nil
+	case "import_media", "media_import":
+		return s.toolImportMedia(args), nil
+	case "project_media", "media_list":
+		return s.toolProjectMedia(args), nil
+	case "export":
+		return s.toolExport(args), nil
 	case "state", "get_state":
 		return s.toolState(args), nil
 	case "read":
@@ -140,7 +181,7 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	case "check", "validate":
 		return s.toolCheck(args), nil
 	default:
-		return errorOutcome("unknown tool %q (available: timeline_state, timeline_read, timeline_at, timeline_refs, timeline_grep, timeline_ops, timeline_apply, timeline_check)", tool), nil
+		return errorOutcome("unknown tool %q (available: timeline_list, timeline_create, timeline_state, timeline_read, timeline_at, timeline_refs, timeline_grep, timeline_ops, timeline_apply, timeline_check, timeline_export, recording, understand, transcribe, tts, voices, generate, story_list, story_show, shots_board, shots_create, shots_apply, shots_produce)", tool), nil
 	}
 }
 
@@ -236,6 +277,26 @@ func (s *loopState) toolCreate(args map[string]any) toolOutcome {
 		opts.FPS = f
 	}
 	name := strings.TrimSpace(strArg(args, "name"))
+	storySel := strings.TrimSpace(strArg(args, "story"))
+	if storySel == "" {
+		storySel = strings.TrimSpace(strArg(args, "story_id"))
+	}
+	if storySel != "" {
+		p, perr := project.Load(s.projectRoot)
+		if perr != nil {
+			return errorOutcome("%s", perr.Error())
+		}
+		ref, serr := p.Story(storySel)
+		if serr != nil {
+			return errorOutcome("%s", serr.Error())
+		}
+		opts.StoryID = ref.Entry.ID
+		if rev, ok := intArgOK(args, "story_revision"); ok {
+			opts.StoryRevision = rev
+		} else if doc, derr := story.LoadFile(ref.SourcePath); derr == nil {
+			opts.StoryRevision = doc.Revision
+		}
+	}
 	info, err := project.CreateTimeline(s.projectRoot, name, opts)
 	if err != nil {
 		return errorOutcome("%s", err.Error())
@@ -253,6 +314,10 @@ func (s *loopState) toolCreate(args map[string]any) toolOutcome {
 		"ok": true, "project": s.projectName, "id": info.ID, "name": info.Name,
 		"timelineId": info.ID, "path": abs, "dir": info.Dir, "revision": info.Revision,
 		"width": info.Width, "height": info.Height, "fps": info.FPS,
+	}
+	if info.StoryID != "" {
+		payload["storyId"] = info.StoryID
+		payload["storyRevision"] = info.StoryRevision
 	}
 	if warning != "" {
 		payload["warning"] = warning

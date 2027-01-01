@@ -37,7 +37,7 @@ function sameProjectInfo(a: ProjectInfo, b: ProjectInfo): boolean {
   });
 }
 
-export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: boolean) => void }) {
+export default function ProjectsPage({ onNleChange, sub }: { onNleChange?: (active: boolean) => void; sub?: string }) {
   const push = useToast();
   const { t } = useI18n();
   const [nameDraft, setNameDraft] = useState('');
@@ -127,6 +127,21 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
   useEffect(() => {
     if (autoOpenedRef.current) return;
     autoOpenedRef.current = true;
+    // Deep link from the editing page: #projects/<project>/<timelineId> opens
+    // that project directly on the edited timeline.
+    if (sub) {
+      const [pRaw, tRaw] = sub.split('/');
+      try {
+        const p = decodeURIComponent(pRaw || '');
+        const t = tRaw ? decodeURIComponent(tRaw) : undefined;
+        if (p) {
+          void openProjectByName(p, t, false);
+          return;
+        }
+      } catch {
+        /* fall through to the stored project */
+      }
+    }
     let storedName = '';
     try {
       storedName = localStorage.getItem('vivat.projectName') || localStorage.getItem('vivat.projectId') || '';
@@ -134,7 +149,7 @@ export default function ProjectsPage({ onNleChange }: { onNleChange?: (active: b
       storedName = '';
     }
     if (storedName) void openProjectByName(storedName, undefined, true);
-  }, [openProjectByName]);
+  }, [openProjectByName, sub]);
 
   const createProject = async () => {
     const name = nameDraft.trim();

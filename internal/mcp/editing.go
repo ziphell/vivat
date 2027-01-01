@@ -74,6 +74,9 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		if len(res.TimelineChecks) > 0 {
 			payload["timelineChecks"] = res.TimelineChecks
 		}
+		if len(res.Exports) > 0 {
+			payload["exports"] = res.Exports
+		}
 		if len(res.Usage) > 0 {
 			payload["usage"] = res.Usage
 		}

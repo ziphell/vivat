@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
 	"github.com/vivat-ai/vivat/internal/mediaref"
@@ -107,6 +108,7 @@ type Result struct {
 	Steps          []Step                           `json:"steps,omitempty"`
 	Checks         *timeline.CheckReport            `json:"checks,omitempty"`
 	TimelineChecks map[string]*timeline.CheckReport `json:"timelineChecks,omitempty"`
+	Exports        []assets.Asset                   `json:"exports,omitempty"`
 	Usage          []map[string]any                 `json:"usage,omitempty"`
 	ModelCalls     int                              `json:"modelCalls,omitempty"`
 	Error          string                           `json:"error,omitempty"`
@@ -135,6 +137,7 @@ type loopState struct {
 	applied          int
 	steps            []Step
 	usage            []map[string]any
+	exports          []assets.Asset
 	calls            int
 	checks           *timeline.CheckReport
 	checksByTimeline map[string]*timeline.CheckReport
@@ -329,7 +332,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			Status: res.Status, OK: res.OK, Error: res.Error, Provider: providerID, Model: modelID,
 			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, TimelineID: st.timelineID, Path: st.target,
 			Revision: res.Revision, Created: st.created, Applied: st.applied, Media: st.media,
-			Checks: res.Checks, TimelineChecks: res.TimelineChecks, Usage: st.usage,
+			Checks: res.Checks, TimelineChecks: res.TimelineChecks, Exports: st.exports, Usage: st.usage,
 		})
 	}
 
@@ -502,6 +505,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			if outcome.createdTimeline && outcome.timelinePath != "" {
 				st.dirty[outcome.timelinePath] = true
 			}
+			if len(outcome.exportAssets) > 0 {
+				st.exports = append(st.exports, outcome.exportAssets...)
+			}
 			if outcome.check != nil && outcome.timelinePath != "" {
 				st.checksByTimeline[outcome.timelinePath] = outcome.check
 				delete(st.dirty, outcome.timelinePath)
@@ -591,6 +597,9 @@ func syncResult(res *Result, st *loopState) {
 	res.Steps = append([]Step{}, st.steps...)
 	res.Usage = append([]map[string]any{}, st.usage...)
 	res.ModelCalls = st.calls
+	if len(st.exports) > 0 {
+		res.Exports = append([]assets.Asset{}, st.exports...)
+	}
 	res.Applied = st.applied
 	res.Path = st.target
 	res.Project = st.projectName

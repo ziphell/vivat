@@ -28,6 +28,8 @@ interface SessionStep {
 
 interface SessionTurn {
   id: string;
+  timelineId?: string;
+  exports?: Asset[];
   at?: string;
   prompt: string;
   answer?: string;
@@ -59,6 +61,7 @@ interface SessionData {
   model?: string;
   project?: string;
   timeline?: string;
+  timelineId?: string;
   path?: string;
   status?: string;
   ok?: boolean;
@@ -70,6 +73,7 @@ interface SessionSummary {
   title?: string;
   project?: string;
   timeline?: string;
+  timelineId?: string;
   path?: string;
   status?: string;
   ok?: boolean;
@@ -100,12 +104,13 @@ function parseMediaRefs(text: string, fallback: string[] = []): string[] {
   return out;
 }
 
-export default function EditingPage({ assets }: { assets: Asset[] }) {
+export default function EditingPage({ assets, onOpenNle }: { assets: Asset[]; onOpenNle?: (project: string, timelineId: string) => void }) {
   const push = useToast();
   const { t } = useI18n();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [projects, setProjects] = useState<ProjectLite[]>([]);
   const [activeId, setActiveId] = useState('');
+  const [sessionProject, setSessionProject] = useState('');
   const [active, setActive] = useState<SessionData | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -259,6 +264,17 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
 
   const turns = active?.turns || [];
   const lastTurn = turns[turns.length - 1];
+  const sessionProjects = useMemo(() => Array.from(new Set(sessions.map((s) => s.project).filter(Boolean))) as string[], [sessions]);
+  const shownSessions = useMemo(
+    () => (sessionProject ? sessions.filter((s) => s.project === sessionProject) : sessions),
+    [sessions, sessionProject],
+  );
+  const openInNle = useCallback(() => {
+    const projectName = active?.project || '';
+    const timelineId = active?.timelineId || lastTurn?.timelineId || '';
+    if (!projectName || !timelineId || !onOpenNle) return;
+    onOpenNle(projectName, timelineId);
+  }, [active, lastTurn, onOpenNle]);
 
   return (
     <div className="agent-page editing-page">
@@ -272,9 +288,17 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
         <button type="button" className={'btn ghost small' + (!activeId ? ' active' : '')} onClick={startNew}>
           <Icon name="plus" size={13} /> {t('新建剪辑')}
         </button>
+        {sessionProjects.length > 0 && (
+          <select value={sessionProject} onChange={(e) => setSessionProject(e.target.value)} style={{ marginTop: 6 }}>
+            <option value="">{t('全部项目')}</option>
+            {sessionProjects.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        )}
         <div className="agent-session-list">
-          {sessions.length === 0 && <div className="muted" style={{ padding: '8px 6px' }}>{t('还没有剪辑会话')}</div>}
-          {sessions.map((s) => (
+          {shownSessions.length === 0 && <div className="muted" style={{ padding: '8px 6px' }}>{t('还没有剪辑会话')}</div>}
+          {shownSessions.map((s) => (
             <button
               key={s.id}
               type="button"
@@ -424,6 +448,11 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
                 )}
               </div>
               <div className="row nowrap gap-sm">
+                {(active.timelineId || lastTurn?.timelineId) && active.project && onOpenNle && (
+                  <button type="button" className="btn small" onClick={openInNle} title={t('在 NLE 时间线编辑器中打开当前时间线')}>
+                    <Icon name="film" size={13} /> {t('在 NLE 打开')}
+                  </button>
+                )}
                 <button type="button" className="btn ghost small" onClick={() => void openSession(active.id)} title={t('刷新')}>
                   <Icon name="refresh" size={13} />
                 </button>
@@ -492,6 +521,11 @@ export default function EditingPage({ assets }: { assets: Asset[] }) {
                           {typeof turn.revision === 'number' && turn.revision > 0 && <span>rev {turn.revision}</span>}
                           {turn.applied ? <span>{t('{n} 个操作', { n: turn.applied })}</span> : null}
                           {turn.created ? <span>{t('已新建时间线')}</span> : null}
+                          {(turn.exports || []).map((a) => (
+                            <span key={a.id} className="badge ok" title={a.source?.name || a.id}>
+                              {t('导出')} · {a.source?.name || a.id}
+                            </span>
+                          ))}
                           {turn.error && turn.answer && <span className="act-note">{turn.error}</span>}
                         </div>
                         {turn.checks && !turn.checks.ok && (turn.checks.issues || []).length > 0 && (

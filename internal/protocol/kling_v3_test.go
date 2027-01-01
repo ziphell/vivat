@@ -550,3 +550,169 @@ func TestKlingOfficialPluginV4AndFlash(t *testing.T) {
 		t.Fatalf("flash 1080p error = %v", err)
 	}
 }
+
+func TestKlingOfficialPluginV45Preview(t *testing.T) {
+	adapter := officialPackageAdapter(t, "kling-video.yingce-plugin", "kling-video")
+
+	// 4.5 Preview text-to-video.
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "v45 city", Resolution: "480P", AspectRatio: "9:16", Duration: 12, Watermark: true,
+		ProviderOptions: map[string]map[string]any{"kling-video": {"prompt_mode": "precision"}},
+	}})
+	if err != nil {
+		t.Fatalf("v45 t2v build: %v", err)
+	}
+	if spec.Path != "/text-to-video/kling-4.5-preview" {
+		t.Fatalf("v45 t2v path = %q", spec.Path)
+	}
+	body := manifestTestBody(t, spec)
+	if body["prompt"] != "v45 city" {
+		t.Fatalf("v45 t2v body = %#v", body)
+	}
+	settings, _ := body["settings"].(map[string]any)
+	if settings["resolution"] != "480p" || settings["aspect_ratio"] != "9:16" || settings["duration"] != float64(12) || settings["prompt_mode"] != "precision" {
+		t.Fatalf("v45 t2v settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"audio", "dynamic_range", "multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("v45 t2v must omit %s: %#v", forbidden, settings)
+		}
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("v45 t2v watermark = %#v", body["options"])
+	}
+
+	// 4.5 Preview image-to-video: first/last frames and default 1080p / adaptive.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "v45 frames", Duration: 20,
+		Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{Kind: "image", Role: "last_frame", URL: "https://example.test/l.png"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("v45 i2v build: %v", err)
+	}
+	if spec.Path != "/image-to-video/kling-4.5-preview" {
+		t.Fatalf("v45 i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ := body["contents"].([]any)
+	if len(contents) != 3 {
+		t.Fatalf("v45 i2v contents = %#v", contents)
+	}
+	seen := map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["first_frame"] || !seen["last_frame"] {
+		t.Fatalf("v45 i2v content types = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "adaptive" || settings["duration"] != float64(20) || settings["prompt_mode"] != "director" {
+		t.Fatalf("v45 i2v settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"audio", "dynamic_range", "multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("v45 i2v must omit %s: %#v", forbidden, settings)
+		}
+	}
+
+	// 4.5 Preview image-to-video: multi-image reference.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "use @person", Duration: 5,
+		Images: []MediaReference{{ID: "person", Kind: "image", Role: "refer_image", URL: "https://example.test/p.png"}},
+	}})
+	if err != nil {
+		t.Fatalf("v45 refer build: %v", err)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	if len(contents) != 2 {
+		t.Fatalf("v45 refer contents = %#v", contents)
+	}
+	if c, _ := contents[1].(map[string]any); c["type"] != "refer_image" || c["id"] != "person" {
+		t.Fatalf("v45 refer content = %#v", contents[1])
+	}
+
+	// 4.5 draft-to-video: model alias or draft_id option triggers draft endpoint.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview-draft", Prompt: "ignored", Watermark: true,
+		ProviderOptions: map[string]map[string]any{"kling-video": {"draft_id": "draft-123"}},
+	}})
+	if err != nil {
+		t.Fatalf("v45 draft build: %v", err)
+	}
+	if spec.Path != "/draft-to-video/kling-4.5-preview" {
+		t.Fatalf("v45 draft path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	if body["draft_id"] != "draft-123" {
+		t.Fatalf("v45 draft body = %#v", body)
+	}
+	if _, hasPrompt := body["prompt"]; hasPrompt {
+		t.Fatalf("v45 draft must not send prompt: %#v", body)
+	}
+	if _, hasContents := body["contents"]; hasContents {
+		t.Fatalf("v45 draft must not send contents: %#v", body)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" {
+		t.Fatalf("v45 draft settings = %#v", settings)
+	}
+	opts, _ = body["options"].(map[string]any)
+	wm, _ = opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("v45 draft watermark = %#v", body["options"])
+	}
+
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:           "kling-4.5-preview",
+		ProviderOptions: map[string]map[string]any{"kling-video": {"draftId": "draft-456"}},
+	}})
+	if err != nil {
+		t.Fatalf("v45 draft via option build: %v", err)
+	}
+	if spec.Path != "/draft-to-video/kling-4.5-preview" {
+		t.Fatalf("v45 draft option path = %q", spec.Path)
+	}
+	if body = manifestTestBody(t, spec); body["draft_id"] != "draft-456" {
+		t.Fatalf("v45 draft option body = %#v", body)
+	}
+
+	// Constraints.
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview-draft", ProviderOptions: map[string]map[string]any{"kling-video": {}},
+	}}); err == nil || !strings.Contains(err.Error(), "draft_id") {
+		t.Fatalf("v45 missing draft_id error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "bad", Resolution: "720p",
+	}}); err == nil || !strings.Contains(err.Error(), "480p / 1080p") {
+		t.Fatalf("v45 resolution error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "bad", Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{Kind: "image", Role: "refer_image", URL: "https://example.test/r.png"},
+		},
+	}}); err == nil || !strings.Contains(err.Error(), "不可混用") {
+		t.Fatalf("v45 mixed frames/refer error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "bad", Images: []MediaReference{{Kind: "image", Role: "last_frame", URL: "https://example.test/l.png"}},
+	}}); err == nil || !strings.Contains(err.Error(), "不支持仅尾帧") {
+		t.Fatalf("v45 last-only error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "bad", Videos: []MediaReference{{Kind: "video", Role: "feature_video", URL: "https://example.test/v.mp4"}},
+	}}); err == nil || !strings.Contains(err.Error(), "4.5 不支持参考视频") {
+		t.Fatalf("v45 video error = %v", err)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -249,5 +250,233 @@ func TestTokendanceKling30AudioWatermarkEnhanceAndOmni(t *testing.T) {
 	wm, _ = opts["watermark_info"].(map[string]any)
 	if wm["enabled"] != false {
 		t.Fatalf("omni watermark = %#v", body["options"])
+	}
+}
+
+func TestTokendanceKling40V2And45V3(t *testing.T) {
+	data, err := os.ReadFile("../../plugin-packages/tokendance/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapters, err := LoadInstalledProviders(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Adapter{}
+	for _, a := range adapters {
+		byID[a.Metadata().ID] = a
+	}
+
+	// Kling 4.0 V2 text-to-video.
+	v2t2v := byID["tokendance-kling-v2-text2video"]
+	if v2t2v == nil {
+		t.Fatal("missing tokendance kling v2 t2v")
+	}
+	spec, err := v2t2v.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v2 city", Duration: 10, AspectRatio: "21:9", Resolution: "4K", Watermark: true,
+		ProviderOptions: map[string]map[string]any{"tokendance-kling-v2-text2video": {"dynamic_range": "hdr"}},
+	}})
+	if err != nil {
+		t.Fatalf("v2 t2v build: %v", err)
+	}
+	if spec.Path != "/v2/text2video" {
+		t.Fatalf("v2 t2v path = %q", spec.Path)
+	}
+	body := manifestTestBody(t, spec)
+	settings, _ := body["settings"].(map[string]any)
+	if settings["resolution"] != "4k" || settings["aspect_ratio"] != "21:9" || settings["duration"] != float64(10) || settings["dynamic_range"] != "hdr" {
+		t.Fatalf("v2 t2v settings = %#v", settings)
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("v2 t2v watermark = %#v", body["options"])
+	}
+	pollSpec, err := v2t2v.BuildPoll(context.Background(), PollContext{TaskID: "t-1"})
+	if err != nil || pollSpec.Path != "/v2/text2video/t-1" {
+		t.Fatalf("v2 t2v poll = %q err=%v", pollSpec.Path, err)
+	}
+
+	// Kling 4.0 Flash V2 i2v defaults 720p, supports middle frame and HDR opt-in.
+	v2i2v := byID["tokendance-kling-v2-image2video"]
+	if v2i2v == nil {
+		t.Fatal("missing tokendance kling v2 i2v")
+	}
+	spec, err = v2i2v.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "flash frames",
+		Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{Kind: "image", Role: "middle_frame", URL: "https://example.test/m.png"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("v2 i2v build: %v", err)
+	}
+	if spec.Path != "/v2/image2video" {
+		t.Fatalf("v2 i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ := body["contents"].([]any)
+	if len(contents) != 3 {
+		t.Fatalf("v2 i2v contents = %#v", contents)
+	}
+	seen := map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["first_frame"] || !seen["middle_frame"] {
+		t.Fatalf("v2 i2v content types = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "720p" || settings["aspect_ratio"] != "16:9" {
+		t.Fatalf("v2 i2v settings = %#v", settings)
+	}
+	if _, hasDuration := settings["duration"]; hasDuration {
+		t.Fatalf("v2 i2v should omit unset duration: %#v", settings)
+	}
+	if _, hasDynamic := settings["dynamic_range"]; hasDynamic {
+		t.Fatalf("v2 i2v should omit unset dynamic_range: %#v", settings)
+	}
+
+	// Kling 4.0 V2 Omni: native audio default, original override, adaptive ratio.
+	v2omni := byID["tokendance-kling-v2-omni-video"]
+	if v2omni == nil {
+		t.Fatal("missing tokendance kling v2 omni")
+	}
+	spec, err = v2omni.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v2 omni", Duration: 7,
+		Images:          []MediaReference{{Kind: "image", Role: "refer_image", URL: "https://example.test/r.png"}},
+		Videos:          []MediaReference{{Kind: "video", Role: "base_video", URL: "https://example.test/in.mp4"}},
+		ProviderOptions: map[string]map[string]any{"tokendance-kling-v2-omni-video": {"audio": "original"}},
+	}})
+	if err != nil {
+		t.Fatalf("v2 omni build: %v", err)
+	}
+	if spec.Path != "/v2/omni-video" {
+		t.Fatalf("v2 omni path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	if len(contents) != 3 {
+		t.Fatalf("v2 omni contents = %#v", contents)
+	}
+	seen = map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["refer_image"] || !seen["base_video"] {
+		t.Fatalf("v2 omni types = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["audio"] != "original" || settings["resolution"] != "1080p" || settings["aspect_ratio"] != "adaptive" || settings["duration"] != float64(7) {
+		t.Fatalf("v2 omni settings = %#v", settings)
+	}
+
+	// Kling 4.5 V3 text-to-video.
+	v3t2v := byID["tokendance-kling-v3-text2video"]
+	if v3t2v == nil {
+		t.Fatal("missing tokendance kling v3 t2v")
+	}
+	spec, err = v3t2v.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "v45 city", Resolution: "480P", AspectRatio: "9:16", Duration: 12,
+		ProviderOptions: map[string]map[string]any{"tokendance-kling-v3-text2video": {"prompt_mode": "precision"}},
+	}})
+	if err != nil {
+		t.Fatalf("v3 t2v build: %v", err)
+	}
+	if spec.Path != "/v3/text2video" {
+		t.Fatalf("v3 t2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "480p" || settings["aspect_ratio"] != "9:16" || settings["duration"] != float64(12) || settings["prompt_mode"] != "precision" {
+		t.Fatalf("v3 t2v settings = %#v", settings)
+	}
+
+	// Kling 4.5 V3 i2v: first/last frames; unset aspect omitted; default 1080p director.
+	v3i2v := byID["tokendance-kling-v3-image2video"]
+	if v3i2v == nil {
+		t.Fatal("missing tokendance kling v3 i2v")
+	}
+	spec, err = v3i2v.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.5-preview", Prompt: "v45 frames",
+		Images: []MediaReference{
+			{ID: "start", Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{ID: "end", Kind: "image", Role: "last_frame", URL: "https://example.test/l.png"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("v3 i2v build: %v", err)
+	}
+	if spec.Path != "/v3/image2video" {
+		t.Fatalf("v3 i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	if len(contents) != 3 {
+		t.Fatalf("v3 i2v contents = %#v", contents)
+	}
+	seen = map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+				if typ == "first_frame" && m["id"] != "start" {
+					t.Fatalf("v3 i2v first_frame id = %#v", m)
+				}
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["first_frame"] || !seen["last_frame"] {
+		t.Fatalf("v3 i2v content types = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["prompt_mode"] != "director" {
+		t.Fatalf("v3 i2v settings = %#v", settings)
+	}
+	if _, hasAspect := settings["aspect_ratio"]; hasAspect {
+		t.Fatalf("v3 i2v should omit unset aspect_ratio: %#v", settings)
+	}
+	if _, hasDuration := settings["duration"]; hasDuration {
+		t.Fatalf("v3 i2v should omit unset duration: %#v", settings)
+	}
+
+	// Kling 4.5 V3 draft-to-video.
+	v3draft := byID["tokendance-kling-v3-draft2video"]
+	if v3draft == nil {
+		t.Fatal("missing tokendance kling v3 draft2video")
+	}
+	spec, err = v3draft.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model:           "kling-4.5-preview",
+		ProviderOptions: map[string]map[string]any{"tokendance-kling-v3-draft2video": {"draft_id": "draft-123"}},
+	}})
+	if err != nil {
+		t.Fatalf("v3 draft build: %v", err)
+	}
+	if spec.Path != "/v3/draft2video" {
+		t.Fatalf("v3 draft path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	if body["draft_id"] != "draft-123" {
+		t.Fatalf("v3 draft body = %#v", body)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" {
+		t.Fatalf("v3 draft settings = %#v", settings)
+	}
+	pollSpec, err = v3draft.BuildPoll(context.Background(), PollContext{TaskID: "t-9"})
+	if err != nil || pollSpec.Path != "/v3/draft2video/t-9" {
+		t.Fatalf("v3 draft poll = %q err=%v", pollSpec.Path, err)
+	}
+	if _, err := v3draft.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{Model: "kling-4.5-preview"}}); err == nil || !strings.Contains(err.Error(), "draft_id") {
+		t.Fatalf("v3 draft missing id error = %v", err)
 	}
 }

@@ -362,12 +362,19 @@ func TestVivatCatalogVolcengineASRProviderAndMeter(t *testing.T) {
 	}
 }
 
-func TestVivatProtocolForMediaKitImageTools(t *testing.T) {
-	if got := vivatProtocolForModel("image", []string{"mediakit:image-enhance"}, "volcengine/enhance-image"); got != "vivat-api-volcengine-mediakit-enhance-image" {
-		t.Fatalf("enhance protocol = %q", got)
+func TestVivatProtocolForCloudMediaTools(t *testing.T) {
+	cases := []struct{ cap, proto, model, want string }{
+		{"image", "vivat-api:cloud-image-enhance", "volcengine/enhance-image", "vivat-api-cloud-image-enhance"},
+		{"image", "vivat-api:cloud-cutout", "volcengine/remove-image-background", "vivat-api-cloud-cutout"},
+		{"video", "vivat-api:cloud-video-enhance", "volcengine/enhance-video", "vivat-api-cloud-video-enhance"},
+		{"video", "vivat-api:cloud-video-matte", "volcengine/matte-portrait-video", "vivat-api-cloud-video-matte"},
+		{"video", "vivat-api:cloud-video-depth", "volcengine/video-depth", "vivat-api-cloud-video-depth"},
+		{"audio", "vivat-api:cloud-voice-separate", "volcengine/separate-voice", "vivat-api-cloud-separate-voice"},
 	}
-	if got := vivatProtocolForModel("image", []string{"mediakit:image-remove-background"}, "volcengine/remove-image-background"); got != "vivat-api-volcengine-mediakit-remove-image-background" {
-		t.Fatalf("remove background protocol = %q", got)
+	for _, c := range cases {
+		if got := vivatProtocolForModel(c.cap, []string{c.proto}, c.model); got != c.want {
+			t.Fatalf("%s/%s protocol = %q, want %q", c.cap, c.proto, got, c.want)
+		}
 	}
 }
 
@@ -378,13 +385,13 @@ func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
 			"currency": "USD",
 			"models": []map[string]any{
 				{
-					"id": "volc-enhance-image", "apiModelId": "volcengine/enhance-image", "displayName": "MediaKit Image Enhance",
-					"capability": "image", "supportedProtocols": []string{"mediakit:image-enhance"}, "kind": "tool",
+					"id": "volc-enhance-image", "apiModelId": "volcengine/enhance-image", "displayName": "Cloud Image Enhance",
+					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-image-enhance"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 2000, "selector": map[string]any{}}},
 				},
 				{
-					"id": "volc-remove-image-background", "apiModelId": "volcengine/remove-image-background", "displayName": "MediaKit Remove Background",
-					"capability": "image", "supportedProtocols": []string{"mediakit:image-remove-background"}, "kind": "tool",
+					"id": "volc-remove-image-background", "apiModelId": "volcengine/remove-image-background", "displayName": "Cloud Cutout",
+					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-cutout"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 500, "selector": map[string]any{}}},
 				},
 			},
@@ -401,8 +408,8 @@ func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
 		t.Fatalf("provider models = %+v", provider.Models)
 	}
 	want := map[string]string{
-		"volcengine/enhance-image":           "vivat-api-volcengine-mediakit-enhance-image",
-		"volcengine/remove-image-background": "vivat-api-volcengine-mediakit-remove-image-background",
+		"volcengine/enhance-image":           "vivat-api-cloud-image-enhance",
+		"volcengine/remove-image-background": "vivat-api-cloud-cutout",
 	}
 	for _, m := range provider.Models {
 		if !m.Supported || m.Capability != "image" || m.Protocol != want[m.Key] {
@@ -415,8 +422,8 @@ func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
 	}
 	ix := pricing.Load(home)
 	for key, wantPrice := range map[string]float64{
-		"vivat-api-volcengine-mediakit-enhance-image/volcengine/enhance-image":                     0.002,
-		"vivat-api-volcengine-mediakit-remove-image-background/volcengine/remove-image-background": 0.0005,
+		"vivat-api-cloud-image-enhance/volcengine/enhance-image":    0.002,
+		"vivat-api-cloud-cutout/volcengine/remove-image-background": 0.0005,
 	} {
 		views := ix.FindEntries(key)
 		if len(views) != 1 || len(views[0].Entry.Tiers) == 0 {

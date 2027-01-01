@@ -86,7 +86,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	if _, ok := seen["image-tools-remove-background"]; !ok {
 		t.Fatalf("action providers missing WaveSpeed remove-background: %+v", providers)
 	}
-	if _, ok := seen["volcengine-mediakit-remove-image-background"]; !ok {
+	if _, ok := seen["vivat-api-cloud-cutout"]; !ok {
 		t.Fatalf("optional MediaKit cutout provider missing from action providers: %+v", providers)
 	}
 	enhanceProviders := ActionProviders("image-enhance", protocol.CapabilityImage)
@@ -94,7 +94,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	for _, p := range enhanceProviders {
 		enhanceSeen[p.Protocol] = true
 	}
-	if !enhanceSeen["volcengine-mediakit-enhance-image"] {
+	if !enhanceSeen["vivat-api-cloud-image-enhance"] {
 		t.Fatalf("MediaKit image enhancement provider missing from action providers: %+v", enhanceProviders)
 	}
 	voiceProviders := ActionProviders("voice-separate", protocol.CapabilityAudio)
@@ -102,7 +102,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 	for _, p := range voiceProviders {
 		voiceSeen[p.Protocol] = true
 	}
-	if !voiceSeen["volcengine-mediakit-separate-voice"] {
+	if !voiceSeen["vivat-api-cloud-separate-voice"] {
 		t.Fatalf("MediaKit separate-voice provider missing from action providers: %+v", voiceProviders)
 	}
 	if _, ok := seen["volcengine-image-seg"]; ok {

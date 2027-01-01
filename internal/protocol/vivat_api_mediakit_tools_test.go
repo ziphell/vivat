@@ -20,13 +20,13 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 	for _, a := range adapters {
 		byID[a.Metadata().ID] = a
 	}
-	enhance := byID["vivat-api-volcengine-mediakit-enhance-image"]
+	enhance := byID["vivat-api-cloud-image-enhance"]
 	if enhance == nil {
-		t.Fatal("vivat-api-volcengine-mediakit-enhance-image missing")
+		t.Fatal("vivat-api-cloud-image-enhance missing")
 	}
-	bg := byID["vivat-api-volcengine-mediakit-remove-image-background"]
+	bg := byID["vivat-api-cloud-cutout"]
 	if bg == nil {
-		t.Fatal("vivat-api-volcengine-mediakit-remove-image-background missing")
+		t.Fatal("vivat-api-cloud-cutout missing")
 	}
 	if !enhance.Metadata().RequiresPublicMediaURLs || !bg.Metadata().RequiresPublicMediaURLs {
 		t.Fatal("MediaKit image tools must require public image URLs")
@@ -38,7 +38,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		Model:      "volcengine/enhance-image",
 		Images:     []MediaReference{{URL: "https://cdn.example/in.jpg"}},
 		ProviderOptions: map[string]map[string]any{
-			"vivat-api-volcengine-mediakit-enhance-image": {
+			"vivat-api-cloud-image-enhance": {
 				"tool_version": "professional", "multiple": 2, "target_width": 1920, "enable_correct_color": true,
 			},
 		},
@@ -65,7 +65,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		Model:      "volcengine/remove-image-background",
 		Images:     []MediaReference{{URL: "https://cdn.example/object.jpg"}},
 		ProviderOptions: map[string]map[string]any{
-			"vivat-api-volcengine-mediakit-remove-image-background": {
+			"vivat-api-cloud-cutout": {
 				"scene": "human", "output_format": "webp", "need_contour": true, "contour_size": 12,
 			},
 		},

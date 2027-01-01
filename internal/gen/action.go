@@ -70,7 +70,7 @@ func ActionProviders(capAction string, capability protocol.Capability) []ActionP
 	}
 	out := make([]ActionProviderInfo, 0)
 	for _, m := range list {
-		if m.Error != "" {
+		if m.Error != "" || manifests.IsHiddenBundled(m.ID) {
 			continue
 		}
 		adapters, err := protocol.LoadInstalledProviders(m.Data, nil)

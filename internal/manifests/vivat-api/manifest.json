@@ -13372,8 +13372,8 @@
         "defaultMode": "generate"
       },
       {
-        "id": "vivat-api-volcengine-mediakit-enhance-image",
-        "label": "vivat API Volcengine MediaKit 图像画质增强",
+        "id": "vivat-api-cloud-image-enhance",
+        "label": "vivat API Cloud Image Enhance",
         "kind": "processing",
         "capabilities": [
           "image"
@@ -13414,7 +13414,7 @@
             "type": "object",
             "required": false,
             "mapping": "tool_version / multiple / target_width / target_height / enable_correct_color / generative_enhance_mode / queue_id",
-            "description": "命名空间 vivat-api-volcengine-mediakit-enhance-image.*：tool_version=standard|professional|max（默认 standard）、multiple 放大倍数（standard 1–8，professional/max 1–30）、target_width/target_height 目标像素尺寸、enable_correct_color（仅 max）、generative_enhance_mode=fidelity_first|generative_first（professional/max）、queue_id。"
+            "description": "命名空间 vivat-api-cloud-image-enhance.*：tool_version=standard|professional|max（默认 standard）、multiple 放大倍数（standard 1–8，professional/max 1–30）、target_width/target_height 目标像素尺寸、enable_correct_color（仅 max）、generative_enhance_mode=fidelity_first|generative_first（professional/max）、queue_id。"
           }
         ],
         "validations": [
@@ -13444,20 +13444,20 @@
                 1
               ]
             },
-            "message": "MediaKit 图像画质增强需要且仅需要 1 张源图片（--ref）"
+            "message": "Cloud 图像画质增强需要且仅需要 1 张源图片（--ref）"
           },
           {
             "assert": {
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.tool_version"
                   }
                 },
                 {
                   "$in": [
                     {
-                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                      "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.tool_version"
                     },
                     [
                       "standard",
@@ -13475,7 +13475,7 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                   }
                 },
                 {
@@ -13484,7 +13484,7 @@
                       "$gte": [
                         {
                           "$toFloat": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                           }
                         },
                         1
@@ -13494,7 +13494,7 @@
                       "$lte": [
                         {
                           "$toFloat": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                           }
                         },
                         30
@@ -13507,7 +13507,7 @@
                             {
                               "$coalesce": [
                                 {
-                                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                                  "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.tool_version"
                                 },
                                 "standard"
                               ]
@@ -13519,7 +13519,7 @@
                           "$lte": [
                             {
                               "$toFloat": {
-                                "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                                "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                               }
                             },
                             8
@@ -13538,7 +13538,7 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_width"
                   }
                 },
                 {
@@ -13547,7 +13547,7 @@
                       "$gte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_width"
                           }
                         },
                         64
@@ -13557,7 +13557,7 @@
                       "$lte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_width"
                           }
                         },
                         10240
@@ -13574,7 +13574,7 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_height"
                   }
                 },
                 {
@@ -13583,7 +13583,7 @@
                       "$gte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_height"
                           }
                         },
                         64
@@ -13593,7 +13593,7 @@
                       "$lte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                            "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_height"
                           }
                         },
                         10240
@@ -13610,13 +13610,13 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.generative_enhance_mode"
                   }
                 },
                 {
                   "$in": [
                     {
-                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+                      "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.generative_enhance_mode"
                     },
                     [
                       "fidelity_first",
@@ -13661,7 +13661,7 @@
               "tool_version": {
                 "$coalesce": [
                   {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.tool_version"
+                    "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.tool_version"
                   },
                   "standard"
                 ]
@@ -13672,14 +13672,14 @@
                     "condition": {
                       "$ne": [
                         {
-                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                          "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                         },
                         null
                       ]
                     },
                     "then": {
                       "$toFloat": {
-                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.multiple"
+                        "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.multiple"
                       }
                     },
                     "else": null
@@ -13692,14 +13692,14 @@
                     "condition": {
                       "$ne": [
                         {
-                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                          "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_width"
                         },
                         null
                       ]
                     },
                     "then": {
                       "$toInt": {
-                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_width"
+                        "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_width"
                       }
                     },
                     "else": null
@@ -13712,14 +13712,14 @@
                     "condition": {
                       "$ne": [
                         {
-                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                          "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_height"
                         },
                         null
                       ]
                     },
                     "then": {
                       "$toInt": {
-                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.target_height"
+                        "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.target_height"
                       }
                     },
                     "else": null
@@ -13732,14 +13732,14 @@
                     "condition": {
                       "$ne": [
                         {
-                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.enable_correct_color"
+                          "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.enable_correct_color"
                         },
                         null
                       ]
                     },
                     "then": {
                       "$toBool": {
-                        "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.enable_correct_color"
+                        "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.enable_correct_color"
                       }
                     },
                     "else": null
@@ -13748,12 +13748,12 @@
               },
               "generative_enhance_mode": {
                 "$omitEmpty": {
-                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.generative_enhance_mode"
+                  "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.generative_enhance_mode"
                 }
               },
               "queue_id": {
                 "$omitEmpty": {
-                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-enhance-image.queue_id"
+                  "$ref": "request.providerOptions.vivat-api-cloud-image-enhance.queue_id"
                 }
               }
             }
@@ -13813,8 +13813,8 @@
         ]
       },
       {
-        "id": "vivat-api-volcengine-mediakit-remove-image-background",
-        "label": "vivat API Volcengine MediaKit 图像背景移除",
+        "id": "vivat-api-cloud-cutout",
+        "label": "vivat API Cloud Cutout",
         "kind": "processing",
         "capabilities": [
           "image"
@@ -13855,7 +13855,7 @@
             "type": "object",
             "required": false,
             "mapping": "scene / output_format / need_contour / contour_color / contour_size / need_crop_background / queue_id",
-            "description": "命名空间 vivat-api-volcengine-mediakit-remove-image-background.*：scene=general|human|product（默认 general）、output_format=png|jpeg|webp（默认 png）、need_contour/contour_color/contour_size/need_crop_background（人像/商品描边与裁边）、queue_id。"
+            "description": "命名空间 vivat-api-cloud-cutout.*：scene=general|human|product（默认 general）、output_format=png|jpeg|webp（默认 png）、need_contour/contour_color/contour_size/need_crop_background（人像/商品描边与裁边）、queue_id。"
           }
         ],
         "validations": [
@@ -13885,20 +13885,20 @@
                 1
               ]
             },
-            "message": "MediaKit 图像背景移除需要且仅需要 1 张源图片（--ref）"
+            "message": "Cloud 图像背景移除需要且仅需要 1 张源图片（--ref）"
           },
           {
             "assert": {
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.scene"
                   }
                 },
                 {
                   "$in": [
                     {
-                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                      "$ref": "request.providerOptions.vivat-api-cloud-cutout.scene"
                     },
                     [
                       "general",
@@ -13916,13 +13916,13 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.output_format"
                   }
                 },
                 {
                   "$in": [
                     {
-                      "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                      "$ref": "request.providerOptions.vivat-api-cloud-cutout.output_format"
                     },
                     [
                       "png",
@@ -13940,7 +13940,7 @@
               "$or": [
                 {
                   "$not": {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.contour_size"
                   }
                 },
                 {
@@ -13949,7 +13949,7 @@
                       "$gte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                            "$ref": "request.providerOptions.vivat-api-cloud-cutout.contour_size"
                           }
                         },
                         1
@@ -13959,7 +13959,7 @@
                       "$lte": [
                         {
                           "$toInt": {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                            "$ref": "request.providerOptions.vivat-api-cloud-cutout.contour_size"
                           }
                         },
                         100
@@ -14004,7 +14004,7 @@
               "scene": {
                 "$coalesce": [
                   {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.scene"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.scene"
                   },
                   "general"
                 ]
@@ -14012,7 +14012,7 @@
               "output_format": {
                 "$coalesce": [
                   {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.output_format"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.output_format"
                   },
                   "png"
                 ]
@@ -14020,7 +14020,7 @@
               "need_contour": {
                 "$coalesce": [
                   {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.need_contour"
                   },
                   false
                 ]
@@ -14033,7 +14033,7 @@
                         {
                           "$coalesce": [
                             {
-                              "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                              "$ref": "request.providerOptions.vivat-api-cloud-cutout.need_contour"
                             },
                             false
                           ]
@@ -14044,7 +14044,7 @@
                     "then": {
                       "$coalesce": [
                         {
-                          "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_color"
+                          "$ref": "request.providerOptions.vivat-api-cloud-cutout.contour_color"
                         },
                         "#FFFFFF"
                       ]
@@ -14061,7 +14061,7 @@
                         {
                           "$coalesce": [
                             {
-                              "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_contour"
+                              "$ref": "request.providerOptions.vivat-api-cloud-cutout.need_contour"
                             },
                             false
                           ]
@@ -14073,7 +14073,7 @@
                       "$toInt": {
                         "$coalesce": [
                           {
-                            "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.contour_size"
+                            "$ref": "request.providerOptions.vivat-api-cloud-cutout.contour_size"
                           },
                           10
                         ]
@@ -14086,14 +14086,14 @@
               "need_crop_background": {
                 "$coalesce": [
                   {
-                    "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.need_crop_background"
+                    "$ref": "request.providerOptions.vivat-api-cloud-cutout.need_crop_background"
                   },
                   false
                 ]
               },
               "queue_id": {
                 "$omitEmpty": {
-                  "$ref": "request.providerOptions.vivat-api-volcengine-mediakit-remove-image-background.queue_id"
+                  "$ref": "request.providerOptions.vivat-api-cloud-cutout.queue_id"
                 }
               }
             }
@@ -14150,6 +14150,1017 @@
         },
         "actions": [
           "cutout"
+        ]
+      },
+      {
+        "id": "vivat-api-cloud-video-enhance",
+        "label": "vivat API Cloud Video Enhance",
+        "kind": "processing",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": true,
+            "mapping": "video_url",
+            "description": "待增强源视频，仅取第一个。短边 360-1080，长边 360-1920，仅 SDR。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "values": [
+              "720p",
+              "1080p",
+              "2k",
+              "4k"
+            ],
+            "mapping": "resolution",
+            "description": "目标分辨率，默认 720p。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "fps / bitrate_level / bitrate",
+            "description": "fps 15-120（不填保持原帧率）；bitrate_level low/medium/high；bitrate 10-150000 kbps，优先于 bitrate_level。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                0
+              ]
+            },
+            "message": "画质增强需要一个源视频"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/tools/invoke",
+          "contentType": "application/json",
+          "body": {
+            "model": "volcengine/enhance-video",
+            "input": {
+              "video_url": {
+                "$first": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.videos"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$ref": "media.value"
+                    }
+                  }
+                }
+              },
+              "resolution": {
+                "$coalesce": [
+                  {
+                    "$omitEmpty": {
+                      "$lower": {
+                        "$ref": "request.resolution"
+                      }
+                    }
+                  },
+                  "720p"
+                ]
+              },
+              "fps": {
+                "$omitEmpty": {
+                  "$toFloat": {
+                    "$ref": "request.providerOptions.vivat-api-cloud-video-enhance.fps"
+                  }
+                }
+              },
+              "bitrate_level": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-video-enhance.bitrate_level"
+                }
+              },
+              "bitrate": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$toFloat": {
+                          "$ref": "request.providerOptions.vivat-api-cloud-video-enhance.bitrate"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": {
+                    "$toInt": {
+                      "$ref": "request.providerOptions.vivat-api-cloud-video-enhance.bitrate"
+                    }
+                  }
+                }
+              },
+              "client_token": {
+                "$omitEmpty": {
+                  "$ref": "request.extra.idempotencyKey"
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tools/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              }
+            ]
+          },
+          "videos": {
+            "$ref": "response.result.video_url"
+          },
+          "usage": {
+            "$omitEmpty": {
+              "outputDurationSeconds": {
+                "$ref": "response.result.duration"
+              },
+              "outputResolution": {
+                "$ref": "response.result.resolution"
+              },
+              "outputFps": {
+                "$ref": "response.result.fps"
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
+        },
+        "actions": [
+          "video-enhance"
+        ]
+      },
+      {
+        "id": "vivat-api-cloud-video-matte",
+        "label": "vivat API Cloud Video Matte",
+        "kind": "processing",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "referenceInputs": [
+          "video"
+        ],
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "values": [
+              "volcengine/matte-portrait-video",
+              "volcengine/matte-greenscreen-video"
+            ],
+            "mapping": "model",
+            "description": "网关模型 ID：volcengine/matte-portrait-video（人像）或 volcengine/matte-greenscreen-video（绿幕/纯色背景）。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": true,
+            "mapping": "video_url",
+            "description": "待抠像源视频，仅取第 1 个；本地文件经 mediakit-upload 上传为 mediakit://file_id，公网 URL 直接传。mp4/flv/ts/avi/mov/mkv/wmv 等，建议 ≤10GB。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "format / background_color / queue_id",
+            "description": "命名空间 vivat-api-cloud-video-matte.*：format=WEBM（默认，透明 Alpha）| MOV（透明 Alpha）| MP4（纯色背景）；background_color=black|white|green（仅 MP4 生效；人像默认 green，绿幕默认 black）；queue_id（分账队列）。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$ref": "request.model"
+                },
+                [
+                  "volcengine/matte-portrait-video",
+                  "volcengine/matte-greenscreen-video"
+                ]
+              ]
+            },
+            "message": "model 需为 volcengine/matte-portrait-video | volcengine/matte-greenscreen-video"
+          },
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "视频抠图需要且仅需要 1 个源视频（--video-ref）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-cloud-video-matte.format"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-cloud-video-matte.format"
+                    },
+                    [
+                      "WEBM",
+                      "MOV",
+                      "MP4"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "format 需为 WEBM | MOV | MP4"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-cloud-video-matte.background_color"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-cloud-video-matte.background_color"
+                    },
+                    [
+                      "black",
+                      "white",
+                      "green"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "background_color 需为 black | white | green"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/tools/invoke",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "video_url": {
+                "$first": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.videos"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$coalesce": [
+                        {
+                          "$ref": "media.uploadId"
+                        },
+                        {
+                          "$ref": "media.value"
+                        }
+                      ]
+                    }
+                  }
+                }
+              },
+              "format": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-cloud-video-matte.format"
+                  },
+                  "WEBM"
+                ]
+              },
+              "background_color": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-video-matte.background_color"
+                }
+              },
+              "queue_id": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-video-matte.queue_id"
+                }
+              },
+              "client_token": {
+                "$omitEmpty": {
+                  "$ref": "request.extra.idempotencyKey"
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tools/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              }
+            ]
+          },
+          "videos": {
+            "$ref": "response.result.video_url"
+          },
+          "usage": {
+            "$omitEmpty": {
+              "outputDurationSeconds": {
+                "$ref": "response.result.duration"
+              },
+              "outputResolution": {
+                "$ref": "response.result.resolution"
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
+        },
+        "actions": [
+          "video-matte"
+        ],
+        "modelActions": {
+          "volcengine/matte-portrait-video": [
+            "video-matte",
+            "video-matte-portrait"
+          ],
+          "volcengine/matte-greenscreen-video": [
+            "video-matte",
+            "video-matte-greenscreen"
+          ]
+        }
+      },
+      {
+        "id": "vivat-api-cloud-separate-voice",
+        "label": "vivat API Cloud Voice Separate",
+        "kind": "processing",
+        "capabilities": [
+          "audio"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "referenceInputs": [
+          "audio",
+          "video"
+        ],
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "values": [
+              "volcengine/separate-voice"
+            ],
+            "mapping": "model",
+            "description": "网关模型 ID：volcengine/separate-voice。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "audio_url",
+            "description": "待分离音频（mp3/m4a/wav 等），仅取第 1 段；本地文件经 mediakit-upload 上传为 mediakit://file_id，公网 URL 直接传；与 videos 二选一。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "video_url",
+            "description": "待分离视频（mp4/flv/ts/avi/mov/wmv/mkv 等），仅取第 1 个；本地文件经 mediakit-upload 上传；与 audios 二选一，同时提供时优先 video_url。"
+          },
+          {
+            "name": "providerOptions",
+            "type": "object",
+            "required": false,
+            "mapping": "scene / output_format / media_output_destination / queue_id / callback_url / callback_args / client_token",
+            "description": "命名空间 vivat-api-cloud-separate-voice.*：scene=Audio（默认）|Music|Drama|Narrate|Game、output_format=aac（默认）|mp3|wav|m4a|flac、media_output_destination=vod://空间名|tos://桶名、queue_id、callback_url、callback_args、client_token。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$and": [
+                {
+                  "$gte": [
+                    {
+                      "$add": [
+                        {
+                          "$len": {
+                            "$ref": "request.audios"
+                          }
+                        },
+                        {
+                          "$len": {
+                            "$ref": "request.videos"
+                          }
+                        }
+                      ]
+                    },
+                    1
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.videos"
+                      }
+                    },
+                    1
+                  ]
+                },
+                {
+                  "$lte": [
+                    {
+                      "$len": {
+                        "$ref": "request.audios"
+                      }
+                    },
+                    1
+                  ]
+                }
+              ]
+            },
+            "message": "Cloud 人声背景音分离需要 1 个音频或视频输入，且每种至多 1 个（--audio-ref / --video-ref；同时提供时优先视频）"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.scene"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.scene"
+                    },
+                    [
+                      "Audio",
+                      "Music",
+                      "Drama",
+                      "Narrate",
+                      "Game"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "scene 需为 Audio | Music | Drama | Narrate | Game"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$not": {
+                    "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.output_format"
+                  }
+                },
+                {
+                  "$in": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.output_format"
+                    },
+                    [
+                      "aac",
+                      "mp3",
+                      "wav",
+                      "m4a",
+                      "flac"
+                    ]
+                  ]
+                }
+              ]
+            },
+            "message": "output_format 需为 aac | mp3 | wav | m4a | flac"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/tools/invoke",
+          "contentType": "application/json",
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "input": {
+              "video_url": {
+                "$if": {
+                  "condition": {
+                    "$gt": [
+                      {
+                        "$len": {
+                          "$ref": "request.videos"
+                        }
+                      },
+                      0
+                    ]
+                  },
+                  "then": {
+                    "$first": {
+                      "$map": {
+                        "from": {
+                          "$ref": "request.videos"
+                        },
+                        "as": "media",
+                        "in": {
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "else": null
+                }
+              },
+              "audio_url": {
+                "$if": {
+                  "condition": {
+                    "$and": [
+                      {
+                        "$eq": [
+                          {
+                            "$len": {
+                              "$ref": "request.videos"
+                            }
+                          },
+                          0
+                        ]
+                      },
+                      {
+                        "$gt": [
+                          {
+                            "$len": {
+                              "$ref": "request.audios"
+                            }
+                          },
+                          0
+                        ]
+                      }
+                    ]
+                  },
+                  "then": {
+                    "$first": {
+                      "$map": {
+                        "from": {
+                          "$ref": "request.audios"
+                        },
+                        "as": "media",
+                        "in": {
+                          "$coalesce": [
+                            {
+                              "$ref": "media.uploadId"
+                            },
+                            {
+                              "$ref": "media.value"
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "else": null
+                }
+              },
+              "scene": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.scene"
+                  },
+                  "Audio"
+                ]
+              },
+              "output_format": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.output_format"
+                  },
+                  "aac"
+                ]
+              },
+              "media_output_destination": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.media_output_destination"
+                }
+              },
+              "client_token": {
+                "$omitEmpty": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.client_token"
+                    },
+                    {
+                      "$ref": "request.extra.idempotencyKey"
+                    }
+                  ]
+                }
+              },
+              "callback_url": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.callback_url"
+                }
+              },
+              "callback_args": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.callback_args"
+                }
+              },
+              "queue_id": {
+                "$omitEmpty": {
+                  "$ref": "request.providerOptions.vivat-api-cloud-separate-voice.queue_id"
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tools/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$if": {
+              "condition": {
+                "$or": [
+                  {
+                    "$eq": [
+                      {
+                        "$ref": "response.success"
+                      },
+                      false
+                    ]
+                  },
+                  {
+                    "$ref": "response.error"
+                  }
+                ]
+              },
+              "then": "failed",
+              "else": {
+                "$coalesce": [
+                  {
+                    "$ref": "response.status"
+                  },
+                  "pending"
+                ]
+              }
+            }
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              },
+              {
+                "$ref": "response.message"
+              }
+            ]
+          },
+          "audios": {
+            "$concatArrays": [
+              {
+                "$if": {
+                  "condition": {
+                    "$ref": "response.result.voice_audio_url"
+                  },
+                  "then": [
+                    {
+                      "url": {
+                        "$ref": "response.result.voice_audio_url"
+                      },
+                      "name": "voice",
+                      "type": "voice",
+                      "description": "人声"
+                    }
+                  ],
+                  "else": []
+                }
+              },
+              {
+                "$if": {
+                  "condition": {
+                    "$ref": "response.result.background_audio_url"
+                  },
+                  "then": [
+                    {
+                      "url": {
+                        "$ref": "response.result.background_audio_url"
+                      },
+                      "name": "background",
+                      "type": "background",
+                      "description": "背景音"
+                    }
+                  ],
+                  "else": []
+                }
+              },
+              {
+                "$if": {
+                  "condition": {
+                    "$ref": "response.result.music_audio_url"
+                  },
+                  "then": [
+                    {
+                      "url": {
+                        "$ref": "response.result.music_audio_url"
+                      },
+                      "name": "music",
+                      "type": "music",
+                      "description": "音乐"
+                    }
+                  ],
+                  "else": []
+                }
+              },
+              {
+                "$if": {
+                  "condition": {
+                    "$ref": "response.result.sfx_audio_url"
+                  },
+                  "then": [
+                    {
+                      "url": {
+                        "$ref": "response.result.sfx_audio_url"
+                      },
+                      "name": "sfx",
+                      "type": "sfx",
+                      "description": "音效"
+                    }
+                  ],
+                  "else": []
+                }
+              }
+            ]
+          },
+          "usage": {
+            "$omitEmpty": {
+              "outputDurationSeconds": {
+                "$ref": "response.result.duration"
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message"
+          ],
+          "resultEphemeral": true
+        },
+        "actions": [
+          "voice-separate",
+          "audio-separate"
+        ]
+      },
+      {
+        "id": "vivat-api-cloud-video-depth",
+        "label": "vivat API Cloud Video Depth",
+        "kind": "processing",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "canvas"
+        ],
+        "baseUrl": "https://api.vivat-ai.com",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": true,
+            "mapping": "video_url",
+            "description": "单个源视频，最长 600 秒、分辨率不超过 2K，必须包含有效视频流。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$eq": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                1
+              ]
+            },
+            "message": "相对深度处理需要且只能提交一个源视频"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/tools/invoke",
+          "contentType": "application/json",
+          "body": {
+            "model": "volcengine/video-depth",
+            "input": {
+              "video_url": {
+                "$first": {
+                  "$map": {
+                    "from": {
+                      "$ref": "request.videos"
+                    },
+                    "as": "media",
+                    "in": {
+                      "$ref": "media.value"
+                    }
+                  }
+                }
+              },
+              "model": "standard",
+              "client_token": {
+                "$omitEmpty": {
+                  "$ref": "request.extra.idempotencyKey"
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/tools/tasks/{{taskId}}"
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "taskId"
+              }
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.error.code"
+              }
+            ]
+          },
+          "videos": {
+            "$ref": "response.result.video_url"
+          },
+          "usage": {
+            "$omitEmpty": {
+              "outputDurationSeconds": {
+                "$ref": "response.result.duration"
+              }
+            }
+          },
+          "errorPaths": [
+            "error.code"
+          ],
+          "resultEphemeral": true
+        },
+        "actions": [
+          "video-depth"
         ]
       }
     ]

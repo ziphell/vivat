@@ -180,11 +180,11 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		}
 		return ""
 	case "image":
-		if has("mediakit:image-enhance") {
-			return "vivat-api-volcengine-mediakit-enhance-image"
+		if has("vivat-api:cloud-image-enhance") || has("mediakit:image-enhance") {
+			return "vivat-api-cloud-image-enhance"
 		}
-		if has("mediakit:image-remove-background") {
-			return "vivat-api-volcengine-mediakit-remove-image-background"
+		if has("vivat-api:cloud-cutout") || has("mediakit:image-remove-background") {
+			return "vivat-api-cloud-cutout"
 		}
 		if has("minimax:h3-image-v2") {
 			return "vivat-api-minimax-image-v2"
@@ -200,6 +200,15 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		}
 		return ""
 	case "video":
+		if has("vivat-api:cloud-video-enhance") {
+			return "vivat-api-cloud-video-enhance"
+		}
+		if has("vivat-api:cloud-video-matte") {
+			return "vivat-api-cloud-video-matte"
+		}
+		if has("vivat-api:cloud-video-depth") {
+			return "vivat-api-cloud-video-depth"
+		}
 		if has("dashscope:video-synthesis") {
 			if strings.Contains(strings.ToLower(modelKey), "happywan") {
 				return "vivat-api-dashscope-happywan-video"
@@ -215,6 +224,9 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		}
 		return ""
 	case "audio":
+		if has("vivat-api:cloud-voice-separate") {
+			return "vivat-api-cloud-separate-voice"
+		}
 		if has("ark:tts-v3") {
 			return "vivat-api-ark-tts-3-0"
 		}

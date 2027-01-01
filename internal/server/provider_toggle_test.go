@@ -16,7 +16,7 @@ func TestConfigAPIProviderAndModelToggle(t *testing.T) {
 	// different protocols but both support the same local enable/disable switches.
 	cases := []map[string]any{
 		{"id": "mk-enhance", "protocol": "volcengine-mediakit-enhance-image", "apiKey": "sk-mk", "models": []string{"enhance-image"}},
-		{"id": "vm-enhance", "protocol": "vivat-api-volcengine-mediakit-enhance-image", "apiKey": "sk-vm", "models": []string{"volcengine/enhance-image"}},
+		{"id": "vm-enhance", "protocol": "vivat-api-cloud-image-enhance", "apiKey": "sk-vm", "models": []string{"volcengine/enhance-image"}},
 	}
 	for _, in := range cases {
 		rec := doJSON(t, srv, http.MethodPost, "/api/providers", in)

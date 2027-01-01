@@ -443,9 +443,9 @@ func vivatTierToPricing(capability, protocol string, ot VivatCatalogTier) []pric
 			case capability == "transcription":
 				// ASR tools (e.g. Volcengine ASR) bill input audio duration.
 				meter = "audio_in_seconds"
-			case capability == "video" && (protocol == "vivat-api-dashscope-wan3-video" || protocol == "vivat-api-dashscope-happywan-video"):
-				// DashScope video (Wan / HappyWan) bills input reference video
-				// seconds + output video seconds; maas uses usage.duration.
+			case capability == "video" && (protocol == "vivat-api-dashscope-wan3-video" || protocol == "vivat-api-dashscope-happywan-video" || protocol == "vivat-api-seedance"):
+				// DashScope video (Wan / HappyWan) and Seedance bill input reference
+				// video seconds + output video seconds together.
 				meter = "video_total_seconds"
 			}
 			base.Meter = meter

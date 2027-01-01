@@ -79,7 +79,7 @@ func TestVivatCatalogPricePackMeters(t *testing.T) {
 	}
 	checkMeter("vivat-api-ark-tts-3-0/doubao-seed-tts-3.0", "tts_chars", "per_item", 0.000028)
 	checkMeter("vivat-api-dashscope-happywan-video/dashscope/happywan", "video_total_seconds", "per_second", 0.05)
-	checkMeter("vivat-api-seedance/volcengine/doubao-seedance-2-0-mini-260615", "video_out_seconds", "per_second", 0.02)
+	checkMeter("vivat-api-seedance/volcengine/doubao-seedance-2-0-mini-260615", "video_total_seconds", "per_second", 0.02)
 	imageViews := ix.FindEntries("vivat-api-image/volcengine/doubao-seedream-5-5-261028")
 	if len(imageViews) != 1 || len(imageViews[0].Entry.Tiers) == 0 {
 		t.Fatalf("image entry = %+v", imageViews)

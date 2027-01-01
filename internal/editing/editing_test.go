@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -117,12 +118,12 @@ func TestEditingLoopApplyCheckAndThreadFollowUp(t *testing.T) {
 		t.Fatalf("edited doc = rev %d name %q tracks %d", doc.Revision, doc.Name, len(doc.Tracks))
 	}
 
-	// Follow-up: target and model are inherited from the thread; no path is passed.
-	res2, err := Run(ctx, cfg, Options{Prompt: "再改一次名字", Thread: res.Thread})
+	// Follow-up: target, model and history are inherited from the session; no path is passed.
+	res2, err := Run(ctx, cfg, Options{Prompt: "再改一次名字", Session: res.Session})
 	if err != nil {
 		t.Fatalf("follow-up: %v", err)
 	}
-	if !res2.OK || res2.ParentThread != res.Thread || res2.Thread == "" || res2.Thread == res.Thread {
+	if !res2.OK || res2.Session != res.Session || res2.Thread != res.Session {
 		t.Fatalf("follow-up result = %+v", res2)
 	}
 	if res2.Revision != 3 || res2.Applied != 1 || res2.Summary != "Renamed again." {
@@ -142,15 +143,30 @@ func TestEditingLoopApplyCheckAndThreadFollowUp(t *testing.T) {
 		lastPrompt = fm.prompts[len(fm.prompts)-1]
 	}
 	fm.mu.Unlock()
-	if !strings.Contains(lastPrompt, "Earlier in this thread") || !strings.Contains(lastPrompt, "Edited Cut") {
-		t.Fatalf("follow-up prompt missing thread history: %s", lastPrompt)
+	if !strings.Contains(lastPrompt, "Earlier in this thread") || !strings.Contains(lastPrompt, "Added an audio track") {
+		t.Fatalf("follow-up prompt missing session history: %s", lastPrompt)
 	}
-	// Model and target are fixed per thread.
-	if _, err := Run(ctx, cfg, Options{Prompt: "change model", Thread: res2.Thread, Model: "other-model"}); err == nil {
-		t.Fatal("changing model mid-thread must fail")
+	// Model and target are fixed per session.
+	if _, err := Run(ctx, cfg, Options{Prompt: "change model", Session: res2.Session, Model: "other-model"}); err == nil {
+		t.Fatal("changing model mid-session must fail")
 	}
-	if _, err := Run(ctx, cfg, Options{Prompt: "change target", Thread: res2.Thread, Path: home}); err == nil {
-		t.Fatal("changing target mid-thread must fail")
+	if _, err := Run(ctx, cfg, Options{Prompt: "change target", Session: res2.Session, Path: home}); err == nil {
+		t.Fatal("changing target mid-session must fail")
+	}
+	// session.jsonl persists the full conversation: user turns, tool steps and assistant answers.
+	sessPath := SessionPath(res.Session)
+	raw, err := os.ReadFile(sessPath)
+	if err != nil {
+		t.Fatalf("read session.jsonl: %v", err)
+	}
+	for _, want := range []string{`"type":"meta"`, `"type":"turn"`, `"type":"step"`, `"tool":"timeline_apply"`, `"type":"assistant"`, "再改一次名字"} {
+		if !strings.Contains(string(raw), want) {
+			t.Fatalf("session.jsonl missing %q:\n%s", want, raw)
+		}
+	}
+	sess, err := LoadSession(res.Session)
+	if err != nil || len(sess.Turns) != 2 || len(sess.Turns[1].Steps) != 3 || sess.Turns[1].Answer != "Renamed again." {
+		t.Fatalf("loaded session = %+v err=%v", sess, err)
 	}
 }
 

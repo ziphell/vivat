@@ -184,8 +184,9 @@ func builtinCatalog() []Tool {
 				"It also has internal media tools: recording (probe/analyze motion/beats/loudness/extract_audio), understand (vision/audio understanding of a media ref), transcribe (ASR with timed cues + SRT), tts (voiceover/audio synthesis, voices for preset voice IDs) — so it can understand source media and align cuts, subtitles and dubbing. " +
 				"Target an existing timeline with path (directory/index.tlml.html, project/timeline, unique timeline id/name, or project name) or project + timeline. " +
 				"New timeline in an existing project: project + timeline (name not present → creates that new timeline in the project) or project alone (loop calls timeline_create to create a new timeline with a chosen name/dimensions) — media refs in `media` are exposed to the loop with local probe metadata so clips can be built from them. " +
-				"No shell, no arbitrary filesystem access, no external memory and no session runtime: continuation is an immutable thread handle returned in `thread`; pass it back with a new prompt to continue or branch (target and provider/model are fixed per thread). " +
-				"Output: ok/status, summary, path/project/timeline, revision, applied ops, steps (tool calls and outcomes), checks (timeline.CheckReport), modelCalls, usage, thread/parentThread. " +
+				"The conversation is persisted as JSONL under $VIVAT_HOME/sessions/<session>/session.jsonl (user prompt, every tool step with args/result, assistant answer); each call returns `session` (and legacy `thread`); pass it with a new prompt to append another turn (target, media and provider/model are fixed per session). " +
+				"No shell, no arbitrary filesystem access, no external memory; there is no free-form chat runtime — only this bounded editing loop. " +
+				"Output: ok/status, summary, session/thread, path/project/timeline, revision, applied ops, steps (tool calls and outcomes), checks (timeline.CheckReport), modelCalls, usage. " +
 				"Stops with status=max_steps or check_failed (isError) when the budget is exhausted or validation still reports errors.",
 			InputSchema: schema(object{
 				"prompt":          str("natural-language editing instruction for the timeline (required)"),
@@ -196,7 +197,8 @@ func builtinCatalog() []Tool {
 				"width":           intProp("width in pixels for a newly created timeline (default 1920)"),
 				"height":          intProp("height in pixels for a newly created timeline (default 1080)"),
 				"fps":             map[string]any{"type": "number", "description": "frame rate for a newly created timeline (default 30)"},
-				"thread":          str("earlier editing thread handle (thread ...) to continue or branch from; target and provider/model are inherited and fixed"),
+				"session":         str("existing editing session id to continue (appends to its session.jsonl); target, media and provider/model are inherited and fixed"),
+				"thread":          str("legacy alias of session"),
 				"provider":        str("text provider for the internal loop (default: models.defaults.text / provider defaults)"),
 				"model":           str("text model id, <provider>://<model>"),
 				"max_steps":       intProp("maximum model/tool loop steps (default 8, ceiling 16)"),

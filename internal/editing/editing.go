@@ -19,7 +19,6 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/gen"
-	"github.com/vivat-ai/vivat/internal/llmthread"
 	"github.com/vivat-ai/vivat/internal/mediaref"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/protocol"
@@ -52,7 +51,8 @@ type Options struct {
 	Project  string   // existing project name/id; with Timeline (existing or new) or alone (model creates a new timeline)
 	Timeline string   // timeline id/name inside Project; if absent in that project, a new timeline is created with this name
 	Media    []string // media references (asset:<id> or local path) exposed to the loop as editing material
-	Thread   string   // earlier editing thread handle to continue / branch from
+	Session  string   // existing editing session id to continue (appends to its session.jsonl), or empty for a new session
+	Thread   string   // deprecated alias of Session
 
 	// Width/Height/FPS are defaults used when this call creates a new timeline
 	// (project + missing Timeline, or the timeline_create tool called with no args).
@@ -91,6 +91,7 @@ type Step struct {
 type Result struct {
 	OK           bool                  `json:"ok"`
 	Status       string                `json:"status"` // succeeded | max_steps | check_failed | no_timeline
+	Session      string                `json:"session,omitempty"`
 	Thread       string                `json:"thread,omitempty"`
 	ParentThread string                `json:"parentThread,omitempty"`
 	Summary      string                `json:"summary,omitempty"`
@@ -109,13 +110,9 @@ type Result struct {
 	Error        string                `json:"error,omitempty"`
 }
 
-type threadData struct {
-	Path        string       `json:"path"`
-	Revision    int          `json:"revision,omitempty"`
-	Project     string       `json:"project,omitempty"`
-	ProjectRoot string       `json:"projectRoot,omitempty"`
-	Timeline    string       `json:"timeline,omitempty"`
-	Media       []mediaInput `json:"media,omitempty"`
+type historyTurn struct {
+	Question string
+	Answer   string
 }
 
 type loopState struct {
@@ -141,7 +138,7 @@ type loopState struct {
 	lastCheckStep int
 }
 
-// Run executes one editing call (fresh or thread follow-up).
+// Run executes one editing call (fresh or session continuation).
 func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error) {
 	if cfg == nil {
 		cfg = &config.Config{}
@@ -166,33 +163,41 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	runCtx, cancel := context.WithTimeout(ctx, opts.Timeout*time.Duration(opts.MaxSteps))
 	defer cancel()
 
-	var parent *llmthread.Manifest
+	sessionID := strings.TrimSpace(opts.Session)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(opts.Thread)
+	}
+	var sess *SessionData
 	var target, projectName, timelineName, projectRoot string
 	var created bool
 	var media []mediaInput
-	if raw := strings.TrimSpace(opts.Thread); raw != "" {
-		m, err := llmthread.Load(raw)
+	var history []historyTurn
+	var sessionProvider, sessionModel string
+	if sessionID != "" {
+		sd, err := LoadSession(sessionID)
 		if err != nil {
 			return nil, err
 		}
-		if m.Engine != "" && m.Engine != EngineName {
-			return nil, fmt.Errorf("thread %q belongs to %s, not %s; start a new call without thread", raw, m.Engine, EngineName)
+		if sd.Engine != "" && sd.Engine != EngineName {
+			return nil, fmt.Errorf("session %q belongs to %s, not %s; start a new call without session", sessionID, sd.Engine, EngineName)
 		}
-		parent = m
-		var td threadData
-		if len(m.Data) > 0 {
-			_ = json.Unmarshal(m.Data, &td)
+		sess = sd
+		target, projectName, timelineName, projectRoot = sd.Path, sd.Project, sd.Timeline, sd.ProjectRoot
+		media = append(media, sd.Media...)
+		sessionProvider, sessionModel = sd.Provider, sd.Model
+		for _, t := range sd.Turns {
+			if strings.TrimSpace(t.Prompt) != "" || strings.TrimSpace(t.Answer) != "" {
+				history = append(history, historyTurn{Question: t.Prompt, Answer: t.Answer})
+			}
 		}
-		target, projectName, timelineName, projectRoot = td.Path, td.Project, td.Timeline, td.ProjectRoot
 		if target == "" && projectName != "" && projectRoot == "" {
 			if p, perr := project.ResolveStoredProject(projectName); perr == nil {
 				projectRoot, projectName = p.Root, p.Manifest.Name
 			}
 		}
 		if strings.TrimSpace(target) == "" && strings.TrimSpace(projectRoot) == "" && strings.TrimSpace(projectName) == "" {
-			return nil, fmt.Errorf("thread %q has no recorded timeline or project target; start a new call with a timeline target or project", raw)
+			return nil, fmt.Errorf("session %q has no recorded timeline or project target; start a new call with a timeline target or project", sessionID)
 		}
-		media = append(media, td.Media...)
 		hasTargetArgs := strings.TrimSpace(opts.Path) != "" || strings.TrimSpace(opts.Project) != "" || strings.TrimSpace(opts.Timeline) != ""
 		if target != "" {
 			if hasTargetArgs {
@@ -201,7 +206,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 					return nil, rerr
 				}
 				if !samePath(resolved, target) {
-					return nil, fmt.Errorf("timeline is fixed for a thread (%s) and cannot change mid-thread; leave path/project/timeline out on the follow-up, or start a new call without thread", target)
+					return nil, fmt.Errorf("timeline is fixed for a session (%s) and cannot change mid-session; leave path/project/timeline out on the follow-up, or start a new call without session", target)
 				}
 				projectName, timelineName = pname, tname
 			}
@@ -211,7 +216,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 				return nil, rerr
 			}
 			if projectRoot != "" && r2 != "" && !samePath(projectRoot, r2) {
-				return nil, fmt.Errorf("project is fixed for a thread (%s) and cannot change mid-thread; start a new call without thread", projectRoot)
+				return nil, fmt.Errorf("project is fixed for a session (%s) and cannot change mid-session; start a new call without session", projectRoot)
 			}
 			target, projectName, timelineName, projectRoot, created = t2, p2, tl2, r2, c2
 		}
@@ -223,6 +228,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			media = mergeMedia(media, incoming)
 		}
 	} else {
+		sessionID = newSessionID()
 		t2, p2, tl2, r2, c2, rerr := resolveInitialTarget(opts)
 		if rerr != nil {
 			return nil, rerr
@@ -236,20 +242,30 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 	}
 
 	providerFlag, modelFlag := strings.TrimSpace(opts.Provider), strings.TrimSpace(opts.Model)
-	if parent != nil {
-		if providerFlag == "" && modelFlag == "" {
-			providerFlag, modelFlag = parent.Provider, parent.Model
-		}
+	if providerFlag == "" && modelFlag == "" {
+		providerFlag, modelFlag = sessionProvider, sessionModel
 	}
 	providerID, modelID, err := resolveTargetModel(cfg, providerFlag, modelFlag)
 	if err != nil {
 		return nil, err
 	}
-	if parent != nil && parent.Provider != "" && parent.Model != "" && (providerID != parent.Provider || modelID != parent.Model) {
-		return nil, fmt.Errorf("model is fixed for a thread (%s/%s) and cannot change mid-thread; leave provider/model out on the follow-up, or start a new call without thread", parent.Provider, parent.Model)
+	if sessionProvider != "" && sessionModel != "" && (providerID != sessionProvider || modelID != sessionModel) {
+		return nil, fmt.Errorf("model is fixed for a session (%s/%s) and cannot change mid-session; leave provider/model out on the follow-up, or start a new call without session", sessionProvider, sessionModel)
+	}
+
+	writer, werr := openSessionWriter(sessionID)
+	if werr != nil {
+		return nil, fmt.Errorf("open session: %w", werr)
+	}
+	defer writer.close()
+	if sess == nil {
+		if err := writer.append(SessionEvent{Type: "meta", Version: 1, ID: sessionID, Engine: EngineName, At: nowISO()}); err != nil {
+			return nil, fmt.Errorf("write session: %w", err)
+		}
 	}
 
 	res := &Result{
+		Session: sessionID, Thread: sessionID,
 		Provider: providerID, Model: modelID, Path: target,
 		Project: projectName, Timeline: timelineName, Created: created,
 	}
@@ -266,6 +282,31 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		timeout: opts.Timeout, progress: progress,
 		lastApplyStep: -1, lastCheckStep: -1,
 	}
+	turnID := newTurnID()
+	if err := writer.append(SessionEvent{
+		Type: "turn", TurnID: turnID, At: nowISO(), Role: "user", Content: opts.Prompt,
+		Provider: providerID, Model: modelID, Project: st.projectName, ProjectRoot: st.projectRoot,
+		Timeline: st.timelineName, Path: st.target, Media: st.media,
+	}); err != nil {
+		return res, fmt.Errorf("write session: %w", err)
+	}
+	writeStep := func(stepRec Step, args map[string]any, result string) error {
+		return writer.append(SessionEvent{
+			Type: "step", TurnID: turnID, At: nowISO(), Index: stepRec.Index, Kind: stepRec.Kind, Tool: stepRec.Tool,
+			OK: stepRec.OK, Summary: stepRec.Summary, Error: stepRec.Error, Revision: stepRec.Revision,
+			Args: args, Result: result, Provider: providerID, Model: modelID,
+			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, Path: st.target,
+		})
+	}
+	writeAssistant := func(answerText string) error {
+		return writer.append(SessionEvent{
+			Type: "assistant", TurnID: turnID, At: nowISO(), Role: "assistant", Content: answerText,
+			Status: res.Status, OK: res.OK, Error: res.Error, Provider: providerID, Model: modelID,
+			Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, Path: st.target,
+			Revision: res.Revision, Created: st.created, Applied: st.applied, Media: st.media,
+			Checks: res.Checks, Usage: st.usage,
+		})
+	}
 
 	// Fresh state goes into the initial user prompt so the model starts from
 	// the current revision without spending a step.
@@ -277,16 +318,15 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			return res, serr
 		}
 	}
-	var history []llmthread.Turn
-	if parent != nil {
-		history = append(history, parent.History...)
-	}
 	transcript := make([]string, 0, opts.MaxSteps)
 	finished := false
 	var finalSummary string
 
 	for step := 1; step <= opts.MaxSteps; step++ {
 		if err := runCtx.Err(); err != nil {
+			res.Status, res.Error = "failed", err.Error()
+			syncResult(res, st)
+			_ = writeAssistant(err.Error())
 			return res, err
 		}
 		progress(fmt.Sprintf("editing step %d/%d", step, opts.MaxSteps))
@@ -310,8 +350,10 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			}
 		}
 		if verr != nil {
+			res.Status = "failed"
 			res.Error = verr.Error()
 			syncResult(res, st)
+			_ = writeAssistant(verr.Error())
 			return res, verr
 		}
 		text := ""
@@ -322,6 +364,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if perr != nil {
 			stepRec := Step{Index: step, Kind: "invalid", OK: false, Error: perr.Error()}
 			st.steps = append(st.steps, stepRec)
+			if err := writeStep(stepRec, nil, ""); err != nil {
+				return res, err
+			}
 			appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant response was not a valid JSON command: %s\nExpected exactly one JSON object: {\"tool\":\"<name>\",\"args\":{...}} or {\"final\":{\"summary\":\"...\"}}.", step, truncateOneLine(text, 400)))
 			continue
 		}
@@ -329,14 +374,20 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			finalSummary = strings.TrimSpace(reply.Final.Summary)
 			if st.target == "" {
 				if step < opts.MaxSteps {
-					stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary}
+					stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary, Error: "no timeline exists yet"}
 					st.steps = append(st.steps, stepRec)
+					if err := writeStep(stepRec, nil, ""); err != nil {
+						return res, err
+					}
 					appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant tried to finish, but no timeline exists yet in this project. Call timeline_create first to create a timeline, then edit it.", step))
 					finalSummary = ""
 					continue
 				}
-				stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary}
+				stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary, Error: "no timeline exists yet"}
 				st.steps = append(st.steps, stepRec)
+				if err := writeStep(stepRec, nil, ""); err != nil {
+					return res, err
+				}
 				finished = true
 				break
 			}
@@ -348,14 +399,20 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			// If verification found errors, feed them back for a bounded repair
 			// attempt while steps remain instead of silently finishing.
 			if st.checks != nil && !st.checks.OK && step < opts.MaxSteps {
-				stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary}
+				stepRec := Step{Index: step, Kind: "final", OK: false, Summary: finalSummary, Error: "timeline check reported errors"}
 				st.steps = append(st.steps, stepRec)
+				if err := writeStep(stepRec, nil, checkSummaryJSON(st.checks)); err != nil {
+					return res, err
+				}
 				appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant tried to finish, but timeline check reported errors:\n%s\nFix the errors with the edit tools or revise the timeline before finishing.", step, checkSummaryJSON(st.checks)))
 				finalSummary = ""
 				continue
 			}
 			stepRec := Step{Index: step, Kind: "final", OK: true, Summary: finalSummary}
 			st.steps = append(st.steps, stepRec)
+			if err := writeStep(stepRec, nil, ""); err != nil {
+				return res, err
+			}
 			finished = true
 			break
 		}
@@ -363,6 +420,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if tool == "" {
 			stepRec := Step{Index: step, Kind: "invalid", OK: false, Error: "response has neither tool nor final"}
 			st.steps = append(st.steps, stepRec)
+			if err := writeStep(stepRec, nil, ""); err != nil {
+				return res, err
+			}
 			appendTranscript(&transcript, fmt.Sprintf("Step %d:\nAssistant response is missing \"tool\" or \"final\".", step))
 			continue
 		}
@@ -399,6 +459,9 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		if terr != nil {
 			resultText = mustJSON(map[string]any{"ok": false, "error": terr.Error()})
 		}
+		if err := writeStep(stepRec, reply.Args, resultText); err != nil {
+			return res, err
+		}
 		entry := fmt.Sprintf("Step %d:\nAssistant: %s\nTool %s result: %s", step, truncateText(string(argsPreview), 3000), tool, resultText)
 		appendTranscript(&transcript, entry)
 	}
@@ -427,34 +490,16 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 			res.Error = fmt.Sprintf("stopped after %d steps without a final answer", opts.MaxSteps)
 		}
 	}
-
-	// Save an immutable thread node for continuation (also on max_steps so the
-	// caller can continue with "continue").
 	answer := finalSummary
 	if !finished {
 		answer = fmt.Sprintf("Status: %s. %s", res.Status, res.Error)
 	} else if !res.OK && st.checks != nil {
 		answer = fmt.Sprintf("%s\nTimeline check reported errors.", finalSummary)
+	} else if !res.OK && strings.TrimSpace(answer) == "" {
+		answer = res.Error
 	}
-	td := threadData{Path: st.target, Revision: res.Revision, Project: st.projectName, ProjectRoot: st.projectRoot, Timeline: st.timelineName, Media: st.media}
-	data, _ := json.Marshal(td)
-	id := llmthread.NewID(ThreadPrefix)
-	m := &llmthread.Manifest{
-		ID: id, Prefix: ThreadPrefix, Engine: EngineName,
-		Provider: providerID, Model: modelID,
-		Data: data,
-		History: append(append([]llmthread.Turn{}, history...), llmthread.Turn{
-			Question: opts.Prompt, Answer: answer,
-		}),
-	}
-	if parent != nil {
-		m.ParentID = parent.ID
-	}
-	if err := llmthread.Save(m); err == nil {
-		res.Thread = id
-		if parent != nil {
-			res.ParentThread = parent.ID
-		}
+	if err := writeAssistant(answer); err != nil {
+		return res, err
 	}
 	return res, nil
 }
@@ -578,7 +623,7 @@ func extractJSONObject(text string) (string, error) {
 	return "", fmt.Errorf("model response contains an incomplete JSON object")
 }
 
-func buildUserPrompt(history []llmthread.Turn, task, projectName, target string, media []mediaInput, stateJSON string, transcript []string) string {
+func buildUserPrompt(history []historyTurn, task, projectName, target string, media []mediaInput, stateJSON string, transcript []string) string {
 	var b strings.Builder
 	if len(history) > 0 {
 		b.WriteString("Earlier in this thread:\n")

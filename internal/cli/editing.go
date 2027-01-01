@@ -9,18 +9,19 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 )
 
-const editingUsage = `usage: vivat edit <timeline> <prompt...> [--media ref]... [--thread <handle>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
+const editingUsage = `usage: vivat edit <timeline> <prompt...> [--media ref]... [--session <id>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
        vivat edit --project <name> --timeline <id|new-name> <prompt...> [--media ref]... [options]
        vivat edit --project <name> <prompt...> [--media ref]... [options]
-       vivat edit --thread <handle> <prompt...> [options]
+       vivat edit --session <id> <prompt...> [options]
 
 vivat_editing is a bounded timeline-editing workflow: an internal LLM loop reads the timeline,
-calls a fixed allowlist of timeline tools (state/read/ops/apply/check and timeline_create when
-no timeline exists yet) and applies TLML ops. With an existing project, --timeline names an
-existing timeline or creates a new timeline with that name; --project alone lets the loop create
-a new timeline via timeline_create. --media exposes asset:<id>/local files as editing material.
-There is no shell, no memory and no session runtime; each call returns an editing thread handle
-that can be passed back with --thread to continue or branch.`
+calls a fixed allowlist of timeline/media tools (state/read/ops/apply/check, recording,
+understand, transcribe, tts, timeline_create when no timeline exists yet) and applies TLML ops.
+With an existing project, --timeline names an existing timeline or creates a new timeline with
+that name; --project alone lets the loop create a new timeline via timeline_create. --media
+exposes asset:<id>/local files as editing material. The conversation (user prompt, tool steps,
+assistant answer) is persisted under $VIVAT_HOME/sessions/<id>/session.jsonl; pass --session
+(or legacy --thread) to continue appending to it. There is no shell and no external memory.`
 
 func cmdEditing(e *env, args []string) int {
 	fs := newFlagSet("edit")
@@ -33,7 +34,8 @@ func cmdEditing(e *env, args []string) int {
 	width := fs.Int("width", 0, "width in pixels for a newly created timeline (default 1920)")
 	height := fs.Int("height", 0, "height in pixels for a newly created timeline (default 1080)")
 	fps := fs.Float64("fps", 0, "frame rate for a newly created timeline (default 30)")
-	thread := fs.String("thread", "", "earlier editing thread handle to continue / branch from")
+	sessionFlag := fs.String("session", "", "existing editing session id to continue (appends to its session.jsonl)")
+	thread := fs.String("thread", "", "alias of --session")
 	provider := fs.String("provider", "", "text model provider (default: models.defaults.text)")
 	model := fs.String("model", "", "text model id, <provider>://<model>")
 	maxSteps := fs.Int("max-steps", editing.DefaultMaxSteps, "maximum model/tool loop steps")
@@ -48,8 +50,12 @@ func cmdEditing(e *env, args []string) int {
 	pRef := strings.TrimSpace(*projectFlag)
 	tRef := strings.TrimSpace(*timelineFlag)
 	prompt := strings.TrimSpace(*promptFlag)
-	if strings.TrimSpace(*thread) != "" {
-		// Follow-up: target/model come from the thread; positionals are the prompt.
+	sessionID := strings.TrimSpace(*sessionFlag)
+	if sessionID == "" {
+		sessionID = strings.TrimSpace(*thread)
+	}
+	if sessionID != "" {
+		// Follow-up: target/model come from the session; positionals are the prompt.
 		if prompt == "" && len(rest) > 0 {
 			prompt = strings.Join(rest, " ")
 		}
@@ -121,8 +127,8 @@ func cmdEditing(e *env, args []string) int {
 		}
 		fmt.Fprintf(e.out, "— check %s\n", state)
 	}
-	if res.Thread != "" {
-		fmt.Fprintf(e.out, "— thread %s\n", res.Thread)
+	if res.Session != "" {
+		fmt.Fprintf(e.out, "— session %s\n", res.Session)
 	}
 	if !res.OK {
 		return ExitError
@@ -142,6 +148,9 @@ func editingPayload(res *editing.Result) map[string]any {
 		"applied":    res.Applied,
 		"steps":      res.Steps,
 		"modelCalls": res.ModelCalls,
+	}
+	if res.Session != "" {
+		payload["session"] = res.Session
 	}
 	if res.Thread != "" {
 		payload["thread"] = res.Thread

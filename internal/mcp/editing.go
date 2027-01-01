@@ -17,6 +17,10 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 	if err != nil {
 		return jsonPayload("vivat.mcp-editing@1", map[string]any{"ok": false, "error": err.Error()}), true
 	}
+	session := argString(args, "session")
+	if session == "" {
+		session = argString(args, "thread")
+	}
 	res, rerr := editing.Run(ctx, cfg, editing.Options{
 		Prompt:   prompt,
 		Path:     argString(args, "path"),
@@ -26,7 +30,7 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		Width:    argInt(args, "width"),
 		Height:   argInt(args, "height"),
 		FPS:      argFloat(args, "fps", 0),
-		Thread:   argString(args, "thread"),
+		Session:  session,
 		Provider: argString(args, "provider"),
 		Model:    argString(args, "model"),
 		MaxSteps: argInt(args, "max_steps"),
@@ -43,6 +47,9 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		payload["applied"] = res.Applied
 		payload["steps"] = res.Steps
 		payload["modelCalls"] = res.ModelCalls
+		if res.Session != "" {
+			payload["session"] = res.Session
+		}
 		if res.Thread != "" {
 			payload["thread"] = res.Thread
 		}

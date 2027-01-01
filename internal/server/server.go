@@ -45,7 +45,6 @@ type Server struct {
 	loginMu    sync.Mutex
 	loginFails map[string]*loginThrottle
 
-
 	// One-time upload tickets handed to remote MCP clients (upload_required
 	// hints). In-memory: a daemon restart invalidates outstanding hints.
 	uploadMu      sync.Mutex
@@ -111,6 +110,8 @@ func (s *Server) routes() {
 	m.HandleFunc("/api/generate", s.handleGenerate)
 	m.HandleFunc("/api/doctor", handleDoctor)
 	m.HandleFunc("/api/tool/", s.handleToolCall)
+	m.HandleFunc("/api/editing/sessions", s.handleEditingSessions)
+	m.HandleFunc("/api/editing/sessions/", s.handleEditingSessionPath)
 	m.HandleFunc("/api/voices", handleVoicesAPI)
 	m.HandleFunc("/api/usage", handleUsageAPI)
 	m.HandleFunc("/api/prices", s.handlePrices)

@@ -51,7 +51,7 @@ func TestEditingToolMCP(t *testing.T) {
 	}
 	ctx := context.Background()
 	text, isErr := handleEditing(ctx, map[string]any{"prompt": "rename it", "path": ref.SourcePath})
-	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, `"summary":"Renamed."`) || !strings.Contains(text, `"thread":"edt-`) {
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, `"summary":"Renamed."`) || !strings.Contains(text, `"session":"edt-`) {
 		t.Fatalf("editing = %s", text)
 	}
 	var first struct {
@@ -60,8 +60,8 @@ func TestEditingToolMCP(t *testing.T) {
 	if err := json.Unmarshal([]byte(text), &first); err != nil || first.Thread == "" {
 		t.Fatalf("editing json: %v", err)
 	}
-	text, isErr = handleEditing(ctx, map[string]any{"prompt": "check it", "thread": first.Thread})
-	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, `"parentThread":"`+first.Thread+`"`) || !strings.Contains(text, `"summary":"Checked."`) {
+	text, isErr = handleEditing(ctx, map[string]any{"prompt": "check it", "session": first.Thread})
+	if isErr || !strings.Contains(text, `"ok":true`) || !strings.Contains(text, `"session":"`+first.Thread+`"`) || !strings.Contains(text, `"summary":"Checked."`) {
 		t.Fatalf("editing follow-up = %s", text)
 	}
 	if _, isErr := handleEditing(ctx, map[string]any{}); !isErr {

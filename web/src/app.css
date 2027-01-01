@@ -965,3 +965,13 @@ details.body { margin-top: 8px; }
 .login-card input[type='password'] { width: 100%; padding: 9px 12px; }
 .login-card .login-error { color: var(--err); font-size: 13px; }
 .login-card button { width: 100%; padding: 9px 12px; }
+
+/* ── Editing sessions (vivat_editing) ──────────────────────────────────── */
+.editing-new { max-width: 760px; margin: 0 auto; padding: 12px 28px 40px; display: flex; flex-direction: column; gap: 14px; }
+.editing-new .card { display: flex; flex-direction: column; gap: 12px; }
+.editing-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.editing-grid2 input { width: 100%; }
+.editing-new textarea, .agent-composer textarea { width: 100%; }
+.editing-new select { width: 100%; }
+.editing-page .session-item .s-del { display: flex; align-items: center; justify-content: center; }
+@media (max-width: 900px) { .editing-grid2 { grid-template-columns: 1fr; } }

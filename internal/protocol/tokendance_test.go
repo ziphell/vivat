@@ -165,3 +165,89 @@ func TestTokendanceYinchaoMusicParse(t *testing.T) {
 		t.Fatalf("lyric = %+v", text)
 	}
 }
+
+func TestTokendanceKling30AudioWatermarkEnhanceAndOmni(t *testing.T) {
+	data, err := os.ReadFile("../../plugin-packages/tokendance/manifest.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adapters, err := LoadInstalledProviders(data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]Adapter{}
+	for _, a := range adapters {
+		byID[a.Metadata().ID] = a
+	}
+	yes := true
+	t2v := byID["tokendance-kling-text2video"]
+	if t2v == nil {
+		t.Fatal("missing tokendance kling t2v")
+	}
+	spec, err := t2v.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0", Prompt: "city", Resolution: "1080P", AspectRatio: "16:9", Duration: 5,
+		GenerateAudio: &yes, Watermark: true,
+		ProviderOptions: map[string]map[string]any{"tokendance-kling-text2video": {"enhance_prompt": true}},
+	}})
+	if err != nil {
+		t.Fatalf("t2v build: %v", err)
+	}
+	if spec.Path != "/v1/text2video" {
+		t.Fatalf("t2v path = %q", spec.Path)
+	}
+	body := manifestTestBody(t, spec)
+	settings, _ := body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["audio"] != "native" || settings["multi_shot"] != true || settings["enhance_prompt"] != true {
+		t.Fatalf("t2v settings = %#v", settings)
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("t2v watermark = %#v", body["options"])
+	}
+
+	omni := byID["tokendance-kling-omni-video"]
+	if omni == nil {
+		t.Fatal("missing tokendance kling omni provider")
+	}
+	spec, err = omni.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-3.0-omni", Prompt: "dancer", Resolution: "720p", AspectRatio: "16:9", Duration: 7, GenerateAudio: &yes,
+		Images: []MediaReference{{Kind: "image", Role: "refer_image", URL: "https://example.test/img.png"}},
+		Videos: []MediaReference{{Kind: "video", Role: "base_video", URL: "https://example.test/v.mp4"}},
+	}})
+	if err != nil {
+		t.Fatalf("omni build: %v", err)
+	}
+	if spec.Path != "/v1/omni-video" {
+		t.Fatalf("omni path = %q", spec.Path)
+	}
+	pollSpec, err := omni.BuildPoll(context.Background(), PollContext{TaskID: "t-123"})
+	if err != nil {
+		t.Fatalf("omni poll build: %v", err)
+	}
+	if pollSpec.Path != "/v1/omni-video/t-123" {
+		t.Fatalf("omni poll path = %q", pollSpec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ := body["contents"].([]any)
+	seen := map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["refer_image"] || !seen["base_video"] {
+		t.Fatalf("omni contents = %#v", contents)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "720p" || settings["duration"] != float64(7) || settings["audio"] != "on" || settings["enhance_prompt"] != false || settings["aspect_ratio"] != "16:9" {
+		t.Fatalf("omni settings = %#v", settings)
+	}
+	opts, _ = body["options"].(map[string]any)
+	wm, _ = opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != false {
+		t.Fatalf("omni watermark = %#v", body["options"])
+	}
+}

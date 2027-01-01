@@ -119,6 +119,7 @@ type threadData struct {
 }
 
 type loopState struct {
+	ctx           context.Context
 	cfg           *config.Config
 	target        string
 	projectName   string
@@ -258,7 +259,7 @@ func Run(ctx context.Context, cfg *config.Config, opts Options) (*Result, error)
 		}
 	}
 	st := &loopState{
-		cfg: cfg, target: target, projectName: projectName, projectRoot: projectRoot, timelineName: timelineName,
+		ctx: runCtx, cfg: cfg, target: target, projectName: projectName, projectRoot: projectRoot, timelineName: timelineName,
 		createOpts: project.CreateOptions{Width: opts.Width, Height: opts.Height, FPS: opts.FPS},
 		media:      media, created: created,
 		provider: providerID, model: modelID,

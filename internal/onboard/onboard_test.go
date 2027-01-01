@@ -21,7 +21,7 @@ func onboardFixtureModels(t *testing.T) []Model {
 		{Key: "volcengine/doubao-seedream-5-5-261028", Capability: "image", Protocol: "vivat-api-image"},
 		{Key: "volcengine/doubao-seedance-2-0-mini-260615", Capability: "video", Protocol: "vivat-api-seedance"},
 		{Key: "volcengine/doubao-seedance-2-5-260628", Capability: "video", Protocol: "vivat-api-seedance"},
-		{Key: "minimax/MiniMax-H3", Capability: "video", Protocol: "vivat-api-minimax-video"},
+		{Key: "minimax/MiniMax-H3", Capability: "video", Protocol: "vivat-api-minimax-video-v2"},
 		{Key: "dashscope/wan3.0", Capability: "video", Protocol: "vivat-api-dashscope-wan3-video"},
 		{Key: "dashscope/happywan", Capability: "video", Protocol: "vivat-api-dashscope-happywan-video"},
 		{Key: "volcengine/doubao-seed-audio-1-5-261128", Capability: "audio", Protocol: "vivat-api-seed-audio-1-5"},
@@ -56,7 +56,7 @@ func TestProvidersExposeVivatAPITemplate(t *testing.T) {
 		t.Fatalf("embedded model snapshot must stay empty, got %d models", len(target.Models))
 	}
 	infos := protocolInfos()
-	for _, want := range []string{"vivat-api-chat", "vivat-api-image", "vivat-api-seedance", "vivat-api-minimax-video", "vivat-api-dashscope-wan3-video", "vivat-api-dashscope-happywan-video", "vivat-api-seed-audio-1-5", "vivat-api-ark-tts-3-0"} {
+	for _, want := range []string{"vivat-api-chat", "vivat-api-image", "vivat-api-seedance", "vivat-api-minimax-video", "vivat-api-minimax-video-v2", "vivat-api-dashscope-wan3-video", "vivat-api-dashscope-happywan-video", "vivat-api-seed-audio-1-5", "vivat-api-ark-tts-3-0"} {
 		if _, ok := infos[want]; !ok {
 			t.Errorf("protocol %s missing from bundled manifests", want)
 		}
@@ -180,5 +180,11 @@ func TestInstallSubsetAndBaseURLOverride(t *testing.T) {
 	}
 	if _, err := Install(&config.Config{}, InstallOptions{ProviderID: "vivat-api", APIKey: "k"}); err == nil {
 		t.Fatal("expected error when no online catalog models are supplied")
+	}
+}
+
+func TestVivatH3OnboardUsesV2ProviderFor30s(t *testing.T) {
+	if got := vivatProtocolForModel("video", []string{"minimax:video-generation"}, "minimax/MiniMax-H3"); got != "vivat-api-minimax-video-v2" {
+		t.Fatalf("H3 onboard protocol = %q, want vivat-api-minimax-video-v2", got)
 	}
 }

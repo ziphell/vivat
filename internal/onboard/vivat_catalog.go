@@ -207,7 +207,8 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 			return "vivat-api-dashscope-wan3-video"
 		}
 		if has("minimax:video-generation") {
-			return "vivat-api-minimax-video"
+			// Gateway H3 models use the v2 client protocol (4-30s, 2K max 15s).
+			return "vivat-api-minimax-video-v2"
 		}
 		if has("seedance:generations") {
 			return "vivat-api-seedance"

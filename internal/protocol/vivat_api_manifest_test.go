@@ -204,6 +204,13 @@ func TestVivatAPIMinimaxVideoV2CreateOptionsAndLimits(t *testing.T) {
 	if enabledBody := manifestTestBody(t, enabled); enabledBody["context_ir_enabled"] != true {
 		t.Fatalf("context_ir_enabled override = %#v, want true", enabledBody["context_ir_enabled"])
 	}
+	for _, model := range []string{"minimax/MiniMax-H3-Highspeed", "minimax/MiniMax-H3-Lite", "minimax/MiniMax-H3-Max"} {
+		if _, err := v2.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+			Model: model, Prompt: "a cat", Duration: 5, Resolution: "768P", AspectRatio: "16:9",
+		}}); err == nil || !strings.Contains(err.Error(), "仅支持 MiniMax-H3") {
+			t.Fatalf("v2 must reject %s, got %v", model, err)
+		}
+	}
 }
 
 func TestVivatAPIH3V2FamilyProviders(t *testing.T) {
@@ -224,6 +231,17 @@ func TestVivatAPIH3V2FamilyProviders(t *testing.T) {
 	img := byID["vivat-api-minimax-image-v2"]
 	if img == nil {
 		t.Fatal("vivat-api-minimax-image-v2 missing")
+	}
+	for _, imgID := range []string{"vivat-api-minimax-image", "vivat-api-minimax-image-v2"} {
+		a := byID[imgID]
+		if a == nil {
+			t.Fatalf("%s missing", imgID)
+		}
+		if _, err := a.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+			Model: "minimax/MiniMax-H3-Image-Highspeed", Prompt: "a paper boat",
+		}}); err == nil || !strings.Contains(err.Error(), "仅支持 MiniMax-H3-Image") {
+			t.Fatalf("%s must reject Highspeed image, got %v", imgID, err)
+		}
 	}
 	spec, err := img.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "minimax/MiniMax-H3-Image", Prompt: "a paper boat",

@@ -5617,7 +5617,7 @@
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "MiniMax-H3、MiniMax-H3-Highspeed、MiniMax-H3-Lite 或 MiniMax-H3-Max。"
+            "description": "MiniMax-H3。"
           },
           {
             "name": "prompt",
@@ -5678,13 +5678,13 @@
               "30"
             ],
             "mapping": "duration",
-            "description": "4-30 秒整数（2K 最高 15 秒；MiniMax-H3-Max 为 5-15 秒；>15 秒按总价翻倍计费）。"
+            "description": "4-30 秒整数（2K 最高 15 秒）。"
           },
           {
             "name": "resolution",
             "type": "string",
             "mapping": "resolution",
-            "description": "MiniMax-H3 支持 480p、768P、1080p、2K；Highspeed、Lite、Max 支持 480p、768P。"
+            "description": "MiniMax-H3 支持 480p、768P、1080p、2K。"
           },
           {
             "name": "aspectRatio",
@@ -5703,17 +5703,6 @@
             "type": "boolean",
             "mapping": "generate_audio",
             "description": "映射 request.generateAudio；渠道能力默认开启。"
-          },
-          {
-            "name": "promptExpansionMode",
-            "type": "string",
-            "mapping": "providerOptions.vivat-api-minimax-video-v2.prompt_expansion_mode",
-            "values": [
-              "disabled",
-              "balanced",
-              "quality"
-            ],
-            "description": "MiniMax-H3-Max 提示词扩写模式（disabled / balanced / quality，默认 balanced）；用 --opt vivat-api-minimax-video-v2.prompt_expansion_mode=... 或 --extra prompt_expansion_mode=... 传入，发出时映射到请求体 extra.prompt_expansion_mode；未设置时不发送 extra，其他中转渠道不保证支持。"
           },
           {
             "name": "contextIrEnabled",
@@ -5747,14 +5736,11 @@
                   }
                 },
                 [
-                  "minimax-h3",
-                  "minimax-h3-highspeed",
-                  "minimax-h3-lite",
-                  "minimax-h3-max"
+                  "minimax-h3"
                 ]
               ]
             },
-            "message": "MiniMax 视频仅支持 MiniMax-H3、MiniMax-H3-Highspeed、MiniMax-H3-Lite 或 MiniMax-H3-Max"
+            "message": "vivat-api H3 v2 仅支持 MiniMax-H3"
           },
           {
             "assert": {
@@ -5812,69 +5798,26 @@
           },
           {
             "assert": {
-              "$if": {
-                "condition": {
-                  "$eq": [
+              "$and": [
+                {
+                  "$gte": [
                     {
-                      "$last": {
-                        "$split": [
-                          {
-                            "$lower": {
-                              "$trim": {
-                                "$ref": "request.model"
-                              }
-                            }
-                          },
-                          "/"
-                        ]
-                      }
+                      "$ref": "request.duration"
                     },
-                    "minimax-h3"
+                    4
                   ]
                 },
-                "then": {
-                  "$and": [
+                {
+                  "$lte": [
                     {
-                      "$gte": [
-                        {
-                          "$ref": "request.duration"
-                        },
-                        4
-                      ]
+                      "$ref": "request.duration"
                     },
-                    {
-                      "$lte": [
-                        {
-                          "$ref": "request.duration"
-                        },
-                        30
-                      ]
-                    }
-                  ]
-                },
-                "else": {
-                  "$and": [
-                    {
-                      "$gte": [
-                        {
-                          "$ref": "request.duration"
-                        },
-                        4
-                      ]
-                    },
-                    {
-                      "$lte": [
-                        {
-                          "$ref": "request.duration"
-                        },
-                        15
-                      ]
-                    }
+                    30
                   ]
                 }
-              }
+              ]
             },
-            "message": "MiniMax-H3 duration 必须在 4-30 秒之间；Highspeed、Lite、Max 必须在 4-15 秒之间"
+            "message": "MiniMax-H3 duration 必须在 4-30 秒之间"
           },
           {
             "assert": {
@@ -5929,134 +5872,28 @@
           },
           {
             "assert": {
-              "$or": [
+              "$in": [
                 {
-                  "$ne": [
-                    {
-                      "$last": {
-                        "$split": [
-                          {
-                            "$lower": {
-                              "$trim": {
-                                "$ref": "request.model"
-                              }
-                            }
-                          },
-                          "/"
-                        ]
-                      }
-                    },
-                    "minimax-h3-max"
-                  ]
-                },
-                {
-                  "$gte": [
-                    {
-                      "$ref": "request.duration"
-                    },
-                    5
-                  ]
-                }
-              ]
-            },
-            "message": "MiniMax-H3-Max duration 必须在 5-15 秒之间"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$and": [
-                    {
-                      "$eq": [
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
                         {
-                          "$last": {
-                            "$split": [
-                              {
-                                "$lower": {
-                                  "$trim": {
-                                    "$ref": "request.model"
-                                  }
-                                }
-                              },
-                              "/"
-                            ]
-                          }
+                          "$ref": "request.resolution"
                         },
-                        "minimax-h3"
-                      ]
-                    },
-                    {
-                      "$in": [
-                        {
-                          "$lower": {
-                            "$trim": {
-                              "$coalesce": [
-                                {
-                                  "$ref": "request.resolution"
-                                },
-                                "768P"
-                              ]
-                            }
-                          }
-                        },
-                        [
-                          "480p",
-                          "768p",
-                          "1080p",
-                          "2k"
-                        ]
+                        "768P"
                       ]
                     }
-                  ]
+                  }
                 },
-                {
-                  "$and": [
-                    {
-                      "$not": {
-                        "$eq": [
-                          {
-                            "$last": {
-                              "$split": [
-                                {
-                                  "$lower": {
-                                    "$trim": {
-                                      "$ref": "request.model"
-                                    }
-                                  }
-                                },
-                                "/"
-                              ]
-                            }
-                          },
-                          "minimax-h3"
-                        ]
-                      }
-                    },
-                    {
-                      "$in": [
-                        {
-                          "$lower": {
-                            "$trim": {
-                              "$coalesce": [
-                                {
-                                  "$ref": "request.resolution"
-                                },
-                                "768P"
-                              ]
-                            }
-                          }
-                        },
-                        [
-                          "480p",
-                          "768p"
-                        ]
-                      ]
-                    }
-                  ]
-                }
+                [
+                  "480p",
+                  "768p",
+                  "1080p",
+                  "2k"
+                ]
               ]
             },
-            "message": "MiniMax-H3 分辨率仅支持 480p、768P、1080p、2K；Highspeed、Lite、Max 仅支持 480p、768P"
+            "message": "MiniMax-H3 分辨率仅支持 480p、768P、1080p、2K"
           },
           {
             "assert": {
@@ -6272,166 +6109,6 @@
               ]
             },
             "message": "MiniMax 文生视频不能使用 adaptive，必须指定具体画幅比例；未提供时按 16:9 发送"
-          },
-          {
-            "assert": {
-              "$or": [
-                {
-                  "$not": {
-                    "$eq": [
-                      {
-                        "$last": {
-                          "$split": [
-                            {
-                              "$lower": {
-                                "$trim": {
-                                  "$ref": "request.model"
-                                }
-                              }
-                            },
-                            "/"
-                          ]
-                        }
-                      },
-                      "minimax-h3-lite"
-                    ]
-                  }
-                },
-                {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$filter": {
-                          "from": {
-                            "$ref": "request.images"
-                          },
-                          "as": "image",
-                          "where": {
-                            "$in": [
-                              {
-                                "$ref": "image.role"
-                              },
-                              [
-                                "first_frame",
-                                "last_frame"
-                              ]
-                            ]
-                          }
-                        }
-                      }
-                    },
-                    0
-                  ]
-                },
-                {
-                  "$in": [
-                    {
-                      "$lower": {
-                        "$trim": {
-                          "$ref": "request.aspectRatio"
-                        }
-                      }
-                    },
-                    [
-                      "21:9",
-                      "16:9",
-                      "4:3",
-                      "1:1",
-                      "3:4",
-                      "9:16"
-                    ]
-                  ]
-                }
-              ]
-            },
-            "message": "MiniMax-H3-Lite 多模态参考生视频暂不支持 adaptive，请指定具体画幅比例"
-          },
-          {
-            "assert": {
-              "$if": {
-                "condition": {
-                  "$gt": [
-                    {
-                      "$len": {
-                        "$trim": {
-                          "$toString": {
-                            "$coalesce": [
-                              {
-                                "$coalesce": [
-                                  {
-                                    "$ref": "request.providerOptions.vivat-api-minimax-video-v2.prompt_expansion_mode"
-                                  },
-                                  {
-                                    "$ref": "request.extra.prompt_expansion_mode"
-                                  }
-                                ]
-                              },
-                              ""
-                            ]
-                          }
-                        }
-                      }
-                    },
-                    0
-                  ]
-                },
-                "then": {
-                  "$and": [
-                    {
-                      "$in": [
-                        {
-                          "$lower": {
-                            "$trim": {
-                              "$toString": {
-                                "$coalesce": [
-                                  {
-                                    "$coalesce": [
-                                      {
-                                        "$ref": "request.providerOptions.vivat-api-minimax-video-v2.prompt_expansion_mode"
-                                      },
-                                      {
-                                        "$ref": "request.extra.prompt_expansion_mode"
-                                      }
-                                    ]
-                                  },
-                                  ""
-                                ]
-                              }
-                            }
-                          }
-                        },
-                        [
-                          "disabled",
-                          "balanced",
-                          "quality"
-                        ]
-                      ]
-                    },
-                    {
-                      "$eq": [
-                        {
-                          "$last": {
-                            "$split": [
-                              {
-                                "$lower": {
-                                  "$trim": {
-                                    "$ref": "request.model"
-                                  }
-                                }
-                              },
-                              "/"
-                            ]
-                          }
-                        },
-                        "minimax-h3-max"
-                      ]
-                    }
-                  ]
-                },
-                "else": true
-              }
-            },
-            "message": "prompt_expansion_mode 仅 MiniMax-H3-Max 支持，且只能是 disabled、balanced 或 quality（--opt vivat-api-minimax-video-v2.prompt_expansion_mode=... 或 --extra prompt_expansion_mode=...）"
           }
         ],
         "create": {
@@ -6722,83 +6399,6 @@
             "generate_audio": {
               "$ref": "request.generateAudio"
             },
-            "extra": {
-              "$if": {
-                "condition": {
-                  "$and": [
-                    {
-                      "$eq": [
-                        {
-                          "$last": {
-                            "$split": [
-                              {
-                                "$lower": {
-                                  "$trim": {
-                                    "$ref": "request.model"
-                                  }
-                                }
-                              },
-                              "/"
-                            ]
-                          }
-                        },
-                        "minimax-h3-max"
-                      ]
-                    },
-                    {
-                      "$gt": [
-                        {
-                          "$len": {
-                            "$trim": {
-                              "$toString": {
-                                "$coalesce": [
-                                  {
-                                    "$coalesce": [
-                                      {
-                                        "$ref": "request.providerOptions.vivat-api-minimax-video-v2.prompt_expansion_mode"
-                                      },
-                                      {
-                                        "$ref": "request.extra.prompt_expansion_mode"
-                                      }
-                                    ]
-                                  },
-                                  ""
-                                ]
-                              }
-                            }
-                          }
-                        },
-                        0
-                      ]
-                    }
-                  ]
-                },
-                "then": {
-                  "prompt_expansion_mode": {
-                    "$lower": {
-                      "$trim": {
-                        "$toString": {
-                          "$coalesce": [
-                            {
-                              "$coalesce": [
-                                {
-                                  "$ref": "request.providerOptions.vivat-api-minimax-video-v2.prompt_expansion_mode"
-                                },
-                                {
-                                  "$ref": "request.extra.prompt_expansion_mode"
-                                }
-                              ]
-                            },
-                            ""
-                          ]
-                        }
-                      }
-                    }
-                  }
-                },
-                "else": null
-              }
-            },
             "generate_tail_frame": {
               "$ref": "request.providerOptions.vivat-api-minimax-video-v2.generate_tail_frame"
             },
@@ -7040,7 +6640,7 @@
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "网关模型 ID（如 minimax/MiniMax-H3-Image）。"
+            "description": "网关模型 ID（MiniMax-H3-Image）。"
           },
           {
             "name": "prompt",
@@ -7101,6 +6701,30 @@
               ]
             },
             "message": "需要模型 ID"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$last": {
+                    "$split": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$ref": "request.model"
+                          }
+                        }
+                      },
+                      "/"
+                    ]
+                  }
+                },
+                [
+                  "minimax-h3-image"
+                ]
+              ]
+            },
+            "message": "vivat-api 图片仅支持 MiniMax-H3-Image"
           },
           {
             "assert": {
@@ -7418,7 +7042,7 @@
             "type": "string",
             "required": true,
             "mapping": "model",
-            "description": "网关模型 ID（如 minimax/MiniMax-H3-Image 或 minimax/MiniMax-H3-Image-Highspeed）。"
+            "description": "网关模型 ID（MiniMax-H3-Image）。"
           },
           {
             "name": "prompt",
@@ -7478,6 +7102,30 @@
               ]
             },
             "message": "需要模型 ID"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$last": {
+                    "$split": [
+                      {
+                        "$lower": {
+                          "$trim": {
+                            "$ref": "request.model"
+                          }
+                        }
+                      },
+                      "/"
+                    ]
+                  }
+                },
+                [
+                  "minimax-h3-image"
+                ]
+              ]
+            },
+            "message": "vivat-api 图片仅支持 MiniMax-H3-Image"
           },
           {
             "assert": {

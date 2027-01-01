@@ -61,14 +61,14 @@ func TestResolveActionUnconfiguredListsBundledProviders(t *testing.T) {
 
 func TestResolveActionVideoMatting(t *testing.T) {
 	both := &config.Config{Providers: map[string]config.Provider{
-		"p1": {Protocol: "volcengine-mediakit-matte-video", Models: []string{"matte-portrait-video"}},
-		"p2": {Protocol: "volcengine-mediakit-matte-video", Models: []string{"matte-greenscreen-video"}},
+		"p1": {Protocol: "vivat-api-cloud-video-matte", Models: []string{"vivat/cloud-video-matte-portrait"}},
+		"p2": {Protocol: "vivat-api-cloud-video-matte", Models: []string{"vivat/cloud-video-matte-greenscreen"}},
 	}}
 	if _, _, err := ResolveAction(both, protocol.CapabilityVideo, "video-matte"); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Fatalf("video-matte with both providers error = %v", err)
 	}
 	provider, model, err := ResolveAction(both, protocol.CapabilityVideo, "video-matte-portrait")
-	if err != nil || provider != "p1" || model != "matte-portrait-video" {
+	if err != nil || provider != "p1" || model != "vivat/cloud-video-matte-portrait" {
 		t.Fatalf("video-matte-portrait = %s/%s err=%v", provider, model, err)
 	}
 	// image capability must not match a video-only tool.
@@ -87,7 +87,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 		t.Fatalf("action providers missing WaveSpeed remove-background: %+v", providers)
 	}
 	if _, ok := seen["vivat-api-cloud-cutout"]; !ok {
-		t.Fatalf("optional MediaKit cutout provider missing from action providers: %+v", providers)
+		t.Fatalf("cloud cutout provider missing from action providers: %+v", providers)
 	}
 	enhanceProviders := ActionProviders("image-enhance", protocol.CapabilityImage)
 	enhanceSeen := map[string]bool{}
@@ -95,7 +95,7 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 		enhanceSeen[p.Protocol] = true
 	}
 	if !enhanceSeen["vivat-api-cloud-image-enhance"] {
-		t.Fatalf("MediaKit image enhancement provider missing from action providers: %+v", enhanceProviders)
+		t.Fatalf("cloud image enhancement provider missing from action providers: %+v", enhanceProviders)
 	}
 	voiceProviders := ActionProviders("voice-separate", protocol.CapabilityAudio)
 	voiceSeen := map[string]bool{}
@@ -103,18 +103,18 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 		voiceSeen[p.Protocol] = true
 	}
 	if !voiceSeen["vivat-api-cloud-separate-voice"] {
-		t.Fatalf("MediaKit separate-voice provider missing from action providers: %+v", voiceProviders)
+		t.Fatalf("cloud separate-voice provider missing from action providers: %+v", voiceProviders)
 	}
 	if _, ok := seen["volcengine-image-seg"]; ok {
 		t.Fatalf("removed CVProcess provider still present in action providers: %+v", providers)
 	}
-	// An explicitly configured MediaKit cutout provider resolves to remove-image-background.
-	mkCfg := &config.Config{Providers: map[string]config.Provider{
-		"mk-cutout": {Protocol: "volcengine-mediakit-remove-image-background", Models: []string{"remove-image-background"}},
+	// An explicitly configured cloud cutout provider resolves to its cutout model.
+	cloudCfg := &config.Config{Providers: map[string]config.Provider{
+		"cloud-cutout": {Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}},
 	}}
-	provider, model, err := ResolveAction(mkCfg, protocol.CapabilityImage, "cutout")
-	if err != nil || provider != "mk-cutout" || model != "remove-image-background" {
-		t.Fatalf("mediakit cutout = %s/%s err=%v", provider, model, err)
+	provider, model, err := ResolveAction(cloudCfg, protocol.CapabilityImage, "cutout")
+	if err != nil || provider != "cloud-cutout" || model != "vivat/cloud-cutout" {
+		t.Fatalf("cloud cutout = %s/%s err=%v", provider, model, err)
 	}
 	layers := ActionProviders("layer-decomposition", protocol.CapabilityImage)
 	foundLayers := false
@@ -130,15 +130,15 @@ func TestActionProvidersIncludesRemainingBundledCandidates(t *testing.T) {
 
 func TestResolveActionFixedToolWithoutModelList(t *testing.T) {
 	cfg := &config.Config{Providers: map[string]config.Provider{
-		"mk-enhance-video": {Protocol: "volcengine-mediakit-enhance-video"},
-		"mk-depth":         {Protocol: "volcengine-mediakit-video-depth"},
+		"cloud-video-enhance": {Protocol: "vivat-api-cloud-video-enhance"},
+		"cloud-video-depth":   {Protocol: "vivat-api-cloud-video-depth"},
 	}}
 	provider, model, err := ResolveAction(cfg, protocol.CapabilityVideo, "video-enhance")
-	if err != nil || provider != "mk-enhance-video" || model != "volcengine-mediakit-enhance-video" {
+	if err != nil || provider != "cloud-video-enhance" || model != "vivat-api-cloud-video-enhance" {
 		t.Fatalf("video-enhance implicit model = %s/%s err=%v", provider, model, err)
 	}
 	provider, model, err = ResolveAction(cfg, protocol.CapabilityVideo, "video-depth")
-	if err != nil || provider != "mk-depth" || model != "volcengine-mediakit-video-depth" {
+	if err != nil || provider != "cloud-video-depth" || model != "vivat-api-cloud-video-depth" {
 		t.Fatalf("video-depth implicit model = %s/%s err=%v", provider, model, err)
 	}
 }

@@ -49,9 +49,6 @@ func loadBundledProtocols() (items []protocolItem, totalProviders int, failures 
 	}
 	items = make([]protocolItem, 0, len(list))
 	for _, m := range list {
-		if m.Source == "bundled" && manifests.IsHiddenBundled(m.ID) {
-			continue
-		}
 		item := protocolItem{ID: m.ID, Status: "ok", Source: m.Source}
 		if m.Error != "" {
 			item.Status = "error"

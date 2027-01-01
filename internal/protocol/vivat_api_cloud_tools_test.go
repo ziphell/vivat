@@ -45,27 +45,27 @@ func TestVivatAPICloudToolProviders(t *testing.T) {
 			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-cloud-video-enhance", Prompt: "p",
 				Videos: []MediaReference{{URL: "https://cdn.example/in.mp4"}}, Resolution: "1080P",
 				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-video-enhance": {"fps": 30}}},
-			wantModel: "volcengine/enhance-video", wantInput: "https://cdn.example/in.mp4",
+			wantModel: "vivat/cloud-video-enhance", wantInput: "https://cdn.example/in.mp4",
 		},
 		{
 			id: "vivat-api-cloud-video-matte", model: "vivat-api-cloud-video-matte",
-			req: GenerationRequest{Capability: CapabilityVideo, Model: "volcengine/matte-portrait-video",
+			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat/cloud-video-matte-portrait",
 				Videos:          []MediaReference{{URL: "https://cdn.example/in.mp4"}},
 				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-video-matte": {"format": "MOV"}}},
-			wantModel: "volcengine/matte-portrait-video", wantInput: "https://cdn.example/in.mp4",
+			wantModel: "vivat/cloud-video-matte-portrait", wantInput: "https://cdn.example/in.mp4",
 		},
 		{
 			id: "vivat-api-cloud-separate-voice", model: "vivat-api-cloud-separate-voice",
-			req: GenerationRequest{Capability: CapabilityAudio, Model: "volcengine/separate-voice",
+			req: GenerationRequest{Capability: CapabilityAudio, Model: "vivat/cloud-voice-separate",
 				Audios:          []MediaReference{{URL: "https://cdn.example/in.mp3"}},
 				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-separate-voice": {"scene": "Drama"}}},
-			wantModel: "volcengine/separate-voice", wantInput: "https://cdn.example/in.mp3",
+			wantModel: "vivat/cloud-voice-separate", wantInput: "https://cdn.example/in.mp3",
 		},
 		{
 			id: "vivat-api-cloud-video-depth", model: "vivat-api-cloud-video-depth",
 			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-cloud-video-depth",
 				Videos: []MediaReference{{URL: "https://cdn.example/in.mp4"}}},
-			wantModel: "volcengine/video-depth", wantInput: "https://cdn.example/in.mp4",
+			wantModel: "vivat/cloud-video-depth", wantInput: "https://cdn.example/in.mp4",
 		},
 	}
 	for _, c := range cases {

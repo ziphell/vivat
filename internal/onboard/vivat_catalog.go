@@ -180,10 +180,10 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		}
 		return ""
 	case "image":
-		if has("vivat-api:cloud-image-enhance") || has("mediakit:image-enhance") {
+		if has("vivat-api:cloud-image-enhance") {
 			return "vivat-api-cloud-image-enhance"
 		}
-		if has("vivat-api:cloud-cutout") || has("mediakit:image-remove-background") {
+		if has("vivat-api:cloud-cutout") {
 			return "vivat-api-cloud-cutout"
 		}
 		if has("minimax:h3-image-v2") {

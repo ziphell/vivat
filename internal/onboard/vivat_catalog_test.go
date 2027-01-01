@@ -364,12 +364,12 @@ func TestVivatCatalogVolcengineASRProviderAndMeter(t *testing.T) {
 
 func TestVivatProtocolForCloudMediaTools(t *testing.T) {
 	cases := []struct{ cap, proto, model, want string }{
-		{"image", "vivat-api:cloud-image-enhance", "volcengine/enhance-image", "vivat-api-cloud-image-enhance"},
-		{"image", "vivat-api:cloud-cutout", "volcengine/remove-image-background", "vivat-api-cloud-cutout"},
-		{"video", "vivat-api:cloud-video-enhance", "volcengine/enhance-video", "vivat-api-cloud-video-enhance"},
-		{"video", "vivat-api:cloud-video-matte", "volcengine/matte-portrait-video", "vivat-api-cloud-video-matte"},
-		{"video", "vivat-api:cloud-video-depth", "volcengine/video-depth", "vivat-api-cloud-video-depth"},
-		{"audio", "vivat-api:cloud-voice-separate", "volcengine/separate-voice", "vivat-api-cloud-separate-voice"},
+		{"image", "vivat-api:cloud-image-enhance", "vivat/cloud-image-enhance", "vivat-api-cloud-image-enhance"},
+		{"image", "vivat-api:cloud-cutout", "vivat/cloud-cutout", "vivat-api-cloud-cutout"},
+		{"video", "vivat-api:cloud-video-enhance", "vivat/cloud-video-enhance", "vivat-api-cloud-video-enhance"},
+		{"video", "vivat-api:cloud-video-matte", "vivat/cloud-video-matte-portrait", "vivat-api-cloud-video-matte"},
+		{"video", "vivat-api:cloud-video-depth", "vivat/cloud-video-depth", "vivat-api-cloud-video-depth"},
+		{"audio", "vivat-api:cloud-voice-separate", "vivat/cloud-voice-separate", "vivat-api-cloud-separate-voice"},
 	}
 	for _, c := range cases {
 		if got := vivatProtocolForModel(c.cap, []string{c.proto}, c.model); got != c.want {
@@ -378,19 +378,19 @@ func TestVivatProtocolForCloudMediaTools(t *testing.T) {
 	}
 }
 
-func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
+func TestVivatCatalogCloudImageToolsProviderAndPricing(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("content-type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"currency": "USD",
 			"models": []map[string]any{
 				{
-					"id": "volc-enhance-image", "apiModelId": "volcengine/enhance-image", "displayName": "Cloud Image Enhance",
+					"id": "cloud-image-enhance", "apiModelId": "vivat/cloud-image-enhance", "displayName": "Cloud Image Enhance",
 					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-image-enhance"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 2000, "selector": map[string]any{}}},
 				},
 				{
-					"id": "volc-remove-image-background", "apiModelId": "volcengine/remove-image-background", "displayName": "Cloud Cutout",
+					"id": "cloud-cutout", "apiModelId": "vivat/cloud-cutout", "displayName": "Cloud Cutout",
 					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-cutout"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 500, "selector": map[string]any{}}},
 				},
@@ -408,8 +408,8 @@ func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
 		t.Fatalf("provider models = %+v", provider.Models)
 	}
 	want := map[string]string{
-		"volcengine/enhance-image":           "vivat-api-cloud-image-enhance",
-		"volcengine/remove-image-background": "vivat-api-cloud-cutout",
+		"vivat/cloud-image-enhance": "vivat-api-cloud-image-enhance",
+		"vivat/cloud-cutout":        "vivat-api-cloud-cutout",
 	}
 	for _, m := range provider.Models {
 		if !m.Supported || m.Capability != "image" || m.Protocol != want[m.Key] {
@@ -422,8 +422,8 @@ func TestVivatCatalogMediaKitImageToolsProviderAndPricing(t *testing.T) {
 	}
 	ix := pricing.Load(home)
 	for key, wantPrice := range map[string]float64{
-		"vivat-api-cloud-image-enhance/volcengine/enhance-image":    0.002,
-		"vivat-api-cloud-cutout/volcengine/remove-image-background": 0.0005,
+		"vivat-api-cloud-image-enhance/vivat/cloud-image-enhance": 0.002,
+		"vivat-api-cloud-cutout/vivat/cloud-cutout":               0.0005,
 	} {
 		views := ix.FindEntries(key)
 		if len(views) != 1 || len(views[0].Entry.Tiers) == 0 {

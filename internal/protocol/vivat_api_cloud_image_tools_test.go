@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
+func TestVivatAPICloudImageToolProviders(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "manifests", "vivat-api", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -29,13 +29,13 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		t.Fatal("vivat-api-cloud-cutout missing")
 	}
 	if !enhance.Metadata().RequiresPublicMediaURLs || !bg.Metadata().RequiresPublicMediaURLs {
-		t.Fatal("MediaKit image tools must require public image URLs")
+		t.Fatal("cloud image tools must require public image URLs")
 	}
 
-	// 画质增强：POST /v1/tools/invoke，body {model, input}，input 是 MediaKit 上游字段。
+	// 画质增强：POST /v1/tools/invoke，body {model, input}，input 是上游工具字段。
 	enhSpec, err := enhance.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
-		Model:      "volcengine/enhance-image",
+		Model:      "vivat/cloud-image-enhance",
 		Images:     []MediaReference{{URL: "https://cdn.example/in.jpg"}},
 		ProviderOptions: map[string]map[string]any{
 			"vivat-api-cloud-image-enhance": {
@@ -50,7 +50,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		t.Fatalf("enhance spec = %#v", enhSpec)
 	}
 	enhBody := manifestTestBody(t, enhSpec)
-	if enhBody["model"] != "volcengine/enhance-image" {
+	if enhBody["model"] != "vivat/cloud-image-enhance" {
 		t.Fatalf("enhance model = %#v", enhBody["model"])
 	}
 	enhInput, _ := enhBody["input"].(map[string]any)
@@ -62,7 +62,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 	// 背景移除：POST /v1/tools/invoke。
 	bgSpec, err := bg.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
-		Model:      "volcengine/remove-image-background",
+		Model:      "vivat/cloud-cutout",
 		Images:     []MediaReference{{URL: "https://cdn.example/object.jpg"}},
 		ProviderOptions: map[string]map[string]any{
 			"vivat-api-cloud-cutout": {
@@ -77,7 +77,7 @@ func TestVivatAPIMediaKitImageToolProviders(t *testing.T) {
 		t.Fatalf("bg spec = %#v", bgSpec)
 	}
 	bgBody := manifestTestBody(t, bgSpec)
-	if bgBody["model"] != "volcengine/remove-image-background" {
+	if bgBody["model"] != "vivat/cloud-cutout" {
 		t.Fatalf("bg model = %#v", bgBody["model"])
 	}
 	bgInput, _ := bgBody["input"].(map[string]any)

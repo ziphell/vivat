@@ -66,7 +66,7 @@ func TestProviderAddFixedToolAutoModelAndActionDiscovery(t *testing.T) {
 		t.Fatalf("configured action discovery exit=%d out=%s err=%s", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "gen", "video", "--action", "video-enhance", "--video-ref", "https://cdn.example/a.mp4", "--dry-run", "--json")
-	if code != ExitOK || !strings.Contains(out, "/v1/tools/invoke") || !strings.Contains(out, "volcengine/enhance-video") {
+	if code != ExitOK || !strings.Contains(out, "/v1/tools/invoke") || !strings.Contains(out, "vivat/cloud-video-enhance") {
 		t.Fatalf("fixed tool action dry-run exit=%d out=%s err=%s", code, out, errOut)
 	}
 }

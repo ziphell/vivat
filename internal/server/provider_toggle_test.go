@@ -12,11 +12,11 @@ func TestConfigAPIProviderAndModelToggle(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	srv := New()
 
-	// Official MediaKit tool provider and vivat-api MaaS tool provider use
-	// different protocols but both support the same local enable/disable switches.
+	// Cloud image tool providers use different capabilities but both support
+	// the same local enable/disable switches.
 	cases := []map[string]any{
-		{"id": "mk-enhance", "protocol": "volcengine-mediakit-enhance-image", "apiKey": "sk-mk", "models": []string{"enhance-image"}},
-		{"id": "vm-enhance", "protocol": "vivat-api-cloud-image-enhance", "apiKey": "sk-vm", "models": []string{"volcengine/enhance-image"}},
+		{"id": "vm-enhance", "protocol": "vivat-api-cloud-image-enhance", "apiKey": "sk-vm", "models": []string{"vivat/cloud-image-enhance"}},
+		{"id": "vm-cutout", "protocol": "vivat-api-cloud-cutout", "apiKey": "sk-vc", "models": []string{"vivat/cloud-cutout"}},
 	}
 	for _, in := range cases {
 		rec := doJSON(t, srv, http.MethodPost, "/api/providers", in)
@@ -25,13 +25,13 @@ func TestConfigAPIProviderAndModelToggle(t *testing.T) {
 		}
 	}
 	// Disable one tool model on each provider via PATCH disabledModels.
-	rec := doJSON(t, srv, http.MethodPatch, "/api/providers/mk-enhance", map[string]any{"disabledModels": []string{"enhance-image"}})
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabledModels":["enhance-image"]`) {
-		t.Fatalf("disable official tool = %d %s", rec.Code, rec.Body.String())
+	rec := doJSON(t, srv, http.MethodPatch, "/api/providers/vm-enhance", map[string]any{"disabledModels": []string{"vivat/cloud-image-enhance"}})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabledModels":["vivat/cloud-image-enhance"]`) {
+		t.Fatalf("disable image tool = %d %s", rec.Code, rec.Body.String())
 	}
-	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/vm-enhance", map[string]any{"disabledModels": []string{"volcengine/enhance-image"}})
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabledModels":["volcengine/enhance-image"]`) {
-		t.Fatalf("disable maas tool = %d %s", rec.Code, rec.Body.String())
+	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/vm-cutout", map[string]any{"disabledModels": []string{"vivat/cloud-cutout"}})
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"disabledModels":["vivat/cloud-cutout"]`) {
+		t.Fatalf("disable cutout tool = %d %s", rec.Code, rec.Body.String())
 	}
 	// Disable the whole provider; enable again.
 	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/vm-enhance", map[string]any{"disabled": true})
@@ -39,7 +39,7 @@ func TestConfigAPIProviderAndModelToggle(t *testing.T) {
 		t.Fatalf("disable provider = %d %s", rec.Code, rec.Body.String())
 	}
 	cfg, _ := config.Load()
-	if !cfg.Providers["vm-enhance"].Disabled || !cfg.Providers["vm-enhance"].ModelDisabled("volcengine/enhance-image") {
+	if !cfg.Providers["vm-enhance"].Disabled || !cfg.Providers["vm-enhance"].ModelDisabled("vivat/cloud-image-enhance") {
 		t.Fatalf("stored disabled state = %+v", cfg.Providers["vm-enhance"])
 	}
 	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/vm-enhance", map[string]any{"disabled": false, "disabledModels": []string{}})
@@ -47,16 +47,16 @@ func TestConfigAPIProviderAndModelToggle(t *testing.T) {
 		t.Fatalf("enable provider = %d %s", rec.Code, rec.Body.String())
 	}
 	cfg, _ = config.Load()
-	if cfg.Providers["vm-enhance"].Disabled || cfg.Providers["vm-enhance"].ModelDisabled("volcengine/enhance-image") {
+	if cfg.Providers["vm-enhance"].Disabled || cfg.Providers["vm-enhance"].ModelDisabled("vivat/cloud-image-enhance") {
 		t.Fatalf("stored enabled state = %+v", cfg.Providers["vm-enhance"])
 	}
 	// Replacing the model list prunes stale disabled model entries.
-	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/mk-enhance", map[string]any{"models": []string{"remove-image-background"}})
+	rec = doJSON(t, srv, http.MethodPatch, "/api/providers/vm-cutout", map[string]any{"models": []string{"vivat/cloud-cutout-v2"}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("replace models = %d %s", rec.Code, rec.Body.String())
 	}
 	cfg, _ = config.Load()
-	if len(cfg.Providers["mk-enhance"].DisabledModels) != 0 {
-		t.Fatalf("stale disabledModels not pruned: %+v", cfg.Providers["mk-enhance"].DisabledModels)
+	if len(cfg.Providers["vm-cutout"].DisabledModels) != 0 {
+		t.Fatalf("stale disabledModels not pruned: %+v", cfg.Providers["vm-cutout"].DisabledModels)
 	}
 }

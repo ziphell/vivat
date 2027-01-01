@@ -53,20 +53,6 @@ const OverrideBundledMarker = ".override-bundled"
 // PluginsDir returns the directory scanned for runtime protocol plugins.
 func PluginsDir() string { return filepath.Join(config.Home(), "plugins") }
 
-// hiddenBundledPlugins are legacy vendor tool plugins that are no longer
-// exposed by the CLI (local MediaKit tools migrated to vivat-api cloud tools).
-// They remain embedded only for loading old explicit configs if referenced.
-var hiddenBundledPlugins = map[string]bool{
-	"volcengine-mediakit":       true,
-	"volcengine-mediakit-image": true,
-	"volcengine-mediakit-audio": true,
-	"volcengine-mediakit-depth": true,
-}
-
-// IsHiddenBundled reports whether a bundled plugin id is hidden from user
-// facing plugin/action listings but still loadable for legacy configs.
-func IsHiddenBundled(id string) bool { return hiddenBundledPlugins[id] }
-
 func bundledList() ([]Manifest, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {

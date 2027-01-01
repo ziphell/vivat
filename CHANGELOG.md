@@ -1,3 +1,7 @@
+## 0.2.6 (2027-01-01)
+
+- **云端媒体工具统一中性命名并清理旧插件**：移除内置 `volcengine-mediakit-*` 插件包、旧 `mediakit-upload` 上传流程与相关测试；云端媒体处理统一通过 `vivat-api-cloud-*` provider 接入（`vivat-api-cloud-image-enhance` / `vivat-api-cloud-cutout` / `vivat-api-cloud-video-enhance` / `vivat-api-cloud-video-matte` / `vivat-api-cloud-separate-voice` / `vivat-api-cloud-video-depth`），模型 ID 使用 `vivat/cloud-*`，不再暴露第三方品牌；vivat-api 文档、skill 与 Settings 文案同步更新。
+
 ## 0.2.5 (2026-12-30)
 
 - **vivat-api 图像工具：画质增强 / 背景移除**：`internal/manifests/vivat-api` 新增 provider `vivat-api-volcengine-mediakit-enhance-image`（`POST /api/tools/volc-enhance-image/invoke`）与 `vivat-api-volcengine-mediakit-remove-image-background`（`POST /api/tools/volc-remove-image-background/invoke`），经 vivat-api 调用 MediaKit 工具；`kind: processing`、`requiresPublicMediaUrls: true`（源图需公网 HTTP(S) URL），响应 `result.image_url` → `images`（ephemeral，落库为图片资产），错误 `success=false`/`error` → failed；支持 tool_version/multiple/target_width/target_height 与 scene/output_format/contour 等参数。新增协议测试。`/api/catalog` 会把这两项工具列为 `kind=tool` 模型条目（`apiModelId` 为 `volcengine/enhance-image` / `volcengine/remove-image-background`，`supportedProtocols` 为 `mediakit:image-enhance` / `mediakit:image-remove-background`），`vivat connect vivat-api` 据此自动映射到上述协议并写入价格快照（按次 0.002 / 0.0005 USD）。

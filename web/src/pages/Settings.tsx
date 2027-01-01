@@ -207,7 +207,7 @@ function ProvidersSection() {
   return (
     <div className="settings-section">
       <div className="page-actions" style={{ justifyContent: 'space-between' }}>
-        <div className="muted">{t('模型与工具（包括官方 MediaKit 工具和 vivat-api/MaaS 工具，只是协议不同）都通过供应商接入，可按供应商或单个模型/工具启用停用。密钥只保存在本机，界面不会再次显示。')}</div>
+        <div className="muted">{t('模型与工具（包括 vivat-api 云工具）都通过供应商接入，可按供应商或单个模型/工具启用停用。密钥只保存在本机，界面不会再次显示。')}</div>
         <div className="row gap-sm">
           <button type="button" onClick={() => setCatalogOpen((v) => !v)}>
             {t('从服务商目录接入')}

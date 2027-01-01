@@ -217,7 +217,7 @@ func protocolExists(id string) bool {
 }
 
 // protocolHasModelParameter reports whether the protocol manifest declares a
-// model parameter (fixed processing tools like MediaKit enhance-video do not).
+// model parameter (fixed cloud processing tools do not).
 func protocolHasModelParameter(proto string) bool {
 	adapter, err := gen.LoadAdapter(proto, "")
 	if err != nil || adapter == nil {

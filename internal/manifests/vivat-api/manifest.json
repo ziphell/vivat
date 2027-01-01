@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "vivat",
   "description": "vivat API 网关协议插件（统一 /v1 端点 + 带厂商前缀的模型 ID，覆盖文本 / 图像 / 视频 / 音频 / 转写）。",
-  "documentation": "# vivat API 网关\n\nvivat 的模型网关。API Base URL：https://api.vivat-ai.com（单一入口，无厂商路径前缀）；账号、充值、API Key 与用量在门户 https://vivat-ai.com 管理。\n\n## 协议身份\n\n- 插件 ID：`vivat-api`。\n- 默认 Base URL：`https://api.vivat-ai.com`。\n- 鉴权：`bearer`（`Authorization: Bearer <apiKey>`）；Anthropic 为 `x-api-key` + `anthropic-version`；\n  Gemini 为 `x-goog-api-key`。API Key 形如 `sk-vm-…`。\n- **模型 ID 带厂商前缀（`vendor/model`）**，例如 `dashscope/qwen3.8-flash`、`dashscope/happywan`、\n  `volcengine/doubao-seedance-2-0-mini-260615`、`minimax/MiniMax-H3`；网关按 model 字段路由到对应上游，\n  不再使用 `/ark`、`/alibaba`、`/minimax` 这类路径前缀。\n  H3 v2 协议族：\n  - `vivat-api-minimax-video-v2`：视频生成（MiniMax-H3，480p / 768P / 1080p / 2K、4-30 秒，2K 最高 15 秒，可选 context_ir_enabled / generate_tail_frame）\n  - `vivat-api-minimax-image-v2`：H3-Image 图片生成（异步）实时目录：`GET https://api.vivat-ai.com/v1/models`。\n\n## 统一端点\n\n- 文本：`POST /v1/chat/completions`（另有 `/v1/messages`、`/v1/responses`、`/v1beta/models/{model}:generateContent`）。\n- 图像：`POST /v1/images/generations`。\n- 视频（异步）：`POST /v1/videos`，轮询 `GET /v1/videos/{taskId}`（响应中返回视频地址）。\n- 工具：同步/异步提交 `POST /v1/tools/invoke`，body `{model, input}`（`input` 透传协议字段）；异步工具查询 `GET /v1/tools/tasks/{taskId}`（任务 ID 为统一格式 `tsk_…`）。\n- 音频：`POST /v1/audio/speech`（Seed Audio 1.5 / 视频翻配等）；TTS 3.0 流式走 `POST /v1/audio/tts/{voice_id}/streaming`。\n\n## 配置字段\n\n| 字段 | 类型 | 必需 | 说明 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | vivat API Key |\n\n## 接入示例\n\n```bash\nvivat connect vivat-api   # 或用 --key sk-vm-… 手动接入，模型 ID 使用 vendor/model 形式\nvivat provider add vivat-api --protocol vivat-api-chat --key sk-vm-… --model dashscope/qwen3.8-flash\nvivat provider add vivat-video --protocol vivat-api-dashscope-wan3-video / vivat-api-dashscope-happywan-video --key sk-vm-… --model dashscope/happywan\nvivat provider add vivat-enhance --protocol vivat-api-volcengine-mediakit-enhance-image --key sk-vm-… --model volcengine/enhance-image\nvivat provider add vivat-cutout --protocol vivat-api-volcengine-mediakit-remove-image-background --key sk-vm-… --model volcengine/remove-image-background\n```\n\nMediaKit 图像工具的源图需为公网 HTTP(S) URL（未配置对象存储时请直接传 `--ref https://...`；配置对象存储后本地文件会自动 materialize）。\n\n## 覆盖范围\n\nvivat-api 提供目录中的常用模型与工具（以 `GET https://api.vivat-ai.com/api/catalog` 为准），不覆盖 CLI 的全部协议与处理工具；未列入目录的协议/工具（如 AI MediaKit 视频/音频处理工具）请在 CLI 直接配置对应渠道（`vivat provider add --protocol <provider-id>`）；图像画质增强与背景移除已列入目录（见下）。\n\n## 新协议/工具 provider 速览\n\n- `vivat-api-minimax-image`：H3-Image 同步生图与编辑（`/v1/images/generations`、`/v1/images/edits`）\n- `vivat-api-volcengine-asr`：火山引擎录音文件识别（`POST /v1/tools/invoke`，model=`volcengine/volcengine-asr`，input 透传 `{audio,request}`；查询 `GET /v1/tools/tasks/{taskId}`）\n- `vivat-api-volcengine-mediakit-enhance-image`：MediaKit 图像画质增强（`POST /v1/tools/invoke`，model=`volcengine/enhance-image`，input 透传 MediaKit 字段；同步；结果图保存为图片资产；源图需为公网 URL）\n- `vivat-api-volcengine-mediakit-remove-image-background`：MediaKit 图像背景移除/智能抠图（`POST /v1/tools/invoke`，model=`volcengine/remove-image-background`，input 透传 MediaKit 字段；同步；结果图保存为图片资产；源图需为公网 URL）\n",
+  "documentation": "# vivat API 网关\n\nvivat 的模型网关。API Base URL：https://api.vivat-ai.com（单一入口，无厂商路径前缀）；账号、充值、API Key 与用量在门户 https://vivat-ai.com 管理。\n\n## 协议身份\n\n- 插件 ID：`vivat-api`。\n- 默认 Base URL：`https://api.vivat-ai.com`。\n- 鉴权：`bearer`（`Authorization: Bearer <apiKey>`）；Anthropic 为 `x-api-key` + `anthropic-version`；\n  Gemini 为 `x-goog-api-key`。API Key 形如 `sk-vm-…`。\n- **模型 ID 带厂商前缀（`vendor/model`）**，例如 `dashscope/qwen3.8-flash`、`dashscope/happywan`、\n  `volcengine/doubao-seedance-2-0-mini-260615`、`minimax/MiniMax-H3`；网关按 model 字段路由到对应上游，\n  不再使用 `/ark`、`/alibaba`、`/minimax` 这类路径前缀。\n  H3 v2 协议族：\n  - `vivat-api-minimax-video-v2`：视频生成（MiniMax-H3，480p / 768P / 1080p / 2K、4-30 秒，2K 最高 15 秒，可选 context_ir_enabled / generate_tail_frame）\n  - `vivat-api-minimax-image-v2`：H3-Image 图片生成（异步）实时目录：`GET https://api.vivat-ai.com/v1/models`。\n\n## 统一端点\n\n- 文本：`POST /v1/chat/completions`（另有 `/v1/messages`、`/v1/responses`、`/v1beta/models/{model}:generateContent`）。\n- 图像：`POST /v1/images/generations`。\n- 视频（异步）：`POST /v1/videos`，轮询 `GET /v1/videos/{taskId}`（响应中返回视频地址）。\n- 工具：同步/异步提交 `POST /v1/tools/invoke`，body `{model, input}`（`input` 透传协议字段）；异步工具查询 `GET /v1/tools/tasks/{taskId}`（任务 ID 为统一格式 `tsk_…`）。\n- 音频：`POST /v1/audio/speech`（Seed Audio 1.5 / 视频翻配等）；TTS 3.0 流式走 `POST /v1/audio/tts/{voice_id}/streaming`。\n\n## 配置字段\n\n| 字段 | 类型 | 必需 | 说明 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | vivat API Key |\n\n## 接入示例\n\n```bash\nvivat connect vivat-api   # 或用 --key sk-vm-… 手动接入，模型 ID 使用 vendor/model 形式\nvivat provider add vivat-api --protocol vivat-api-chat --key sk-vm-… --model dashscope/qwen3.8-flash\nvivat provider add vivat-video --protocol vivat-api-dashscope-wan3-video / vivat-api-dashscope-happywan-video --key sk-vm-… --model dashscope/happywan\nvivat provider add vivat-enhance --protocol vivat-api-cloud-image-enhance --key sk-vm-… --model vivat/cloud-image-enhance\nvivat provider add vivat-cutout --protocol vivat-api-cloud-cutout --key sk-vm-… --model vivat/cloud-cutout\n```\n\n云端媒体工具的源文件需为公网 HTTP(S) URL（未配置对象存储时请直接传 `--ref https://...`；配置对象存储后本地文件会自动 materialize）。\n\n## 覆盖范围\n\nvivat-api 提供目录中的常用模型与云工具（以 `GET https://api.vivat-ai.com/api/catalog` 为准）。云端媒体处理能力（图像增强/抠图、视频增强/抠像/深度、人声分离）统一由 vivat-api 提供，以目录中已启用的条目为准。\n\n## 新协议/工具 provider 速览\n\n- `vivat-api-minimax-image`：H3-Image 同步生图与编辑（`/v1/images/generations`、`/v1/images/edits`）\n- `vivat-api-volcengine-asr`：火山引擎录音文件识别（`POST /v1/tools/invoke`，model=`volcengine/volcengine-asr`，input 透传 `{audio,request}`；查询 `GET /v1/tools/tasks/{taskId}`）\n- `vivat-api-cloud-image-enhance`：云端图像画质增强（`POST /v1/tools/invoke`，model=`vivat/cloud-image-enhance`；同步；结果图保存为图片资产；源图需为公网 URL）\n- `vivat-api-cloud-cutout`：云端图像抠图（`POST /v1/tools/invoke`，model=`vivat/cloud-cutout`；同步；结果图保存为图片资产；源图需为公网 URL）\n- `vivat-api-cloud-video-enhance` / `vivat-api-cloud-video-matte` / `vivat-api-cloud-separate-voice` / `vivat-api-cloud-video-depth`：云端视频增强、视频抠像、人声分离、视频深度（`POST /v1/tools/invoke` + `GET /v1/tools/tasks/{taskId}`；是否可用以目录为准）\n",
   "permissions": [
     "generation.run",
     "media.read"
@@ -13400,7 +13400,7 @@
             "type": "string",
             "required": true,
             "mapping": "gateway tool (not sent)",
-            "description": "模型标识（如 volcengine/enhance-image）；不随请求转发上游。"
+            "description": "模型标识（如 vivat/cloud-image-enhance）；不随请求转发上游。"
           },
           {
             "name": "images",
@@ -13841,7 +13841,7 @@
             "type": "string",
             "required": true,
             "mapping": "gateway tool (not sent)",
-            "description": "模型标识（如 volcengine/remove-image-background）；不随请求转发上游。"
+            "description": "模型标识（如 vivat/cloud-cutout）；不随请求转发上游。"
           },
           {
             "name": "images",
@@ -14219,7 +14219,7 @@
           "path": "/v1/tools/invoke",
           "contentType": "application/json",
           "body": {
-            "model": "volcengine/enhance-video",
+            "model": "vivat/cloud-video-enhance",
             "input": {
               "video_url": {
                 "$first": {
@@ -14370,18 +14370,18 @@
             "type": "string",
             "required": true,
             "values": [
-              "volcengine/matte-portrait-video",
-              "volcengine/matte-greenscreen-video"
+              "vivat/cloud-video-matte-portrait",
+              "vivat/cloud-video-matte-greenscreen"
             ],
             "mapping": "model",
-            "description": "网关模型 ID：volcengine/matte-portrait-video（人像）或 volcengine/matte-greenscreen-video（绿幕/纯色背景）。"
+            "description": "网关模型 ID：vivat/cloud-video-matte-portrait（人像）或 vivat/cloud-video-matte-greenscreen（绿幕/纯色背景）。"
           },
           {
             "name": "videos",
             "type": "media[]",
             "required": true,
             "mapping": "video_url",
-            "description": "待抠像源视频，仅取第 1 个；本地文件经 mediakit-upload 上传为 mediakit://file_id，公网 URL 直接传。mp4/flv/ts/avi/mov/mkv/wmv 等，建议 ≤10GB。"
+            "description": "待抠像源视频，仅取第 1 个；公网 HTTP(S) URL（本地文件需先上传到对象存储或云盘）。mp4/flv/ts/avi/mov/mkv/wmv 等，建议 ≤10GB。"
           },
           {
             "name": "providerOptions",
@@ -14399,12 +14399,12 @@
                   "$ref": "request.model"
                 },
                 [
-                  "volcengine/matte-portrait-video",
-                  "volcengine/matte-greenscreen-video"
+                  "vivat/cloud-video-matte-portrait",
+                  "vivat/cloud-video-matte-greenscreen"
                 ]
               ]
             },
-            "message": "model 需为 volcengine/matte-portrait-video | volcengine/matte-greenscreen-video"
+            "message": "model 需为 vivat/cloud-video-matte-portrait | vivat/cloud-video-matte-greenscreen"
           },
           {
             "assert": {
@@ -14578,11 +14578,11 @@
           "video-matte"
         ],
         "modelActions": {
-          "volcengine/matte-portrait-video": [
+          "vivat/cloud-video-matte-portrait": [
             "video-matte",
             "video-matte-portrait"
           ],
-          "volcengine/matte-greenscreen-video": [
+          "vivat/cloud-video-matte-greenscreen": [
             "video-matte",
             "video-matte-greenscreen"
           ]
@@ -14618,24 +14618,24 @@
             "type": "string",
             "required": true,
             "values": [
-              "volcengine/separate-voice"
+              "vivat/cloud-voice-separate"
             ],
             "mapping": "model",
-            "description": "网关模型 ID：volcengine/separate-voice。"
+            "description": "网关模型 ID：vivat/cloud-voice-separate。"
           },
           {
             "name": "audios",
             "type": "media[]",
             "required": false,
             "mapping": "audio_url",
-            "description": "待分离音频（mp3/m4a/wav 等），仅取第 1 段；本地文件经 mediakit-upload 上传为 mediakit://file_id，公网 URL 直接传；与 videos 二选一。"
+            "description": "待分离音频（mp3/m4a/wav 等），仅取第 1 段；公网 HTTP(S) URL（本地文件需先上传到对象存储或云盘）；与 videos 二选一。"
           },
           {
             "name": "videos",
             "type": "media[]",
             "required": false,
             "mapping": "video_url",
-            "description": "待分离视频（mp4/flv/ts/avi/mov/wmv/mkv 等），仅取第 1 个；本地文件经 mediakit-upload 上传；与 audios 二选一，同时提供时优先 video_url。"
+            "description": "待分离视频（mp4/flv/ts/avi/mov/wmv/mkv 等），仅取第 1 个；公网 HTTP(S) URL（本地文件需先上传到对象存储或云盘）；与 audios 二选一，同时提供时优先 video_url。"
           },
           {
             "name": "providerOptions",
@@ -15087,7 +15087,7 @@
           "path": "/v1/tools/invoke",
           "contentType": "application/json",
           "body": {
-            "model": "volcengine/video-depth",
+            "model": "vivat/cloud-video-depth",
             "input": {
               "video_url": {
                 "$first": {

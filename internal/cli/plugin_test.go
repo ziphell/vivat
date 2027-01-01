@@ -120,7 +120,7 @@ func TestPluginValidateRejectsInvalidManifest(t *testing.T) {
 func TestPluginAddBundledConflictRequiresOverride(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("VIVAT_HOME", home)
-	manifestPath := filepath.Join("..", "manifests", "volcengine-mediakit-image", "manifest.json")
+	manifestPath := filepath.Join("..", "manifests", "minimax-image", "manifest.json")
 	// Default: refuse to shadow a bundled plugin id.
 	code, out, errOut := runCLI(t, "plugin", "add", manifestPath, "--json")
 	if code == ExitOK || !strings.Contains(errOut, "already bundled") || !strings.Contains(errOut, "--override-bundled") {
@@ -128,7 +128,7 @@ func TestPluginAddBundledConflictRequiresOverride(t *testing.T) {
 	}
 	if list, _ := manifests.List(); func() bool {
 		for _, m := range list {
-			if m.ID == "volcengine-mediakit-image" && m.Source != "bundled" {
+			if m.ID == "minimax-image" && m.Source != "bundled" {
 				return false
 			}
 		}
@@ -145,13 +145,13 @@ func TestPluginAddBundledConflictRequiresOverride(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, `"status": "overrides-bundled"`) {
 		t.Fatalf("plugin list override = exit %d out=%s err=%s", code, out, errOut)
 	}
-	code, _, errOut = runCLI(t, "plugin", "remove", "volcengine-mediakit-image")
+	code, _, errOut = runCLI(t, "plugin", "remove", "minimax-image")
 	if code != ExitOK {
 		t.Fatalf("remove override = exit %d err=%s", code, errOut)
 	}
 	if list, _ := manifests.List(); func() bool {
 		for _, m := range list {
-			if m.ID == "volcengine-mediakit-image" {
+			if m.ID == "minimax-image" {
 				return m.Source == "bundled"
 			}
 		}
@@ -163,7 +163,7 @@ func TestPluginAddBundledConflictRequiresOverride(t *testing.T) {
 
 func TestPluginAddRejectsProviderIDCollisionAcrossPlugins(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
-	raw, err := os.ReadFile(filepath.Join("..", "manifests", "volcengine-mediakit-image", "manifest.json"))
+	raw, err := os.ReadFile(filepath.Join("..", "manifests", "minimax-image", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

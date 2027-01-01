@@ -22,6 +22,10 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		Path:     argString(args, "path"),
 		Project:  argString(args, "project"),
 		Timeline: argString(args, "timeline"),
+		Media:    argStringSlice(args, "media"),
+		Width:    argInt(args, "width"),
+		Height:   argInt(args, "height"),
+		FPS:      argFloat(args, "fps", 0),
 		Thread:   argString(args, "thread"),
 		Provider: argString(args, "provider"),
 		Model:    argString(args, "model"),
@@ -50,6 +54,9 @@ func handleEditing(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		if res.Timeline != "" {
 			payload["timeline"] = res.Timeline
+		}
+		if res.Created {
+			payload["created"] = true
 		}
 		if res.Checks != nil {
 			payload["checks"] = res.Checks

@@ -9,12 +9,16 @@ import (
 	"github.com/vivat-ai/vivat/internal/surface"
 )
 
-const editingUsage = `usage: vivat edit <timeline> <prompt...> [--thread <handle>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
-       vivat edit --project <name> --timeline <id|name> <prompt...> [options]
+const editingUsage = `usage: vivat edit <timeline> <prompt...> [--media ref]... [--thread <handle>] [--provider p --model m] [--max-steps 8] [--timeout 30m] [--json]
+       vivat edit --project <name> --timeline <id|new-name> <prompt...> [--media ref]... [options]
+       vivat edit --project <name> <prompt...> [--media ref]... [options]
        vivat edit --thread <handle> <prompt...> [options]
 
 vivat_editing is a bounded timeline-editing workflow: an internal LLM loop reads the timeline,
-calls a fixed allowlist of timeline tools (state/read/ops/apply/check) and applies TLML ops.
+calls a fixed allowlist of timeline tools (state/read/ops/apply/check and timeline_create when
+no timeline exists yet) and applies TLML ops. With an existing project, --timeline names an
+existing timeline or creates a new timeline with that name; --project alone lets the loop create
+a new timeline via timeline_create. --media exposes asset:<id>/local files as editing material.
 There is no shell, no memory and no session runtime; each call returns an editing thread handle
 that can be passed back with --thread to continue or branch.`
 
@@ -22,8 +26,13 @@ func cmdEditing(e *env, args []string) int {
 	fs := newFlagSet("edit")
 	promptFlag := fs.String("prompt", "", "editing instruction (alternative to positional prompt words)")
 	pathFlag := fs.String("path", "", "timeline path/dir (alternative to the positional timeline target)")
-	projectFlag := fs.String("project", "", "project name/id (with --timeline, or resolving the timeline target)")
-	timelineFlag := fs.String("timeline", "", "timeline id/name inside --project")
+	projectFlag := fs.String("project", "", "existing project name/id; with --timeline edits or creates that timeline, alone lets the loop create a new timeline in it")
+	timelineFlag := fs.String("timeline", "", "timeline id/name inside --project (missing name creates a new timeline with that name)")
+	var media stringList
+	fs.Var(&media, "media", "media reference exposed to the loop as editing material: asset:<id> or local path (repeatable)")
+	width := fs.Int("width", 0, "width in pixels for a newly created timeline (default 1920)")
+	height := fs.Int("height", 0, "height in pixels for a newly created timeline (default 1080)")
+	fps := fs.Float64("fps", 0, "frame rate for a newly created timeline (default 30)")
 	thread := fs.String("thread", "", "earlier editing thread handle to continue / branch from")
 	provider := fs.String("provider", "", "text model provider (default: models.defaults.text)")
 	model := fs.String("model", "", "text model id, <provider>://<model>")
@@ -67,7 +76,9 @@ func cmdEditing(e *env, args []string) int {
 		return ExitError
 	}
 	res, rerr := editing.Run(context.Background(), cfg, editing.Options{
-		Prompt: prompt, Path: targetPath, Project: pRef, Timeline: tRef, Thread: strings.TrimSpace(*thread),
+		Prompt: prompt, Path: targetPath, Project: pRef, Timeline: tRef, Media: []string(media),
+		Width: *width, Height: *height, FPS: *fps,
+		Thread:   strings.TrimSpace(*thread),
 		Provider: *provider, Model: *model, MaxSteps: *maxSteps, Timeout: *timeout,
 		Progress: func(stage string) {
 			if !*asJSON {
@@ -143,6 +154,9 @@ func editingPayload(res *editing.Result) map[string]any {
 	}
 	if res.Timeline != "" {
 		payload["timeline"] = res.Timeline
+	}
+	if res.Created {
+		payload["created"] = true
 	}
 	if res.Checks != nil {
 		payload["checks"] = res.Checks

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -48,13 +49,14 @@ func errorOutcome(format string, args ...any) toolOutcome {
 	return toolOutcome{ok: false, result: map[string]any{"ok": false, "error": msg}, errMsg: msg}
 }
 
-func buildSystemPrompt() string {
+func buildSystemPrompt(hasTarget, canCreate bool) string {
 	ops := []string{}
 	if raw, ok := timeline.Vocabulary()["ops"].([]string); ok {
 		ops = raw
 	}
 	var b strings.Builder
-	b.WriteString(`You are vivat's timeline editing workflow (vivat_editing). You edit ONE existing vivat TLML timeline by calling the tools below.
+	b.WriteString(`You are vivat's timeline editing workflow (vivat_editing). You edit ONE vivat TLML timeline by calling the tools below.
+If this call starts with a project and no timeline yet, create a new timeline in that project first with timeline_create, then edit it.
 
 Return EXACTLY ONE JSON object per turn, with no markdown fences and no prose around it:
 - To call a tool: {"tool":"<tool_name>","args":{...}}
@@ -66,7 +68,7 @@ Rules:
 - Before using an operation you are unsure about, call timeline_ops with its op name to see its exact fields, constraints and example.
 - Apply edits in atomic batches with timeline_apply. Pass expected_revision from the latest state/apply result. If an apply fails, read the error and correct the ops.
 - After editing, run timeline_check. If it reports errors, fix them before finishing.
-- Do not claim edits you did not apply via timeline_apply. Do not invent source paths or asset ids not present in the state, the task or the user's prompt.
+- Do not claim edits you did not apply via timeline_apply. Do not invent source paths or asset ids not present in the state, the task, the user's prompt or the provided media list.
 - Prefer the smallest set of operations that satisfies the task. If the task is ambiguous or impossible, finish with a final summary explaining what is missing.
 - Keep summaries concise and in the language of the user's task.
 
@@ -79,10 +81,19 @@ Available tools:
 - timeline_ops: {"op?":"<op name>"} — list TLML op names, or return the full field/example documentation for one or more ops (ops: ["add_clip", ...]).
 - timeline_apply: {"ops":[{"op":"..."}, ...],"expected_revision":N,"label?":"..."} — atomically apply 1-50 operations, bump the revision and write the timeline. On failure nothing is written.
 - timeline_check: {} — validate the timeline (parse issues, overlaps, missing sources/fonts, masks, etc.). Returns {ok, check:{ok, issues, ...}}.
-
 `)
-	b.WriteString("TLML op names: " + strings.Join(ops, ", ") + ".\n")
+	if !hasTarget && canCreate {
+		b.WriteString("- timeline_create: {\"name?\":\"<new timeline name>\",\"width?\":1920,\"height?\":1080,\"fps?\":30} — create a new timeline in this project and make it the edit target. This is available only while no timeline exists for this workflow. Call it first when no timeline exists yet.\n")
+	}
+	b.WriteString("\nTLML op names: " + strings.Join(ops, ", ") + ".\n")
 	b.WriteString("Timeline structure: tracks are ordered (later tracks paint above earlier); clips live on video/audio/image tracks; captions/text/graphics are overlay tracks. Times are seconds (float).\n")
+	if !hasTarget {
+		if canCreate {
+			b.WriteString("No timeline exists yet for this workflow: your first tool call MUST be timeline_create before reading state, applying ops or checking.\n")
+		} else {
+			b.WriteString("No timeline exists yet and no project context is available.\n")
+		}
+	}
 	return b.String()
 }
 
@@ -92,7 +103,12 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	}
 	name := strings.ToLower(strings.TrimSpace(tool))
 	name = strings.TrimPrefix(name, "timeline_")
+	if s.target == "" && name != "create" && name != "ops" && name != "op" && name != "vocabulary" && name != "ops_help" {
+		return errorOutcome("no timeline exists yet in this project; call timeline_create first"), nil
+	}
 	switch name {
+	case "create", "new", "init":
+		return s.toolCreate(args), nil
 	case "state", "get_state":
 		return s.toolState(args), nil
 	case "read":
@@ -112,6 +128,50 @@ func (s *loopState) execTool(tool string, args map[string]any) (toolOutcome, err
 	default:
 		return errorOutcome("unknown tool %q (available: timeline_state, timeline_read, timeline_at, timeline_refs, timeline_grep, timeline_ops, timeline_apply, timeline_check)", tool), nil
 	}
+}
+
+func (s *loopState) toolCreate(args map[string]any) toolOutcome {
+	if s.projectRoot == "" {
+		return errorOutcome("timeline_create requires a project context; start a call with project (and optionally a new timeline name)")
+	}
+	if s.target != "" {
+		return errorOutcome("this workflow already edits a timeline (%s); start a new call with project (and no timeline name) to create another timeline", s.target)
+	}
+	opts := s.createOpts
+	if w, ok := intArgOK(args, "width"); ok && w > 0 {
+		opts.Width = w
+	}
+	if h, ok := intArgOK(args, "height"); ok && h > 0 {
+		opts.Height = h
+	}
+	if f := floatArg(args, "fps", 0); f > 0 {
+		opts.FPS = f
+	}
+	name := strings.TrimSpace(strArg(args, "name"))
+	info, err := project.CreateTimeline(s.projectRoot, name, opts)
+	if err != nil {
+		return errorOutcome("%s", err.Error())
+	}
+	warning := ""
+	if _, werr := timeline.WriteRuntimeFile(info.Dir); werr != nil {
+		warning = "runtime file: " + werr.Error()
+	}
+	abs := info.Path
+	if a, aerr := filepath.Abs(abs); aerr == nil {
+		abs = a
+	}
+	s.target = abs
+	s.timelineName = info.Name
+	s.created = true
+	payload := map[string]any{
+		"ok": true, "project": s.projectName, "id": info.ID, "name": info.Name,
+		"path": abs, "dir": info.Dir, "revision": info.Revision,
+		"width": info.Width, "height": info.Height, "fps": info.FPS,
+	}
+	if warning != "" {
+		payload["warning"] = warning
+	}
+	return toolOutcome{ok: true, result: payload, revision: info.Revision, summary: fmt.Sprintf("created timeline %q (%s) in project %s (revision %d)", info.Name, info.ID, s.projectName, info.Revision)}
 }
 
 func (s *loopState) toolState(args map[string]any) toolOutcome {

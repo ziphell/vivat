@@ -179,17 +179,22 @@ func builtinCatalog() []Tool {
 			Annotations: hints(false, true, false, false),
 			Pack:        "editing",
 			Title:       "Edit a timeline (bounded LLM workflow)",
-			Description: "Bounded timeline editing workflow (vivat_editing = the edit counterpart of vivat_understand): one call runs an internal LLM loop over a fixed allowlist of in-process timeline tools to satisfy a natural-language editing instruction on ONE existing timeline. " +
+			Description: "Bounded timeline editing workflow (vivat_editing = the edit counterpart of vivat_understand): one call runs an internal LLM loop over a fixed allowlist of in-process timeline tools to satisfy a natural-language editing instruction on ONE timeline. " +
 				"The loop reads timeline state, can look up TLML op documentation (timeline_ops), applies atomic op batches (timeline_apply with expected_revision), validates with timeline_check and retries boundedly (max_steps, default 8, ceiling 16). " +
-				"Target the timeline with path (directory/index.tlml.html, project/timeline, unique timeline id/name, or project name) or project + timeline. " +
+				"Target an existing timeline with path (directory/index.tlml.html, project/timeline, unique timeline id/name, or project name) or project + timeline. " +
+				"New timeline in an existing project: project + timeline (name not present → creates that new timeline in the project) or project alone (loop calls timeline_create to create a new timeline with a chosen name/dimensions) — media refs in `media` are exposed to the loop with local probe metadata so clips can be built from them. " +
 				"No shell, no arbitrary filesystem access, no external memory and no session runtime: continuation is an immutable thread handle returned in `thread`; pass it back with a new prompt to continue or branch (target and provider/model are fixed per thread). " +
 				"Output: ok/status, summary, path/project/timeline, revision, applied ops, steps (tool calls and outcomes), checks (timeline.CheckReport), modelCalls, usage, thread/parentThread. " +
 				"Stops with status=max_steps or check_failed (isError) when the budget is exhausted or validation still reports errors.",
 			InputSchema: schema(object{
 				"prompt":          str("natural-language editing instruction for the timeline (required)"),
 				"path":            str("timeline target: timeline directory or index.tlml.html, project/timeline, a unique timeline id/name, or a project name for its default timeline (or use project + timeline)"),
-				"project":         str("project name/id from the project store (use with timeline instead of path)"),
-				"timeline":        str("timeline id or exact name inside the project (use with project instead of path)"),
+				"project":         str("existing project name/id; with timeline edits or creates that timeline, alone lets the loop create a new timeline in it"),
+				"timeline":        str("timeline id or exact name inside project (a missing name creates a new timeline with that name)"),
+				"media":           map[string]any{"oneOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}, "description": "media references exposed to the loop as editing material: asset:<id> or local path (repeatable); local probe metadata (duration/size/etc.) is included in the prompt and each ref is usable as a clip src"},
+				"width":           intProp("width in pixels for a newly created timeline (default 1920)"),
+				"height":          intProp("height in pixels for a newly created timeline (default 1080)"),
+				"fps":             map[string]any{"type": "number", "description": "frame rate for a newly created timeline (default 30)"},
 				"thread":          str("earlier editing thread handle (thread ...) to continue or branch from; target and provider/model are inherited and fixed"),
 				"provider":        str("text provider for the internal loop (default: models.defaults.text / provider defaults)"),
 				"model":           str("text model id, <provider>://<model>"),

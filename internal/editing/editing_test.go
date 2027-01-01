@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/vivat-ai/vivat/internal/assets"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/timeline"
@@ -177,5 +178,136 @@ func TestEditingLoopStopsAtMaxSteps(t *testing.T) {
 	}
 	if res.ModelCalls != 1 || len(res.Steps) != 1 || res.Steps[0].Tool != "timeline_state" {
 		t.Fatalf("max-steps steps = %+v", res.Steps)
+	}
+}
+
+func TestEditingCreatesNewTimelineInProject(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	p, err := project.CreateNamed("ExistingProject", project.CreateOptions{Width: 1280, Height: 720, FPS: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origRef, err := p.Timeline(p.DefaultTimelineID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newFakeModel(t,
+		`{"tool":"timeline_apply","args":{"expected_revision":1,"ops":[{"op":"rename","name":"New Episode Cut"}]}}`,
+		`{"tool":"timeline_check","args":{}}`,
+		`{"final":{"summary":"Created a new timeline in the existing project."}}`,
+	)
+	res, err := Run(context.Background(), testConfig(srv.URL), Options{
+		Prompt: "在项目里新建一集并命名", Project: p.Manifest.Name, Timeline: "第二集",
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.OK || res.Status != "succeeded" || !res.Created || res.Timeline != "第二集" || res.Path == "" {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Path == origRef.SourcePath {
+		t.Fatalf("new timeline must not reuse the original path")
+	}
+	if res.Revision != 2 || res.Applied != 1 {
+		t.Fatalf("revision/applied = %d/%d", res.Revision, res.Applied)
+	}
+	doc, _, err := timeline.Load(res.Path)
+	if err != nil || doc.Name != "New Episode Cut" || doc.Revision != 2 {
+		t.Fatalf("new timeline doc = %+v err=%v", doc, err)
+	}
+	reloaded, err := project.ResolveStoredProject(p.Manifest.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	infos := reloaded.Info().Timelines
+	if len(infos) != 2 {
+		t.Fatalf("project timelines = %d (%+v)", len(infos), infos)
+	}
+	found := false
+	for _, info := range infos {
+		if info.Name == "第二集" && samePath(info.Path, res.Path) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("new timeline not registered in project: %+v", infos)
+	}
+}
+
+func TestEditingProjectOnlyCreatesTimelineWithMedia(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	p, err := project.CreateNamed("Studio", project.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := assets.NewStore(home).PutBytes([]byte("fake-image-bytes"), "image/png", assets.Source{Kind: "test", Name: "still.png"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaRef := "asset:" + asset.ID
+	fm, srv := newFakeModel(t,
+		`{"tool":"timeline_create","args":{"name":"素材剪辑","width":1280,"height":720,"fps":24}}`,
+		`{"tool":"timeline_apply","args":{"expected_revision":1,"ops":[{"op":"rename","name":"From New Timeline"},{"op":"add_track","kind":"audio"}]}}`,
+		`{"tool":"timeline_check","args":{}}`,
+		`{"final":{"summary":"Created timeline and edited it."}}`,
+	)
+	res, err := Run(context.Background(), testConfig(srv.URL), Options{
+		Prompt: "用这张图新建一条时间线", Project: p.Manifest.Name, Media: []string{mediaRef},
+	})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if !res.OK || res.Status != "succeeded" || !res.Created || res.Timeline != "素材剪辑" {
+		t.Fatalf("result = %+v", res)
+	}
+	if res.Steps[0].Tool != "timeline_create" || !res.Steps[0].OK {
+		t.Fatalf("first step = %+v", res.Steps[0])
+	}
+	doc, _, err := timeline.Load(res.Path)
+	if err != nil || doc.Name != "From New Timeline" || doc.Revision != 2 || doc.Width != 1280 || doc.Height != 720 || len(doc.Tracks) != 3 {
+		t.Fatalf("created doc = %+v err=%v", doc, err)
+	}
+	reloaded, err := project.ResolveStoredProject(p.Manifest.Name)
+	if err != nil || len(reloaded.Info().Timelines) != 2 {
+		t.Fatalf("project after create: %+v err=%v", reloaded, err)
+	}
+	fm.mu.Lock()
+	firstPrompt := ""
+	if len(fm.prompts) > 0 {
+		firstPrompt = fm.prompts[0]
+	}
+	fm.mu.Unlock()
+	if !strings.Contains(firstPrompt, "Provided media") || !strings.Contains(firstPrompt, mediaRef) || !strings.Contains(firstPrompt, "timeline_create") {
+		t.Fatalf("initial prompt missing media/create instructions: %s", firstPrompt)
+	}
+	// Thread continuation inherits the created timeline target.
+	res2, err := Run(context.Background(), testConfig(srv.URL), Options{Prompt: "继续", Thread: res.Thread})
+	_ = res2
+	if err != nil {
+		// The fake server has no further replies; the default final "done" succeeds.
+		t.Fatalf("follow-up: %v", err)
+	}
+}
+
+func TestEditingProjectOnlyRequiresTimelineCreation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("VIVAT_HOME", home)
+	p, err := project.CreateNamed("NoTimelineYet", project.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, srv := newFakeModel(t, `{"final":{"summary":"nothing to do"}}`)
+	res, err := Run(context.Background(), testConfig(srv.URL), Options{Prompt: "随便记一下", Project: p.Manifest.Name, MaxSteps: 1})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.OK || res.Status != "no_timeline" || res.Path != "" || res.Thread == "" {
+		t.Fatalf("no-timeline result = %+v", res)
+	}
+	reloaded, _ := project.ResolveStoredProject(p.Manifest.Name)
+	if len(reloaded.Info().Timelines) != 1 {
+		t.Fatalf("no timeline should have been added: %+v", reloaded.Info().Timelines)
 	}
 }

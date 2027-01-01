@@ -48,16 +48,18 @@ type VivatCatalogEstimateTier struct {
 }
 
 type VivatCatalogTier struct {
-	ID                    string          `json:"id"`
-	Name                  string          `json:"name"`
-	Selector              json.RawMessage `json:"selector"`
-	BillingUnit           string          `json:"billingUnit"`
-	UnitPriceMicros       int64           `json:"unitPriceMicros"`
-	InputPerMtokMicros    int64           `json:"inputPerMtokMicros"`
-	CachedPerMtokMicros   int64           `json:"cachedPerMtokMicros"`
-	OutputPerMtokMicros   int64           `json:"outputPerMtokMicros"`
-	InputImagePriceMicros int64           `json:"inputImagePriceMicros"`
-	FreeInputImages       int64           `json:"freeInputImages"`
+	ID                      string          `json:"id"`
+	Name                    string          `json:"name"`
+	Selector                json.RawMessage `json:"selector"`
+	BillingUnit             string          `json:"billingUnit"`
+	UnitPriceMicros         int64           `json:"unitPriceMicros"`
+	InputPerMtokMicros      int64           `json:"inputPerMtokMicros"`
+	CachedPerMtokMicros     int64           `json:"cachedPerMtokMicros"`
+	OutputPerMtokMicros     int64           `json:"outputPerMtokMicros"`
+	InputAudioPerMtokMicros int64           `json:"inputAudioPerMtokMicros"`
+	CacheWritePerMtokMicros int64           `json:"cacheWritePerMtokMicros"`
+	InputImagePriceMicros   int64           `json:"inputImagePriceMicros"`
+	FreeInputImages         int64           `json:"freeInputImages"`
 }
 
 // FetchVivatCatalog requests the vivat-maas portal catalog. baseURL is the
@@ -413,6 +415,16 @@ func vivatTierToPricing(capability, protocol string, ot VivatCatalogTier) []pric
 	if ot.OutputPerMtokMicros > 0 {
 		v := microsToUSD(ot.OutputPerMtokMicros)
 		base.OutputPerMillion = &v
+		hasPrice = true
+	}
+	if ot.InputAudioPerMtokMicros > 0 {
+		v := microsToUSD(ot.InputAudioPerMtokMicros)
+		base.InputAudioPerMillion = &v
+		hasPrice = true
+	}
+	if ot.CacheWritePerMtokMicros > 0 {
+		v := microsToUSD(ot.CacheWritePerMtokMicros)
+		base.CacheWritePerMillion = &v
 		hasPrice = true
 	}
 	if ot.UnitPriceMicros > 0 {

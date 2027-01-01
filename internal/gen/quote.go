@@ -189,10 +189,17 @@ func estimateRequest(req Request, adapter protocol.Adapter) estimateInput {
 		if text != "" {
 			inputTokens = estimateTextTokens(text)
 		}
-		inputTokens += estimateInputMediaTokens(req)
+		// Split audio media tokens from text/image/video input tokens so packs
+		// with a dedicated audio-input rate (e.g. Doubao Seed 2.1 Lite) quote it.
+		audioMediaTokens := int64(len(req.Audios)) * 256
+		inputTokens += estimateInputMediaTokens(req) - audioMediaTokens
 		if inputTokens > 0 {
 			out.usage.InputTextTokens = inputTokens
 			out.basis["inputPerMillion"] = "estimated"
+		}
+		if audioMediaTokens > 0 {
+			out.usage.InputAudioTokens = audioMediaTokens
+			out.basis["inputAudioPerMillion"] = "estimated"
 		}
 		if max := maxTokensHint(req); max > 0 {
 			out.usage.OutputTokens = max
@@ -251,6 +258,11 @@ func selectorContext(req Request, mode string, adapter protocol.Adapter, usage p
 	}
 	if tokens := usage.TotalInputTokens(); tokens > 0 {
 		ctx["input_tokens"] = strconv.FormatInt(tokens, 10)
+	}
+	if hour := time.Now().In(time.FixedZone("CST", 8*3600)).Hour(); hour >= 22 || hour < 6 {
+		ctx["time_window"] = "offpeak"
+	} else {
+		ctx["time_window"] = "peak"
 	}
 	if req.Capability == protocol.CapabilityImage {
 		if px, ok := imageOutputPixels(req, adapter); ok {

@@ -320,3 +320,233 @@ func TestKlingOfficialPluginTurbo(t *testing.T) {
 		t.Fatalf("turbo should reject last_frame")
 	}
 }
+
+func TestKlingOfficialPluginV4AndFlash(t *testing.T) {
+	adapter := officialPackageAdapter(t, "kling-video.yingce-plugin", "kling-video")
+
+	// Kling 4.0 text-to-video with HDR.
+	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v4 city", Resolution: "1080P", AspectRatio: "21:9", Duration: 10, Watermark: true,
+		ProviderOptions: map[string]map[string]any{"kling-video": {"dynamic_range": "hdr"}},
+	}})
+	if err != nil {
+		t.Fatalf("v4 t2v build: %v", err)
+	}
+	if spec.Path != "/text-to-video/kling-4.0" {
+		t.Fatalf("v4 t2v path = %q", spec.Path)
+	}
+	body := manifestTestBody(t, spec)
+	if body["prompt"] != "v4 city" {
+		t.Fatalf("v4 t2v body = %#v", body)
+	}
+	settings, _ := body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["aspect_ratio"] != "21:9" || settings["duration"] != float64(10) || settings["dynamic_range"] != "hdr" {
+		t.Fatalf("v4 t2v settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"audio", "multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("v4 t2v must omit %s: %#v", forbidden, settings)
+		}
+	}
+	opts, _ := body["options"].(map[string]any)
+	wm, _ := opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("v4 t2v watermark = %#v", body["options"])
+	}
+
+	// Kling 4.0 image-to-video: first/middle/last keyframes, default 1080p SDR.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v4 keyframes", Duration: 6,
+		Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{Kind: "image", Role: "middle_frame", URL: "https://example.test/m.png"},
+			{Kind: "image", Role: "last_frame", URL: "https://example.test/l.png"},
+		},
+	}})
+	if err != nil {
+		t.Fatalf("v4 i2v build: %v", err)
+	}
+	if spec.Path != "/image-to-video/kling-4.0" {
+		t.Fatalf("v4 i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ := body["contents"].([]any)
+	if len(contents) != 4 {
+		t.Fatalf("v4 i2v contents = %#v", contents)
+	}
+	seen := map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["first_frame"] || !seen["middle_frame"] || !seen["last_frame"] {
+		t.Fatalf("v4 i2v content types = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "1080p" || settings["duration"] != float64(6) || settings["dynamic_range"] != "sdr" {
+		t.Fatalf("v4 i2v settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"audio", "aspect_ratio", "multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("v4 i2v must omit %s: %#v", forbidden, settings)
+		}
+	}
+
+	// Kling 4.0 Omni: refer_image + first_frame + video; audio native/original and adaptive ratio.
+	yes := true
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v4 omni", Resolution: "4k", Duration: 8, GenerateAudio: &yes,
+		Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/f.png"},
+			{Kind: "image", Role: "refer_image", URL: "https://example.test/r.png"},
+		},
+		Videos:          []MediaReference{{Kind: "video", Role: "feature_video", URL: "https://example.test/ref.mp4"}},
+		ProviderOptions: map[string]map[string]any{"kling-video": {"audio": "original"}},
+	}})
+	if err != nil {
+		t.Fatalf("v4 omni build: %v", err)
+	}
+	if spec.Path != "/omni-video/kling-4.0" {
+		t.Fatalf("v4 omni path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	seen = map[string]bool{}
+	for _, raw := range contents {
+		if m, ok := raw.(map[string]any); ok {
+			if typ, _ := m["type"].(string); typ != "" {
+				seen[typ] = true
+			}
+		}
+	}
+	if !seen["prompt"] || !seen["first_frame"] || !seen["refer_image"] || !seen["feature_video"] {
+		t.Fatalf("v4 omni contents = %#v", seen)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["audio"] != "original" || settings["resolution"] != "4k" || settings["aspect_ratio"] != "adaptive" || settings["duration"] != float64(8) || settings["dynamic_range"] != "sdr" {
+		t.Fatalf("v4 omni settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("v4 omni must omit %s: %#v", forbidden, settings)
+		}
+	}
+
+	// Kling 4.0 Flash text-to-video.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "flash city", Resolution: "720P", AspectRatio: "9:16", Duration: 15, Watermark: true,
+	}})
+	if err != nil {
+		t.Fatalf("flash t2v build: %v", err)
+	}
+	if spec.Path != "/text-to-video/kling-4.0-flash" {
+		t.Fatalf("flash t2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "720p" || settings["aspect_ratio"] != "9:16" || settings["duration"] != float64(15) {
+		t.Fatalf("flash t2v settings = %#v", settings)
+	}
+	if _, ok := settings["dynamic_range"]; ok {
+		t.Fatalf("flash t2v must omit dynamic_range: %#v", settings)
+	}
+	if _, ok := settings["audio"]; ok {
+		t.Fatalf("flash t2v must omit audio: %#v", settings)
+	}
+	opts, _ = body["options"].(map[string]any)
+	wm, _ = opts["watermark_info"].(map[string]any)
+	if wm["enabled"] != true {
+		t.Fatalf("flash t2v watermark = %#v", body["options"])
+	}
+
+	// Kling 4.0 Flash image-to-video (single first frame).
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "flash i2v", Duration: 5,
+		Images: []MediaReference{{Kind: "image", URL: "https://example.test/f.png"}},
+	}})
+	if err != nil {
+		t.Fatalf("flash i2v build: %v", err)
+	}
+	if spec.Path != "/image-to-video/kling-4.0-flash" {
+		t.Fatalf("flash i2v path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	if len(contents) != 2 {
+		t.Fatalf("flash i2v contents = %#v", contents)
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["resolution"] != "720p" || settings["duration"] != float64(5) {
+		t.Fatalf("flash i2v settings = %#v", settings)
+	}
+	for _, forbidden := range []string{"aspect_ratio", "dynamic_range", "audio", "multi_shot", "enhance_prompt"} {
+		if _, ok := settings[forbidden]; ok {
+			t.Fatalf("flash i2v must omit %s: %#v", forbidden, settings)
+		}
+	}
+
+	// Kling 4.0 Flash Omni via refer_image; duration omitted when not passed.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "flash omni",
+		Images: []MediaReference{{Kind: "image", Role: "refer_image", URL: "https://example.test/r.png"}},
+	}})
+	if err != nil {
+		t.Fatalf("flash omni build: %v", err)
+	}
+	if spec.Path != "/omni-video/kling-4.0-flash" {
+		t.Fatalf("flash omni path = %q", spec.Path)
+	}
+	body = manifestTestBody(t, spec)
+	contents, _ = body["contents"].([]any)
+	if len(contents) != 2 {
+		t.Fatalf("flash omni contents = %#v", contents)
+	}
+	if c, _ := contents[1].(map[string]any); c["type"] != "refer_image" {
+		t.Fatalf("flash omni refer content = %#v", contents[1])
+	}
+	settings, _ = body["settings"].(map[string]any)
+	if settings["audio"] != "native" || settings["resolution"] != "720p" || settings["aspect_ratio"] != "adaptive" {
+		t.Fatalf("flash omni settings = %#v", settings)
+	}
+	if _, hasDuration := settings["duration"]; hasDuration {
+		t.Fatalf("flash omni should omit duration when unset: %#v", settings)
+	}
+	if _, ok := settings["dynamic_range"]; ok {
+		t.Fatalf("flash omni must omit dynamic_range: %#v", settings)
+	}
+
+	// Kling 4.0 auto-routes video refs to Omni even with plain model ID.
+	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0", Prompt: "v4 video ref", Duration: 5,
+		Videos: []MediaReference{{Kind: "video", Role: "base_video", URL: "https://example.test/in.mp4"}},
+	}})
+	if err != nil {
+		t.Fatalf("v4 auto omni build: %v", err)
+	}
+	if spec.Path != "/omni-video/kling-4.0" {
+		t.Fatalf("v4 auto omni path = %q", spec.Path)
+	}
+
+	// Flash constraints.
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "bad", Images: []MediaReference{{Kind: "image", Role: "last_frame", URL: "https://example.test/l.png"}},
+	}}); err == nil || !strings.Contains(err.Error(), "Flash 不支持中间帧/尾帧") {
+		t.Fatalf("flash last_frame error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "bad", Images: []MediaReference{
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/a.png"},
+			{Kind: "image", Role: "first_frame", URL: "https://example.test/b.png"},
+		},
+	}}); err == nil || !strings.Contains(err.Error(), "仅支持单张 first_frame") {
+		t.Fatalf("flash multi image error = %v", err)
+	}
+	if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+		Model: "kling-4.0-flash", Prompt: "bad", Resolution: "1080p",
+	}}); err == nil || !strings.Contains(err.Error(), "仅支持 720p") {
+		t.Fatalf("flash 1080p error = %v", err)
+	}
+}

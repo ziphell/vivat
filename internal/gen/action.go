@@ -155,7 +155,7 @@ func ResolveAction(cfg *config.Config, capability protocol.Capability, action st
 		}
 		models := p.Models
 		if len(models) == 0 && !manifestHasModelParameter(md) {
-			// Fixed processing tools (e.g. cloud video enhance / video depth)
+			// Fixed processing tools (e.g. toolkit video enhance / video depth)
 			// have no model parameter; a model-less provider still exposes its
 			// provider-level actions through an implicit model equal to the protocol id.
 			models = []string{proto}

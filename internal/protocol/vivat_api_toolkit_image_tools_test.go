@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestVivatAPICloudImageToolProviders(t *testing.T) {
+func TestVivatAPIToolkitImageToolProviders(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "manifests", "vivat-api", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -20,25 +20,25 @@ func TestVivatAPICloudImageToolProviders(t *testing.T) {
 	for _, a := range adapters {
 		byID[a.Metadata().ID] = a
 	}
-	enhance := byID["vivat-api-cloud-image-enhance"]
+	enhance := byID["vivat-api-toolkit-image-enhance"]
 	if enhance == nil {
-		t.Fatal("vivat-api-cloud-image-enhance missing")
+		t.Fatal("vivat-api-toolkit-image-enhance missing")
 	}
-	bg := byID["vivat-api-cloud-cutout"]
+	bg := byID["vivat-api-toolkit-cutout"]
 	if bg == nil {
-		t.Fatal("vivat-api-cloud-cutout missing")
+		t.Fatal("vivat-api-toolkit-cutout missing")
 	}
 	if !enhance.Metadata().RequiresPublicMediaURLs || !bg.Metadata().RequiresPublicMediaURLs {
-		t.Fatal("cloud image tools must require public image URLs")
+		t.Fatal("toolkit image tools must require public image URLs")
 	}
 
 	// 画质增强：POST /v1/tools/invoke，body {model, input}，input 是上游工具字段。
 	enhSpec, err := enhance.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
-		Model:      "vivat/cloud-image-enhance",
+		Model:      "vivat/toolkit-image-enhance",
 		Images:     []MediaReference{{URL: "https://cdn.example/in.jpg"}},
 		ProviderOptions: map[string]map[string]any{
-			"vivat-api-cloud-image-enhance": {
+			"vivat-api-toolkit-image-enhance": {
 				"tool_version": "professional", "multiple": 2, "target_width": 1920, "enable_correct_color": true,
 			},
 		},
@@ -50,7 +50,7 @@ func TestVivatAPICloudImageToolProviders(t *testing.T) {
 		t.Fatalf("enhance spec = %#v", enhSpec)
 	}
 	enhBody := manifestTestBody(t, enhSpec)
-	if enhBody["model"] != "vivat/cloud-image-enhance" {
+	if enhBody["model"] != "vivat/toolkit-image-enhance" {
 		t.Fatalf("enhance model = %#v", enhBody["model"])
 	}
 	enhInput, _ := enhBody["input"].(map[string]any)
@@ -62,10 +62,10 @@ func TestVivatAPICloudImageToolProviders(t *testing.T) {
 	// 背景移除：POST /v1/tools/invoke。
 	bgSpec, err := bg.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Capability: CapabilityImage,
-		Model:      "vivat/cloud-cutout",
+		Model:      "vivat/toolkit-cutout",
 		Images:     []MediaReference{{URL: "https://cdn.example/object.jpg"}},
 		ProviderOptions: map[string]map[string]any{
-			"vivat-api-cloud-cutout": {
+			"vivat-api-toolkit-cutout": {
 				"scene": "human", "output_format": "webp", "need_contour": true, "contour_size": 12,
 			},
 		},
@@ -77,7 +77,7 @@ func TestVivatAPICloudImageToolProviders(t *testing.T) {
 		t.Fatalf("bg spec = %#v", bgSpec)
 	}
 	bgBody := manifestTestBody(t, bgSpec)
-	if bgBody["model"] != "vivat/cloud-cutout" {
+	if bgBody["model"] != "vivat/toolkit-cutout" {
 		t.Fatalf("bg model = %#v", bgBody["model"])
 	}
 	bgInput, _ := bgBody["input"].(map[string]any)

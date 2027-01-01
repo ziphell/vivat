@@ -8,11 +8,11 @@ import (
 func TestModelsActionFilterEmptyReturnsBundledProviders(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	for action, want := range map[string]string{
-		"cutout":         "vivat-api-cloud-cutout",
-		"image-enhance":  "vivat-api-cloud-image-enhance",
-		"video-matte":    "vivat-api-cloud-video-matte",
-		"video-enhance":  "vivat-api-cloud-video-enhance",
-		"voice-separate": "vivat-api-cloud-separate-voice",
+		"cutout":         "vivat-api-toolkit-cutout",
+		"image-enhance":  "vivat-api-toolkit-image-enhance",
+		"video-matte":    "vivat-api-toolkit-video-matte",
+		"video-enhance":  "vivat-api-toolkit-video-enhance",
+		"voice-separate": "vivat-api-toolkit-separate-voice",
 	} {
 		out, isErr := callTool(t, []string{"core"}, "vivat_models", map[string]any{"action": action})
 		if isErr {

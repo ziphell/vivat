@@ -11,9 +11,9 @@ import (
 func TestResolveActionForSurfaceAllowlist(t *testing.T) {
 	cfg := &config.Config{
 		Providers: map[string]config.Provider{
-			"mk-a":       {Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}},
-			"mk-b":       {Protocol: "vivat-api-cloud-cutout", Models: []string{"vivat/cloud-cutout"}},
-			"mk-enhance": {Protocol: "vivat-api-cloud-image-enhance", Models: []string{"vivat/cloud-image-enhance"}},
+			"mk-a":       {Protocol: "vivat-api-toolkit-cutout", Models: []string{"vivat/toolkit-cutout"}},
+			"mk-b":       {Protocol: "vivat-api-toolkit-cutout", Models: []string{"vivat/toolkit-cutout"}},
+			"mk-enhance": {Protocol: "vivat-api-toolkit-image-enhance", Models: []string{"vivat/toolkit-image-enhance"}},
 		},
 		Surfaces: map[string]config.Surface{
 			"cutout-only": {Models: config.SurfaceModels{Providers: []string{"mk-a"}}},
@@ -25,7 +25,7 @@ func TestResolveActionForSurfaceAllowlist(t *testing.T) {
 	}
 	// Narrowed surface resolves cutout to the only allowed candidate.
 	provider, model, err := ResolveActionFor(cfg, "cutout-only", protocol.CapabilityImage, "cutout")
-	if err != nil || provider != "mk-a" || model != "vivat/cloud-cutout" {
+	if err != nil || provider != "mk-a" || model != "vivat/toolkit-cutout" {
 		t.Fatalf("surface cutout = %s/%s err=%v", provider, model, err)
 	}
 	// An action owned only by a provider outside the surface is reported as surface-blocked.

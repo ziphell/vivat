@@ -364,12 +364,12 @@ func TestVivatCatalogVolcengineASRProviderAndMeter(t *testing.T) {
 
 func TestVivatProtocolForCloudMediaTools(t *testing.T) {
 	cases := []struct{ cap, proto, model, want string }{
-		{"image", "vivat-api:cloud-image-enhance", "vivat/cloud-image-enhance", "vivat-api-cloud-image-enhance"},
-		{"image", "vivat-api:cloud-cutout", "vivat/cloud-cutout", "vivat-api-cloud-cutout"},
-		{"video", "vivat-api:cloud-video-enhance", "vivat/cloud-video-enhance", "vivat-api-cloud-video-enhance"},
-		{"video", "vivat-api:cloud-video-matte", "vivat/cloud-video-matte-portrait", "vivat-api-cloud-video-matte"},
-		{"video", "vivat-api:cloud-video-depth", "vivat/cloud-video-depth", "vivat-api-cloud-video-depth"},
-		{"audio", "vivat-api:cloud-voice-separate", "vivat/cloud-voice-separate", "vivat-api-cloud-separate-voice"},
+		{"image", "vivat-api:toolkit-image-enhance", "vivat/toolkit-image-enhance", "vivat-api-toolkit-image-enhance"},
+		{"image", "vivat-api:toolkit-cutout", "vivat/toolkit-cutout", "vivat-api-toolkit-cutout"},
+		{"video", "vivat-api:toolkit-video-enhance", "vivat/toolkit-video-enhance", "vivat-api-toolkit-video-enhance"},
+		{"video", "vivat-api:toolkit-video-matte", "vivat/toolkit-video-matte-portrait", "vivat-api-toolkit-video-matte"},
+		{"video", "vivat-api:toolkit-video-depth", "vivat/toolkit-video-depth", "vivat-api-toolkit-video-depth"},
+		{"audio", "vivat-api:toolkit-voice-separate", "vivat/toolkit-voice-separate", "vivat-api-toolkit-separate-voice"},
 	}
 	for _, c := range cases {
 		if got := vivatProtocolForModel(c.cap, []string{c.proto}, c.model); got != c.want {
@@ -385,13 +385,13 @@ func TestVivatCatalogCloudImageToolsProviderAndPricing(t *testing.T) {
 			"currency": "USD",
 			"models": []map[string]any{
 				{
-					"id": "cloud-image-enhance", "apiModelId": "vivat/cloud-image-enhance", "displayName": "Cloud Image Enhance",
-					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-image-enhance"}, "kind": "tool",
+					"id": "toolkit-image-enhance", "apiModelId": "vivat/toolkit-image-enhance", "displayName": "Toolkit Image Enhance",
+					"capability": "image", "supportedProtocols": []string{"vivat-api:toolkit-image-enhance"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 2000, "selector": map[string]any{}}},
 				},
 				{
-					"id": "cloud-cutout", "apiModelId": "vivat/cloud-cutout", "displayName": "Cloud Cutout",
-					"capability": "image", "supportedProtocols": []string{"vivat-api:cloud-cutout"}, "kind": "tool",
+					"id": "toolkit-cutout", "apiModelId": "vivat/toolkit-cutout", "displayName": "Toolkit Cutout",
+					"capability": "image", "supportedProtocols": []string{"vivat-api:toolkit-cutout"}, "kind": "tool",
 					"tiers": []map[string]any{{"billingUnit": "request", "unitPriceMicros": 500, "selector": map[string]any{}}},
 				},
 			},
@@ -408,8 +408,8 @@ func TestVivatCatalogCloudImageToolsProviderAndPricing(t *testing.T) {
 		t.Fatalf("provider models = %+v", provider.Models)
 	}
 	want := map[string]string{
-		"vivat/cloud-image-enhance": "vivat-api-cloud-image-enhance",
-		"vivat/cloud-cutout":        "vivat-api-cloud-cutout",
+		"vivat/toolkit-image-enhance": "vivat-api-toolkit-image-enhance",
+		"vivat/toolkit-cutout":        "vivat-api-toolkit-cutout",
 	}
 	for _, m := range provider.Models {
 		if !m.Supported || m.Capability != "image" || m.Protocol != want[m.Key] {
@@ -422,8 +422,8 @@ func TestVivatCatalogCloudImageToolsProviderAndPricing(t *testing.T) {
 	}
 	ix := pricing.Load(home)
 	for key, wantPrice := range map[string]float64{
-		"vivat-api-cloud-image-enhance/vivat/cloud-image-enhance": 0.002,
-		"vivat-api-cloud-cutout/vivat/cloud-cutout":               0.0005,
+		"vivat-api-toolkit-image-enhance/vivat/toolkit-image-enhance": 0.002,
+		"vivat-api-toolkit-cutout/vivat/toolkit-cutout":               0.0005,
 	} {
 		views := ix.FindEntries(key)
 		if len(views) != 1 || len(views[0].Entry.Tiers) == 0 {

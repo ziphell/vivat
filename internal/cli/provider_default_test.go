@@ -42,12 +42,12 @@ func TestProviderAddFixedToolAutoModelAndActionDiscovery(t *testing.T) {
 
 	// Before configuring anything, models list --action exposes bundled providers.
 	code, out, errOut := runCLI(t, "models", "list", "--action", "video-enhance", "--json")
-	if code != ExitOK || !strings.Contains(out, "bundledProviders") || !strings.Contains(out, "vivat-api-cloud-video-enhance") {
+	if code != ExitOK || !strings.Contains(out, "bundledProviders") || !strings.Contains(out, "vivat-api-toolkit-video-enhance") {
 		t.Fatalf("empty action discovery exit=%d out=%s err=%s", code, out, errOut)
 	}
 
 	// A fixed tool without a model parameter gets an implicit model entry.
-	code, out, errOut = runCLI(t, "provider", "add", "cloud-enhance-video", "--protocol", "vivat-api-cloud-video-enhance", "--key", "k", "--json")
+	code, out, errOut = runCLI(t, "provider", "add", "toolkit-enhance-video", "--protocol", "vivat-api-toolkit-video-enhance", "--key", "k", "--json")
 	if code != ExitOK {
 		t.Fatalf("provider add exit=%d out=%s err=%s", code, out, errOut)
 	}
@@ -55,18 +55,18 @@ func TestProviderAddFixedToolAutoModelAndActionDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := cfg.Providers["cloud-enhance-video"]
-	if len(p.Models) != 1 || p.Models[0] != "vivat-api-cloud-video-enhance" {
+	p := cfg.Providers["toolkit-enhance-video"]
+	if len(p.Models) != 1 || p.Models[0] != "vivat-api-toolkit-video-enhance" {
 		t.Fatalf("fixed tool models = %v", p.Models)
 	}
 
 	// The implicit model is discoverable and action-resolvable.
 	code, out, errOut = runCLI(t, "models", "list", "--action", "video-enhance", "--json")
-	if code != ExitOK || !strings.Contains(out, "cloud-enhance-video://vivat-api-cloud-video-enhance") {
+	if code != ExitOK || !strings.Contains(out, "toolkit-enhance-video://vivat-api-toolkit-video-enhance") {
 		t.Fatalf("configured action discovery exit=%d out=%s err=%s", code, out, errOut)
 	}
 	code, out, errOut = runCLI(t, "gen", "video", "--action", "video-enhance", "--video-ref", "https://cdn.example/a.mp4", "--dry-run", "--json")
-	if code != ExitOK || !strings.Contains(out, "/v1/tools/invoke") || !strings.Contains(out, "vivat/cloud-video-enhance") {
+	if code != ExitOK || !strings.Contains(out, "/v1/tools/invoke") || !strings.Contains(out, "vivat/toolkit-video-enhance") {
 		t.Fatalf("fixed tool action dry-run exit=%d out=%s err=%s", code, out, errOut)
 	}
 }

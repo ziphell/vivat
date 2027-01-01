@@ -4,7 +4,7 @@
 
 ## 0.2.6 (2027-01-01)
 
-- **云端媒体工具统一中性命名并清理旧插件**：移除内置 `volcengine-mediakit-*` 插件包、旧 `mediakit-upload` 上传流程与相关测试；云端媒体处理统一通过 `vivat-api-cloud-*` provider 接入（`vivat-api-cloud-image-enhance` / `vivat-api-cloud-cutout` / `vivat-api-cloud-video-enhance` / `vivat-api-cloud-video-matte` / `vivat-api-cloud-separate-voice` / `vivat-api-cloud-video-depth`），模型 ID 使用 `vivat/cloud-*`，不再暴露第三方品牌；vivat-api 文档、skill 与 Settings 文案同步更新。
+- **Toolkit 媒体工具统一中性命名并清理旧插件**：移除内置 `volcengine-mediakit-*` 插件包、旧 `mediakit-upload` 上传流程与相关测试；Toolkit 媒体处理统一通过 `vivat-api-toolkit-*` provider 接入（`vivat-api-toolkit-image-enhance` / `vivat-api-toolkit-cutout` / `vivat-api-toolkit-video-enhance` / `vivat-api-toolkit-video-matte` / `vivat-api-toolkit-separate-voice` / `vivat-api-toolkit-video-depth`），模型 ID 使用 `vivat/toolkit-*`，不再暴露第三方品牌；vivat-api 文档、skill 与 Settings 文案同步更新。
 
 ## 0.2.5 (2026-12-30)
 

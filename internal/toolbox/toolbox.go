@@ -313,7 +313,7 @@ func builtinCatalog() []Tool {
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
 				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file): dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
-				"Other cloud image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
+				"Other toolkit image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
 				"save":            boolProp("store the result in the asset library (default false: scratch file or out path, not in the library)"),

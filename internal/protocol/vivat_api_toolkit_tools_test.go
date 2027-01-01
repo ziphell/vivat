@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestVivatAPICloudToolProviders(t *testing.T) {
+func TestVivatAPIToolkitToolProviders(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "manifests", "vivat-api", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -26,9 +26,9 @@ func TestVivatAPICloudToolProviders(t *testing.T) {
 		byID[md.ID] = a
 	}
 	for _, id := range []string{
-		"vivat-api-cloud-image-enhance", "vivat-api-cloud-cutout",
-		"vivat-api-cloud-video-enhance", "vivat-api-cloud-video-matte",
-		"vivat-api-cloud-separate-voice", "vivat-api-cloud-video-depth",
+		"vivat-api-toolkit-image-enhance", "vivat-api-toolkit-cutout",
+		"vivat-api-toolkit-video-enhance", "vivat-api-toolkit-video-matte",
+		"vivat-api-toolkit-separate-voice", "vivat-api-toolkit-video-depth",
 	} {
 		if byID[id] == nil {
 			t.Fatalf("%s missing", id)
@@ -41,31 +41,31 @@ func TestVivatAPICloudToolProviders(t *testing.T) {
 		wantInput string
 	}{
 		{
-			id: "vivat-api-cloud-video-enhance", model: "vivat-api-cloud-video-enhance",
-			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-cloud-video-enhance", Prompt: "p",
+			id: "vivat-api-toolkit-video-enhance", model: "vivat-api-toolkit-video-enhance",
+			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-toolkit-video-enhance", Prompt: "p",
 				Videos: []MediaReference{{URL: "https://cdn.example/in.mp4"}}, Resolution: "1080P",
-				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-video-enhance": {"fps": 30}}},
-			wantModel: "vivat/cloud-video-enhance", wantInput: "https://cdn.example/in.mp4",
+				ProviderOptions: map[string]map[string]any{"vivat-api-toolkit-video-enhance": {"fps": 30}}},
+			wantModel: "vivat/toolkit-video-enhance", wantInput: "https://cdn.example/in.mp4",
 		},
 		{
-			id: "vivat-api-cloud-video-matte", model: "vivat-api-cloud-video-matte",
-			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat/cloud-video-matte-portrait",
+			id: "vivat-api-toolkit-video-matte", model: "vivat-api-toolkit-video-matte",
+			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat/toolkit-video-matte-portrait",
 				Videos:          []MediaReference{{URL: "https://cdn.example/in.mp4"}},
-				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-video-matte": {"format": "MOV"}}},
-			wantModel: "vivat/cloud-video-matte-portrait", wantInput: "https://cdn.example/in.mp4",
+				ProviderOptions: map[string]map[string]any{"vivat-api-toolkit-video-matte": {"format": "MOV"}}},
+			wantModel: "vivat/toolkit-video-matte-portrait", wantInput: "https://cdn.example/in.mp4",
 		},
 		{
-			id: "vivat-api-cloud-separate-voice", model: "vivat-api-cloud-separate-voice",
-			req: GenerationRequest{Capability: CapabilityAudio, Model: "vivat/cloud-voice-separate",
+			id: "vivat-api-toolkit-separate-voice", model: "vivat-api-toolkit-separate-voice",
+			req: GenerationRequest{Capability: CapabilityAudio, Model: "vivat/toolkit-voice-separate",
 				Audios:          []MediaReference{{URL: "https://cdn.example/in.mp3"}},
-				ProviderOptions: map[string]map[string]any{"vivat-api-cloud-separate-voice": {"scene": "Drama"}}},
-			wantModel: "vivat/cloud-voice-separate", wantInput: "https://cdn.example/in.mp3",
+				ProviderOptions: map[string]map[string]any{"vivat-api-toolkit-separate-voice": {"scene": "Drama"}}},
+			wantModel: "vivat/toolkit-voice-separate", wantInput: "https://cdn.example/in.mp3",
 		},
 		{
-			id: "vivat-api-cloud-video-depth", model: "vivat-api-cloud-video-depth",
-			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-cloud-video-depth",
+			id: "vivat-api-toolkit-video-depth", model: "vivat-api-toolkit-video-depth",
+			req: GenerationRequest{Capability: CapabilityVideo, Model: "vivat-api-toolkit-video-depth",
 				Videos: []MediaReference{{URL: "https://cdn.example/in.mp4"}}},
-			wantModel: "vivat/cloud-video-depth", wantInput: "https://cdn.example/in.mp4",
+			wantModel: "vivat/toolkit-video-depth", wantInput: "https://cdn.example/in.mp4",
 		},
 	}
 	for _, c := range cases {

@@ -38,9 +38,8 @@ type Model struct {
 	Supported         bool   `json:"supported"`
 	UnsupportedReason string `json:"unsupportedReason,omitempty"`
 	// Companions are additional protocols exposed for the same gateway model
-	// (e.g. H3-Image context-ir text provider, Seed Audio 1.5 separate
-	// provider). They are installed as extra provider entries automatically
-	// when the primary model is selected.
+	// (e.g. Seed Audio 1.5 separate provider). They are installed as extra
+	// provider entries automatically when the primary model is selected.
 	Companions []Model `json:"companions,omitempty"`
 }
 
@@ -378,8 +377,8 @@ func Install(cfg *config.Config, opts InstallOptions) (*InstallResult, error) {
 	catalogBase := strings.TrimRight(strings.TrimSpace(provider.BaseURL), "/")
 	override := strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/")
 
-	// Expand companion protocols for the same gateway model (context-ir,
-	// audio separation, ...) so one connect imports every usable surface.
+	// Expand companion protocols for the same gateway model (audio separation)
+	// so one connect imports every usable surface.
 	expanded := make([]Model, 0, len(chosen))
 	for _, m := range chosen {
 		expanded = append(expanded, m)

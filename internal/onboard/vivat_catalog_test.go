@@ -222,7 +222,7 @@ func TestVivatCatalogH3ImageInstallsOfficialProvider(t *testing.T) {
 			"models": []map[string]any{
 				{
 					"id": "h3img", "apiModelId": "minimax/MiniMax-H3-Image", "displayName": "MiniMax H3-Image",
-					"capability": "image", "supportedProtocols": []string{"minimax:image-generations", "minimax:image-edits", "minimax:image-context-ir"},
+					"capability": "image", "supportedProtocols": []string{"minimax:image-generations", "minimax:image-edits"},
 					"tiers": []map[string]any{{"billingUnit": "image", "unitPriceMicros": 30_000}},
 				},
 			},
@@ -238,8 +238,8 @@ func TestVivatCatalogH3ImageInstallsOfficialProvider(t *testing.T) {
 	if len(provider.Models) != 1 || provider.Models[0].Protocol != "vivat-api-minimax-image" || !provider.Models[0].Supported {
 		t.Fatalf("provider models = %+v", provider.Models)
 	}
-	if len(provider.Models[0].Companions) != 1 || provider.Models[0].Companions[0].Protocol != "vivat-api-minimax-image-context-ir" || !provider.Models[0].Companions[0].Supported {
-		t.Fatalf("H3-Image companions = %+v", provider.Models[0].Companions)
+	if len(provider.Models[0].Companions) != 0 {
+		t.Fatalf("H3-Image should not expose companions, got %+v", provider.Models[0].Companions)
 	}
 	cfg := &config.Config{}
 	res, err := Install(cfg, InstallOptions{
@@ -261,10 +261,8 @@ func TestVivatCatalogH3ImageInstallsOfficialProvider(t *testing.T) {
 	if _, ok := cfg.Providers["vivat-api-minimax-image"]; !ok {
 		t.Fatalf("config providers = %+v", cfg.Providers)
 	}
-	// Companion context-ir provider is installed too, sharing the same API key/model.
-	ctxProvider, ok := cfg.Providers["vivat-api-minimax-image-context-ir"]
-	if !ok || ctxProvider.APIKey != "sk-vm-test" || len(ctxProvider.Models) != 1 || ctxProvider.Models[0] != "minimax/MiniMax-H3-Image" {
-		t.Fatalf("context-ir provider = %+v (providers=%+v)", ctxProvider, cfg.Providers)
+	if _, ok := cfg.Providers["vivat-api-minimax-image-context-ir"]; ok {
+		t.Fatalf("removed context-ir provider should not be installed: %+v", cfg.Providers)
 	}
 	if res.ModelCount != 1 {
 		t.Fatalf("model count = %d, want 1", res.ModelCount)

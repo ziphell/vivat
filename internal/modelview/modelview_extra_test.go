@@ -129,13 +129,11 @@ func TestMetasoH3UsageSkillAppliesToAllProtocols(t *testing.T) {
 	cfg := &config.Config{
 		Providers: map[string]config.Provider{
 			"metaso-video": {Protocol: "metaso-h3", Models: []string{"MiniMax-H3"}},
-			"metaso-ir":    {Protocol: "metaso-h3-context-ir", Models: []string{"MiniMax-H3"}},
-			"metaso-regen": {Protocol: "metaso-h3-regeneration", Models: []string{"MiniMax-H3"}},
 			"metaso-image": {Protocol: "metaso-h3-image", Models: []string{"MiniMax-H3-Image"}},
 		},
 	}
 	entries := Describe(cfg, Options{Home: home})
-	if len(entries) != 4 {
+	if len(entries) != 2 {
 		t.Fatalf("entries = %d", len(entries))
 	}
 	for _, entry := range entries {

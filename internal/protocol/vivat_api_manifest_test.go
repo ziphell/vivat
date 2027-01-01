@@ -216,66 +216,12 @@ func TestVivatAPIH3V2FamilyProviders(t *testing.T) {
 		byID[a.Metadata().ID] = a
 	}
 
-	// Context IR (async text)
-	ir := byID["vivat-api-minimax-context-ir-v2"]
-	if ir == nil {
-		t.Fatal("vivat-api-minimax-context-ir-v2 missing")
-	}
-	spec, err := ir.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model: "minimax/MiniMax-H3", Prompt: "a cat walks", Duration: 5, AspectRatio: "16:9",
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.Path != "/v1/h3/context-ir" {
-		t.Fatalf("context-ir create path = %q", spec.Path)
-	}
-	body := manifestTestBody(t, spec)
-	if body["duration"] != float64(5) || body["ratio"] != "16:9" || body["model"] != "minimax/MiniMax-H3" {
-		t.Fatalf("context-ir body = %#v", body)
-	}
-	poll, err := ir.BuildPoll(context.Background(), PollContext{TaskID: "t-1"})
-	if err != nil || poll.Path != "/v1/h3/tasks/t-1" {
-		t.Fatalf("context-ir poll = %#v err=%v", poll, err)
-	}
-	irPoll, err := ir.ParsePoll(context.Background(), PollContext{TaskID: "t-1"}, []byte(`{"task":{"id":"t-1","status":"succeeded","content":{"prompt":"enhanced prompt"}}}`))
-	if err != nil || irPoll.Status != StatusSucceeded || irPoll.Result == nil || irPoll.Result.Text != "enhanced prompt" {
-		t.Fatalf("context-ir poll parse = %#v err=%v", irPoll, err)
-	}
-
-	// 2K regeneration (source_task_id mode)
-	regen := byID["vivat-api-minimax-regeneration-v2"]
-	if regen == nil {
-		t.Fatal("vivat-api-minimax-regeneration-v2 missing")
-	}
-	spec, err = regen.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Model:           "minimax/MiniMax-H3",
-		ProviderOptions: map[string]map[string]any{"vivat-api-minimax-regeneration-v2": {"source_task_id": "src-1"}},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.Path != "/v1/h3/video-regeneration" {
-		t.Fatalf("regen create path = %q", spec.Path)
-	}
-	body = manifestTestBody(t, spec)
-	if body["source_task_id"] != "src-1" || body["resolution"] != "2K" {
-		t.Fatalf("regen body = %#v", body)
-	}
-	if _, hasContent := body["content"]; hasContent {
-		t.Fatalf("source_task_id mode should omit content: %#v", body)
-	}
-	regenPoll, err := regen.ParsePoll(context.Background(), PollContext{TaskID: "t-2"}, []byte(`{"task":{"id":"t-2","status":"succeeded","content":{"url":"https://cdn.example/2k.mp4"}}}`))
-	if err != nil || regenPoll.Result == nil || len(regenPoll.Result.Videos) != 1 || regenPoll.Result.Videos[0].URL != "https://cdn.example/2k.mp4" {
-		t.Fatalf("regen poll parse = %#v err=%v", regenPoll, err)
-	}
-
 	// H3-Image (async image)
 	img := byID["vivat-api-minimax-image-v2"]
 	if img == nil {
 		t.Fatal("vivat-api-minimax-image-v2 missing")
 	}
-	spec, err = img.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
+	spec, err := img.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
 		Model: "minimax/MiniMax-H3-Image", Prompt: "a paper boat",
 		ProviderOptions: map[string]map[string]any{"vivat-api-minimax-image-v2": {"size": "2048x1152", "output_format": "png"}},
 	}})
@@ -285,7 +231,7 @@ func TestVivatAPIH3V2FamilyProviders(t *testing.T) {
 	if spec.Path != "/v1/h3/images" {
 		t.Fatalf("image create path = %q", spec.Path)
 	}
-	body = manifestTestBody(t, spec)
+	body := manifestTestBody(t, spec)
 	if body["model"] != "minimax/MiniMax-H3-Image" || body["size"] != "2048x1152" || body["output_format"] != "png" {
 		t.Fatalf("image body = %#v", body)
 	}
@@ -492,123 +438,6 @@ func TestVivatAPIMinimaxOfficialImageProvider(t *testing.T) {
 		Capability: CapabilityImage, Model: "  ", Prompt: "x",
 	}}); err == nil || !strings.Contains(err.Error(), "需要模型 ID") {
 		t.Fatalf("empty model err = %v", err)
-	}
-}
-
-func TestVivatAPIMinimaxOfficialImageContextIRProvider(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "manifests", "vivat-api", "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	adapters, err := LoadInstalledProviders(data, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var adapter Adapter
-	for _, a := range adapters {
-		if a.Metadata().ID == "vivat-api-minimax-image-context-ir" {
-			adapter = a
-			break
-		}
-	}
-	if adapter == nil {
-		t.Fatal("vivat-api-minimax-image-context-ir missing")
-	}
-	// 文生图提示词增强（无参考图）：不在 body 里发送 images。
-	spec, err := adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "一只橘猫趴在窗台上晒太阳，午后暖光",
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if spec.Method != "POST" || spec.Path != "/v1/images/context-ir" || spec.ContentType != "application/json" {
-		t.Fatalf("official H3-Image context-ir spec = %#v", spec)
-	}
-	body := manifestTestBody(t, spec)
-	if body["model"] != "minimax/MiniMax-H3-Image" || body["prompt"] != "一只橘猫趴在窗台上晒太阳，午后暖光" {
-		t.Fatalf("official H3-Image context-ir body = %#v", body)
-	}
-	if _, present := body["images"]; present {
-		t.Fatalf("context-ir without reference images should omit images: %#v", body)
-	}
-	if body["size"] != "auto" || body["area"] != "2K" {
-		t.Fatalf("context-ir default sizing = %#v", body)
-	}
-	if _, present := body["aspect_ratio"]; present {
-		t.Fatalf("context-ir auto ratio should omit aspect_ratio: %#v", body)
-	}
-	// 显式比例 + 分辨率：与官方文档 size/aspect_ratio/area 组合一致。
-	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "夜晚氛围",
-		AspectRatio: "16:9", Resolution: "4k",
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = manifestTestBody(t, spec)
-	if body["size"] != "auto" || body["aspect_ratio"] != "16:9" || body["area"] != "4K" {
-		t.Fatalf("context-ir ratio sizing = %#v", body)
-	}
-	// 像素尺寸只发送 size（不发送 aspect_ratio/area）。
-	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "夜晚氛围",
-		AspectRatio: "2720x1536", Resolution: "4K",
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = manifestTestBody(t, spec)
-	if body["size"] != "2720x1536" {
-		t.Fatalf("context-ir pixel size = %#v", body)
-	}
-	for _, forbidden := range []string{"aspect_ratio", "area"} {
-		if _, present := body[forbidden]; present {
-			t.Fatalf("context-ir pixel size should omit %s: %#v", forbidden, body)
-		}
-	}
-	// 带参考图增强：images[].image_url 按 order 下发。
-	spec, err = adapter.BuildCreate(context.Background(), RequestContext{Request: GenerationRequest{
-		Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "换成夜晚氛围",
-		Images: []MediaReference{
-			{URL: "https://cdn.example/room.png", Order: 2},
-			{URL: "https://cdn.example/cat.png", Order: 1},
-		},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body = manifestTestBody(t, spec)
-	images, _ := body["images"].([]any)
-	if len(images) != 2 {
-		t.Fatalf("context-ir images = %#v", body["images"])
-	}
-	if first, _ := images[0].(map[string]any); first["image_url"] != "https://cdn.example/cat.png" {
-		t.Fatalf("context-ir first image = %#v", images[0])
-	}
-	// 同步响应：revised_prompt 映射为 text，usage 透传。
-	res, err := adapter.ParseCreate(context.Background(), []byte(`{"revised_prompt":"一只橘猫趴在窗台上晒太阳，温暖的午后阳光洒在它身上，胶片质感","aspect_ratio":"16:9","usage":{"total_tokens":120,"input_tokens":120}}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Status != StatusSucceeded || res.Result == nil || res.Result.Text != "一只橘猫趴在窗台上晒太阳，温暖的午后阳光洒在它身上，胶片质感" {
-		t.Fatalf("official H3-Image context-ir parse = %#v", res)
-	}
-	if res.Result.Metadata == nil || res.Result.Metadata["aspect_ratio"] != "16:9" {
-		t.Fatalf("official H3-Image context-ir metadata = %#v", res.Result.Metadata)
-	}
-	// 空提示词 / 超 16 张参考图在客户端拒绝。
-	tooMany := make([]MediaReference, 17)
-	for i := range tooMany {
-		tooMany[i] = MediaReference{URL: "https://cdn.example/ref.png", Order: i}
-	}
-	for _, req := range []GenerationRequest{
-		{Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "   "},
-		{Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image", Prompt: "x", Images: tooMany},
-		{Capability: CapabilityText, Model: "minimax/MiniMax-H3-Image-Highspeed", Prompt: "x"},
-	} {
-		if _, err := adapter.BuildCreate(context.Background(), RequestContext{Request: req}); err == nil {
-			t.Fatalf("expected validation error for %+v", req)
-		}
 	}
 }
 

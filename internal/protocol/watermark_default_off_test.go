@@ -115,28 +115,6 @@ func TestWatermarkDefaultsExplicitFalse(t *testing.T) {
 			t.Fatalf("aigc_watermark with Watermark=true = %#v, want true", got)
 		}
 	})
-	metasoRegen := officialPackageAdapter(t, "metaso-h3.yingce-plugin", "metaso-h3-regeneration")
-	t.Run("metaso-h3-regeneration", func(t *testing.T) {
-		req := GenerationRequest{Model: "MiniMax-H3", ProviderOptions: map[string]map[string]any{"metaso-h3-regeneration": {"source_task_id": "task-src"}}}
-		if got := build(t, metasoRegen, req)["aigc_watermark"]; got != false {
-			t.Fatalf("default aigc_watermark = %#v, want false", got)
-		}
-		req.Watermark = true
-		if got := build(t, metasoRegen, req)["aigc_watermark"]; got != true {
-			t.Fatalf("aigc_watermark with Watermark=true = %#v, want true", got)
-		}
-	})
-	t.Run("vivat-api-minimax-regeneration-v2", func(t *testing.T) {
-		adapter := vivat["vivat-api-minimax-regeneration-v2"]
-		req := GenerationRequest{Model: "minimax/MiniMax-H3", ProviderOptions: map[string]map[string]any{"vivat-api-minimax-regeneration-v2": {"source_task_id": "src-1"}}}
-		if got := build(t, adapter, req)["aigc_watermark"]; got != false {
-			t.Fatalf("default aigc_watermark = %#v, want false", got)
-		}
-		req.Watermark = true
-		if got := build(t, adapter, req)["aigc_watermark"]; got != true {
-			t.Fatalf("aigc_watermark with Watermark=true = %#v, want true", got)
-		}
-	})
 
 	// happyshrimp 音乐：此前协议层默认 true（enable_aigc_watermark），现默认 false
 	t.Run("dashscope-happyshrimp-music", func(t *testing.T) {

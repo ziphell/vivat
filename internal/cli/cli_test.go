@@ -113,16 +113,16 @@ func TestProtocolListFilters(t *testing.T) {
 	if !foundMetaso {
 		t.Fatalf("search metaso missing metaso-h3: %+v", metaso.Protocols)
 	}
-	byProvider := list("--search", "metaso", "--capability", "text", "--by-provider")
-	if byProvider.Count != 1 || len(byProvider.ProviderDetails) != 1 || byProvider.ProviderDetails[0].ID != "metaso-h3-context-ir" {
-		t.Fatalf("metaso text by-provider = %+v", byProvider)
+	byProvider := list("--search", "metaso", "--capability", "image", "--by-provider")
+	if byProvider.Count != 1 || len(byProvider.ProviderDetails) != 1 || byProvider.ProviderDetails[0].ID != "metaso-h3-image" {
+		t.Fatalf("metaso image by-provider = %+v", byProvider)
 	}
 	if byProvider.Providers != 1 || len(byProvider.Protocols) != 1 || len(byProvider.Protocols[0].ProviderDetails) != 1 {
-		t.Fatalf("metaso text by-provider counts = %+v", byProvider)
+		t.Fatalf("metaso image by-provider counts = %+v", byProvider)
 	}
-	ir := list("--provider", "metaso-h3-context-ir")
-	if ir.Count != 1 || ir.Protocols[0].ID != "metaso-h3" {
-		t.Fatalf("provider filter = %+v", ir)
+	img := list("--provider", "metaso-h3-image")
+	if img.Count != 1 || img.Protocols[0].ID != "metaso-h3" {
+		t.Fatalf("provider filter = %+v", img)
 	}
 	processing := list("--kind", "processing", "--by-provider")
 	if processing.Count == 0 {
@@ -146,8 +146,8 @@ func TestProtocolListFilters(t *testing.T) {
 	if code := run([]string{"protocol", "list", "--search", "metaso", "--by-provider"}, &out, &errb); code != ExitOK {
 		t.Fatalf("text by-provider exit = %d stderr=%s", code, errb.String())
 	}
-	if !strings.Contains(out.String(), "metaso-h3-context-ir") || !strings.Contains(out.String(), "metaso-h3-image") {
-		t.Fatalf("text by-provider output = %s", out.String())
+	if !strings.Contains(out.String(), "metaso-h3-image") || !strings.Contains(out.String(), "metaso-h3") {
+		t.Fatalf("metaso by-provider output = %s", out.String())
 	}
 	errb.Reset()
 	if code := run([]string{"protocol", "list", "--capability", "bogus"}, &out, &errb); code != ExitUsage {

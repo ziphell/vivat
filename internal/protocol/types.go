@@ -210,7 +210,7 @@ type Result struct {
 	Reasoning       string           `json:"reasoning,omitempty"`
 	Usage           map[string]any   `json:"usage,omitempty"`
 	// Metadata carries non-media provider response extras that don't fit a
-	// media/text field (e.g. H3-Image context-ir revised_prompt aspect_ratio).
+	// media/text field.
 	Metadata      map[string]any       `json:"metadata,omitempty"`
 	Transcription *TranscriptionResult `json:"transcription,omitempty"`
 }

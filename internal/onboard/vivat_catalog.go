@@ -163,15 +163,8 @@ func vivatCompanionModels(capability string, protocols []string, modelKey, displ
 			Capability: cap, Protocol: proto,
 		})
 	}
-	switch capability {
-	case "image":
-		if hasProtocol(protocols, "minimax:image-context-ir") {
-			appendCompanion("vivat-api-minimax-image-context-ir", "text", "Context IR")
-		}
-	case "audio":
-		if strings.Contains(strings.ToLower(modelKey), "doubao-seed-audio-1-5") {
-			appendCompanion("vivat-api-seed-audio-separate", "audio", "Separate")
-		}
+	if capability == "audio" && strings.Contains(strings.ToLower(modelKey), "doubao-seed-audio-1-5") {
+		appendCompanion("vivat-api-seed-audio-separate", "audio", "Separate")
 	}
 	return companions
 }
@@ -191,7 +184,7 @@ func vivatProtocolForModel(capability string, protocols []string, modelKey strin
 		if has("mediakit:image-remove-background") {
 			return "vivat-api-volcengine-mediakit-remove-image-background"
 		}
-		if has("minimax:image-generations") || has("minimax:image-edits") || has("minimax:image-context-ir") {
+		if has("minimax:image-generations") || has("minimax:image-edits") {
 			return "vivat-api-minimax-image"
 		}
 		if has("openai:image-generations") {

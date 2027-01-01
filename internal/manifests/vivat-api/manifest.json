@@ -12211,10 +12211,13 @@
             },
             "parameters": {
               "resolution": {
-                "$omitEmpty": {
-                  "$upper": {
-                    "$ref": "request.resolution"
-                  }
+                "$upper": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "720P"
+                  ]
                 }
               },
               "ratio": {
@@ -12441,7 +12444,7 @@
             "type": "string",
             "required": false,
             "mapping": "parameters.resolution",
-            "description": "480P / 720P / 1080P（默认）/ 4K（仅 happywan-prime / happywan-prime-us）。"
+            "description": "480P / 720P（默认）/ 1080P / 4K（仅 happywan-prime / happywan-prime-us）。"
           },
           {
             "name": "duration",
@@ -13486,11 +13489,14 @@
                 }
               },
               "resolution": {
-                "$omitEmpty": {
-                  "$upper": {
-                    "$trim": {
-                      "$ref": "request.resolution"
-                    }
+                "$upper": {
+                  "$trim": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.resolution"
+                      },
+                      "720P"
+                    ]
                   }
                 }
               },

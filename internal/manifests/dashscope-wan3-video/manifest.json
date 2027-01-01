@@ -288,10 +288,13 @@
             },
             "parameters": {
               "resolution": {
-                "$omitEmpty": {
-                  "$upper": {
-                    "$ref": "request.resolution"
-                  }
+                "$upper": {
+                  "$coalesce": [
+                    {
+                      "$ref": "request.resolution"
+                    },
+                    "720P"
+                  ]
                 }
               },
               "ratio": {

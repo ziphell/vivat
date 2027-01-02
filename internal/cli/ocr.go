@@ -19,8 +19,8 @@ func init() {
 }
 
 const ocrUsage = `usage:
-  vivat ocr <video|image|asset> [flags]          Recognize hard subtitles / visible text with the local PP-OCRv6 model
-  vivat ocr install [pp-ocrv6-small] [--json]    Download the OCR model (PP-OCRv6 small, 50 languages incl. Japanese) + onnxruntime-web WebGPU runtime into $VIVAT_HOME/models/ocr
+  vivat ocr <video|image|asset> [flags]          Recognize hard subtitles / visible text with the local OCR model
+  vivat ocr install [<model>] [--json]           Download the local OCR model (50 languages incl. Japanese) and required runtime into $VIVAT_HOME/models/ocr
   vivat ocr status [--json]                       Show installed local OCR models and runtime
   vivat ocr remove [pp-ocrv6-small] [--json]     Remove the installed OCR model
   vivat ocr help

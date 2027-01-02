@@ -282,14 +282,14 @@ func builtinCatalog() []Tool {
 			Annotations: hints(false, false, true, false),
 			Pack:        "video",
 			Title:       "Recognize subtitles / visible text (local OCR)",
-			Description: "Local PP-OCRv6 OCR (detection + recognition ONNX in the render host, WebGPU with WASM fallback). Runs on a video asset/path (or image) and returns timed cues: hard-subtitle recognition by default (subtitle mode crops the bottom band; detailed mode reads the whole frame). " +
+			Description: "Local OCR for video or images. Returns timed text cues: hard-subtitle recognition by default (subtitle mode crops the bottom band; detailed mode reads the whole frame). Supports Simplified/Traditional Chinese, English, Japanese and 46 Latin-script languages (no Korean/Thai). " +
 				"Outputs are drafts under $VIVAT_HOME/tmp by default and are NOT added to the asset library; out writes the subtitle file to a path only; save=true stores the SRT as a subtitle asset (Source.kind=ocr, Parent=source video asset). " +
-				"Install the local OCR model with vivat_models action=install target=ocr (pp-ocrv6-small, ~30 MiB; 50 languages: Simplified/Traditional Chinese, English, Japanese + 46 Latin-script; no Korean/Thai). " +
+				"Install the local OCR model with vivat_models action=install target=ocr. " +
 				"OCR never indexes automatically: run vivat_asset action=index (or the WebUI index button) afterwards; OCR cues become transcript records with engine=ocr at the cue start time and coexist with ASR engine=asr transcripts for the same video. " +
-				"Sampling defaults: fps=2 (0.1-10), max_frames=1200, min_score=0.5, min_duration=0.4s, max_edge=960; use from/to for a window. Needs the system Chromium render host. Background scene text can be recognized as noise; subtitle mode + min_score/min_duration filter transitions.",
+				"Sampling defaults: fps=2 (0.1-10), max_frames=1200, min_score=0.5, min_duration=0.4s, max_edge=960; use from/to for a window. Background scene text can be recognized as noise; subtitle mode + min_score/min_duration filter transitions.",
 			InputSchema: schema(object{
 				"media":           str("video/image reference: asset:<id>, bare asset id, or local path (required)"),
-				"model":           str("local OCR model: pp-ocrv6-small (only tier)"),
+				"model":           str("local OCR model id (default: installed model)"),
 				"mode":            map[string]any{"type": "string", "enum": []string{"subtitle", "detailed"}, "description": "subtitle (default: crop bottom band) | detailed (full frame visible text)"},
 				"fps":             map[string]any{"type": "number", "description": "video sampling frames per second (0.1-10, default 2)"},
 				"max_frames":      intProp("sampling ceiling (default 1200)"),

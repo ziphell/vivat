@@ -73,7 +73,7 @@ var Models = []ModelSpec{
 	{
 		ID:          "pp-ocrv6-small",
 		Title:       "PP-OCRv6 Small (det + rec, ONNX)",
-		Description: "50 languages (Simplified/Traditional Chinese, English, Japanese + 46 Latin-script languages). Recommended for video hard-subtitle OCR; runs via onnxruntime-web WebGPU (WASM fallback).",
+		Description: "50 languages (Simplified/Traditional Chinese, English, Japanese + 46 Latin-script languages). Recommended for video hard-subtitle and visible-text OCR.",
 		License:     "Apache-2.0 (PaddleOCR PP-OCRv6)",
 		Tier:        "small",
 		TotalBytes:  31191354,

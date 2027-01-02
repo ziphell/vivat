@@ -134,10 +134,17 @@ alongside output `images` fees (Seedream 5.5 input image billing).
 
 每个 entry 可以选择配置两套公式：
 
-- `tiers`：**成本公式**，任务完成后用上游返回的 `usage`（Token、实际时长等）结算；
+- `tiers`：**结算公式**，任务完成后用上游返回的 `usage`（Token、实际时长等）结算；
 - `estimateTiers`：**估价公式**，仅用于运行前的 `vivat gen --dry-run`、`--max-cost` 和预估展示，用请求输入推导出的用量（输入/输出视频秒数、图片数、字符数等）计算。
 
-`estimateTiers` 存在时，估价只走它；如果没配则沿用 `tiers`。估价命中 `estimateTiers` 时结果固定为 `estimated`（带 `estimateRule: true`），不会被当作精确成本锁定，任务结束后仍用 `tiers` 按真实 usage 结算。`vivat connect` / `vivat price refresh vivat-api` 生成线上网关快照时，会同时读取 `/api/catalog` 的 `tiers`（售价）与 `estimateTiers`（估价）；网关档位配置了估价公式时，快照会写入本地 `estimateTiers`。
+`estimateTiers` 存在时，估价只走它；未配置 `estimateTiers` 时，只有 `tiers` 能在输入完全确定时给出 `exact` 报价，否则返回 `billed_by_usage` / 不显示数值估价，**不会把 `tiers` 售价公式当作估价**。估价命中 `estimateTiers` 时结果固定为 `estimated`（带 `estimateRule: true`），不会被当作精确成本锁定，任务结束后仍用 `tiers` 按真实 usage 结算。`vivat connect` / `vivat price refresh vivat-api` 生成线上网关快照时，会同时读取 `/api/catalog` 的 `tiers`（售价）与 `estimateTiers`（估价）；网关档位配置了估价公式时，快照会写入本地 `estimateTiers`。
+
+### 估计的输入与默认值规则
+
+- **best-effort**：`vivat gen --dry-run` / 报价按当前可用参数尽力计算——本地文件或资产会先在本机 probe 时长/分辨率/fps（不会为了估价上传）；请求中的显式参数（`resolution`、`duration`、`fps` 等）直接使用。
+- **已有 `vivat_file://<file_id>` 时**：CLI 会 best-effort 读取 Files API `GET /v1/files/{id}` 的元数据（宽高/时长等）用于估价，不下载、不重复上传；服务端 probe 的字段优先于客户端 hint，服务端缺失的字段才保留前端 best-effort 值。
+- **公式不满足就不显示估价**：匹配不到估价档位，或匹配到档位但缺少必需 meter/用量（例如公网 URL 没有时长/分辨率元数据）时，返回 `billed_by_usage` / `unknown`，不生成一个兜底数字；不会在代码里静默推断默认分辨率。
+- **默认值必须显式声明在公式/协议里**：如果某个工具/协议希望缺省时按默认档（如默认 720p）估价，应在 `estimateTiers` 里显式配置 `selector: {}` 的默认档（或由协议 manifest 显式声明默认值），前端/CLI 按公式可见地执行；也可以选择不配置默认档（参数不足不估价）。
 
 视频估价可以使用 `video_total_seconds` 计量（= 输入参考视频秒数 + 输出视频秒数），适合“估价按输入+输出秒数计价、成本按 Token 或实际 usage 结算”的模型。例如 Seedance 2.5 这类“前置按秒估价、后置按 Token 成本”的场景：
 

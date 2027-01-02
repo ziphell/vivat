@@ -125,7 +125,7 @@ vivat price add <pack.json>                          # install a price pack (val
 vivat price test <provider>://<model> --usage '{"duration_ms":90000}' --mode video_ref --json   # preview a computed cost
 # price pack schema: entries["<protocol>/<model>" | "<model>"] → {tiers, estimateTiers?}
 #   tiers         = 成本/结算公式（vivat-api 快照里就是网关售价，本地成本 == 网关售价；不是上游成本）
-#   estimateTiers = 可选估价公式（仅 dry-run / --max-cost / 展示，按请求输入估算）；缺省时估价沿用 tiers
+#   estimateTiers = 可选估价公式（仅 dry-run / --max-cost / 展示）；未配置或无法满足公式时返回 billed_by_usage（不拿 tiers 冒充估价）；默认值必须显式写在 estimateTiers selector 或协议里，不静默推断；已有 vivat_file://<file_id> 时 CLI 读取 Files API 元数据（服务端 probe 优先于前端 hint）用于 best-effort 估价
 #   tier fields: selector / match.mode, currency (optional per-tier override so estimateTiers and tiers may use different currencies), perRequest, inputPerMillion + cached/output rates, meter + unit + unitPrice, inputImagePrice + freeInputImages
 #   meters: audio_out_seconds, audio_in_seconds, video_in_seconds, video_out_seconds, video_total_seconds, track_seconds, images, chars, tts_chars (unit per_second|per_minute|per_item)
 #   full reference: docs/pricing-packs/README.md; vivat connect / price refresh snapshots /api/catalog tiers (售价) + estimateTiers (估价)

@@ -1,3 +1,7 @@
+## 0.2.8 (2027-01-02)
+
+- **Toolkit 云端媒体工具重命名与估价/文件元数据完善**：`vivat-api-cloud-*` 统一改名为 `vivat-api-toolkit-*`，模型 ID 为 `vivat/toolkit-*`；支持 Toolkit 图像增强/抠图、视频增强/抠像/人声分离/视频深度。估价与 `--dry-run` 改为 best-effort：支持直接传 `vivat_file://<file_id>` 并从 Files API 读取服务端 probe 元数据（宽高/时长），服务端元数据优先于前端 hint；无法满足估价公式时不显示数值估价，不在代码层静默推断默认值（默认档必须在 `estimateTiers`/协议中显式声明）。`estimateTiers` 的 selector 支持输入分辨率/帧率等派生字段（如 `input_resolution`），并补齐 Toolkit 视频/音频工具的 estimate mode。
+
 ## 0.2.7 (2027-01-01)
 
 - **第三方中转/聚合协议插件迁出 CLI**：38 个非原厂、非兼容类协议插件（a6api、agnes、atlascloud、autodl-comfyui、cangyuan/kacang Midjourney、cheaperinference、coolhs-wan3-relay、dola-pool、fal/pika-via-fal、fireworks/groq/together/siliconflow/nvidia-nim/openrouter/runcrate/uberllm chat、image-tools/wavespeed-image-edit、km-kemei、lxmone、maxforai、metaso-h3、muse2api、novita、qianwenai-maas、replicate、rolldek、runninghub、wenew-h3 等）及其测试从 CLI 内置清单和 `plugin-packages` 移除，源码迁入 vivat-maas 内部 `protocol/` 归档（不对外暴露，后续需要时通过 vivat-api 上游接入）；CLI 仅保留原厂协议、兼容类标准协议与本地自托管协议。同步移除内置 metaso-h3 skill 与旧示例。

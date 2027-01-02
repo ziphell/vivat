@@ -726,6 +726,10 @@ func Run(ctx context.Context, cfg *config.Config, req Request) (*Result, error) 
 		SecretKey:  p.SecretKey,
 		Headers:    p.Headers,
 	}
+	// Existing Files API references carry server-side metadata; fetch it so
+	// dry-run/quote can use width/height/duration for selector tiers without
+	// re-uploading. Best-effort (remote/unavailable metadata stays unknown).
+	annotateVivatFileMetadata(ctx, &req, baseURL, p.APIKey, md.ID)
 	// Probe local/inline input references once and cache media metadata
 	// (duration/resolution/aspect/fps/hasAudio) before materialization replaces
 	// data URLs; pricing and manifest limit validation reuse it.

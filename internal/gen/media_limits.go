@@ -1,11 +1,13 @@
 package gen
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/vivat-ai/vivat/internal/materialize"
 	"github.com/vivat-ai/vivat/internal/mediaprobe"
 	"github.com/vivat-ai/vivat/internal/protocol"
 )
@@ -32,6 +34,62 @@ func annotateInputMediaMetadata(req *Request) {
 				continue
 			}
 			probeAndFillRefMedia(ref, group.kind)
+		}
+	}
+}
+
+// annotateVivatFileMetadata fetches Files API metadata for existing
+// vivat_file://<id> references (width/height/duration) so dry-run/estimates
+// can match selector-based tiers without downloading or re-uploading the file.
+// Best-effort: failures leave the reference without metadata.
+func annotateVivatFileMetadata(ctx context.Context, req *Request, baseURL, apiKey, protocolID string) {
+	if req == nil || !materialize.IsOfficialGatewayProvider(protocolID) || strings.TrimSpace(apiKey) == "" {
+		return
+	}
+	for _, group := range []struct {
+		kind string
+		refs *[]protocol.MediaReference
+	}{
+		{"image", &req.Images}, {"video", &req.Videos}, {"audio", &req.Audios},
+	} {
+		for i := range *group.refs {
+			ref := &(*group.refs)[i]
+			u := strings.TrimSpace(ref.URL)
+			if !strings.HasPrefix(u, "vivat_file://") {
+				continue
+			}
+			fileID := strings.TrimPrefix(u, "vivat_file://")
+			if fileID == "" {
+				continue
+			}
+			info, err := materialize.FetchVivatFileInfo(ctx, baseURL, apiKey, fileID)
+			if err != nil || info == nil {
+				continue
+			}
+			if info.MimeType != "" && ref.MIMEType == "" {
+				ref.MIMEType = info.MimeType
+			}
+			if info.Filename != "" && ref.Name == "" {
+				ref.Name = info.Filename
+			}
+			if ref.Metadata == nil {
+				ref.Metadata = map[string]any{}
+			}
+			setFloatMeta := func(key string, v float64) {
+				if v > 0 {
+					if _, exists := ref.Metadata[key]; !exists {
+						ref.Metadata[key] = v
+					}
+				}
+			}
+			if info.DurationMs > 0 {
+				setFloatMeta(protocol.MediaDurationSecondsKey, float64(info.DurationMs)/1000)
+			}
+			setFloatMeta(protocol.MediaWidthKey, float64(info.Width))
+			setFloatMeta(protocol.MediaHeightKey, float64(info.Height))
+			if info.FPS > 0 {
+				setFloatMeta(protocol.MediaFPSKey, info.FPS)
+			}
 		}
 	}
 }

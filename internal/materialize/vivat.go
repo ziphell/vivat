@@ -299,3 +299,51 @@ func (u *Uploader) forget(sha string) {
 		u.saveIndexLocked()
 	}
 }
+
+// VivatFileInfo is the Files API metadata fetched for an existing
+// vivat_file://<id> reference (width/height/duration for pre-run estimates).
+type VivatFileInfo struct {
+	ID         string  `json:"id"`
+	Kind       string  `json:"kind"`
+	MimeType   string  `json:"mime_type"`
+	Filename   string  `json:"filename"`
+	Width      int     `json:"width"`
+	Height     int     `json:"height"`
+	DurationMs int64   `json:"duration_ms"`
+	FPS        float64 `json:"fps,omitempty"`
+	ExpiresAt  string  `json:"expires_at"`
+	Error      struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// FetchVivatFileInfo reads GET /v1/files/{id} metadata from the official
+// gateway (no download). It is best-effort: callers ignore errors and simply
+// leave the reference without metadata.
+func FetchVivatFileInfo(ctx context.Context, baseURL, apiKey, fileID string) (*VivatFileInfo, error) {
+	fileID = strings.TrimSpace(fileID)
+	if fileID == "" {
+		return nil, fmt.Errorf("missing file id")
+	}
+	u, err := NewVivatFor(baseURL, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := u.vivatRequest(ctx, http.MethodGet, "/v1/files/"+url.PathEscape(fileID), nil, "")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("files metadata HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	var out VivatFileInfo
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, err
+	}
+	if out.ID == "" {
+		return nil, fmt.Errorf("files metadata missing id")
+	}
+	return &out, nil
+}

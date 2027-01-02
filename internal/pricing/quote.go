@@ -119,7 +119,7 @@ func (ix *Index) Quote(keys []string, in QuoteInput, at time.Time) *QuoteResult 
 	}
 	// 2) Optional estimate formula for frontend display (never exact).
 	if len(entry.EstimateTiers) > 0 {
-		if estRes := quoteWithTiers(pack, entry, key, entry.EstimateTiers, in, at, true); estRes != nil && estRes.Tier > 0 {
+		if estRes := quoteWithTiers(pack, entry, key, entry.EstimateTiers, in, at, true); estRes != nil && estRes.Tier > 0 && estRes.Status != QuoteUnknown {
 			return estRes
 		}
 	}

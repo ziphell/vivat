@@ -143,7 +143,7 @@ func AbsRefPath(raw string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" || strings.HasPrefix(trimmed, "asset:") || isBareAssetID(trimmed) ||
 		strings.HasPrefix(trimmed, "http://") || strings.HasPrefix(trimmed, "https://") ||
-		strings.HasPrefix(trimmed, "data:") {
+		strings.HasPrefix(trimmed, "vivat_file://") || strings.HasPrefix(trimmed, "data:") {
 		return raw
 	}
 	abs, aerr := pathx.Abs(trimmed)
@@ -172,6 +172,9 @@ func resolveMediaRefValue(value, kind string) (protocol.MediaReference, error) {
 	if strings.HasPrefix(value, "asset:") || isBareAssetID(value) {
 		id := strings.TrimPrefix(value, "asset:")
 		return resolveAssetRef(id, kind)
+	}
+	if strings.HasPrefix(value, "vivat_file://") {
+		return protocol.MediaReference{Kind: kind, URL: value}, nil
 	}
 	if strings.HasPrefix(value, "http://") || strings.HasPrefix(value, "https://") {
 		ref := protocol.MediaReference{Kind: kind, URL: value}

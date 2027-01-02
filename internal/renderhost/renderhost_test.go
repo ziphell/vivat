@@ -20,6 +20,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -89,23 +90,26 @@ func (f *fakeOps) storyboard(_ context.Context, opts timeline.StoryboardOptions)
 }
 
 type fakeExtra struct {
-	check      *RenderCheckResult
-	checkErr   error
-	levels     *timeline.AudioLevelsResult
-	levelsErr  error
-	frames     []recording.Frame
-	framesErr  error
-	sheet      *recording.SheetResult
-	sheetErr   error
-	audio      *recording.AudioResult
-	beats      *recording.BeatsResult
-	loudness   *recording.LoudnessResult
-	analysis   *recording.MotionAnalysis
-	mute       *recording.MuteResult
-	lastRemux  recording.RemuxOptions
-	lastOpRef  string
-	lastOpPath string
-	lastBucket float64
+	check            *RenderCheckResult
+	checkErr         error
+	levels           *timeline.AudioLevelsResult
+	levelsErr        error
+	frames           []recording.Frame
+	framesErr        error
+	sheet            *recording.SheetResult
+	sheetErr         error
+	audio            *recording.AudioResult
+	beats            *recording.BeatsResult
+	loudness         *recording.LoudnessResult
+	analysis         *recording.MotionAnalysis
+	mute             *recording.MuteResult
+	timelineAnalysis *recording.TimelineMotionResult
+	shotData         []byte
+	lastShotOpts     render.ShotOptions
+	lastRemux        recording.RemuxOptions
+	lastOpRef        string
+	lastOpPath       string
+	lastBucket       float64
 }
 
 func (f *fakeOps) renderCheck(_ context.Context, path string, _ timeline.RenderCheckOptions) ([]timeline.CheckIssue, *timeline.CheckRenderInfo, error) {
@@ -186,6 +190,22 @@ func (f *fakeOps) recordingAnalyze(_ context.Context, ref string, _ recording.Mo
 	f.calls++
 	f.extra.lastOpRef = ref
 	return f.extra.analysis, nil
+}
+
+func (f *fakeOps) timelineAnalyze(_ context.Context, path string, _ recording.MotionOptions) (*recording.TimelineMotionResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastOpPath = path
+	return f.extra.timelineAnalysis, nil
+}
+
+func (f *fakeOps) shot(_ context.Context, opts render.ShotOptions) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.extra.lastShotOpts = opts
+	return f.extra.shotData, nil
 }
 
 func (f *fakeOps) recordingRemux(_ context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
@@ -588,6 +608,11 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 			HintCuts: []recording.MotionEvent{{TMs: 1000, PeakMs: 1000, HeuristicType: recording.MotionHardCut, HintOnly: true, NeedsVerification: true}},
 		},
 		mute: &recording.MuteResult{Asset: assets.Asset{ID: "asset_mute1"}, Path: "C:/x/m.mp4", Mime: "video/mp4", Container: "mp4", Bytes: 2048, Width: 640, Height: 360, Duration: 2},
+		timelineAnalysis: &recording.TimelineMotionResult{
+			MotionAnalysis: recording.MotionAnalysis{DurationMs: 2000, SampleFPS: 4, Samples: 8},
+			Name:           "cut",
+		},
+		shotData: []byte("SHOTPNG"),
 	}
 	startFakeDaemon(t, ops, "tok-extra")
 
@@ -642,6 +667,20 @@ func TestExtraOpsRoundTrip(t *testing.T) {
 	}
 	if ops.extra.lastOpRef != mustAbs(t, "video.mp4") {
 		t.Fatalf("analyze ref = %q", ops.extra.lastOpRef)
+	}
+	tlAnalysis, handled, err := TryTimelineAnalyze(context.Background(), "timeline-dir", recording.MotionOptions{FPS: 4})
+	if err != nil || !handled || tlAnalysis == nil || tlAnalysis.DurationMs != 2000 || tlAnalysis.Name != "cut" {
+		t.Fatalf("TryTimelineAnalyze handled=%v err=%v res=%+v", handled, err, tlAnalysis)
+	}
+	if ops.extra.lastOpPath != mustAbs(t, "timeline-dir") {
+		t.Fatalf("timeline analyze path = %q", ops.extra.lastOpPath)
+	}
+	shot, handled, err := TryShot(context.Background(), render.ShotOptions{HTMLPath: "page.html", Width: 640, Height: 360, Format: "png"})
+	if err != nil || !handled || !bytes.Equal(shot, []byte("SHOTPNG")) {
+		t.Fatalf("TryShot handled=%v err=%v shot=%q", handled, err, shot)
+	}
+	if ops.extra.lastShotOpts.HTMLPath != mustAbs(t, "page.html") || ops.extra.lastShotOpts.Width != 640 || ops.extra.lastShotOpts.Format != "png" {
+		t.Fatalf("shot opts = %+v", ops.extra.lastShotOpts)
 	}
 	mute, handled, err := TryRecordingMute(context.Background(), "video.mp4", recording.MuteOptions{Container: "mp4"})
 	if err != nil || !handled || mute == nil || mute.Bytes != 2048 || mute.Container != "mp4" {

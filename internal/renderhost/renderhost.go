@@ -36,9 +36,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gofrs/flock"
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/pathx"
 	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/version"
 )
@@ -103,6 +105,11 @@ type StoryboardMeta struct {
 	Warnings []string  `json:"warnings,omitempty"`
 }
 
+// ShotMeta is the metadata half of a shot response.
+type ShotMeta struct {
+	Mime string `json:"mime,omitempty"`
+}
+
 // response is the JSON metadata frame of every daemon answer. The binary
 // payload (image or media bytes) follows the frame. JSON-only ops carry their
 // result in Result; sheet ops carry the metadata in Sheet and the PNG bytes in
@@ -114,6 +121,7 @@ type response struct {
 	Export     *ExportMeta            `json:"export,omitempty"`
 	Storyboard *StoryboardMeta        `json:"storyboard,omitempty"`
 	Sheet      *recording.SheetResult `json:"sheet,omitempty"`
+	Shot       *ShotMeta              `json:"shot,omitempty"`
 	Result     json.RawMessage        `json:"result,omitempty"`
 }
 
@@ -127,6 +135,38 @@ func (e *transportError) Unwrap() error { return e.err }
 // sidecarPath is $VIVAT_HOME/render-host.json.
 func sidecarPath() string {
 	return filepath.Join(config.Home(), "render-host.json")
+}
+
+// spawnLockPath is the cross-process mutex that serializes daemon spawning:
+// several CLI commands starting at the same time must not each spawn a daemon
+// only for all but the last to exit on the sidecar-ownership check.
+func spawnLockPath() string {
+	return filepath.Join(config.Home(), "render-host.lock")
+}
+
+// acquireSpawnLock takes the spawn mutex, waiting (polling) until another
+// spawner releases it or ctx ends.
+func acquireSpawnLock(ctx context.Context) (release func(), err error) {
+	if merr := os.MkdirAll(config.Home(), 0o755); merr != nil {
+		return nil, merr
+	}
+	fl := flock.New(spawnLockPath())
+	ok, lerr := fl.TryLockContext(ctx, daemonPollPeriod)
+	if lerr != nil {
+		_ = fl.Close()
+		return nil, lerr
+	}
+	if !ok {
+		_ = fl.Close()
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		return nil, errors.New("render host spawn lock busy")
+	}
+	return func() {
+		_ = fl.Unlock()
+		_ = fl.Close()
+	}, nil
 }
 
 // Disabled reports whether the render daemon is turned off by environment.
@@ -274,6 +314,18 @@ func ensureDaemon(ctx context.Context) (*Sidecar, error) {
 	if isTestBinary(want.Exe) {
 		// Never exec a `go test` binary as the daemon.
 		return nil, errors.New("render host is not spawned from test binaries")
+	}
+	// One spawner at a time: a concurrent CLI waits on the spawn lock and then
+	// picks up the sidecar the winner wrote, instead of spawning its own daemon
+	// (which would only exit on the sidecar-ownership check).
+	release, lerr := acquireSpawnLock(ctx)
+	if lerr != nil {
+		return nil, lerr
+	}
+	defer release()
+	// Another process may have started the daemon while we waited for the lock.
+	if sc, ok := readSidecar(); ok && sc.matches(want) {
+		return &sc, nil
 	}
 	_ = os.Remove(sidecarPath())
 	if err := spawnProcess(want.Exe, []string{"__render-host"}); err != nil {
@@ -474,6 +526,39 @@ func tryExportCall(ctx context.Context, opts timeline.ExportOptions) (*timeline.
 		Duration: m.Duration, Warnings: m.Warnings, Width: m.Width, Height: m.Height, FPS: m.FPS,
 		Bitrate: m.Bitrate, Quality: m.Quality, Loudness: m.Loudness,
 	}, true, nil
+}
+
+// TryShot renders a local HTML page to PNG/JPEG bytes through the warm render
+// host (browser shot). handled=false means the daemon could not be used —
+// render in-process instead.
+func TryShot(ctx context.Context, opts render.ShotOptions) ([]byte, bool, error) {
+	if Disabled() {
+		return nil, false, nil
+	}
+	opts.HTMLPath = absPath(opts.HTMLPath)
+	base := opts.Timeout
+	if base <= 0 {
+		base = 45 * time.Second
+	}
+	callCtx, cancel := context.WithTimeout(ctx, base+30*time.Second)
+	defer cancel()
+	resp, payload, err := renderCall(callCtx, "shot", shotReq{
+		HTMLPath: opts.HTMLPath, HTML: opts.HTML, Width: opts.Width, Height: opts.Height,
+		Format: opts.Format, WaitJS: opts.WaitJS, Timeout: opts.Timeout,
+	})
+	if err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, true, cerr
+		}
+		return nil, false, nil
+	}
+	if !resp.OK {
+		return nil, true, errors.New(resp.Error)
+	}
+	if resp.Shot == nil {
+		return nil, false, nil
+	}
+	return payload, true, nil
 }
 
 // TryStoryboard renders a contact sheet through the warm render host.

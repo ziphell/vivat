@@ -16,6 +16,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
+	"github.com/vivat-ai/vivat/internal/render"
 	"github.com/vivat-ai/vivat/internal/timeline"
 )
 
@@ -69,6 +70,40 @@ type recordingBeatsReq struct {
 type recordingAnalyzeReq struct {
 	Ref     string                  `json:"ref"`
 	Options recording.MotionOptions `json:"options"`
+}
+
+type timelineAnalyzeReq struct {
+	Path    string                  `json:"path"`
+	Options recording.MotionOptions `json:"options"`
+}
+
+// shotReq is the wire shape of the browser shot op (render.ShotOptions carries
+// no JSON tags).
+type shotReq struct {
+	HTMLPath string        `json:"htmlPath,omitempty"`
+	HTML     string        `json:"html,omitempty"`
+	Width    int           `json:"width,omitempty"`
+	Height   int           `json:"height,omitempty"`
+	Format   string        `json:"format,omitempty"`
+	WaitJS   string        `json:"waitJs,omitempty"`
+	Timeout  time.Duration `json:"timeout,omitempty"`
+}
+
+func (r shotReq) toOptions() render.ShotOptions {
+	return render.ShotOptions{
+		HTMLPath: r.HTMLPath, HTML: r.HTML, Width: r.Width, Height: r.Height,
+		Format: r.Format, WaitJS: r.WaitJS, Timeout: r.Timeout,
+	}
+}
+
+// shotMime maps the screenshot format to its media type.
+func shotMime(format string) string {
+	switch strings.ToLower(strings.TrimSpace(format)) {
+	case "jpeg", "jpg":
+		return "image/jpeg"
+	default:
+		return "image/png"
+	}
 }
 
 type recordingMuteReq struct {
@@ -180,6 +215,10 @@ func TryRecordingFrames(ctx context.Context, ref string, opts recording.FramesOp
 	if timeout <= 0 {
 		timeout = 10 * time.Minute
 	}
+	// The daemon may have another working directory: its OutDir must be absolute.
+	if strings.TrimSpace(opts.OutDir) != "" {
+		opts.OutDir = absPath(opts.OutDir)
+	}
 	out, handled, err := tryJSON[[]recording.Frame](ctx, "recording_frames", recordingFramesReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
 	if out == nil {
 		return nil, handled, err
@@ -239,6 +278,17 @@ func TryRecordingAnalyze(ctx context.Context, ref string, opts recording.MotionO
 		timeout = 10 * time.Minute
 	}
 	return tryJSON[recording.MotionAnalysis](ctx, "recording_analyze", recordingAnalyzeReq{Ref: absRef(ref), Options: opts}, timeout+time.Minute)
+}
+
+// TryTimelineAnalyze measures a timeline's picture change on the warm host
+// (timeline analyze). handled=false means the daemon could not be used —
+// analyze in-process instead.
+func TryTimelineAnalyze(ctx context.Context, path string, opts recording.MotionOptions) (*recording.TimelineMotionResult, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 2 * time.Minute
+	}
+	return tryJSON[recording.TimelineMotionResult](ctx, "timeline_analyze", timelineAnalyzeReq{Path: absPath(path), Options: opts}, timeout+time.Minute)
 }
 
 // TryRecordingRemux losslessly remuxes (optionally trims/mutes) a video on the

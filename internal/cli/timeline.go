@@ -1446,15 +1446,21 @@ func timelineAnalyze(e *env, args []string) int {
 		}
 		return ExitUsage
 	}
-	host, err := render.New()
-	if err != nil {
-		fmt.Fprintln(e.err, err)
-		return ExitError
-	}
-	defer host.Close()
-	res, err := recording.AnalyzeTimeline(context.Background(), host, rest[0], recording.MotionOptions{
+	opts := recording.MotionOptions{
 		FPS: *fps, Start: from, End: to, MaxEdge: *maxEdge, Threshold: *threshold, MaxSamples: samples, Timeout: *timeout,
-	})
+	}
+	// The warm render daemon first (multiple CLI calls share one browser);
+	// any daemon problem falls back to an in-process browser below.
+	res, handled, err := renderhost.TryTimelineAnalyze(context.Background(), rest[0], opts)
+	if !handled {
+		host, herr := render.New()
+		if herr != nil {
+			fmt.Fprintln(e.err, herr)
+			return ExitError
+		}
+		defer host.Close()
+		res, err = recording.AnalyzeTimeline(context.Background(), host, rest[0], opts)
+	}
 	if err != nil {
 		if *asJSON {
 			_ = writeJSON(e.out, "vivat.cli-timeline-analyze@1", map[string]any{"ok": false, "error": err.Error()})

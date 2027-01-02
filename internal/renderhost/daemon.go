@@ -42,6 +42,8 @@ type renderOps interface {
 	recordingLoudness(ctx context.Context, ref string, from, to float64) (*recording.LoudnessResult, error)
 	recordingAnalyze(ctx context.Context, ref string, opts recording.MotionOptions) (*recording.MotionAnalysis, error)
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
+	timelineAnalyze(ctx context.Context, path string, opts recording.MotionOptions) (*recording.TimelineMotionResult, error)
+	shot(ctx context.Context, opts render.ShotOptions) ([]byte, error)
 	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 	asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error)
 	embed(ctx context.Context, req embedReq) (*embed.Result, error)
@@ -100,6 +102,14 @@ func (o timelineOps) recordingAnalyze(ctx context.Context, ref string, opts reco
 
 func (o timelineOps) recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error) {
 	return recording.Remux(ctx, o.host, ref, opts)
+}
+
+func (o timelineOps) timelineAnalyze(ctx context.Context, path string, opts recording.MotionOptions) (*recording.TimelineMotionResult, error) {
+	return recording.AnalyzeTimeline(ctx, o.host, path, opts)
+}
+
+func (o timelineOps) shot(ctx context.Context, opts render.ShotOptions) ([]byte, error) {
+	return o.host.RenderHTML(ctx, opts)
 }
 
 func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error) {
@@ -397,6 +407,28 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			Container: req.Options.Container, DiscardAudio: true, Timeout: req.Options.Timeout, Save: req.Options.Save,
 		})
 		setResult(&meta, res, rerr)
+	case "timeline_analyze":
+		var req timelineAnalyzeReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.timelineAnalyze(ctx, req.Path, req.Options)
+		setResult(&meta, res, rerr)
+	case "shot":
+		var req shotReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		data, rerr := d.ops.shot(ctx, req.toOptions())
+		if rerr != nil {
+			meta.Error = rerr.Error()
+		} else {
+			meta.OK = true
+			meta.Shot = &ShotMeta{Mime: shotMime(req.Format)}
+			payload = data
+		}
 	case "cutout_local":
 		var req cutoutLocalReq
 		if err := json.Unmarshal(body, &req); err != nil {

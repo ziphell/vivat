@@ -200,16 +200,28 @@ func HostAudioLevels(host *render.Host) func(path string, bucketSeconds float64)
 	}
 }
 
+// WarmAudioLevels, when set (by the CLI wiring in internal/cli), runs audio
+// level decoding on the warm render daemon. handled=false means the daemon
+// could not be used and ApplyServices falls back to an in-process host.
+// It is a hook because renderhost imports timeline and not the other way round.
+var WarmAudioLevels func(ctx context.Context, path string, bucketSeconds float64) (*AudioLevelsResult, bool, error)
+
 // ApplyServices builds ApplyOptions for a host process: media probing is
-// always available, audio levels come from a lazily created Chromium render
-// host (only started when an op actually needs audio). Call the returned close
-// function when the batch is done.
+// always available, audio levels come from the warm render daemon when wired
+// (else a lazily created Chromium render host, only started when an op
+// actually needs audio). Call the returned close function when the batch is
+// done.
 func ApplyServices(baseDir string) (ApplyOptions, func()) {
 	opts := ApplyOptions{BaseDir: baseDir, Probe: ProbeFile}
 	var host *render.Host
 	var hostErr error
 	tried := false
 	opts.AudioLevels = func(path string, bucketSeconds float64) (*AudioLevelsResult, error) {
+		if WarmAudioLevels != nil {
+			if res, handled, err := WarmAudioLevels(context.Background(), path, bucketSeconds); handled {
+				return res, err
+			}
+		}
 		if !tried {
 			tried = true
 			host, hostErr = render.New()

@@ -80,18 +80,30 @@ func muteVideoRefs(ctx context.Context, req *Request) error {
 			_ = os.Remove(tmpName)
 			continue // already silent (or unreadable; leave it to upstream validation)
 		}
-		if host == nil {
-			h, herr := render.New()
-			if herr != nil {
-				_ = os.Remove(tmpName)
-				return fmt.Errorf("muteVideoRefs needs the system Chromium render host: %w", herr)
+		muteOpts := recording.MuteOptions{Timeout: 5 * time.Minute}
+		var res *recording.MuteResult
+		var merr error
+		if DaemonMute != nil {
+			if r, handled, derr := DaemonMute(ctx, tmpName, muteOpts); handled {
+				res, merr = r, derr
 			}
-			host = h
 		}
-		res, merr := recording.Mute(ctx, host, tmpName, recording.MuteOptions{Timeout: 5 * time.Minute})
+		if res == nil && merr == nil {
+			if host == nil {
+				h, herr := render.New()
+				if herr != nil {
+					_ = os.Remove(tmpName)
+					return fmt.Errorf("muteVideoRefs needs the system Chromium render host: %w", herr)
+				}
+				host = h
+			}
+			res, merr = recording.Mute(ctx, host, tmpName, muteOpts)
+		}
 		_ = os.Remove(tmpName)
 		if merr != nil {
-			host.Close()
+			if host != nil {
+				host.Close()
+			}
 			return fmt.Errorf("mute reference video: %w", merr)
 		}
 		muted, rerr := os.ReadFile(res.Path)

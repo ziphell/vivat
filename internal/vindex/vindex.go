@@ -664,12 +664,25 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 		return nil, nil, err
 	}
 	cleanup := func() { _ = os.RemoveAll(scratch) }
-	host, err := render.New()
-	if err != nil {
-		cleanup()
-		return nil, nil, fmt.Errorf("video frame indexing needs the system Chromium render host: %w", err)
+	// Frame sampling prefers the warm render daemon; the in-process host is
+	// only created when the daemon cannot be used.
+	var host *render.Host
+	getHost := func() (*render.Host, error) {
+		if host != nil {
+			return host, nil
+		}
+		h, herr := render.New()
+		if herr != nil {
+			return nil, fmt.Errorf("video frame indexing needs the system Chromium render host: %w", herr)
+		}
+		host = h
+		return host, nil
 	}
-	defer host.Close()
+	defer func() {
+		if host != nil {
+			host.Close()
+		}
+	}()
 	var out []item
 	for _, v := range todo {
 		if cerr := ctx.Err(); cerr != nil {
@@ -700,7 +713,13 @@ func sampleVideoFrames(ctx context.Context, home string, ix *vector.Index, force
 				fopts.Count = videoFrameBudget(duration)
 			}
 		}
-		frames, ferr := recording.Frames(ctx, host, "asset:"+v.ID, fopts)
+		frames, handled, ferr := renderhost.TryRecordingFrames(ctx, "asset:"+v.ID, fopts)
+		if !handled {
+			var h *render.Host
+			if h, ferr = getHost(); ferr == nil {
+				frames, ferr = recording.Frames(ctx, h, "asset:"+v.ID, fopts)
+			}
+		}
 		if ferr != nil {
 			cleanup()
 			return nil, nil, fmt.Errorf("sample frames from video %s: %w", v.ID, ferr)

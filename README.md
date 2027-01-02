@@ -280,6 +280,7 @@ the agent surfaces. Later ADRs carry an "Amended by" note where they refine an e
 - [0040 — Story agent context budgets: show summary, capped POV secrets, check runtime opt-in, apply diff, navigation filters](docs/decisions/0040-story-agent-context-budgets.md)
 - [0041 — Deterministic story scans: temperature 0 and a content-addressed report cache](docs/decisions/0041-deterministic-story-scans.md)
 - [0042 — Shot production ledger (shots.xml): takes, selection and staleness between script and edit](docs/decisions/0042-shot-production-ledger.md)
+- [0043 — Warm render host coverage: try the daemon before starting a browser](docs/decisions/0043-render-warm-host-coverage.md)
 
 ## License
 

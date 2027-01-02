@@ -62,16 +62,24 @@ func trimAudioBytes(ctx context.Context, data []byte, mimeType string, seconds i
 			Clips: []timeline.Clip{{ID: "audio-1", Src: src, At: 0, For: float64(seconds)}},
 		}},
 	}
-	host, herr := render.New()
-	if herr != nil {
-		return data, mimeType, original, false, herr
+	expOpts := timeline.ExportOptions{Doc: doc, Container: "mp3", AudioOnly: true, Timeout: 2 * time.Minute}
+	var res *timeline.ExportResult
+	var xerr error
+	if DaemonExport != nil {
+		if r, handled, derr := DaemonExport(ctx, expOpts); handled {
+			res, xerr = r, derr
+		}
 	}
-	defer host.Close()
-	runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	res, xerr := timeline.Export(runCtx, host, timeline.ExportOptions{
-		Doc: doc, Container: "mp3", AudioOnly: true, Timeout: 2 * time.Minute,
-	})
+	if res == nil && xerr == nil {
+		host, herr := render.New()
+		if herr != nil {
+			return data, mimeType, original, false, herr
+		}
+		defer host.Close()
+		runCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		res, xerr = timeline.Export(runCtx, host, expOpts)
+	}
 	if xerr != nil {
 		return data, mimeType, original, false, xerr
 	}

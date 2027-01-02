@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/browser"
 	"github.com/vivat-ai/vivat/internal/render"
+	"github.com/vivat-ai/vivat/internal/renderhost"
 )
 
 func cmdBrowser(e *env, args []string) int {
@@ -86,15 +87,21 @@ func cmdBrowser(e *env, args []string) int {
 			fmt.Fprintln(e.err, "usage: vivat browser shot <file.html> [--out out.png] [--width N --height N] [--format png|jpeg] [--wait-js EXPR]")
 			return ExitUsage
 		}
-		host, err := render.New()
-		if err != nil {
-			fmt.Fprintln(e.err, err)
-			return ExitError
-		}
-		defer host.Close()
-		data, err := host.RenderHTML(context.Background(), render.ShotOptions{
+		shotOpts := render.ShotOptions{
 			HTMLPath: rest[0], Width: *width, Height: *height, Format: *format, WaitJS: *waitJS, Timeout: *timeoutFlag,
-		})
+		}
+		// The warm render daemon first; any daemon problem falls back to an
+		// in-process browser below.
+		data, handled, err := renderhost.TryShot(context.Background(), shotOpts)
+		if !handled {
+			host, herr := render.New()
+			if herr != nil {
+				fmt.Fprintln(e.err, herr)
+				return ExitError
+			}
+			defer host.Close()
+			data, err = host.RenderHTML(context.Background(), shotOpts)
+		}
 		if err != nil {
 			if *asJSON {
 				_ = writeJSON(e.out, "vivat.cli-browser-shot@1", map[string]any{"ok": false, "error": err.Error()})

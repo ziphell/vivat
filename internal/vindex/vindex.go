@@ -49,6 +49,9 @@ type EmbedFunc func(ctx context.Context, job embed.Job, opts embed.Options) (*em
 // Embed runs an embedding job through the warm render daemon when available,
 // otherwise through a throwaway in-process render host.
 func Embed(ctx context.Context, job embed.Job, opts embed.Options) (*embed.Result, error) {
+	if res, handled, err := embed.TryNative(ctx, job, opts); handled {
+		return res, err
+	}
 	if res, handled, err := renderhost.TryEmbed(ctx, job, opts); handled {
 		return res, err
 	}

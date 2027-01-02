@@ -14,17 +14,30 @@
 #   CFT_BASE_URL=           CfT 下载源（默认 https://storage.googleapis.com/chrome-for-testing-public；
 #                           国内可用 https://cdn.npmmirror.com/binaries/chrome-for-testing）
 #   VIVAT_VERSION/VIVAT_COMMIT/VIVAT_DATE  版本信息（写进 vivat --version）
+#   VIVAT_EMBED=cpu|openvino|cuda          本地 embedding 原生运行时变体（默认 cpu）：
+#       cpu       onnxruntime CPU（默认，通用；~34MB 库）
+#       openvino  onnxruntime-openvino + Intel 核显运行库（文本塔走 OpenVINO AUTO，视觉塔 CPU；
+#                 运行需 --device /dev/dri；~146MB 库 + intel-opencl-icd）
+#       cuda      onnxruntime-gpu（CUDA 13 + cuDNN 9；文本/视觉塔都走 CUDA；
+#                 运行需 NVIDIA runtime：--gpus all 或 --device nvidia.com/gpu=all；~2.3GB 库）
+#   PIP_INDEX_URL=         构建时下载 onnxruntime wheel 的 PyPI 源（默认 https://pypi.org/simple；
+#                           国内可用 https://pypi.tuna.tsinghua.edu.cn/simple）
 
 ARG REGISTRY=docker.io
-FROM ${REGISTRY}/library/golang:1.25-alpine AS build
+ARG VIVAT_EMBED=cpu
+ARG PIP_INDEX_URL=https://pypi.org/simple
+FROM ${REGISTRY}/library/golang:1.25-bookworm AS build
 ARG VIVAT_VERSION=dev
 ARG VIVAT_COMMIT=
 ARG VIVAT_DATE=
 ARG SITE=global
 ARG GOPROXY=https://proxy.golang.org,direct
-ENV CGO_ENABLED=0 \
+ENV CGO_ENABLED=1 \
     GOPROXY=${GOPROXY}
 WORKDIR /src
+# 原生 embedding 引擎（internal/embed/ortc）用 cgo + dlopen；Debian 版 golang 镜像
+# 通常自带 gcc，没有时补装。
+RUN command -v gcc >/dev/null 2>&1 || (apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*)
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
@@ -43,7 +56,37 @@ RUN set -eu; \
     fi; \
     go build -trimpath -ldflags "${LDFLAGS}" -o /out/vivat ./cmd/vivat
 
+# ORT 原生库：按变体从 PyPI 取（cpu / openvino 直接抽 wheel；cuda 装 onnxruntime-gpu[cuda,cudnn]
+# 后抽 onnxruntime/capi 与 nvidia/*/lib），去重软链后输出到 /out/ort。
+FROM ${REGISTRY}/library/python:3.12-slim-bookworm AS ortlibs
+ARG VIVAT_EMBED=cpu
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG ORT_VERSION=1.32.0
+ARG ORT_OPENVINO_VERSION=1.24.1
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+COPY scripts/docker/ort_libs.py /usr/local/bin/ort_libs.py
+RUN set -eu; \
+    case "${VIVAT_EMBED}" in \
+      cpu) \
+        mkdir -p /wheels && pip download --quiet --no-deps --only-binary=:all: \
+          --platform manylinux_2_28_x86_64 --python-version 3.12 --implementation cp --abi cp312 \
+          -d /wheels -i "${PIP_INDEX_URL}" "onnxruntime==${ORT_VERSION}" && \
+        python /usr/local/bin/ort_libs.py cpu /wheels /out/ort ;; \
+      openvino) \
+        mkdir -p /wheels && pip download --quiet --no-deps --only-binary=:all: \
+          --platform manylinux_2_28_x86_64 --python-version 3.12 --implementation cp --abi cp312 \
+          -d /wheels -i "${PIP_INDEX_URL}" "onnxruntime-openvino==${ORT_OPENVINO_VERSION}" && \
+        python /usr/local/bin/ort_libs.py openvino /wheels /out/ort ;; \
+      cuda) \
+        pip install --quiet --target /ortpy -i "${PIP_INDEX_URL}" "onnxruntime-gpu[cuda,cudnn]==${ORT_VERSION}" && \
+        python /usr/local/bin/ort_libs.py cuda /ortpy /out/ort ;; \
+      *) echo "unknown VIVAT_EMBED=${VIVAT_EMBED} (use cpu|openvino|cuda)"; exit 1 ;; \
+    esac; \
+    du -sh /out/ort
+
 ARG REGISTRY=docker.io
+ARG VIVAT_EMBED=cpu
 FROM ${REGISTRY}/library/debian:bookworm-slim
 ARG APT_MIRROR=
 # Chrome for Testing（含 H.264/AAC 等专有编解码；Debian chromium 缺 AAC）。
@@ -78,9 +121,24 @@ RUN set -eu; \
 ENV VIVAT_HOME=/data/vivat \
     VIVAT_BROWSER_BIN=/opt/chrome/chrome-linux64/chrome \
     VIVAT_SERVE_ALLOW_HOSTS=* \
-    TZ=Asia/Shanghai
+    TZ=Asia/Shanghai \
+    LD_LIBRARY_PATH=/opt/vivat/ort \
+    VIVAT_ORT_LIB=/opt/vivat/ort/libonnxruntime.so
 
 COPY --from=build /out/vivat /usr/local/bin/vivat
+COPY --from=ortlibs /out/ort /opt/vivat/ort
+# 变体配置写到 /opt/vivat/ort/embed.conf（vivat 的 embed 引擎会读取；容器 env 可覆盖）。
+# openvino 变体顺带装 Intel OpenCL 运行库（GPU 插件用；无核显时 OpenVINO AUTO 回落 CPU）。
+ARG VIVAT_EMBED=cpu
+RUN set -eu; \
+    case "${VIVAT_EMBED}" in \
+      openvino) \
+        printf 'VIVAT_EMBED_EP=OpenVINOExecutionProvider\nVIVAT_EMBED_EP_OPTIONS=device_type=AUTO;num_of_threads=4\n' > /opt/vivat/ort/embed.conf; \
+        apt-get update && apt-get install -y --no-install-recommends intel-opencl-icd && rm -rf /var/lib/apt/lists/* ;; \
+      cuda) \
+        printf 'VIVAT_EMBED_EP=CUDAExecutionProvider\nVIVAT_EMBED_EP_OPTIONS=device_id=0\n' > /opt/vivat/ort/embed.conf ;; \
+      *) : ;; \
+    esac
 VOLUME ["/data/vivat"]
 EXPOSE 11616
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

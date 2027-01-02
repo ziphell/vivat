@@ -63,7 +63,7 @@ var Models = []ModelSpec{
 	{
 		ID:          DefaultModel,
 		Title:       "EmbeddingGemma 2 (q4 ONNX, text + vision)",
-		Description: "Multimodal embedding model (270M text + 170M vision encoders, 768d with MRL 256d). Runs in the render host via onnxruntime-web WebGPU; 8K token shared context.",
+		Description: "Multimodal embedding model (270M text + 170M vision encoders, 768d with MRL 256d). Runs on the native ONNX Runtime engine when libonnxruntime is available (Docker cpu/openvino/cuda variants), otherwise in the render host via onnxruntime-web WebGPU; 8K token shared context.",
 		License:     "Apache-2.0 (Google DeepMind EmbeddingGemma 2; model card links the Gemma 4 license page)",
 		DimNative:   768,
 		DimDefault:  256,

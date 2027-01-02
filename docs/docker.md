@@ -119,10 +119,38 @@ docker compose exec vivat vivat models list
 ## 渲染 / 本地模型说明
 
 - 镜像内置 Chrome for Testing（`CFT_VERSION` 可覆盖，默认 159.0.8154.112；不是 Debian chromium——后者缺 AAC）与 `fonts-noto-cjk`（中文渲染/字幕）；无 GPU，WebGL/WebGPU 走软件（SwiftShader）或降级 WASM，
-  小体量时间线导出/截图、OCR、嵌入可用；大批量视频导出请评估 CPU。
+  小体量时间线导出/截图、OCR 可用；本地 embedding 不再依赖浏览器 WebGPU——改走原生 ONNX Runtime（见下节），大批量视频导出请评估 CPU。
 - 以 root 运行时 vivat 会自动给浏览器加 `--no-sandbox`（容器内必需）；`vivat browser smoke --json` 可验证 h264/aac/offscreenCanvas。
 - 本地模型（OCR ~30MiB、ASR、嵌入 301MiB）首次安装/使用时下载到数据卷，需出网。
 - 镜像默认 `TZ=Asia/Shanghai`，可用 `VIVAT_TZ` 覆盖。
+
+## 本地嵌入后端（VIVAT_EMBED 变体）
+
+镜像内置原生 ONNX Runtime 本地 embedding 引擎（`internal/embed/ortc` 以 `dlopen` 加载 `/opt/vivat/ort/libonnxruntime.so`，复用同一套 q4 模型文件），`vivat embed query|text|image`、`vivat embed index / search` 与 WebUI 语义搜索不再依赖 Chrome WebGPU。同一个 Dockerfile 按 `--build-arg VIVAT_EMBED=` 出三种变体：
+
+| 变体 | 适用 | 额外库体积 | 运行要求 | 行为 |
+|---|---|---|---|---|
+| `cpu`（默认） | 通用 / 飞牛 CPU | ~34MB | 无 | CPUExecutionProvider，线程数=容器可用 CPU（GOMAXPROCS） |
+| `openvino` | Intel 核显（飞牛） | ~146MB + `intel-opencl-icd` | `--device /dev/dri` | 文本塔 OpenVINO AUTO（有核显走 iGPU，无则回落 CPU）；视觉塔留在 CPU（onnxruntime-openvino 1.24.1 的视觉塔输出不正确） |
+| `cuda` | NVIDIA 显卡 | ~2.3GB（CUDA 13 + cuDNN 9） | NVIDIA runtime：`--gpus all`（或 CDI `--device nvidia.com/gpu=all`） | 文本/视觉塔都走 CUDA；无 GPU 时自动回落 CPU |
+
+```bash
+# 构建（国内可加 --build-arg PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple）
+docker build --build-arg VIVAT_EMBED=cpu      -t vivat-cli:latest .
+docker build --build-arg VIVAT_EMBED=openvino -t vivat-cli:openvino .
+docker build --build-arg VIVAT_EMBED=cuda     -t vivat-cli:gpu .
+
+# 运行（openvino 透传 Intel 核显；cuda 需要宿主机 NVIDIA 驱动 + nvidia container runtime）
+docker run -d --name vivat --device /dev/dri -p 11616:11616 -v vivat-home:/data/vivat vivat-cli:openvino
+docker run -d --name vivat --gpus all        -p 11616:11616 -v vivat-home:/data/vivat vivat-cli:gpu
+```
+
+模型仍用 `vivat embed install`（约 301MiB，装到数据卷）；`docker compose exec vivat vivat embed status` 会显示当前 backend（native ONNX Runtime 版本 + EP/线程数）或不可用原因。可覆盖的环境变量：
+- `VIVAT_EMBED_BACKEND=auto|native|browser`（默认 auto：有 `libonnxruntime` 用原生，否则浏览器 WebGPU）
+- `VIVAT_EMBED_EP` / `VIVAT_EMBED_EP_OPTIONS`（如 `OpenVINOExecutionProvider` + `device_type=AUTO;num_of_threads=4`，或 `CUDAExecutionProvider` + `device_id=0`；变体默认值写在 `/opt/vivat/ort/embed.conf`）
+- `VIVAT_EMBED_VISION_EP`（单独覆盖视觉塔的 EP）、`VIVAT_EMBED_THREADS`、`VIVAT_ORT_LIB` / `VIVAT_ORT_LIB_DIR`
+
+速度参考（容器 `--cpus=4`，i7-10700）：原生 CPU query ~27ms、文档 ~45ms/条；RTX 4090 的 CUDA 变体 query ~8ms、单图 ~60ms（warm，首次含 CUDA kernel 初始化约 0.5s）；CPU 单图 ~4–5s（视觉塔较重，建议让 `vivat embed index` 后台跑）。常驻 `vivat serve` 里模型/tokenizer 只加载一次。
 
 ## 升级
 

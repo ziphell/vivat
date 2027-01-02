@@ -129,17 +129,33 @@ func embedStatus(e *env, args []string) int {
 	if cfg, cerr := config.Load(); cerr == nil {
 		autoIndex = cfg.Embed.AutoIndex
 	}
+	native := embed.NativeStatus()
+	backendReady := runtimeOK || native.Backend == "native"
 	if asJSON {
 		idx, _ := vindex.Inspect(home)
 		_ = writeJSON(e.out, "vivat.cli-embed-status@1", map[string]any{
 			"models": models, "dir": embed.Dir(home), "runtimeInstalled": runtimeOK, "runtimeDir": embed.RuntimeDir(home),
-			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && runtimeOK, "index": idx,
+			"backend": native,
+			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && backendReady, "index": idx,
 			"autoIndex": autoIndex,
 		})
 		return ExitOK
 	}
 	idx, _ := vindex.Inspect(home)
 	fmt.Fprintf(e.out, "local embedding models (%s)  runtime=%v\n", embed.Dir(home), runtimeOK)
+	switch native.Backend {
+	case "native":
+		ep := native.Provider
+		if ep == "" {
+			ep = "CPUExecutionProvider"
+		}
+		fmt.Fprintf(e.out, "backend: native ONNX Runtime %s (%s, %d threads) lib=%s\n", native.ORT, ep, native.Threads, native.LibPath)
+		if native.Fallback && native.Reason != "" {
+			fmt.Fprintf(e.out, "         %s\n", native.Reason)
+		}
+	default:
+		fmt.Fprintf(e.out, "backend: browser (onnxruntime-web WebGPU) — %s\n", native.Reason)
+	}
 	for _, m := range models {
 		state := "not installed"
 		if m.Installed {
@@ -256,7 +272,11 @@ func runEmbedCLI(e *env, job embed.Job, opts embed.Options, asJSON bool) int {
 	ctx := context.Background()
 	var res *embed.Result
 	var err error
-	if out, handled, derr := renderhost.TryEmbed(ctx, job, opts); handled {
+	// Native ONNX Runtime engine first (no Chromium needed); otherwise the
+	// warm render daemon, otherwise a throwaway render host.
+	if out, handled, derr := embed.TryNative(ctx, job, opts); handled {
+		res, err = out, derr
+	} else if out, handled, derr := renderhost.TryEmbed(ctx, job, opts); handled {
 		res, err = out, derr
 	} else {
 		var host *render.Host

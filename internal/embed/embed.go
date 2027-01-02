@@ -129,9 +129,14 @@ func resolveImageRefs(refs []string) ([]string, error) {
 	return out, nil
 }
 
-// RunLocal runs the installed embedding model inside the render host browser
-// (onnxruntime-web WebGPU) and returns one vector per input.
+// RunLocal runs the installed embedding model and returns one vector per
+// input. When the resolved backend is the native ONNX Runtime engine
+// (TryNative handled) the browser host is not used at all; otherwise it runs
+// inside the render host browser (onnxruntime-web WebGPU).
 func RunLocal(ctx context.Context, host *render.Host, job Job, opts Options) (*Result, error) {
+	if res, handled, err := TryNative(ctx, job, opts); handled {
+		return res, err
+	}
 	if host == nil {
 		return nil, errors.New("local embedding needs the system Chromium render host (run `vivat browser install` or set VIVAT_BROWSER_BIN)")
 	}

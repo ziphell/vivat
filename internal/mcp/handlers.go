@@ -26,6 +26,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/jobs"
 	"github.com/vivat-ai/vivat/internal/manifests"
 	"github.com/vivat-ai/vivat/internal/materialize"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/modelview"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/pathx"
@@ -1109,7 +1110,7 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 			return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": false, "action": action, "target": target, "error": e.Error()}), true
 		}
 		if target == "" {
-			return opErr(fmt.Errorf("target is required (asr | embed | ocr)"))
+			return opErr(fmt.Errorf("target is required (asr | embed | cutout | ocr)"))
 		}
 		if action == "install" {
 			switch target {
@@ -1132,6 +1133,15 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 				}
 				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true,
 					"note": "the embedding model is installed; the index is never built automatically — call vivat_asset action=index (or the WebUI button) when you want semantic search"}), false
+			case "cutout":
+				if id == "" {
+					id = "birefnet-lite"
+				}
+				spec, ierr := matting.InstallModel(ctx, home, id, nil)
+				if ierr != nil {
+					return opErr(ierr)
+				}
+				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true}), false
 			case "ocr":
 				if id == "" {
 					id = ocr.DefaultModel
@@ -1143,7 +1153,7 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 				return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "install", "target": target, "model": spec.ID, "installed": true,
 					"note": "OCR models are installed; OCR never adds assets or builds the index automatically — run vivat_ocr on a video/image when needed, then vivat_asset action=index (or the WebUI button) to index OCR cues"}), false
 			default:
-				return opErr(fmt.Errorf("unknown target %q (asr | embed | ocr)", target))
+				return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout | ocr)", target))
 			}
 		}
 		// remove
@@ -1162,6 +1172,13 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 			if rerr := embed.RemoveModel(home, id); rerr != nil {
 				return opErr(rerr)
 			}
+		case "cutout":
+			if id == "" {
+				id = "birefnet-lite"
+			}
+			if rerr := matting.RemoveModel(home, id); rerr != nil {
+				return opErr(rerr)
+			}
 		case "ocr":
 			if id == "" {
 				id = ocr.DefaultModel
@@ -1170,7 +1187,7 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 				return opErr(rerr)
 			}
 		default:
-			return opErr(fmt.Errorf("unknown target %q (asr | embed | ocr)", target))
+			return opErr(fmt.Errorf("unknown target %q (asr | embed | cutout | ocr)", target))
 		}
 		return jsonPayload("vivat.mcp-models@1", map[string]any{"ok": true, "action": "remove", "target": target, "model": id}), false
 	}
@@ -1194,12 +1211,17 @@ func handleModels(ctx context.Context, args map[string]any) (string, bool) {
 	for _, m := range embed.Status(home) {
 		embedList = append(embedList, map[string]any{"id": m.ID, "installed": m.Installed, "bytes": m.Size})
 	}
+	cutoutList := make([]map[string]any, 0)
+	for _, m := range matting.Status(home) {
+		cutoutList = append(cutoutList, map[string]any{"id": m.ID, "installed": m.Installed})
+	}
 	ocrList := make([]map[string]any, 0)
 	for _, m := range ocr.Status(home) {
 		ocrList = append(ocrList, map[string]any{"id": m.ID, "installed": m.Installed, "bytes": m.Size})
 	}
 	localModels["asr"] = asrList
 	localModels["embed"] = embedList
+	localModels["cutout"] = cutoutList
 	localModels["ocr"] = ocrList
 	payload := map[string]any{"count": len(entries), "models": entries, "localModels": localModels}
 	if actionFilter := strings.TrimSpace(argString(args, "action")); actionFilter != "" && len(entries) == 0 {

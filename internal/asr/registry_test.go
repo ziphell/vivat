@@ -130,7 +130,8 @@ func TestNormalizeLanguage(t *testing.T) {
 	}
 }
 
-func TestRuntimeFilesPin(t *testing.T) {
+func TestRuntimeFilesMatchMattingPin(t *testing.T) {
+	// SenseVoice runs on the same WASM-only runtime set as the cutout engine.
 	if RuntimeVersion != "1.31.1" || len(RuntimeFiles) != 3 {
 		t.Fatalf("runtime pin changed: %s %d files", RuntimeVersion, len(RuntimeFiles))
 	}

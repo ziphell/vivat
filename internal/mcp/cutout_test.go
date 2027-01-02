@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-func TestMCImageCutoutGuidesWhenNoProvider(t *testing.T) {
+func TestMCImageCutoutGuidesWhenNoModelOrProvider(t *testing.T) {
 	t.Setenv("VIVAT_HOME", t.TempDir())
 	img := filepath.Join(t.TempDir(), "in.png")
-	// Minimal valid PNG signature is enough: provider resolution fails before decode.
+	// Minimal valid PNG signature is enough: engine resolution fails before decode.
 	if err := os.WriteFile(img, []byte("\x89PNG\r\n\x1a\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +19,7 @@ func TestMCImageCutoutGuidesWhenNoProvider(t *testing.T) {
 	if !isErr {
 		t.Fatalf("expected error payload, got %s", out)
 	}
-	if !strings.Contains(out, "vivat-api-toolkit-cutout") || !strings.Contains(out, "bundled providers") {
-		t.Fatalf("cutout error missing online provider guidance: %s", out)
+	if !strings.Contains(out, "no local cutout model installed") || !strings.Contains(out, "vivat cutout install") {
+		t.Fatalf("cutout error missing install guidance: %s", out)
 	}
 }

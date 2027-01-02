@@ -9,7 +9,7 @@ import (
 // The warm render daemon hooks for packages that cannot import renderhost
 // themselves (renderhost sits above them in the import graph):
 //
-//	renderhost → gen             ⇒ gen.DaemonExport / gen.DaemonMute
+//	renderhost → matting → gen   ⇒ gen.DaemonExport / gen.DaemonMute
 //	renderhost → timeline        ⇒ timeline.WarmAudioLevels
 //
 // asr.DaemonRunner and ocr.DaemonRunner are wired the same way in asr.go and

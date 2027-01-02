@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/vivat-ai/vivat/internal/asr"
+	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -42,6 +44,7 @@ type renderOps interface {
 	recordingRemux(ctx context.Context, ref string, opts recording.RemuxOptions) (*recording.RemuxResult, error)
 	timelineAnalyze(ctx context.Context, path string, opts recording.MotionOptions) (*recording.TimelineMotionResult, error)
 	shot(ctx context.Context, opts render.ShotOptions) ([]byte, error)
+	cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error)
 	asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error)
 	embed(ctx context.Context, req embedReq) (*embed.Result, error)
 	ocrRun(ctx context.Context, req ocrRunReq) (*ocr.Result, error)
@@ -107,6 +110,18 @@ func (o timelineOps) timelineAnalyze(ctx context.Context, path string, opts reco
 
 func (o timelineOps) shot(ctx context.Context, opts render.ShotOptions) ([]byte, error) {
 	return o.host.RenderHTML(ctx, opts)
+}
+
+func (o timelineOps) cutoutLocal(ctx context.Context, req cutoutLocalReq) (*matting.Result, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return nil, err
+	}
+	return matting.CutoutLocal(ctx, o.host, cfg, req.Ref, matting.Options{
+		Engine: "local", LocalModel: req.LocalModel, Timeout: req.Timeout,
+		Contour: req.Contour, ContourColor: req.ContourColor, ContourSize: req.ContourSize,
+		CropBackground: req.CropBackground, Save: req.Save, OutPath: req.OutPath,
+	})
 }
 
 func (o timelineOps) asrTranscribe(ctx context.Context, req asrTranscribeReq) (*asr.Result, error) {
@@ -414,6 +429,14 @@ func (d *daemon) handleRender(w http.ResponseWriter, r *http.Request) {
 			meta.Shot = &ShotMeta{Mime: shotMime(req.Format)}
 			payload = data
 		}
+	case "cutout_local":
+		var req cutoutLocalReq
+		if err := json.Unmarshal(body, &req); err != nil {
+			d.writeError(w, "decode options: "+err.Error())
+			return
+		}
+		res, rerr := d.ops.cutoutLocal(ctx, req)
+		setResult(&meta, res, rerr)
 	case "asr_transcribe":
 		var req asrTranscribeReq
 		if err := json.Unmarshal(body, &req); err != nil {

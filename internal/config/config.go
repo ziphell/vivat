@@ -27,9 +27,9 @@ type Config struct {
 	Auxiliary map[string]AuxRole  `json:"auxiliary,omitempty"`
 	Tools     ToolsConfig         `json:"tools,omitempty"`
 	Browser   BrowserConfig       `json:"browser,omitempty"`
-	// Cutout configures the dedicated online background-removal (抠图) command:
-	// an optional provider/model override used by `vivat image cutout` /
-	// `--action cutout`. The local cutout model engine was removed.
+	// Cutout configures the dedicated background-removal (抠图) command:
+	// engine auto|local|online, the preferred installed local model, and an
+	// optional online provider/model fallback used by `--action cutout`.
 	Cutout *CutoutConfig `json:"cutout,omitempty"`
 	// Surfaces are named exposure presets: a narrowing view over the tool
 	// catalog, configured providers/models and policy (see ADR 0009).
@@ -72,10 +72,15 @@ type EmbedConfig struct {
 	AutoIndex bool `json:"autoIndex,omitempty"`
 }
 
-// CutoutConfig selects the online provider/model used by `vivat image cutout`.
+// CutoutConfig selects how `vivat image cutout` removes backgrounds. Engine is
+// auto (local model when installed, otherwise online), local, or online.
+// LocalModel names an installed local matting model (birefnet-lite);
+// Provider/Model optionally pin an online provider for the online path.
 type CutoutConfig struct {
-	Provider string `json:"provider,omitempty"`
-	Model    string `json:"model,omitempty"`
+	Engine     string `json:"engine,omitempty"`
+	LocalModel string `json:"localModel,omitempty"`
+	Provider   string `json:"provider,omitempty"`
+	Model      string `json:"model,omitempty"`
 }
 
 // Surface is a named exposure preset. It only narrows what an entry point

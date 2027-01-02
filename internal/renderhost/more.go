@@ -13,6 +13,7 @@ import (
 
 	"github.com/vivat-ai/vivat/internal/asr"
 	"github.com/vivat-ai/vivat/internal/embed"
+	"github.com/vivat-ai/vivat/internal/matting"
 	"github.com/vivat-ai/vivat/internal/ocr"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
@@ -113,6 +114,18 @@ type recordingMuteReq struct {
 type recordingRemuxReq struct {
 	Ref     string                 `json:"ref"`
 	Options recording.RemuxOptions `json:"options"`
+}
+
+type cutoutLocalReq struct {
+	Ref            string        `json:"ref"`
+	LocalModel     string        `json:"localModel,omitempty"`
+	Timeout        time.Duration `json:"timeout,omitempty"`
+	Contour        bool          `json:"contour,omitempty"`
+	ContourColor   string        `json:"contourColor,omitempty"`
+	ContourSize    int           `json:"contourSize,omitempty"`
+	CropBackground bool          `json:"cropBackground,omitempty"`
+	Save           bool          `json:"save,omitempty"`
+	OutPath        string        `json:"outPath,omitempty"`
 }
 
 type asrTranscribeReq struct {
@@ -291,6 +304,22 @@ func TryRecordingRemux(ctx context.Context, ref string, opts recording.RemuxOpti
 // TryRecordingMute mutes a video on the warm host (recording mute).
 func TryRecordingMute(ctx context.Context, ref string, opts recording.MuteOptions) (*recording.MuteResult, bool, error) {
 	return TryRecordingRemux(ctx, ref, recording.RemuxOptions{Container: opts.Container, DiscardAudio: true, Timeout: opts.Timeout, Save: opts.Save})
+}
+
+// TryCutoutLocal runs a local-model cutout on the warm render daemon. The
+// daemon owns the browser and the single-concurrency cutout queue, so CLI and
+// MCP callers simply send a request and wait; handled=false means the daemon is
+// disabled or unreachable and the caller should run in-process instead.
+func TryCutoutLocal(ctx context.Context, ref string, opts matting.Options) (*matting.Result, bool, error) {
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 5 * time.Minute
+	}
+	return tryJSON[matting.Result](ctx, "cutout_local", cutoutLocalReq{
+		Ref: absRef(ref), LocalModel: opts.LocalModel, Timeout: opts.Timeout,
+		Contour: opts.Contour, ContourColor: opts.ContourColor, ContourSize: opts.ContourSize,
+		CropBackground: opts.CropBackground, Save: opts.Save, OutPath: absPath(opts.OutPath),
+	}, timeout+time.Minute)
 }
 
 // TryASRTranscribe runs the built-in local SenseVoice model on the warm

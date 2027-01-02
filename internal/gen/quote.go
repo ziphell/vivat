@@ -292,6 +292,45 @@ func selectorContext(req Request, mode string, adapter protocol.Adapter, usage p
 		}
 		ctx["settings.audio"] = audio
 	}
+	if req.Capability == protocol.CapabilityVideo && len(req.Videos) > 0 {
+		meta := req.Videos[0].Metadata
+		if w, okW := metaFloat(meta, protocol.MediaWidthKey); okW && w > 0 {
+			if h, okH := metaFloat(meta, protocol.MediaHeightKey); okH && h > 0 {
+				shortEdge := w
+				if h < shortEdge {
+					shortEdge = h
+				}
+				label := "4k"
+				switch {
+				case shortEdge <= 720:
+					label = "720p"
+				case shortEdge <= 1080:
+					label = "1080p"
+				case shortEdge <= 1440:
+					label = "2k"
+				}
+				ctx["input_resolution"] = label
+				ctx["input_width_px"] = strconv.FormatFloat(w, 'f', -1, 64)
+				ctx["input_height_px"] = strconv.FormatFloat(h, 'f', -1, 64)
+			}
+		}
+		fps := 0.0
+		for _, opts := range req.ProviderOptions {
+			if v, ok := metaFloat(opts, "fps"); ok && v > 0 {
+				fps = v
+				break
+			}
+		}
+		if fps <= 0 {
+			if v, ok := metaFloat(meta, protocol.MediaFPSKey); ok && v > 0 {
+				fps = v
+			}
+		}
+		if fps > 0 {
+			ctx["fps"] = strconv.FormatFloat(fps, 'f', -1, 64)
+			ctx["input_fps"] = strconv.FormatFloat(fps, 'f', -1, 64)
+		}
+	}
 	if r := strings.ToLower(strings.TrimSpace(req.Resolution)); r != "" {
 		ctx["vquality"] = r
 		ctx["resolution"] = r

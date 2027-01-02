@@ -15,10 +15,15 @@ import (
 const cutoutUsage = `usage:
   vivat image cutout <ref> [--engine auto|local|online] [--local-model <id>] [--provider <p> --model <m>] [--out <file>] [--save] [--timeout 5m] [--contour [--contour-color #FFFFFF] [--contour-size 10]] [--crop-background] [--json]
   vivat cutout <ref> ...                (alias of vivat image cutout)
-  vivat cutout install [birefnet-lite] [--json]   Download the local cutout model (+ browser WASM runtime) into $VIVAT_HOME/models/matting (HuggingFace model: auto-fallback huggingface.co → hf-mirror.com → aifasthub.com; HF_ENDPOINT overrides)
+  vivat cutout install [<model>] [--json]   Download the local cutout model and required runtime into $VIVAT_HOME/models/matting (needs network; honors HF_ENDPOINT)
   vivat cutout models [--json]           List local cutout models and install state
   vivat cutout remove <model> [--json]   Remove an installed local cutout model
-  vivat cutout config [key=value ...]    Show/set cutout config: engine=auto|local|online localModel=birefnet-lite provider=<p> model=<m>`
+  vivat cutout config [key=value ...]    Show/set cutout config: engine=auto|local|online localModel=<id> provider=<p> model=<m>
+
+Local cutout runs on a 512x512 square canvas (~2GB peak memory, one image at a time,
+requires an installed local model and browser runtime). Use an online cutout provider
+for images above ~512px or final-quality output; for solid-color backgrounds use the
+timeline chroma key effect (set_effect key).`
 
 func cmdCutout(e *env, args []string) int {
 	if len(args) == 0 {

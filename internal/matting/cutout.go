@@ -202,7 +202,7 @@ func SelectLocalModel(cfg *config.Config, explicit, home string) (ModelSpec, err
 			}
 		}
 	}
-	return ModelSpec{}, fmt.Errorf("no local cutout model installed — run `vivat cutout install` (or `vivat cutout install birefnet-lite`) to download BiRefNet-lite 512 mix (45.7 MB)")
+	return ModelSpec{}, fmt.Errorf("no local cutout model installed — run `vivat cutout install` to download the local cutout model and runtime")
 }
 
 // HasLocalModel reports whether any preferred local model is installed.

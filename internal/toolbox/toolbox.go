@@ -312,7 +312,7 @@ func builtinCatalog() []Tool {
 			Description: "Image operations on an asset or path (no bytes returned). By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the result as a library asset (asset id + blob path), out writes it to a file path instead: " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
-				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file): dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
+				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file): engine=auto|local|online (default from config, else auto); local uses the installed local cutout model (install with `vivat cutout install`) with a 512x512 analysis canvas, ~2GB peak memory, single concurrent and slower — requires the local model and a browser runtime; online uses the configured provider with action cutout (provider+model pin the target). Use the online provider for images above ~512px or final-quality output; for solid-color backgrounds prefer timeline chroma key. Local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
 				"Other toolkit image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
@@ -320,7 +320,7 @@ func builtinCatalog() []Tool {
 				"out":             str("write the result to this file path only (not added to the asset library)"),
 				"ref":             str("image reference: asset:<id>, bare asset id, or local path"),
 				"engine":          str("cutout: auto | local | online (default from config cutout.engine, else auto)"),
-				"local_model":     str("cutout: local model id (birefnet-lite; default config or installed)"),
+				"local_model":     str("cutout: local model id (default from config or installed)"),
 				"contour":         boolProp("cutout (local engine): draw a solid outline around the subject"),
 				"contour_color":   str("cutout contour color #RRGGBB (default #FFFFFF)"),
 				"contour_size":    intProp("cutout contour width in px 1-100 (default 10)"),
@@ -399,7 +399,7 @@ func builtinCatalog() []Tool {
 			InputSchema: schema(object{
 				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|cutout|ocr); for list, a media action name (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) filters configured candidates"),
 				"target":     str("for action=install/remove: local model kind — asr | embed | cutout | ocr"),
-				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / birefnet-lite / pp-ocrv6-small)"),
+				"id":         str("for action=install/remove: local model id (omit for the default model)"),
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name or id (<provider>://<model>)"),
 			}),

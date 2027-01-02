@@ -76,9 +76,9 @@ vivat video mute ./ref.mp4 --out muted.mp4 --json                    # lossless 
 vivat video extract-audio ./ref.mp4 --from 2 --to 6 --out audio.mp3 --json   # windowed MP3 soundtrack (cut from 0)
 # legacy aliases kept for compatibility: vivat recording audio|mute → prefer vivat video extract-audio|mute
 vivat image resize asset:<id> --width 1280 --json    # image info|resize|thumbnail|crop|rotate|convert → scratch file (default; --out file only; --save → asset library)
-vivat cutout install   # optional local cutout model BiRefNet-lite 512 mix (45.7MB, MIT) + ~15MB onnxruntime-web WASM runtime → $VIVAT_HOME/models/matting
-vivat image cutout ./photo.png --json   # dedicated cutout: local model when installed (engine auto), else online cutout provider; transparent PNG (scratch default; --out file only; --save → asset); local engine adds --contour [--contour-color #FFFFFF] [--contour-size 10] / --crop-background (also MCP vivat_image action=cutout; «vivat cutout <ref>» is an alias)
-vivat cutout config engine=auto|local|online localModel=birefnet-lite   # dedicated cutout config; local model runs offline in the system Chromium (512px alpha)
+vivat cutout install   # optional local cutout model + required runtime → $VIVAT_HOME/models/matting (needs network)
+vivat image cutout ./photo.png --json   # dedicated cutout: local model when installed (engine auto), else online cutout provider; transparent PNG (scratch default; --out file only; --save → asset); local cutout uses a 512x512 canvas (~2GB memory, single concurrent, needs a browser runtime; use online for >512/formal output; solid backgrounds use timeline chroma key); local engine adds --contour [--contour-color #FFFFFF] [--contour-size 10] / --crop-background (also MCP vivat_image action=cutout; «vivat cutout <ref>» is an alias)
+vivat cutout config engine=auto|local|online localModel=<id>   # dedicated cutout config (offline local model or online provider)
 vivat provider add toolkit-cutout --protocol vivat-api-toolkit-cutout --key-env VIVAT_API_KEY --model vivat/toolkit-cutout   # optional online cutout provider example (any provider declaring actions works)
 vivat gen image --action cutout --ref ./photo.png --json   # resolves the configured tool with action=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
 vivat gen image --action layer-decomposition --ref ./poster.png --json   # image actions: cutout, image-enhance, layer-decomposition
@@ -382,7 +382,7 @@ Toolkit media tools are configured providers with «kind=processing» and manife
 
 | Need | Action | Notes |
 | --- | --- | --- |
-| Image cutout / background removal | «cutout» / dedicated «vivat image cutout <ref>» | dedicated engine: local model when installed («vivat cutout install» → BiRefNet-lite 512 mix 45.7MB), otherwise online provider; «--action cutout» selects a configured provider explicitly |
+| Image cutout / background removal | «cutout» / dedicated «vivat image cutout <ref>» | local model when installed («vivat cutout install»; 512x512 canvas, ~2GB memory, single concurrent, needs browser runtime) or online provider; use online for >512/formal output, timeline chroma key for solid backgrounds; «--action cutout» selects a configured provider explicitly |
 | Image quality enhancement / upscale | «image-enhance» | vivat Toolkit image enhance; optional «--opt vivat-api-toolkit-image-enhance.tool_version=standard|professional|max», «multiple», «target_width/height» |
 | Generative layer decomposition | «layer-decomposition» | redraws transparent PNG layers (not a faithful cutout) |
 | Video matting | «video-matte» | generic; specific actions «video-matte-portrait» / «video-matte-greenscreen» |
@@ -390,7 +390,7 @@ Toolkit media tools are configured providers with «kind=processing» and manife
 | Video depth | «video-depth» | — |
 | Audio separation (vocals / background / music / sfx) | «voice-separate» (alias «audio-separate») | vivat Toolkit voice separation: fixed scenes «Audio»/«Music» (2 tracks), «Drama»/«Narrate»/«Game» (3 tracks); audio or video input; billed per input duration. Prompt-driven up to 6 tracks/speaker split → Seed Audio 1.5 «seed-audio-separate» (no action). |
 
-No bundled Toolkit mask / multi-entity segmentation / erase / smart-crop / expand tools. For plain cutout, «vivat cutout» uses the local BiRefNet mix model by default; optionally configure the vivat Toolkit cutout provider: vivat provider add toolkit-cutout --protocol vivat-api-toolkit-cutout --key-env VIVAT_API_KEY --model vivat/toolkit-cutout, then vivat cutout config engine=online provider=toolkit-cutout model=vivat/toolkit-cutout (or --engine online --provider toolkit-cutout). For mask/multi-entity/erase/expand use a generation edit provider or a third-party plugin; plain rectangle crop is local «vivat image crop» (free).
+No bundled Toolkit mask / multi-entity segmentation / erase / smart-crop / expand tools. For plain cutout, «vivat cutout» uses the installed local cutout model by default (512x512 canvas, ~2GB memory, single concurrent, needs browser runtime); optionally configure the vivat Toolkit cutout provider: vivat provider add toolkit-cutout --protocol vivat-api-toolkit-cutout --key-env VIVAT_API_KEY --model vivat/toolkit-cutout, then vivat cutout config engine=online provider=toolkit-cutout model=vivat/toolkit-cutout (or --engine online --provider toolkit-cutout). For mask/multi-entity/erase/expand use a generation edit provider or a third-party plugin; plain rectangle crop is local «vivat image crop» (free).
 
 Each tool's concrete options, limits and price live in its manifest docs («vivat protocol show <protocol-id>»; protocolParams in «vivat models list --full --json»), not in this skill. If an action resolves to an ambiguity, compare candidates' protocolParams/description and pick explicitly. Use «--dry-run» on a resolved action call before spending.
 

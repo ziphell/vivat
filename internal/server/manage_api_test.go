@@ -14,6 +14,7 @@ import (
 	"github.com/vivat-ai/vivat/internal/config"
 	"github.com/vivat-ai/vivat/internal/exportjob"
 	"github.com/vivat-ai/vivat/internal/jobs"
+	"github.com/vivat-ai/vivat/internal/materialize"
 )
 
 func TestTasksFilterAndPruneAPI(t *testing.T) {
@@ -284,10 +285,15 @@ func TestStorageObjectsAPI(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(indexPath), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	up, err := materialize.New(cfg)
+	if err != nil {
+		t.Fatalf("materialize config: %v", err)
+	}
+	seedKey := up.Profile() + "|abc"
 	seed := map[string]any{
 		"version": 2,
 		"entries": map[string]any{
-			"aliyun|b|https://oss-cn-hangzhou.aliyuncs.com|abc": map[string]any{
+			seedKey: map[string]any{
 				"key": "vivat/viv/ab/abc.png", "uploadedAt": time.Now().UTC().Add(-time.Hour).Format(time.RFC3339),
 			},
 		},

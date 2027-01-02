@@ -1,9 +1,12 @@
 // Package browser resolves and drives the Chromium instance used for media
 // rendering (snapshots, timeline export, video probing).
 //
-// The strategy is light: use a system browser (Edge on Windows, Chrome on
-// macOS, chrome/chromium on Linux) unless the user points at one explicitly.
-// Downloading Chrome for Testing is only an opt-in fallback (`vivat browser install`).
+// Resolution order: an explicitly configured browser (VIVAT_BROWSER_BIN or
+// config browser.path), then a Chrome for Testing copy installed by
+// `vivat browser install`, then a system browser (Chrome/Edge/Chromium). The
+// installed copy wins over system browsers because its version is pinned and
+// known to have working codecs/WebGPU, while a system Edge/Chrome may be old,
+// policy-frozen or missing WebGPU entirely.
 package browser
 
 import (
@@ -42,8 +45,8 @@ type Info struct {
 // EnvBrowserBin overrides the browser executable path.
 const EnvBrowserBin = "VIVAT_BROWSER_BIN"
 
-// Resolve finds a Chromium executable: explicit env, config, system browser,
-// then a previously downloaded Chrome for Testing copy.
+// Resolve finds a Chromium executable: explicit env, config, a Chrome for
+// Testing copy installed by `vivat browser install`, then a system browser.
 func Resolve() Info {
 	if p := strings.TrimSpace(os.Getenv(EnvBrowserBin)); p != "" {
 		return withVersion(p, SourceEnv)
@@ -53,11 +56,11 @@ func Resolve() Info {
 			return withVersion(p, SourceConfig)
 		}
 	}
-	if p := findSystem(); p != "" {
-		return withVersion(p, SourceSystem)
-	}
 	if p := findInstalled(config.Home()); p != "" {
 		return withVersion(p, SourceInstalled)
+	}
+	if p := findSystem(); p != "" {
+		return withVersion(p, SourceSystem)
 	}
 	return Info{Source: SourceNone, Found: false}
 }

@@ -128,7 +128,8 @@ func TestInstallFromFakeIndex(t *testing.T) {
 	if err != nil || !res2.Reused {
 		t.Fatalf("second install = %+v (%v)", res2, err)
 	}
-	// now Resolve finds the installed copy when no system browser overrides it
+	// now Resolve finds the installed copy (it outranks system browsers; only
+	// VIVAT_BROWSER_BIN / config browser.path come first)
 	t.Setenv(EnvBrowserBin, "")
 	info := Resolve()
 	if !info.Found {

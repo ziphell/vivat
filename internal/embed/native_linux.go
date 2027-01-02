@@ -151,11 +151,6 @@ func parseEPEnv(epEnv, optsEnv string) (string, map[string]string) {
 	return ep, opts
 }
 
-// isOpenVINOProvider reports whether ep names the OpenVINO execution provider.
-func isOpenVINOProvider(ep string) bool {
-	return ep == "OpenVINOExecutionProvider" || ep == "OpenVINO"
-}
-
 // isOpenVINOPluginProvider reports whether ep selects the standalone OpenVINO
 // plugin execution provider (onnxruntime-ep-openvino, loaded through ORT's
 // plugin EP API) instead of the deprecated built-in OpenVINO EP.
@@ -241,16 +236,9 @@ func (st *nativeRuntime) openPluginSession(modelPath, kind string, threads int, 
 
 // nativeEPConfigFor returns the execution provider for one tower.
 //
-// Per-tower policy for the OpenVINO providers (both are measured against the
-// ORT CPU reference on the same inputs):
-//   - Legacy built-in OpenVINO EP (onnxruntime-openvino 1.24.1, deprecated):
-//     text tower matches exactly, vision tower output shape is wrong → vision
-//     stays on CPU.
-//   - OpenVINO plugin EP (onnxruntime-ep-openvino 1.8+/1.9, OpenVINO 2026.x):
-//     vision tower matches exactly, text tower differs numerically (cosine
-//     ~0.83; the q4 text model's GatherBlockQuantized/MatMulNBits path in
-//     OpenVINO 2026) → text stays on CPU.
-//
+// OpenVINO plugin EP (onnxruntime-ep-openvino, OpenVINO 2026.x): the vision
+// tower matches the ORT CPU reference exactly, while the q4 text model differs
+// numerically (cosine ~0.83) → for the plugin the text tower stays on CPU.
 // VIVAT_EMBED_TEXT_EP / VIVAT_EMBED_VISION_EP (+ *_OPTIONS) override either
 // tower explicitly, including VIVAT_EMBED_TEXT_EP=OpenVINOPlugin.
 func nativeEPConfigFor(kind string) (string, map[string]string) {
@@ -264,9 +252,6 @@ func nativeEPConfigFor(kind string) (string, map[string]string) {
 		}
 	}
 	ep, opts := nativeEPConfig()
-	if isOpenVINOProvider(ep) && kind == "vision" {
-		return "", nil
-	}
 	if isOpenVINOPluginProvider(ep) && kind != "vision" {
 		return "", nil
 	}
@@ -310,30 +295,24 @@ func initNative() error {
 	return nil
 }
 
-// nativeBackendResolved decides which engine runs local embedding:
-// VIVAT_EMBED_BACKEND (auto|native|browser) > config embed.backend > auto.
-// auto picks native when libonnxruntime is present, else the browser page.
+// nativeBackendResolved decides which engine runs local embedding. There is
+// exactly one engine per install: a build with the native ONNX Runtime engine
+// (linux + cgo, i.e. the Docker images) uses it whenever libonnxruntime is
+// present; every other build (Windows/macOS/plain Linux releases) uses the
+// browser onnxruntime-web WebGPU page. No runtime switch knob.
 func nativeBackendResolved() (engine string, reason string) {
-	mode := strings.ToLower(strings.TrimSpace(nativeEnv("VIVAT_EMBED_BACKEND")))
-	if mode == "" {
-		if cfg, err := config.Load(); err == nil {
-			mode = strings.ToLower(strings.TrimSpace(cfg.Embed.Backend))
-		}
-	}
-	if mode == "" {
-		mode = "auto"
-	}
-	switch mode {
-	case "browser", "webgpu":
-		return "browser", "VIVAT_EMBED_BACKEND=+config says browser"
-	case "native", "cpu", "cuda", "openvino":
-		return "native", mode
-	}
 	lib, why := resolveNativeLib()
 	if lib == "" {
 		return "browser", why
 	}
-	return "native", "auto"
+	return "native", "libonnxruntime present"
+}
+
+// nativeEngineActive reports whether this process runs local embedding on the
+// native engine (the build includes it and libonnxruntime is present).
+func nativeEngineActive() bool {
+	engine, _ := nativeBackendResolved()
+	return engine == "native"
 }
 
 // NativeStatus describes the native runtime for `vivat embed status` and

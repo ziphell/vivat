@@ -249,8 +249,13 @@ func InstallModel(ctx context.Context, home, id string, progress ProgressFunc) (
 	if !ok {
 		return ModelSpec{}, fmt.Errorf("unknown local embedding model %q (available: %s)", id, ModelIDs())
 	}
-	if err := InstallRuntime(ctx, home, progress); err != nil {
-		return ModelSpec{}, err
+	// The browser (onnxruntime-web WebGPU) runtime is only needed when the
+	// browser engine is the one that will run: builds with the native engine
+	// and libonnxruntime present skip it (Docker images download the model only).
+	if !nativeEngineActive() {
+		if err := InstallRuntime(ctx, home, progress); err != nil {
+			return ModelSpec{}, err
+		}
 	}
 	dir := ModelDir(home, spec.ID)
 	if err := os.MkdirAll(dir, 0o755); err != nil {

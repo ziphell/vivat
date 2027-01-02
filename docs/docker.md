@@ -146,7 +146,7 @@ docker run -d --name vivat --gpus all        -p 11616:11616 -v vivat-home:/data/
 ```
 
 模型仍用 `vivat embed install`（约 301MiB，装到数据卷）；`docker compose exec vivat vivat embed status` 会显示当前 backend（native ONNX Runtime 版本 + EP/设备/线程数）或不可用原因。可覆盖的环境变量：
-- `VIVAT_EMBED_BACKEND=auto|native|browser`（默认 auto：有 `libonnxruntime` 用原生，否则浏览器 WebGPU）
+- （没有 runtime 切换开关：Docker 镜像内置原生 ONNX Runtime 就只走原生、模型下载也不再拉 onnxruntime-web；桌面 CLI 没有原生引擎，只走 Chrome WebGPU）
 - `VIVAT_EMBED_EP` / `VIVAT_EMBED_EP_OPTIONS`（变体默认值写在 `/opt/vivat/ort/embed.conf`）：
   - `cuda` 变体：`CUDAExecutionProvider` + `device_id=0`
   - `openvino` 变体：`OpenVINOPlugin` + `device=AUTO`（可选 `GPU` / `CPU` / `GPU.0`；`load_config=...` 或 `VIVAT_EMBED_OV_LOAD_CONFIG` 传 OpenVINO 属性 JSON，如 `{"CPU":{"INFERENCE_PRECISION_HINT":"f32"}}`）

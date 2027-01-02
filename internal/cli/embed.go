@@ -106,16 +106,26 @@ func embedInstall(e *env, args []string) int {
 		for _, f := range spec.Files {
 			files = append(files, map[string]any{"name": f.Name, "bytes": f.Bytes, "sha256": f.SHA256})
 		}
-		_ = writeJSON(e.out, "vivat.cli-embed-install@1", map[string]any{
+		st := embed.NativeStatus()
+		payload := map[string]any{
 			"ok": true, "model": spec.ID, "path": dir, "bytes": spec.TotalBytes, "files": files,
 			"license": spec.License, "dimNative": spec.DimNative, "dimDefault": spec.DimDefault, "maxTokens": spec.MaxTokens,
-			"runtimeDir": embed.RuntimeDir(home), "runtimeVersion": embed.RuntimeVersion,
-		})
+			"backend": st,
+		}
+		if st.Backend != "native" {
+			payload["runtimeDir"] = embed.RuntimeDir(home)
+			payload["runtimeVersion"] = embed.RuntimeVersion
+		}
+		_ = writeJSON(e.out, "vivat.cli-embed-install@1", payload)
 		return ExitOK
 	}
 	fmt.Fprintf(e.out, "installed local embedding model %s (%d MiB, %s) at %s\n", spec.ID, spec.TotalBytes>>20, spec.License, dir)
 	fmt.Fprintf(e.out, "dims: %d native / %d default (MRL); context: %d tokens\n", spec.DimNative, spec.DimDefault, spec.MaxTokens)
-	fmt.Fprintf(e.out, "runtime: onnxruntime-web %s WebGPU at %s\n", embed.RuntimeVersion, embed.RuntimeDir(home))
+	if st := embed.NativeStatus(); st.Backend == "native" {
+		fmt.Fprintf(e.out, "runtime: native ONNX Runtime %s at %s (onnxruntime-web not needed)\n", st.ORT, st.LibPath)
+	} else {
+		fmt.Fprintf(e.out, "runtime: onnxruntime-web %s WebGPU at %s\n", embed.RuntimeVersion, embed.RuntimeDir(home))
+	}
 	fmt.Fprintln(e.out, "indexing is off by default — installing the model does not index anything; run `vivat embed index` (or MCP vivat_asset action=index / POST /api/embed/index) when you want semantic search; opt in to automatic syncs after HTTP uploads, CLI gen outputs and asset add with `vivat config set embed.autoIndex true`")
 	return ExitOK
 }
@@ -134,7 +144,7 @@ func embedStatus(e *env, args []string) int {
 	if asJSON {
 		idx, _ := vindex.Inspect(home)
 		_ = writeJSON(e.out, "vivat.cli-embed-status@1", map[string]any{
-			"models": models, "dir": embed.Dir(home), "runtimeInstalled": runtimeOK, "runtimeDir": embed.RuntimeDir(home),
+			"models": models, "dir": embed.Dir(home), "runtimeInstalled": runtimeOK, "runtimeRequired": native.Backend != "native", "runtimeDir": embed.RuntimeDir(home),
 			"backend": native,
 			"default": embed.DefaultModel, "available": embed.ModelInstalled(home, embed.DefaultModel) && backendReady, "index": idx,
 			"autoIndex": autoIndex,
@@ -142,7 +152,11 @@ func embedStatus(e *env, args []string) int {
 		return ExitOK
 	}
 	idx, _ := vindex.Inspect(home)
-	fmt.Fprintf(e.out, "local embedding models (%s)  runtime=%v\n", embed.Dir(home), runtimeOK)
+	if native.Backend == "native" {
+		fmt.Fprintf(e.out, "local embedding models (%s)  runtime=native\n", embed.Dir(home))
+	} else {
+		fmt.Fprintf(e.out, "local embedding models (%s)  runtime=%v\n", embed.Dir(home), runtimeOK)
+	}
 	switch native.Backend {
 	case "native":
 		ep := native.Provider

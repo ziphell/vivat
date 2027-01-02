@@ -33,7 +33,6 @@ func TestNativeTextEmbedGolden(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(os.Getenv("VIVAT_HOME"), "models", "embed", "embeddinggemma-2-q4", "onnx", "model_q4.onnx")); err != nil {
 		t.Skip("embedding model not installed:", err)
 	}
-	t.Setenv("VIVAT_EMBED_BACKEND", "native")
 	t.Logf("native status: %+v", NativeStatus())
 	raw, err := os.ReadFile(filepath.Join("testdata", "native_embed_golden.json"))
 	if err != nil {

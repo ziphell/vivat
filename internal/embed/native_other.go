@@ -22,6 +22,9 @@ func NativeStatus() NativeInfo {
 	return NativeInfo{Backend: "browser", Reason: "native onnx runtime is not built on this platform (needs linux + cgo)"}
 }
 
+// nativeEngineActive is always false without the native engine.
+func nativeEngineActive() bool { return false }
+
 // TryNative is always unhandled without the native engine.
 func TryNative(ctx context.Context, job Job, opts Options) (*Result, bool, error) {
 	return nil, false, nil

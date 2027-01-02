@@ -70,11 +70,6 @@ type EmbedConfig struct {
 	// the model, uploading, generating and asset add never index unless the
 	// user/agent opted in.
 	AutoIndex bool `json:"autoIndex,omitempty"`
-	// Backend selects the local embedding runtime: auto (default: the native
-	// ONNX Runtime engine when libonnxruntime is available, else the browser
-	// onnxruntime-web WebGPU page), native, or browser. VIVAT_EMBED_BACKEND
-	// overrides this setting.
-	Backend string `json:"backend,omitempty"`
 }
 
 // CutoutConfig selects how `vivat image cutout` removes backgrounds. Engine is

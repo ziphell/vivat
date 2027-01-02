@@ -37,7 +37,6 @@ func TestNativeImageEmbedGolden(t *testing.T) {
 	if err := json.Unmarshal(raw, &golden); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("VIVAT_EMBED_BACKEND", "native")
 	res, err := runNative(context.Background(), Job{Images: []string{imagePath}}, Options{Dim: golden.Dim})
 	if err != nil {
 		t.Fatalf("runNative image: %v", err)

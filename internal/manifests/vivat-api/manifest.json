@@ -14341,6 +14341,15 @@
         },
         "actions": [
           "video-enhance"
+        ],
+        "modes": [
+          {
+            "id": "default",
+            "label": "Default",
+            "estimate": {
+              "video_out_seconds": "video_in_seconds"
+            }
+          }
         ]
       },
       {
@@ -14586,7 +14595,16 @@
             "video-matte",
             "video-matte-greenscreen"
           ]
-        }
+        },
+        "modes": [
+          {
+            "id": "default",
+            "label": "Default",
+            "estimate": {
+              "video_out_seconds": "video_in_seconds"
+            }
+          }
+        ]
       },
       {
         "id": "vivat-api-toolkit-separate-voice",
@@ -15039,6 +15057,32 @@
         "actions": [
           "voice-separate",
           "audio-separate"
+        ],
+        "modes": [
+          {
+            "id": "video",
+            "label": "Video input",
+            "when": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$ref": "request.videos"
+                  }
+                },
+                0
+              ]
+            },
+            "estimate": {
+              "audio_out_seconds": "video_in_seconds"
+            }
+          },
+          {
+            "id": "audio",
+            "label": "Audio input",
+            "estimate": {
+              "audio_out_seconds": "audio_in_seconds"
+            }
+          }
         ]
       },
       {
@@ -15161,6 +15205,15 @@
         },
         "actions": [
           "video-depth"
+        ],
+        "modes": [
+          {
+            "id": "default",
+            "label": "Default",
+            "estimate": {
+              "video_out_seconds": "video_in_seconds"
+            }
+          }
         ]
       }
     ]

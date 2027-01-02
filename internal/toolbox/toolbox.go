@@ -284,7 +284,7 @@ func builtinCatalog() []Tool {
 			Title:       "Recognize subtitles / visible text (local OCR)",
 			Description: "Local OCR for video or images. Returns timed text cues: hard-subtitle recognition by default (subtitle mode crops the bottom band; detailed mode reads the whole frame). Supports Simplified/Traditional Chinese, English, Japanese and 46 Latin-script languages (no Korean/Thai). " +
 				"Outputs are drafts under $VIVAT_HOME/tmp by default and are NOT added to the asset library; out writes the subtitle file to a path only; save=true stores the SRT as a subtitle asset (Source.kind=ocr, Parent=source video asset). " +
-				"Install the local OCR model with vivat_models action=install target=ocr. " +
+				"Install the local OCR model with vivat_models action=install target=ocr; running it also requires a working local browser runtime (otherwise local OCR fails with install guidance). Video OCR is compute-heavy: GPU acceleration is used when available, otherwise it runs on CPU and can take a while, so lower fps/max_frames for long videos. " +
 				"OCR never indexes automatically: run vivat_asset action=index (or the WebUI index button) afterwards; OCR cues become transcript records with engine=ocr at the cue start time and coexist with ASR engine=asr transcripts for the same video. " +
 				"Sampling defaults: fps=2 (0.1-10), max_frames=1200, min_score=0.5, min_duration=0.4s, max_edge=960; use from/to for a window. Background scene text can be recognized as noise; subtitle mode + min_score/min_duration filter transitions.",
 			InputSchema: schema(object{

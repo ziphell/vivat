@@ -146,7 +146,7 @@ func runLocalTranscription(ctx context.Context, req Request, transcriptFormat st
 
 	// Prefer the warm render daemon through the registered hook (cli sets it
 	// to renderhost.TryASRTranscribe). gen cannot import renderhost itself
-	// (renderhost -> matting -> gen), so without a daemon we run in-process
+	// (renderhost -> gen), so without a daemon we run in-process
 	// through a throwaway render host.
 	var res *asr.Result
 	if asr.DaemonRunner != nil {

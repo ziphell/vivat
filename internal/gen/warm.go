@@ -11,7 +11,7 @@ import (
 // export on the warm render daemon. handled=false means the daemon could not
 // be used and the caller should export through an in-process render host.
 // Like asr.DaemonRunner / ocr.DaemonRunner this is a hook: renderhost sits
-// above gen in the import graph (renderhost → matting → gen).
+// above gen in the import graph.
 var DaemonExport func(ctx context.Context, opts timeline.ExportOptions) (*timeline.ExportResult, bool, error)
 
 // DaemonMute, when set, mutes a video on the warm render daemon (recording

@@ -81,8 +81,7 @@ const runtimeCDN = "https://cdn.jsdelivr.net/npm/onnxruntime-web@" + RuntimeVers
 const runtimeDl = "https://dl.vivat-ai.com/runtime/onnxruntime-web-" + RuntimeVersion + "/"
 
 // RuntimeFiles is the minimal onnxruntime-web WASM-only asset set (~15 MB);
-// same files and hashes as the local cutout engine. Each file is fetched from
-// jsDelivr first and dl.vivat-ai.com (R2) last.
+// each file is fetched from jsDelivr first and dl.vivat-ai.com (R2) last.
 var RuntimeFiles = []RuntimeFile{
 	{Name: "ort.wasm.min.js", Bytes: 53796, SHA256: "b8a78c408c40da65fdc8ba0846f7b2948e92a4c6d6b23cc8e4165e428ad95443", URL: runtimeCDN + "ort.wasm.min.js", Fallback: runtimeDl + "ort.wasm.min.js"},
 	{Name: "ort-wasm-simd-threaded.mjs", Bytes: 24738, SHA256: "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3", URL: runtimeCDN + "ort-wasm-simd-threaded.mjs", Fallback: runtimeDl + "ort-wasm-simd-threaded.mjs"},

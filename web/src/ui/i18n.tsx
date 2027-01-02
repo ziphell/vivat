@@ -104,7 +104,6 @@ const en: Record<string, string> = {
   'SenseVoice-Small，本地转写默认模型': 'SenseVoice-Small — default local transcription model',
   '本地嵌入模型 (Embedding)': 'Local embedding model',
   'EmbeddingGemma 2 q4；安装模型不会自动建立索引，索引仍需显式建立': 'EmbeddingGemma 2 q4 — installing the model never builds the index; indexing stays explicit',
-  '本地抠图模型 (Cutout)': 'Local cutout model',
   '没有已注册的模型': 'No registered models',
   '已安装': 'Installed',
   '未安装': 'Not installed',

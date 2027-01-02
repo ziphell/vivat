@@ -1,3 +1,7 @@
+## 0.2.9 (2027-01-02)
+
+- **移除本地抠图模型（BiRefNet-lite/WASM）**：本地抠图运行时内存占用高，删除 `internal/matting` 的本地模型下载/队列/ONNX 推理与 `vivat cutout install|models|remove` 本地模型管理，移除本地磁盘 `$VIVAT_HOME/models/matting` 相关状态展示和 WebUI 本地模型项。`vivat image cutout` / `vivat cutout` 保留为在线抠图入口，解析已配置的 `action=cutout` 处理 provider（如 `vivat-api-toolkit-cutout`）；纯色背景可使用时间线绿幕抠像（`set_effect key`）。同步移除暖渲染 daemon 的 `cutout_local` 操作与 MCP `vivat_models target=cutout` 本地模型管理。
+
 ## 0.2.8 (2027-01-02)
 
 - **Toolkit 云端媒体工具重命名与估价/文件元数据完善**：`vivat-api-cloud-*` 统一改名为 `vivat-api-toolkit-*`，模型 ID 为 `vivat/toolkit-*`；支持 Toolkit 图像增强/抠图、视频增强/抠像/人声分离/视频深度。估价与 `--dry-run` 改为 best-effort：支持直接传 `vivat_file://<file_id>` 并从 Files API 读取服务端 probe 元数据（宽高/时长），服务端元数据优先于前端 hint；无法满足估价公式时不显示数值估价，不在代码层静默推断默认值（默认档必须在 `estimateTiers`/协议中显式声明）。`estimateTiers` 的 selector 支持输入分辨率/帧率等派生字段（如 `input_resolution`），并补齐 Toolkit 视频/音频工具的 estimate mode。

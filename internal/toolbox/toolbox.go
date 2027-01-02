@@ -312,21 +312,15 @@ func builtinCatalog() []Tool {
 			Description: "Image operations on an asset or path (no bytes returned). By default results are scratch files under $VIVAT_HOME/tmp — NOT added to the asset library; save=true stores the result as a library asset (asset id + blob path), out writes it to a file path instead: " +
 				"action=info reports dimensions/format/mime; resize (width/height; one side keeps aspect); thumbnail (max_edge); " +
 				"crop (x/y/w/h); rotate (degrees multiple of 90); convert (format png|jpeg|gif, quality); Supports PNG/JPEG/GIF input. " +
-				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file): dedicated cutout engine with an optional local ONNX model (install with `vivat cutout install` → BiRefNet-lite 512 mix 45.7MB; runs in the system Chromium WASM), or the configured online provider with action cutout; engine=auto|local|online (default from config cutout.engine, else auto), local_model pins birefnet-lite, provider+model pins the online target; local cutout also supports contour (contour_color #RRGGBB, contour_size 1-100px) and crop_background (trim transparent margins). " +
+				"action=cutout removes the background → transparent PNG (scratch file by default; save=true stores a library asset, out writes a file) using the configured online provider with action cutout (provider+model optionally pin the target); the local BiRefNet model engine was removed — for solid-color backgrounds use the timeline chroma key effect instead. " +
 				"Other toolkit image tools (e.g. layer-decomposition) are processing providers: configure them and call vivat_generate (capability image); vivat_models lists them with kind=processing.",
 			InputSchema: schema(object{
 				"action":          map[string]any{"type": "string", "enum": []string{"info", "resize", "thumbnail", "crop", "rotate", "convert", "cutout"}, "description": "what to do (default info)"},
 				"save":            boolProp("store the result in the asset library (default false: scratch file or out path, not in the library)"),
 				"out":             str("write the result to this file path only (not added to the asset library)"),
 				"ref":             str("image reference: asset:<id>, bare asset id, or local path"),
-				"engine":          str("cutout: auto | local | online (default from config cutout.engine, else auto)"),
-				"local_model":     str("cutout: local model id (birefnet-lite; default config or installed)"),
-				"contour":         boolProp("cutout (local engine): draw a solid outline around the subject"),
-				"contour_color":   str("cutout contour color #RRGGBB (default #FFFFFF)"),
-				"contour_size":    intProp("cutout contour width in px 1-100 (default 10)"),
-				"crop_background": boolProp("cutout (local engine): crop the output to the subject's alpha bounding box"),
-				"provider":        str("cutout: online provider instance for engine=online"),
-				"model":           str("cutout: online model id for engine=online"),
+				"provider":        str("cutout: online provider instance"),
+				"model":           str("cutout: online model id"),
 				"width":           intProp("resize: target width"),
 				"height":          intProp("resize: target height"),
 				"max_edge":        intProp("thumbnail/resize: longest edge"),
@@ -395,11 +389,11 @@ func builtinCatalog() []Tool {
 			Annotations: hints(false, false, true, true),
 			Pack:        "models",
 			Title:       "List models",
-			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/cutout/OCR models on this machine). action=install / action=remove manage a local model (target asr|embed|cutout|ocr, optional id; install downloads it — the embedding index is still never built automatically; OCR models never add assets automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (id/label/description/constraints/selectable/preset + defaultMode), referenceInputs/referenceLimits/referenceRoles/slotNaming, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, image quality enhancement, layer decomposition, video matte/enhance/depth, audio voice-separation), not generation models. Pass action=<media action> (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) to list configured candidates; when none are configured the response includes bundledProviders to configure.",
+			Description: "List models on configured providers (each entry has id <provider>://<model>; pass id or provider+model to generation/understand/ask), plus localModels (installed local ASR/embedding/OCR models on this machine). action=install / action=remove manage a local model (target asr|embed|ocr, optional id; install downloads it — the embedding index is still never built automatically; OCR models never add assets automatically). Entries carry id, provider, model, capabilities, protocolParams (with arg hints), modes (id/label/description/constraints/selectable/preset + defaultMode), referenceInputs/referenceLimits/referenceRoles/slotNaming, audioOperations, actions, inputCaps, mediaTransports (upload|url|inline), publicUrlMaterialization, limitations and usageSkills (load with the `skill` tool). kind=processing entries are input-media tools (cutout, image quality enhancement, layer decomposition, video matte/enhance/depth, audio voice-separation), not generation models. Pass action=<media action> (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) to list configured candidates; when none are configured the response includes bundledProviders to configure.",
 			InputSchema: schema(object{
-				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|cutout|ocr); for list, a media action name (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) filters configured candidates"),
-				"target":     str("for action=install/remove: local model kind — asr | embed | cutout | ocr"),
-				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / birefnet-lite / pp-ocrv6-small)"),
+				"action":     str("list (default) | install | remove — install/remove manage a local model (target asr|embed|ocr); for list, a media action name (cutout, image-enhance, video-matte, video-matte-portrait, video-matte-greenscreen, video-enhance, video-depth, voice-separate, audio-separate) filters configured candidates"),
+				"target":     str("for action=install/remove: local model kind — asr | embed | ocr"),
+				"id":         str("for action=install/remove: local model id (default: sensevoice-small / embeddinggemma-2-q4 / pp-ocrv6-small)"),
 				"capability": str("filter by capability (image|video|audio|transcription|text)"),
 				"model":      str("filter by model name or id (<provider>://<model>)"),
 			}),

@@ -1246,16 +1246,15 @@ function ConfigSection() {
 /* ── Page ──────────────────────────────────────────────────────────────── */
 
 type LocalModelInfo = { id: string; installed: boolean; bytes?: number };
-type LocalModelsMap = { asr?: LocalModelInfo[]; embed?: LocalModelInfo[]; cutout?: LocalModelInfo[]; ocr?: LocalModelInfo[] };
+type LocalModelsMap = { asr?: LocalModelInfo[]; embed?: LocalModelInfo[]; ocr?: LocalModelInfo[] };
 
-const LOCAL_TARGETS: { target: 'asr' | 'embed' | 'cutout' | 'ocr'; label: string; note: string }[] = [
+const LOCAL_TARGETS: { target: 'asr' | 'embed' | 'ocr'; label: string; note: string }[] = [
   { target: 'asr', label: '本地语音识别 (ASR)', note: 'SenseVoice-Small，本地转写默认模型' },
   { target: 'embed', label: '本地嵌入模型 (Embedding)', note: 'EmbeddingGemma 2 q4；安装模型不会自动建立索引，索引仍需显式建立' },
-  { target: 'cutout', label: '本地抠图模型 (Cutout)', note: 'BiRefNet-lite 512 mix' },
   { target: 'ocr', label: '本地 OCR（PP-OCRv6）', note: 'PP-OCRv6 small（50 语种，含日语）；识别硬字幕/画面文字，安装模型不会自动建索引或修改资产库' },
 ];
 
-/** Local model resources (ASR / embedding / cutout) — install/remove via vivat_models. */
+/** Local model resources (ASR / embedding / OCR) — install/remove via vivat_models. */
 function LocalModelsSection() {
   const { t } = useI18n();
   const push = useToast();

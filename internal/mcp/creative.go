@@ -14,7 +14,6 @@ import (
 	"github.com/vivat-ai/vivat/internal/project"
 	"github.com/vivat-ai/vivat/internal/recording"
 	"github.com/vivat-ai/vivat/internal/render"
-	"github.com/vivat-ai/vivat/internal/renderhost"
 	"github.com/vivat-ai/vivat/internal/surface"
 	"github.com/vivat-ai/vivat/internal/timeline"
 	"github.com/vivat-ai/vivat/internal/understand"
@@ -496,42 +495,21 @@ func handleImage(ctx context.Context, args map[string]any) (string, bool) {
 		}
 		save := argBool(args, "save")
 		opts := matting.Options{
-			Engine:         argString(args, "engine"),
-			LocalModel:     argString(args, "local_model"),
-			Provider:       argString(args, "provider"),
-			Model:          argString(args, "model"),
-			Timeout:        timeoutSecondsFrom(args, 300),
-			Contour:        argBool(args, "contour"),
-			ContourColor:   argString(args, "contour_color"),
-			ContourSize:    argInt(args, "contour_size"),
-			CropBackground: argBool(args, "crop_background"),
-			Save:           save,
-			OutPath:        argString(args, "out"),
+			Provider: argString(args, "provider"),
+			Model:    argString(args, "model"),
+			Timeout:  timeoutSecondsFrom(args, 300),
+			Save:     save,
+			OutPath:  argString(args, "out"),
 		}
-		var res *matting.Result
-		var cerr error
-		if matting.UsesLocal(cfg, opts) {
-			if out, handled, derr := renderhost.TryCutoutLocal(ctx, ref, opts); handled {
-				res, cerr = out, derr
-			}
-		}
-		if res == nil && cerr == nil {
-			var host *render.Host
-			if h, herr := render.Shared(); herr == nil {
-				host = h
-			}
-			res, cerr = matting.Cutout(ctx, host, cfg, ref, opts)
-		}
+		res, cerr := matting.Cutout(ctx, cfg, ref, opts)
 		if cerr != nil {
 			return jsonPayload("vivat.mcp-image@1", map[string]any{"ok": false, "action": action, "error": cerr.Error()}), true
 		}
 		payload := map[string]any{
-			"ok": true, "action": action, "engine": res.Engine, "model": res.Model, "provider": res.Provider, "kind": res.Kind,
+			"ok": true, "action": action, "engine": res.Engine, "model": res.Model, "provider": res.Provider,
 			"path": res.Path, "mime": res.Mime,
 			"width": res.Width, "height": res.Height, "bytes": res.Bytes,
 			"saved": res.Asset.ID != "", "scratch": res.Asset.ID == "" && strings.TrimSpace(argString(args, "out")) == "",
-			"inputWidth": res.InputWidth, "inputHeight": res.InputHeight,
-			"inferMs": res.InferMs, "sessionMs": res.SessionMs, "loadMs": res.LoadMs, "totalMs": res.TotalMs, "queuedMs": res.QueuedMs,
 		}
 		if res.Asset.ID != "" {
 			payload["asset"] = res.Asset

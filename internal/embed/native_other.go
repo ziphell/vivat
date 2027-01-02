@@ -13,6 +13,7 @@ type NativeInfo struct {
 	LibPath  string `json:"libPath,omitempty"`
 	ORT      string `json:"ortVersion,omitempty"`
 	Provider string `json:"provider,omitempty"`
+	Device   string `json:"device,omitempty"`
 	Fallback bool   `json:"providerFallback,omitempty"`
 	Threads  int    `json:"threads,omitempty"`
 }

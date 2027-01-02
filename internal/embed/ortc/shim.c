@@ -145,6 +145,98 @@ void* vivat_ort_session_open(const char* model_path, int threads, const char* pr
   return (void*)sess;
 }
 
+int vivat_ort_register_ep_plugin(const char* registration_name, const char* plugin_path, char* err, int errlen) {
+  if (!g_api || !g_env) {
+    set_err(err, errlen, "onnx runtime not initialized");
+    return 1;
+  }
+  OrtStatus* st = g_api->RegisterExecutionProviderLibrary(g_env, registration_name, plugin_path);
+  if (st) {
+    set_ort_err(err, errlen, "RegisterExecutionProviderLibrary", st);
+    return 2;
+  }
+  return 0;
+}
+
+// pick_plugin_device finds the OrtEpDevice matching device_filter for the
+// OpenVINO plugin EP. The returned device is owned by the ORT environment.
+static const OrtEpDevice* pick_plugin_device(const char* device_filter, char* err, int errlen) {
+  const OrtEpDevice* const* devices = NULL;
+  size_t n = 0;
+  OrtStatus* st = g_api->GetEpDevices(g_env, &devices, &n);
+  if (st) {
+    set_ort_err(err, errlen, "GetEpDevices", st);
+    return NULL;
+  }
+  const char* want = (device_filter && device_filter[0]) ? device_filter : "AUTO";
+  char avail[512];
+  size_t used = 0;
+  avail[0] = 0;
+  const OrtEpDevice* fallback = NULL;
+  for (size_t i = 0; i < n; i++) {
+    const OrtEpDevice* d = devices[i];
+    const char* ep = g_api->EpDevice_EpName(d);
+    if (!ep || strncmp(ep, "OpenVINOExecutionProvider", 25) != 0) continue;
+    const OrtKeyValuePairs* md = g_api->EpDevice_EpMetadata(d);
+    const char* ov = md ? g_api->GetKeyValue(md, "ov_device") : NULL;
+    if (ov && used + strlen(ov) + 24 < sizeof(avail)) {
+      used += (size_t)snprintf(avail + used, sizeof(avail) - used, "%s%s", used ? ", " : "", ov);
+    }
+    if (strcmp(want, "AUTO") == 0) {
+      // The AUTO meta device is its own OrtEpDevice (EP name ...AUTO).
+      if (strstr(ep, ".AUTO") != NULL) return d;
+      if (!fallback) fallback = d;
+      continue;
+    }
+    if (!ov) continue;
+    if (strcmp(want, ov) == 0) return d;
+    if (strcmp(want, "GPU") == 0 && strncmp(ov, "GPU.", 4) == 0) return d;
+    if (!fallback) fallback = d;
+  }
+  if (strcmp(want, "AUTO") == 0 && fallback) return fallback;
+  if (want[0] == 0 && fallback) return fallback;
+  if (err && errlen > 0) {
+    snprintf(err, (size_t)errlen, "no OpenVINO plugin device matching %q (available ov_device: %s)", want, avail[0] ? avail : "none");
+  }
+  return NULL;
+}
+
+void* vivat_ort_session_open_plugin(const char* model_path, int threads, const char* device_filter,
+                                    const char* const* option_keys, const char* const* option_vals, int nopts,
+                                    char* err, int errlen) {
+  if (!g_api || !g_env) {
+    set_err(err, errlen, "onnx runtime not initialized");
+    return NULL;
+  }
+  const OrtEpDevice* dev = pick_plugin_device(device_filter, err, errlen);
+  if (!dev) return NULL;
+  OrtSessionOptions* so = NULL;
+  OrtStatus* st = g_api->CreateSessionOptions(&so);
+  if (st) {
+    set_ort_err(err, errlen, "CreateSessionOptions", st);
+    return NULL;
+  }
+  (void)g_api->SetIntraOpNumThreads(so, threads > 0 ? threads : 1);
+  (void)g_api->SetInterOpNumThreads(so, 1);
+  (void)g_api->SetSessionGraphOptimizationLevel(so, ORT_ENABLE_ALL);
+  const OrtEpDevice* selected[1];
+  selected[0] = dev;
+  st = g_api->SessionOptionsAppendExecutionProvider_V2(so, g_env, selected, 1, option_keys, option_vals, (size_t)nopts);
+  if (st) {
+    set_ort_err(err, errlen, "SessionOptionsAppendExecutionProvider_V2", st);
+    g_api->ReleaseSessionOptions(so);
+    return NULL;
+  }
+  OrtSession* sess = NULL;
+  st = g_api->CreateSession(g_env, model_path, so, &sess);
+  g_api->ReleaseSessionOptions(so);
+  if (st) {
+    set_ort_err(err, errlen, "CreateSession", st);
+    return NULL;
+  }
+  return (void*)sess;
+}
+
 void vivat_ort_session_close(void* session) {
   if (g_api && session) g_api->ReleaseSession((OrtSession*)session);
 }

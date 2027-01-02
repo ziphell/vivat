@@ -149,7 +149,11 @@ func embedStatus(e *env, args []string) int {
 		if ep == "" {
 			ep = "CPUExecutionProvider"
 		}
-		fmt.Fprintf(e.out, "backend: native ONNX Runtime %s (%s, %d threads) lib=%s\n", native.ORT, ep, native.Threads, native.LibPath)
+		dev := ""
+		if native.Device != "" {
+			dev = " device=" + native.Device
+		}
+		fmt.Fprintf(e.out, "backend: native ONNX Runtime %s (%s%s, %d threads) lib=%s\n", native.ORT, ep, dev, native.Threads, native.LibPath)
 		if native.Fallback && native.Reason != "" {
 			fmt.Fprintf(e.out, "         %s\n", native.Reason)
 		}

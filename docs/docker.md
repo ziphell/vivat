@@ -131,7 +131,7 @@ docker compose exec vivat vivat models list
 | 变体 | 适用 | 额外库体积 | 运行要求 | 行为 |
 |---|---|---|---|---|
 | `cpu`（默认） | 通用 / 飞牛 CPU | ~34MB | 无 | CPUExecutionProvider，线程数=容器可用 CPU（GOMAXPROCS） |
-| `openvino` | Intel 核显（飞牛） | ~146MB + `intel-opencl-icd` | `--device /dev/dri` | 文本塔 OpenVINO AUTO（有核显走 iGPU，无则回落 CPU）；视觉塔留在 CPU（onnxruntime-openvino 1.24.1 的视觉塔输出不正确） |
+| `openvino` | Intel 核显（飞牛） | ~168MB + `intel-opencl-icd` | `--device /dev/dri` | 视觉塔走 OpenVINO 插件 EP（`onnxruntime-ep-openvino 1.9.0`，OpenVINO 2026.5.1；`AUTO`：有 Intel 核显走 iGPU，无则 CPU）；文本塔走 ORT CPU（OpenVINO 2026 跑 q4 文本塔数值有偏差，见下） |
 | `cuda` | NVIDIA 显卡 | ~2.3GB（CUDA 13 + cuDNN 9） | NVIDIA runtime：`--gpus all`（或 CDI `--device nvidia.com/gpu=all`） | 文本/视觉塔都走 CUDA；无 GPU 时自动回落 CPU |
 
 ```bash
@@ -145,10 +145,15 @@ docker run -d --name vivat --device /dev/dri -p 11616:11616 -v vivat-home:/data/
 docker run -d --name vivat --gpus all        -p 11616:11616 -v vivat-home:/data/vivat vivat-cli:gpu
 ```
 
-模型仍用 `vivat embed install`（约 301MiB，装到数据卷）；`docker compose exec vivat vivat embed status` 会显示当前 backend（native ONNX Runtime 版本 + EP/线程数）或不可用原因。可覆盖的环境变量：
+模型仍用 `vivat embed install`（约 301MiB，装到数据卷）；`docker compose exec vivat vivat embed status` 会显示当前 backend（native ONNX Runtime 版本 + EP/设备/线程数）或不可用原因。可覆盖的环境变量：
 - `VIVAT_EMBED_BACKEND=auto|native|browser`（默认 auto：有 `libonnxruntime` 用原生，否则浏览器 WebGPU）
-- `VIVAT_EMBED_EP` / `VIVAT_EMBED_EP_OPTIONS`（如 `OpenVINOExecutionProvider` + `device_type=AUTO;num_of_threads=4`，或 `CUDAExecutionProvider` + `device_id=0`；变体默认值写在 `/opt/vivat/ort/embed.conf`）
-- `VIVAT_EMBED_VISION_EP`（单独覆盖视觉塔的 EP）、`VIVAT_EMBED_THREADS`、`VIVAT_ORT_LIB` / `VIVAT_ORT_LIB_DIR`
+- `VIVAT_EMBED_EP` / `VIVAT_EMBED_EP_OPTIONS`（变体默认值写在 `/opt/vivat/ort/embed.conf`）：
+  - `cuda` 变体：`CUDAExecutionProvider` + `device_id=0`
+  - `openvino` 变体：`OpenVINOPlugin` + `device=AUTO`（可选 `GPU` / `CPU` / `GPU.0`；`load_config=...` 或 `VIVAT_EMBED_OV_LOAD_CONFIG` 传 OpenVINO 属性 JSON，如 `{"CPU":{"INFERENCE_PRECISION_HINT":"f32"}}`）
+- `VIVAT_EMBED_VISION_EP` / `VIVAT_EMBED_TEXT_EP`（单独覆盖某一塔的 EP；例如 `VIVAT_EMBED_TEXT_EP=OpenVINOPlugin` 让文本塔也上 OpenVINO，但注意 OpenVINO 2026 的 q4 文本模型数值与 ORT 有偏差，不推荐）
+- `VIVAT_EMBED_THREADS`、`VIVAT_ORT_LIB` / `VIVAT_ORT_LIB_DIR`、`VIVAT_EMBED_PLUGIN`
+
+> OpenVINO 说明：旧的 built-in OpenVINO EP（`onnxruntime-openvino` 1.24.1）已被官方弃用且视觉塔输出形状错误；官方的独立插件 EP（`onnxruntime-ep-openvino` 1.9.0）视觉塔结果正确（cosine 1.0），但 OpenVINO 2026.x 跑本模型 q4 文本塔的数值与 ORT CPU 偏差较大（cosine ~0.83），所以 openvino 变体默认**视觉塔 OpenVINO、文本塔 CPU**；文本塔在 CPU 上本身只要 30–50ms/条，核显主要用来加速图片 embedding。
 
 速度参考（容器 `--cpus=4`，i7-10700）：原生 CPU query ~27ms、文档 ~45ms/条；RTX 4090 的 CUDA 变体 query ~8ms、单图 ~60ms（warm，首次含 CUDA kernel 初始化约 0.5s）；CPU 单图 ~4–5s（视觉塔较重，建议让 `vivat embed index` 后台跑）。常驻 `vivat serve` 里模型/tokenizer 只加载一次。
 

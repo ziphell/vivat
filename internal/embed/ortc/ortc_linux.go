@@ -133,6 +133,87 @@ func OpenSession(modelPath string, threads int, provider string, options map[str
 	return &Session{ptr: ptr, name: modelPath}, nil
 }
 
+// RegisterEPPlugin registers an execution-provider plugin library (ORT plugin
+// EP API, e.g. onnxruntime-ep-openvino) under registrationName.
+func RegisterEPPlugin(registrationName, pluginPath string) error {
+	mu.Lock()
+	inited := initDone
+	mu.Unlock()
+	if !inited {
+		return errors.New("ortc: not initialized")
+	}
+	creg := C.CString(registrationName)
+	defer C.free(unsafe.Pointer(creg))
+	cpath := C.CString(pluginPath)
+	defer C.free(unsafe.Pointer(cpath))
+	var errbuf [1024]C.char
+	if rc := C.vivat_ort_register_ep_plugin(creg, cpath, &errbuf[0], C.int(len(errbuf))); rc != 0 {
+		return fmt.Errorf("register EP plugin %s: %s", pluginPath, C.GoString(&errbuf[0]))
+	}
+	return nil
+}
+
+// OpenSessionPlugin creates a session on a device enumerated by a registered
+// plugin EP. device is "AUTO" (EP meta-device), "CPU", "GPU"/"GPU.N" or "".
+func OpenSessionPlugin(modelPath string, threads int, device string, options map[string]string) (*Session, error) {
+	mu.Lock()
+	inited := initDone
+	mu.Unlock()
+	if !inited {
+		return nil, errors.New("ortc: not initialized")
+	}
+	if threads <= 0 {
+		threads = 1
+	}
+	cpath := C.CString(modelPath)
+	defer C.free(unsafe.Pointer(cpath))
+	cdev := C.CString(device)
+	defer C.free(unsafe.Pointer(cdev))
+	keys, _, keyPtr, valPtr, cleanup := cOptionArrays(options)
+	defer cleanup()
+	var errbuf [1024]C.char
+	ptr := C.vivat_ort_session_open_plugin(cpath, C.int(threads), cdev, keyPtr, valPtr, C.int(len(keys)),
+		&errbuf[0], C.int(len(errbuf)))
+	if ptr == nil {
+		return nil, fmt.Errorf("open session %s (plugin device %q): %s", modelPath, device, C.GoString(&errbuf[0]))
+	}
+	return &Session{ptr: ptr, name: modelPath}, nil
+}
+
+// cOptionArrays builds the C option key/value arrays for provider options.
+func cOptionArrays(options map[string]string) (keys []*C.char, vals []*C.char, keyPtr **C.char, valPtr **C.char, cleanup func()) {
+	var toFree []unsafe.Pointer
+	n := len(options)
+	if n > 0 {
+		keyPtr = (**C.char)(C.malloc(C.size_t(n) * C.size_t(unsafe.Sizeof((*C.char)(nil)))))
+		valPtr = (**C.char)(C.malloc(C.size_t(n) * C.size_t(unsafe.Sizeof((*C.char)(nil)))))
+		ks := unsafe.Slice(keyPtr, n)
+		vs := unsafe.Slice(valPtr, n)
+		i := 0
+		for k, v := range options {
+			ck := C.CString(k)
+			cv := C.CString(v)
+			toFree = append(toFree, unsafe.Pointer(ck), unsafe.Pointer(cv))
+			ks[i], vs[i] = ck, cv
+			keys = append(keys, ck)
+			vals = append(vals, cv)
+			i++
+		}
+	}
+	cleanup = func() {
+		for _, p := range toFree {
+			C.free(p)
+		}
+		if keyPtr != nil {
+			C.free(unsafe.Pointer(keyPtr))
+		}
+		if valPtr != nil {
+			C.free(unsafe.Pointer(valPtr))
+		}
+	}
+	return keys, vals, keyPtr, valPtr, cleanup
+}
+
 // Close releases the session.
 func (s *Session) Close() {
 	if s == nil || s.ptr == nil {

@@ -26,6 +26,14 @@ func OpenSession(modelPath string, threads int, provider string, options map[str
 
 func (s *Session) Close() {}
 
+func RegisterEPPlugin(registrationName, pluginPath string) error {
+	return errors.New("native onnx runtime is not available on this platform")
+}
+
+func OpenSessionPlugin(modelPath string, threads int, device string, options map[string]string) (*Session, error) {
+	return nil, errors.New("native onnx runtime is not available on this platform")
+}
+
 type Input struct {
 	Name string
 	Kind int

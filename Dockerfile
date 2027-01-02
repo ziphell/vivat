@@ -16,8 +16,9 @@
 #   VIVAT_VERSION/VIVAT_COMMIT/VIVAT_DATE  版本信息（写进 vivat --version）
 #   VIVAT_EMBED=cpu|openvino|cuda          本地 embedding 原生运行时变体（默认 cpu）：
 #       cpu       onnxruntime CPU（默认，通用；~34MB 库）
-#       openvino  onnxruntime-openvino + Intel 核显运行库（文本塔走 OpenVINO AUTO，视觉塔 CPU；
-#                 运行需 --device /dev/dri；~146MB 库 + intel-opencl-icd）
+#       openvino  OpenVINO 插件 EP（onnxruntime-ep-openvino + ORT 1.32 核心 + OpenVINO 2026.5.1）：
+#                 视觉塔走 OpenVINO（AUTO：有 Intel 核显用 iGPU，无则 CPU），文本塔走 ORT CPU；
+#                 运行需 --device /dev/dri；~168MB 库 + intel-opencl-icd
 #       cuda      onnxruntime-gpu（CUDA 13 + cuDNN 9；文本/视觉塔都走 CUDA；
 #                 运行需 NVIDIA runtime：--gpus all 或 --device nvidia.com/gpu=all；~2.3GB 库）
 #   PIP_INDEX_URL=         构建时下载 onnxruntime wheel 的 PyPI 源（默认 https://pypi.org/simple；
@@ -62,7 +63,7 @@ FROM ${REGISTRY}/library/python:3.12-slim-bookworm AS ortlibs
 ARG VIVAT_EMBED=cpu
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG ORT_VERSION=1.32.0
-ARG ORT_OPENVINO_VERSION=1.24.1
+ARG ORT_EP_OPENVINO_VERSION=1.9.0
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_CACHE_DIR=1
 COPY scripts/docker/ort_libs.py /usr/local/bin/ort_libs.py
@@ -76,7 +77,7 @@ RUN set -eu; \
       openvino) \
         mkdir -p /wheels && pip download --quiet --no-deps --only-binary=:all: \
           --platform manylinux_2_28_x86_64 --python-version 3.12 --implementation cp --abi cp312 \
-          -d /wheels -i "${PIP_INDEX_URL}" "onnxruntime-openvino==${ORT_OPENVINO_VERSION}" && \
+          -d /wheels -i "${PIP_INDEX_URL}" "onnxruntime==${ORT_VERSION}" "onnxruntime-ep-openvino==${ORT_EP_OPENVINO_VERSION}" && \
         python /usr/local/bin/ort_libs.py openvino /wheels /out/ort ;; \
       cuda) \
         pip install --quiet --target /ortpy -i "${PIP_INDEX_URL}" "onnxruntime-gpu[cuda,cudnn]==${ORT_VERSION}" && \
@@ -133,7 +134,7 @@ ARG VIVAT_EMBED=cpu
 RUN set -eu; \
     case "${VIVAT_EMBED}" in \
       openvino) \
-        printf 'VIVAT_EMBED_EP=OpenVINOExecutionProvider\nVIVAT_EMBED_EP_OPTIONS=device_type=AUTO;num_of_threads=4\n' > /opt/vivat/ort/embed.conf; \
+        printf 'VIVAT_EMBED_EP=OpenVINOPlugin\nVIVAT_EMBED_EP_OPTIONS=device=AUTO\n' > /opt/vivat/ort/embed.conf; \
         apt-get update && apt-get install -y --no-install-recommends intel-opencl-icd && rm -rf /var/lib/apt/lists/* ;; \
       cuda) \
         printf 'VIVAT_EMBED_EP=CUDAExecutionProvider\nVIVAT_EMBED_EP_OPTIONS=device_id=0\n' > /opt/vivat/ort/embed.conf ;; \

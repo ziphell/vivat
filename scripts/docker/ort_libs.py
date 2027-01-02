@@ -6,8 +6,10 @@ variant into an output directory.
   ort_libs.py openvino <wheel-dir>  <out-dir>
   ort_libs.py cuda     <site-dir>   <out-dir>
 
-cpu/openvino read downloaded wheels (pip download --no-deps); cuda reads a pip
---target directory that has onnxruntime-gpu[cuda,cudnn] installed. Files with
+cpu reads the onnxruntime wheel; openvino reads an onnxruntime wheel plus the
+onnxruntime-ep-openvino plugin wheel (plugin .so + bundled OpenVINO runtime and
+CPU/GPU plugins); cuda reads a pip --target directory that has
+onnxruntime-gpu[cuda,cudnn] installed. Files with
 identical content are stored once and symlinked under their other names, and
 the runtime entry points (libonnxruntime.so, libonnxruntime.so.1) are created.
 """
@@ -25,15 +27,14 @@ FLOAT_KEEP = ("libonnxruntime.so", "libonnxruntime_providers_openvino.so",
               "libtbb.so")
 
 
-def wanted_capi(name):
-    base = os.path.basename(name)
-    if base.startswith("onnxruntime_pybind11"):
-        return False
-    if base.startswith("libonnxruntime_providers_tensorrt"):
+def wanted_plugin_lib(base):
+    """Files taken from the onnxruntime-ep-openvino plugin wheel."""
+    if not ".so" in base:
         return False
     if base.startswith("libopenvino_intel_npu_plugin"):
         return False
-    return base.startswith(("libonnxruntime", "libopenvino", "libtbb.so"))
+    return base.startswith(("libonnxruntime_providers_openvino_plugin",
+                            "libopenvino", "libhwloc", "libtbb"))
 
 
 class Collector:
@@ -67,6 +68,9 @@ class Collector:
 
 
 def from_wheels(mode, wheel_dir, out):
+    """cpu: onnxruntime core lib from the onnxruntime wheel.
+    openvino: onnxruntime core lib + the standalone OpenVINO plugin EP
+    (onnxruntime-ep-openvino wheel: plugin .so + OpenVINO runtime/plugins)."""
     c = Collector(out)
     wheels = sorted(os.path.join(wheel_dir, w) for w in os.listdir(wheel_dir) if w.endswith(".whl"))
     if not wheels:
@@ -74,11 +78,12 @@ def from_wheels(mode, wheel_dir, out):
     for w in wheels:
         with zipfile.ZipFile(w) as z:
             for n in z.namelist():
-                if "/capi/" not in n or not wanted_capi(n):
+                base = os.path.basename(n)
+                if "/capi/" in n and base.startswith("libonnxruntime.so"):
+                    c.add_bytes(base, z.read(n))
                     continue
-                if mode == "cpu" and not os.path.basename(n).startswith("libonnxruntime.so"):
-                    continue
-                c.add_bytes(os.path.basename(n), z.read(n))
+                if mode == "openvino" and n.startswith("onnxruntime_ep_openvino/") and wanted_plugin_lib(base):
+                    c.add_bytes(base, z.read(n))
     finalize(c, out)
 
 

@@ -38,6 +38,16 @@ void vivat_ort_shutdown(void);
 void* vivat_ort_session_open(const char* model_path, int threads, const char* provider,
                              const char* const* option_keys, const char* const* option_vals, int nopts,
                              char* err, int errlen);
+// Register an execution-provider plugin library (ORT 1.22+ plugin EP API, e.g.
+// onnxruntime-ep-openvino) under registration_name.
+int vivat_ort_register_ep_plugin(const char* registration_name, const char* plugin_path, char* err, int errlen);
+// Open a session whose execution provider is a device enumerated by a
+// registered plugin EP. device_filter: "AUTO" (OpenVINO AUTO meta device),
+// "CPU", "GPU"/"GPU.N", or "" (any OpenVINO device). Options are passed as
+// provider options (e.g. load_config).
+void* vivat_ort_session_open_plugin(const char* model_path, int threads, const char* device_filter,
+                                    const char* const* option_keys, const char* const* option_vals, int nopts,
+                                    char* err, int errlen);
 void vivat_ort_session_close(void* session);
 
 int vivat_ort_input_count(void* session);

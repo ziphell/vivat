@@ -33,10 +33,11 @@ type nativeRuntime struct {
 	initErr   error
 	initTried bool
 
-	tokenizers map[string]*bpeTokenizer
-	sessions   map[string]*ortc.Session
-	epDisabled bool
-	epNote     string
+	tokenizers       map[string]*bpeTokenizer
+	sessions         map[string]*ortc.Session
+	epDisabled       bool
+	epNote           string
+	pluginRegistered map[string]bool
 }
 
 var nativeState = &nativeRuntime{}
@@ -155,20 +156,119 @@ func isOpenVINOProvider(ep string) bool {
 	return ep == "OpenVINOExecutionProvider" || ep == "OpenVINO"
 }
 
-// nativeEPConfigFor returns the execution provider for one tower. The
-// OpenVINO EP (onnxruntime-openvino 1.24.1) computes the vision encoder
-// incorrectly (cosine ~0.72 against the reference on a real image) while the
-// text tower matches exactly, so an OpenVINO deployment keeps the vision tower
-// on CPU unless VIVAT_EMBED_VISION_EP explicitly overrides it.
+// isOpenVINOPluginProvider reports whether ep selects the standalone OpenVINO
+// plugin execution provider (onnxruntime-ep-openvino, loaded through ORT's
+// plugin EP API) instead of the deprecated built-in OpenVINO EP.
+func isOpenVINOPluginProvider(ep string) bool {
+	switch strings.ToLower(strings.TrimSpace(ep)) {
+	case "openvinoplugin", "openvino-plugin", "openvino_plugin", "openvinoexecutionprovider.plugin":
+		return true
+	}
+	return false
+}
+
+// nativePluginPath resolves the OpenVINO plugin shared library: explicit
+// VIVAT_EMBED_PLUGIN, else libonnxruntime_providers_openvino_plugin.so next to
+// libonnxruntime.so.
+func nativePluginPath() string {
+	if p := nativeEnv("VIVAT_EMBED_PLUGIN"); p != "" {
+		return p
+	}
+	lib, _ := resolveNativeLib()
+	if lib == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(lib), "libonnxruntime_providers_openvino_plugin.so")
+}
+
+// nativePluginOptions resolves the plugin device (AUTO | CPU | GPU | GPU.N)
+// and provider options (load_config). Device comes from
+// VIVAT_EMBED_EP_OPTIONS keys "device" / legacy "device_type"; a JSON
+// load_config can be given as "load_config=..." option or
+// VIVAT_EMBED_OV_LOAD_CONFIG.
+func nativePluginOptions(kind string) (string, map[string]string) {
+	_, opts := nativeEPConfigFor(kind)
+	device := "AUTO"
+	var provOpts map[string]string
+	setOpt := func(k, v string) {
+		if provOpts == nil {
+			provOpts = map[string]string{}
+		}
+		provOpts[k] = v
+	}
+	for k, v := range opts {
+		switch strings.ToLower(k) {
+		case "device", "device_type":
+			if up := strings.ToUpper(strings.TrimSpace(v)); up != "" {
+				device = up
+			}
+		case "load_config":
+			setOpt("load_config", v)
+		}
+	}
+	if lc := nativeEnv("VIVAT_EMBED_OV_LOAD_CONFIG"); lc != "" {
+		setOpt("load_config", lc)
+	}
+	return device, provOpts
+}
+
+func (st *nativeRuntime) openPluginSession(modelPath, kind string, threads int, device string) (*ortc.Session, error) {
+	plugin := nativePluginPath()
+	if plugin == "" {
+		return nil, errors.New("openvino plugin: library path not configured (VIVAT_EMBED_PLUGIN)")
+	}
+	const regName = "vivat_openvino"
+	st.mu.Lock()
+	registered := st.pluginRegistered != nil && st.pluginRegistered[regName]
+	st.mu.Unlock()
+	if !registered {
+		if _, err := os.Stat(plugin); err != nil {
+			return nil, fmt.Errorf("openvino plugin %s: %w", plugin, err)
+		}
+		if err := ortc.RegisterEPPlugin(regName, plugin); err != nil {
+			return nil, err
+		}
+		st.mu.Lock()
+		if st.pluginRegistered == nil {
+			st.pluginRegistered = map[string]bool{}
+		}
+		st.pluginRegistered[regName] = true
+		st.mu.Unlock()
+	}
+	_, provOpts := nativePluginOptions(kind)
+	return ortc.OpenSessionPlugin(modelPath, threads, device, provOpts)
+}
+
+// nativeEPConfigFor returns the execution provider for one tower.
+//
+// Per-tower policy for the OpenVINO providers (both are measured against the
+// ORT CPU reference on the same inputs):
+//   - Legacy built-in OpenVINO EP (onnxruntime-openvino 1.24.1, deprecated):
+//     text tower matches exactly, vision tower output shape is wrong → vision
+//     stays on CPU.
+//   - OpenVINO plugin EP (onnxruntime-ep-openvino 1.8+/1.9, OpenVINO 2026.x):
+//     vision tower matches exactly, text tower differs numerically (cosine
+//     ~0.83; the q4 text model's GatherBlockQuantized/MatMulNBits path in
+//     OpenVINO 2026) → text stays on CPU.
+//
+// VIVAT_EMBED_TEXT_EP / VIVAT_EMBED_VISION_EP (+ *_OPTIONS) override either
+// tower explicitly, including VIVAT_EMBED_TEXT_EP=OpenVINOPlugin.
 func nativeEPConfigFor(kind string) (string, map[string]string) {
-	ep, opts := nativeEPConfig()
 	if kind == "vision" {
 		if v, vopts := parseEPEnv("VIVAT_EMBED_VISION_EP", "VIVAT_EMBED_VISION_EP_OPTIONS"); v != "" {
 			return v, vopts
 		}
-		if isOpenVINOProvider(ep) {
-			return "", nil
+	} else {
+		if v, vopts := parseEPEnv("VIVAT_EMBED_TEXT_EP", "VIVAT_EMBED_TEXT_EP_OPTIONS"); v != "" {
+			return v, vopts
 		}
+	}
+	ep, opts := nativeEPConfig()
+	if isOpenVINOProvider(ep) && kind == "vision" {
+		return "", nil
+	}
+	if isOpenVINOPluginProvider(ep) && kind != "vision" {
+		return "", nil
 	}
 	return ep, opts
 }
@@ -244,6 +344,7 @@ type NativeInfo struct {
 	LibPath  string `json:"libPath,omitempty"`
 	ORT      string `json:"ortVersion,omitempty"`
 	Provider string `json:"provider,omitempty"` // "" = CPU
+	Device   string `json:"device,omitempty"`   // plugin EP device: AUTO | CPU | GPU...
 	Fallback bool   `json:"providerFallback,omitempty"`
 	Threads  int    `json:"threads,omitempty"`
 }
@@ -263,7 +364,11 @@ func NativeStatus() NativeInfo {
 	lib, _ := resolveNativeLib()
 	st.LibPath = lib
 	st.ORT = ortc.Version()
-	st.Provider, _ = nativeEPConfig()
+	ep := nativeEnv("VIVAT_EMBED_EP")
+	st.Provider = ep
+	if isOpenVINOPluginProvider(ep) {
+		st.Device, _ = nativePluginOptions("vision")
+	}
 	st.Threads = nativeThreads()
 	nativeState.mu.Lock()
 	st.Fallback = nativeState.epDisabled
@@ -355,7 +460,11 @@ func (st *nativeRuntime) session(modelDir, kind, onnxRel string) (*ortc.Session,
 	}
 	st.mu.Unlock()
 	threads := nativeThreads()
-	key := fmt.Sprintf("%s|%s|%s|%d", modelDir, kind, ep, threads)
+	device := ""
+	if isOpenVINOPluginProvider(ep) {
+		device, _ = nativePluginOptions(kind)
+	}
+	key := fmt.Sprintf("%s|%s|%s|%s|%d", modelDir, kind, ep, device, threads)
 	st.mu.Lock()
 	sess := st.sessions[key]
 	st.mu.Unlock()
@@ -364,7 +473,13 @@ func (st *nativeRuntime) session(modelDir, kind, onnxRel string) (*ortc.Session,
 	}
 	modelPath := filepath.Join(modelDir, onnxRel)
 	if ep != "" {
-		s, err := ortc.OpenSession(modelPath, threads, ep, epOpts)
+		var s *ortc.Session
+		var err error
+		if isOpenVINOPluginProvider(ep) {
+			s, err = st.openPluginSession(modelPath, kind, threads, device)
+		} else {
+			s, err = ortc.OpenSession(modelPath, threads, ep, epOpts)
+		}
 		if err == nil {
 			st.storeSession(key, s)
 			return s, nil
@@ -375,7 +490,7 @@ func (st *nativeRuntime) session(modelDir, kind, onnxRel string) (*ortc.Session,
 		st.epDisabled = true
 		st.epNote = fmt.Sprintf("%s unavailable, using CPU: %v", ep, err)
 		st.mu.Unlock()
-		key = fmt.Sprintf("%s|%s||%d", modelDir, kind, threads)
+		key = fmt.Sprintf("%s|%s|||%d", modelDir, kind, threads)
 		st.mu.Lock()
 		sess = st.sessions[key]
 		st.mu.Unlock()

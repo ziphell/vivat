@@ -48,13 +48,20 @@ func TestExistingFileIDMetadataUsedForEstimateAndDryRun(t *testing.T) {
 	defer srv.Close()
 	req := Request{
 		Capability: protocol.CapabilityVideo,
-		Videos:     []protocol.MediaReference{{Kind: "video", URL: "vivat_file://file_abc"}},
+		Videos: []protocol.MediaReference{{
+			Kind: "video", URL: "vivat_file://file_abc",
+			Metadata: map[string]any{
+				protocol.MediaWidthKey:           640.0,
+				protocol.MediaHeightKey:          360.0,
+				protocol.MediaDurationSecondsKey: 2.0,
+			},
+		}},
 	}
 	annotateVivatFileMetadata(context.Background(), &req, srv.URL, "sk-test", "vivat-api-toolkit-video-matte")
 	meta := req.Videos[0].Metadata
 	if meta == nil || meta[protocol.MediaWidthKey] != float64(1920) || meta[protocol.MediaHeightKey] != float64(1080) ||
 		meta[protocol.MediaDurationSecondsKey] != float64(8) {
-		t.Fatalf("file metadata = %#v", meta)
+		t.Fatalf("server metadata should override frontend hints: %#v", meta)
 	}
 	ctx := selectorContext(req, "", nil, pricing.Usage{})
 	if ctx["input_resolution"] != "1080p" {

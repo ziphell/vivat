@@ -75,11 +75,12 @@ func annotateVivatFileMetadata(ctx context.Context, req *Request, baseURL, apiKe
 			if ref.Metadata == nil {
 				ref.Metadata = map[string]any{}
 			}
+			// Server-probed Files API metadata is authoritative and overrides
+			// any client-provided hints; only positive values are applied so a
+			// missing server field leaves the frontend best-effort hint intact.
 			setFloatMeta := func(key string, v float64) {
 				if v > 0 {
-					if _, exists := ref.Metadata[key]; !exists {
-						ref.Metadata[key] = v
-					}
+					ref.Metadata[key] = v
 				}
 			}
 			if info.DurationMs > 0 {

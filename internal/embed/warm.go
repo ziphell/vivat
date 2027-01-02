@@ -212,7 +212,7 @@ func (w *localWarmWorker) handler() http.Handler {
 			if json.Unmarshal(body, &pe) == nil && pe.Error != "" {
 				msg = pe.Error
 			}
-			w.deliver(warmReply{err: fmt.Errorf("local embedding page failed: %s", msg)})
+			w.deliver(warmReply{err: fmt.Errorf("local embedding page failed: %s%s", msg, webgpuUnavailableHint(msg))})
 			rw.WriteHeader(http.StatusOK)
 		default:
 			http.NotFound(rw, r)
@@ -424,4 +424,13 @@ func closeLocalWarm() {
 	if w != nil {
 		w.close()
 	}
+}
+
+// webgpuUnavailableHint appends actionable guidance when the page reports
+// that the Chromium in use cannot provide WebGPU (local embedding needs it).
+func webgpuUnavailableHint(msg string) string {
+	if !strings.Contains(msg, "WebGPU is not available") && !strings.Contains(msg, "WebGPU adapter unavailable") {
+		return ""
+	}
+	return " — local embedding needs WebGPU. Run `vivat browser install` to install Chrome for Testing (a recent Chromium; `vivat browser status` shows which browser is used). If it is already installed and still fails, this machine exposes no WebGPU adapter (e.g. a VM or remote desktop session without a GPU)."
 }

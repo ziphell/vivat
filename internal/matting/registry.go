@@ -43,7 +43,7 @@ var Models = []ModelSpec{
 	{
 		ID:          "birefnet-lite",
 		Title:       "BiRefNet-lite 512 mix",
-		Description: "45.7 MB, ~3-7s/image in browser WASM. 512x512 alpha; 4-bit MatMul + int8 Conv mix quantization (IoU 0.993 vs fp32). Recommended default.",
+		Description: "45.7 MB local background-removal model; 512x512 input; ~3-7s/image offline. Recommended default.",
 		Kind:        "birefnet",
 		File:        "birefnet-lite-512-mix.onnx",
 		Bytes:       47956127,

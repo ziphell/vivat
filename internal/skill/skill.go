@@ -77,7 +77,7 @@ vivat video extract-audio ./ref.mp4 --from 2 --to 6 --out audio.mp3 --json   # w
 # legacy aliases kept for compatibility: vivat recording audio|mute → prefer vivat video extract-audio|mute
 vivat image resize asset:<id> --width 1280 --json    # image info|resize|thumbnail|crop|rotate|convert → scratch file (default; --out file only; --save → asset library)
 vivat cutout install   # optional local cutout model + required runtime → $VIVAT_HOME/models/matting (needs network)
-vivat image cutout ./photo.png --json   # dedicated cutout: local model when installed (engine auto), else online cutout provider; transparent PNG (scratch default; --out file only; --save → asset); local cutout uses a 512x512 canvas (~2GB memory, single concurrent, needs a browser runtime; use online for >512/formal output; solid backgrounds use timeline chroma key); local engine adds --contour [--contour-color #FFFFFF] [--contour-size 10] / --crop-background (also MCP vivat_image action=cutout; «vivat cutout <ref>» is an alias)
+vivat image cutout ./photo.png --json   # dedicated cutout: local model when installed (engine auto), else online cutout provider; transparent PNG (scratch default; --out file only; --save → asset); local cutout uses a 512x512 canvas (whole image resized into the square, ~2GB memory, single concurrent, needs a browser runtime; use online for >512/extreme-aspect/formal output; solid backgrounds use timeline chroma key); local engine adds --contour [--contour-color #FFFFFF] [--contour-size 10] / --crop-background (also MCP vivat_image action=cutout; «vivat cutout <ref>» is an alias)
 vivat cutout config engine=auto|local|online localModel=<id>   # dedicated cutout config (offline local model or online provider)
 vivat provider add toolkit-cutout --protocol vivat-api-toolkit-cutout --key-env VIVAT_API_KEY --model vivat/toolkit-cutout   # optional online cutout provider example (any provider declaring actions works)
 vivat gen image --action cutout --ref ./photo.png --json   # resolves the configured tool with action=cutout; ambiguous -> lists candidates, none -> lists bundled providers to configure
@@ -382,7 +382,7 @@ Toolkit media tools are configured providers with «kind=processing» and manife
 
 | Need | Action | Notes |
 | --- | --- | --- |
-| Image cutout / background removal | «cutout» / dedicated «vivat image cutout <ref>» | local model when installed («vivat cutout install»; 512x512 canvas, ~2GB memory, single concurrent, needs browser runtime) or online provider; use online for >512/formal output, timeline chroma key for solid backgrounds; «--action cutout» selects a configured provider explicitly |
+| Image cutout / background removal | «cutout» / dedicated «vivat image cutout <ref>» | local model when installed («vivat cutout install»; offline, whole image resized into a 512x512 canvas, ~2GB memory, single concurrent, needs browser runtime) or online provider; use online for >512/extreme-aspect/formal output, timeline chroma key for solid backgrounds; «--action cutout» selects a configured provider explicitly |
 | Image quality enhancement / upscale | «image-enhance» | vivat Toolkit image enhance; optional «--opt vivat-api-toolkit-image-enhance.tool_version=standard|professional|max», «multiple», «target_width/height» |
 | Generative layer decomposition | «layer-decomposition» | redraws transparent PNG layers (not a faithful cutout) |
 | Video matting | «video-matte» | generic; specific actions «video-matte-portrait» / «video-matte-greenscreen» |

@@ -20,9 +20,10 @@ const cutoutUsage = `usage:
   vivat cutout remove <model> [--json]   Remove an installed local cutout model
   vivat cutout config [key=value ...]    Show/set cutout config: engine=auto|local|online localModel=<id> provider=<p> model=<m>
 
-Local cutout runs on a 512x512 square canvas (~2GB peak memory, one image at a time,
-requires an installed local model and browser runtime). Use an online cutout provider
-for images above ~512px or final-quality output; for solid-color backgrounds use the
+Local cutout runs offline on a 512x512 square canvas (the whole image is resized into
+the square, ~2GB peak memory, one image at a time, requires an installed local model
+and browser runtime). Use an online cutout provider for images above ~512px,
+extreme-aspect images or final-quality output; for solid-color backgrounds use the
 timeline chroma key effect (set_effect key).`
 
 func cmdCutout(e *env, args []string) int {
